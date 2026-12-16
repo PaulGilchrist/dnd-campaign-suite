@@ -32,6 +32,26 @@ async function activateInnateSorceryAura(action, auto, playerStats, campaignName
     const usesMax = getClassFeatures(playerStats)?.maxInnateSorcery || 0;
     const remaining = currentUses != null ? Number(currentUses) : usesMax;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric innateSorceryUses bucket coerces to NaN
+    // through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
+    // `Math.max(0, NaN - 1)` (still NaN) would be written into the runtime store.
+    // Refuse loudly naming the defect, ZERO writes. Finite faces untouched —
+    // finiteness, not typeof.
+    if (currentUses != null && !Number.isFinite(remaining)) {
+        console.error('[sorceryHandler] Refusing Innate Sorcery spend — stored innateSorceryUses is not a finite number:', playerStats.name, currentUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} has no remaining uses. Recharges on a long rest.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (remaining <= 0) {
         logRefusal(playerStats, action, 'innate_sorcery_refused no_uses', campaignName);
         return {

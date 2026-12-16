@@ -114,10 +114,17 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
         });
 
         describe('self temp HP evaluation', () => {
+            // NaN/Infinity rows (fixpass#295 arm-substitution): the former
+            // `typeof X !== 'number' || X <= 0` guard let ±Infinity sail past
+            // into setTempHp (the evaluator gates NaN itself but passes
+            // ±Infinity — automationExpressions.js:280); !Number.isFinite
+            // refuses them instead of granting non-finite temp HP.
             it.each([
                 [0, 'zero'],
                 [-3, 'negative'],
                 ['not a number', 'non-number'],
+                [NaN, 'NaN'],
+                [Infinity, 'Infinity'],
             ])('returns null when self temp HP expression evaluates to %s (%s)', async (value) => {
                 evaluateAutoExpression.mockReturnValue(value);
 
@@ -185,9 +192,13 @@ describe('celestialResilienceHandler - grantCelestialResilience', () => {
                 expect(result.allyTempHp).toBe(3);
             });
 
+            // Infinity row: same fixpass#295 arm-substitution on the ally leg —
+            // pre-fix ±Infinity passed the typeof arm into the ally grant.
             it.each([
                 [0, 'zero'],
                 ['not a number', 'non-number'],
+                [NaN, 'NaN'],
+                [Infinity, 'Infinity'],
             ])('grants self only when ally temp HP expression evaluates to %s (%s)', async (value) => {
                 evaluateAutoExpression
                     .mockReturnValueOnce(5)

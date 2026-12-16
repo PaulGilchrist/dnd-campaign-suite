@@ -129,6 +129,22 @@ async function commitResurrection({ action, auto, playerStats, playerName, campa
     // chooser open; a mid-dwell drain by another lane must refuse zero-spend
     // (gateMonkHealCommit's refuse-before-spend precedent).
     const currentFP = resolveFocusPoints(playerName, campaignName, playerStats);
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): resolveFocusPoints coerces a non-numeric focusPoints
+    // bucket to NaN through Number(), and `NaN < costAmount` is FALSE — the
+    // gate below would PASS and the spend would write NaN−cost into
+    // focusPoints. The default legs are provably finite (focus_points || 0 /
+    // tracked ?? maxFP), so non-finite can ONLY be a corrupt stored bucket.
+    // Refuse loudly naming the defect with this leg's own refused shape and
+    // static copy (no corrupt value in player-facing text), ZERO writes, ZERO
+    // log rows. Finiteness, not typeof. This is the write-lane choke point:
+    // both the armed direct lane and the picker commit route through here.
+    if (!Number.isFinite(currentFP)) {
+        console.error('[handOfUltimateMercy] Refusing Focus Point spend — stored focusPoints is not a finite number:', playerName)
+        return { refused: true, popup: infoPopup(action.name, 'Not enough Focus Points.', auto) };
+    }
+
     if (currentFP < costAmount) {
         return { refused: true, popup: infoPopup(action.name, `Not enough Focus Points. Need ${costAmount}, have ${currentFP}.`, auto) };
     }

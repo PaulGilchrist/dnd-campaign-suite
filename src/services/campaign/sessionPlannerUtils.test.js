@@ -183,6 +183,17 @@ describe('checklistProgress', () => {
     expect(checklistProgress([])).toEqual({ done: 0, total: 0, pct: 0 });
     expect(checklistProgress(null)).toEqual({ done: 0, total: 0, pct: 0 });
   });
+
+  it('drops null/undefined rows without throwing — progress identical to the null-free checklist', () => {
+    // Regression: item.done dereferenced every row with NO null filter, so a
+    // checklist containing null rows threw a TypeError — the same input source
+    // (session checklists loaded from designer output) that forced the
+    // mergeChecklist boundary guard. Rows are now filtered once at the top,
+    // matching that precedent: nulls count toward neither done nor total.
+    expect(() => checklistProgress([null, { done: true }, undefined, { done: false }])).not.toThrow();
+    expect(checklistProgress([null, { done: true }, undefined, { done: false }])).toEqual({ done: 1, total: 2, pct: 50 });
+    expect(checklistProgress([null, undefined])).toEqual({ done: 0, total: 0, pct: 0 });
+  });
 });
 
 describe('buildSessionPlayedLogText', () => {

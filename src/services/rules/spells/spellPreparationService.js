@@ -1102,6 +1102,18 @@ function resolveConcentrationChange(spell, playerName, playerStats, campaignName
 // Returns true when the payment was made (metaCtx stamps applied).
 function applyPsionicSorceryPayment(spell, playerName, effectiveSpellLevel, campaignName, metaCtx) {
   const currentSP = Number(getRuntimeValue(playerName, 'sorceryPoints', campaignName) ?? 0);
+  // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+  // run2#360 precedent): a non-numeric sorceryPoints bucket coerces to NaN
+  // through Number(), and `NaN < effectiveSpellLevel` is FALSE — the payment
+  // gate below would PASS and the spend would write NaN−level into
+  // sorceryPoints. The default leg is provably finite (literal 0), so
+  // non-finite can ONLY be a corrupt stored bucket. Refuse the payment loudly
+  // (return false — this leg's own refusal: the caster pays the slot instead),
+  // ZERO writes, no log row. Finiteness, not typeof.
+  if (!Number.isFinite(currentSP)) {
+    console.error('[spellPreparationService] Refusing Psionic Sorcery payment — stored sorceryPoints is not a finite number:', playerName)
+    return false;
+  }
   if (currentSP < effectiveSpellLevel) return false;
   setRuntimeValue(playerName, 'sorceryPoints', currentSP - effectiveSpellLevel, campaignName);
   metaCtx.psionicSorcery = 'sorceryPoints';

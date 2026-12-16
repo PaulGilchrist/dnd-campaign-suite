@@ -58,6 +58,20 @@ export async function onSpellSelected(action, playerStats, campaignName, selecte
     const storedUses = getRuntimeValue(playerName, 'divineInterventionUses', campaignName);
     const currentUses = storedUses != null ? Number(storedUses) : (playerStats._trackedResources?.divineInterventionUses?.current ?? 1);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric divineInterventionUses bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and the spend would write NaN−1 into the bucket. The default leg is
+    // provably finite (tracked current ?? 1), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly naming the defect with this leg's
+    // own refusal (null), ZERO writes, no refusal-log row. Finiteness, not
+    // typeof. The handle() modal leg re-reads here on confirm, so this guard
+    // is the write-lane choke point.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[divineIntervention] Refusing spend — stored divineInterventionUses is not a finite number:', playerName)
+        return null;
+    }
+
     if (currentUses <= 0) return null;
 
     const isGreater = auto.upgradeTo === 'wish' || playerStats.level >= 20;

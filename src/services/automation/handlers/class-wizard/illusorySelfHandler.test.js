@@ -187,6 +187,64 @@ describe('illusorySelfHandler', () => {
             );
         });
 
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric use counter
+        // coerces to NaN through Number(), and `NaN >= maxUses` is FALSE —
+        // pre-fix a corrupt counter SKIPPED the exhaustion gate and the
+        // increment wrote NaN+1 into illusorySelfUses. The guard refuses with
+        // the sibling leg's static popup: loud console.error, ZERO writes, no
+        // refusal row. Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when illusorySelfUses is %s — NaN would skip `>= maxUses` into the increment', async (_label, current) => {
+            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
+                attackEvent: makeAttackEvent(),
+                attackerName: 'Goblin',
+            });
+            mockCurrentUses(current);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+
+                const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Illusory Self',
+                        description: 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[illusorySelf] Refusing activation — stored use counter is not a finite number:',
+                    playerName,
+                );
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string use counter still increments', async () => {
+            // The guard checks FINITENESS, not typeof — '0' coerces finite and spends.
+            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
+                attackEvent: makeAttackEvent(),
+                attackerName: 'Goblin',
+            });
+            mockCurrentUses('0');
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'test-map');
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'illusorySelfUses', 1, campaignName);
+            expect(result.payload.description).toContain('Uses remaining: 0 / 1');
+        });
+
         it('defaults maxUses to 1 when automation.uses is absent, and refuses with a logged row when spent', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),

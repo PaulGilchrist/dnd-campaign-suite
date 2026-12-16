@@ -62,6 +62,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // 1. Check resource usage
     const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);
     const currentUses = storedUses != null ? Number(storedUses) : (auto.usesMax || 1);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+    // confirm lane's `currentUses - 1` spend would write NaN into the runtime
+    // store. Refuse loudly naming the defect, ZERO writes, no refusal-log row
+    // (a corrupt store is NOT a W13=A exhaustion row). Finite faces untouched —
+    // finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[searingVengeance] Refusing uses spend — stored uses bucket is not a finite number:', playerName, USES_KEY, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} has no uses remaining. Must finish a Long Rest to regain.`,
+                automation: auto,
+            },
+        };
+    }
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
         // popup-only; log the '<feature>_refused' row before the popup.
@@ -183,6 +202,23 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
     // Consume the resource
     const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);
     const currentUses = storedUses != null ? Number(storedUses) : (automation.usesMax || 1);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom): the confirm lane
+    // re-reads the store and spends with NO gate of its own — a corrupt bucket
+    // would write NaN-1 (NaN) straight into the runtime store. Same idiom as the
+    // handle() gate: loud console.error, the same refusal popup, ZERO writes.
+    // Finite faces untouched — finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[searingVengeance] Refusing uses spend — stored uses bucket is not a finite number:', playerName, USES_KEY, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name,
+                description: `${name} has no uses remaining. Must finish a Long Rest to regain.`,
+                automation,
+            },
+        };
+    }
     await setRuntimeValue(playerName, USES_KEY, currentUses - 1, campaignName);
 
     // Heal the target half its real max HP (canonical heal path: resets death saves 0→positive)

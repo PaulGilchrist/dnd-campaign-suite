@@ -81,6 +81,39 @@ describe('tirelessHandler', () => {
         }));
     });
 
+    // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and the decrement wrote NaN into the runtime store.
+    // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a W13 row). Finite faces untouched.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when tirelessUses is %s', async (_label, corrupt) => {
+        usesStore = { tirelessUses: corrupt };
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Tireless has no uses remaining. Regains all on a Long Rest.');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[tirelessHandler] Refusing uses spend — stored uses bucket is not a finite number:',
+                'RangerGirl', 'tirelessUses', corrupt,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     describe('uses ladder', () => {
         // Covers the stored/tracked/Wisdom resolution AND campaign-name propagation
         // (every write and read is asserted with 'test-campaign').

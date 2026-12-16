@@ -49,6 +49,29 @@ export async function applyRevelationOptions(action, playerStats, campaignName, 
     const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
     const currentSP = getCurrentSorceryPoints(playerName, maxSP);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): getCurrentSorceryPoints coerces a non-numeric
+    // sorceryPoints bucket to NaN through Number(), and `NaN < cost` is FALSE —
+    // the gate below would PASS and the spend line's Math.max(0, NaN − len)
+    // RETURNS NaN (Math.max with a NaN argument is NaN) into sorceryPoints.
+    // The default leg is provably finite (maxSorceryPoints || 0), so non-finite
+    // can ONLY be a corrupt stored bucket. Refuse loudly naming the defect with
+    // the file's static no-SP popup (no corrupt value in player copy), ZERO
+    // writes, no refusal-log row. Finiteness, not typeof.
+    if (!Number.isFinite(currentSP)) {
+        console.error('[revelationInFlesh] Refusing Sorcery Point spend — stored sorceryPoints is not a finite number:', playerName)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: No Sorcery Points available. Cost: 1 SP per selection.`,
+                automation: auto,
+            },
+        };
+    }
+
     const validOptions = selectedOptions.filter(optName => options.some(o => o.name === optName));
 
     if (validOptions.length === 0) {

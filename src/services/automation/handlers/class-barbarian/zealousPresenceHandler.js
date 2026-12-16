@@ -46,6 +46,18 @@ async function expendUseOrRage(action, auto, playerStats, campaignName) {
 
     const storedRage = getRuntimeValue(playerName, 'ragePoints', campaignName);
     const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric ragePoints bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the spend
+    // would write NaN into the runtime store. Refuse loudly naming the defect,
+    // ZERO writes; never repair or silently coerce the corrupt bucket. A corrupt
+    // store is NOT a uses-exhausted W13=A row, so no refusal-log row is added.
+    // Finite faces (numeric strings included) are untouched — this checks
+    // finiteness, not typeof.
+    if (storedRage != null && !Number.isFinite(currentRage)) {
+        console.error('[zealousPresence] Refusing rage-point spend — stored ragePoints is not a finite number:', playerName, storedRage);
+        return usedUpPopup;
+    }
     if (currentRage <= 0) {
         // W13=A refusal row (popup kept): uses exhausted AND the rage pool is
         // empty — compound token per the illusorySelfHandler

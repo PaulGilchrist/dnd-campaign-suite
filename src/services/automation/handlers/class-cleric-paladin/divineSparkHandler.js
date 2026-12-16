@@ -51,6 +51,28 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const currentCharges = resolveSparkCharges(playerStats);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): resolveSparkCharges coerces a non-numeric
+    // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
+    // FALSE — the gate below would PASS and the modal payload would carry NaN
+    // into DivineSparkModal's confirm spend. The default leg is provably finite
+    // (class data ?? class_specific ?? level fallback), so non-finite can ONLY
+    // be a corrupt stored bucket. Refuse loudly naming the defect, ZERO writes.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[divineSparkHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): divine_spark_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });

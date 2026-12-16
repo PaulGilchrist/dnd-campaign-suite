@@ -80,6 +80,27 @@ export async function handleApply(action, playerStats, campaignName, spAmount, t
     const spMax = playerStats.resources?.sorceryPoints?.max || 0;
     const spCurrent = spPool != null ? Number(spPool) : spMax;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric sorceryPoints bucket coerces to NaN
+    // through Number(), and `NaN < sp` is FALSE — the gate below would PASS and
+    // the deduction would write NaN−sp into sorceryPoints. The default leg is
+    // provably finite (|| 0), so non-finite can ONLY be a corrupt stored
+    // bucket. Refuse loudly naming the defect (static copy — no corrupt value
+    // in player-facing text), ZERO writes, no refusal-log row. Finiteness, not
+    // typeof.
+    if (!Number.isFinite(spCurrent)) {
+        console.error('[bastionOfLaw] Refusing Sorcery Point spend — stored sorceryPoints is not a finite number:', playerName)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: Not enough Sorcery Points.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (spCurrent < sp) {
         return {
             type: 'popup',

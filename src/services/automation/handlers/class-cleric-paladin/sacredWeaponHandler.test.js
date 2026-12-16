@@ -158,6 +158,57 @@ describe('sacredWeaponHandler', () => {
         campaignName,
       );
     });
+
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): getRemainingCharges coerces a
+    // non-numeric channelDivinityCharges bucket to NaN through Number(), and
+    // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
+    // spend wrote NaN−1. The guard refuses with the leg's own popup: loud
+    // console.error, ZERO writes, NO W13=A refusal row (a corrupt store is NOT
+    // a uses-exhausted row). Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when stored channelDivinityCharges is %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
+      mockRuntime({ activeBuffs: [], channelDivinityCharges: charges });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ automation: { options: [] } });
+
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Sacred Weapon',
+            automationType: 'temp_buff',
+            description: 'No Channel Divinity charges remaining.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[sacredWeaponHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+          'TestHero',
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // A corrupt store is NOT a uses-exhausted row: no W13=A refusal row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string charge bucket still spends exactly 1', async () => {
+      // The guard checks FINITENESS, not typeof — '3' coerces finite and spends.
+      mockRuntime({ activeBuffs: [], channelDivinityCharges: '3' });
+
+      const result = await handle(makeAction({ automation: { options: [] } }), makePlayerStats(), campaignName);
+
+      expect(result.payload.description).toContain('Sacred Weapon activated');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
+    });
   });
 
   describe('applyDamageTypeChoice', () => {
@@ -260,6 +311,39 @@ describe('sacredWeaponHandler', () => {
       await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);
 
       expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt bucket coerces to
+    // NaN through Number(), and Math.min(max, NaN + 1) RETURNS NaN (Math.min
+    // with a NaN argument is NaN) into the refund write. The guard refuses
+    // the refund loudly, ZERO writes. Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses the refund loudly with zero writes when stored channelDivinityCharges is %s', async (_label, charges) => {
+      mockRuntime({ channelDivinityCharges: charges });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[sacredWeaponHandler] Refusing charge refund — stored channelDivinityCharges is not a finite number:',
+          'TestHero',
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still refunds +1 (capped at max)', async () => {
+      mockRuntime({ channelDivinityCharges: '1' });
+
+      await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);
+
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
     });
   });
 });

@@ -23,6 +23,17 @@ async function applyInitiativeBonusToAllies(combatSummary, bonusValue, campaignN
             clearInitiativeArrival(creature);
         } else {
             const existingBonus = Number(getRuntimeValue(creature.name, 'tandemFootworkBonus', campaignName) ?? 0);
+            // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom):
+            // a non-numeric tandemFootworkBonus bucket coerces to NaN through
+            // Number(), and `NaN + bonusValue` RETURNS NaN into the store — this
+            // write has NO gate of its own. The default leg is provably finite
+            // (literal 0), so non-finite can ONLY be a corrupt stored bucket.
+            // Refuse loudly for this ally, ZERO writes for it (skip — no bonus,
+            // no affected stamp), no refusal-log row. Finiteness, not typeof.
+            if (!Number.isFinite(existingBonus)) {
+                console.error('[initiativeHandler] Refusing tandem-footwork bonus write — stored tandemFootworkBonus is not a finite number:', creature.name);
+                continue;
+            }
             await setRuntimeValue(creature.name, 'tandemFootworkBonus', existingBonus + bonusValue, campaignName);
         }
         affected.push(creature.name);
@@ -53,6 +64,26 @@ async function handleBonusInitiativeAllies(action, auto, playerStats, campaignNa
 
         const bardicMax = resolveBardicMax(playerStats);
         const currentBI = Number(getRuntimeValue(playerStats.name, 'bardicInspirationUses', campaignName) ?? bardicMax);
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // tempHpBuffHandler handleMantleOfInspiration twin shape): a non-numeric
+        // bardicInspirationUses bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — the gate below would PASS and the spend would
+        // write NaN−1. The default leg is provably finite (resolveBardicMax:
+        // proficiency || 0), so non-finite can ONLY be a corrupt stored bucket.
+        // Refuse loudly with the gate's own popup, ZERO writes, NO refusal-log
+        // row (a corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
+        if (!Number.isFinite(currentBI)) {
+            console.error('[initiativeHandler] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:', playerStats.name);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name} requires a use of Bardic Inspiration, but you have no uses remaining.`,
+                },
+            };
+        }
         if (currentBI <= 0) {
             // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
             // refusal was popup-only; log before the popup (nothing spent).

@@ -89,6 +89,23 @@ function buildPrimalCompanionCreature({ monster, companionTypeConfig, displayNam
     };
 }
 
+// MA-0551 twin-law copy (76fd3104b two-copies decision — module-local mirror
+// of the unexported summonSpiritHandler.js normalizeSigns): a negative caster
+// modifier folds the authored "1d8+2+WIS modifier" token to "1d8+2+-1" —
+// parseExpression's ([+-]\d+)+ tail rejects the "+-" collision,
+// canRollExpression goes false and the damage chip dies silently. Collapse
+// double-sign runs to their arithmetic total ("+2+-1" → "+1"; lone "+-1" →
+// "-1"; "+0" folds are kept).
+function normalizeSigns(text) {
+    let out = String(text);
+    out = out.replace(/([+-]\d+)((?:\+-\d+)+)/g, (run) => {
+        const sum = (run.match(/[+-]\d+/g) || []).reduce((acc, seg) => acc + parseInt(seg, 10), 0);
+        return sum < 0 ? `-${Math.abs(sum)}` : `+${sum}`;
+    });
+    out = out.replace(/\+-(\d+)/g, '-$1');
+    return out;
+}
+
 // MA-0551 twin law (run2#3423, mirrored in summonSpiritHandler): the fold
 // may only REWRITE keys the row already authors — it never invents them.
 // Stamping/stomp law at the tail of the map: ONLY the disk's explicit
@@ -100,13 +117,16 @@ function resolveMonsterActions(monster, wisModifier, spellAttackMod, { hasBestia
         // MA-0551 twin law (run2#3423, mirrored in summonSpiritHandler): the fold
         // may only REWRITE keys the row already authors — it never invents them.
         if (resolved.damage_dice_primary != null) {
-            resolved.damage_dice_primary = String(resolved.damage_dice_primary).replace(/WIS modifier/gi, String(wisModifier));
+            resolved.damage_dice_primary = normalizeSigns(String(resolved.damage_dice_primary).replace(/WIS modifier/gi, String(wisModifier)));
         }
         let desc = null;
         if (resolved.description != null) {
             desc = String(resolved.description);
             desc = desc.replace(/WIS modifier/gi, String(wisModifier));
-            desc = desc.replace(/spell attack modifier/gi, `+${spellAttackMod}`);
+            // Sign-aware fold (parity with summonSpiritHandler.js:91): consume the
+            // authored '+' so the prose renders '+6'/'-3' — never the '++6' artifact.
+            desc = desc.replace(/\+?spell attack modifier/gi, () => (spellAttackMod < 0 ? `-${Math.abs(spellAttackMod)}` : `+${spellAttackMod}`));
+            desc = normalizeSigns(desc);
         }
         // MA-1344: caster-dependent grapple escape DC (Beast of the Sea —
         // "escape DC = 8 + Proficiency Bonus + WIS modifier"). Same caster-

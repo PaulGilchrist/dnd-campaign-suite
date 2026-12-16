@@ -238,6 +238,46 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(result.payload.description).toContain('HP restored');
     });
 
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt HP bucket coerces to
+    // NaN through Number() (and the maxHp default leg rides the RAW
+    // storedCurrentHp — a corrupt string there is non-finite uncoerced), and
+    // the write gate `newHp !== currentHp` is TRUE for NaN (NaN !== NaN) —
+    // Math.min with a NaN argument RETURNS NaN into currentHitPoints.
+    // runDamageReduction's guard skips the heal loudly: the maneuver's other
+    // clauses are unaffected, ZERO HP writes. Finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('skips the heal with zero HP writes when currentHitPoints is %s — NaN would sail the `!==` write gate into the store', async (_label, hp) => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === SELECTION_KEY) return ['Parry'];
+            if (key === 'currentHitPoints') return hp;
+            return undefined;
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeManeuver(
+                { name: 'Parry', automation: { type: 'combat_superiority' } },
+                makePlayerStats(),
+                'test-campaign',
+                'Parry'
+            );
+
+            expect(result.payload.description).toContain('Damage reduced by');
+            expect(result.payload.description).not.toContain('HP restored');
+            expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeManeuver] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:',
+                'TestFighter',
+            );
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('handles melee_attack_reaction (Riposte) with attack_roll return', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;

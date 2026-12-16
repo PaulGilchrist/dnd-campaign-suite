@@ -19,6 +19,26 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     if (auto.resourceCost === 'channel_divinity') {
         const { currentCharges } = resolveChannelDivinityCharges(playerStats)
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+        // run2#1831 precedent): resolveChannelDivinityCharges coerces a non-numeric
+        // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
+        // FALSE — the gate below would PASS and the healing-pool modal would open
+        // on a corrupt charge pool. The default leg is provably finite (class data
+        // ?? class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+        // Refuse loudly naming the defect, ZERO writes. Finiteness, not typeof.
+        if (!Number.isFinite(currentCharges)) {
+            console.error('[healingPoolHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name)
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: 'No Channel Divinity charges remaining.',
+                    automation: auto,
+                },
+            }
+        }
         if (currentCharges <= 0) {
             addEntry(campaignName, {
                 type: 'ability_use',

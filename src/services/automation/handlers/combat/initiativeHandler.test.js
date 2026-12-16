@@ -161,6 +161,125 @@ describe('initiativeHandler.handle', () => {
       }));
     });
 
+    // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+    // bardicInspirationUses bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
+    // spend wrote NaN−1. The guard refuses with the gate's own popup: loud
+    // console.error, ZERO writes, NO refusal-log row (a corrupt store is NOT a
+    // uses-exhausted row — contrast the exhaustion test above, which logs one).
+    // Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when bardicInspirationUses is %s', async (_label, uses) => {
+      const ps = makePlayerStats();
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': uses,
+      });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Tandem Footwork',
+            automationType: 'initiative',
+            description: 'Tandem Footwork requires a use of Bardic Inspiration, but you have no uses remaining.',
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:',
+          'Bard',
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
+      const ps = makePlayerStats({ level: 3 });
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': '3',
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      damageUtils.getCombatContext.mockResolvedValue(null);
+
+      const result = await handle(action, ps, campaignName, null);
+
+      // '3' coerces finite → spends down to 2 (guard checks finiteness, not typeof).
+      expect(result.payload.type).toBe('initiative_buff');
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Bard', 'bardicInspirationUses', 2, campaignName,
+      );
+    });
+
+    // NaN-GATE family PART 2(3): the tandem-footwork ungated write (the else
+    // branch — allies WITHOUT a rolled initiative). A corrupt tandemFootworkBonus
+    // coerces to NaN and `NaN + bonusValue` RETURNS NaN into the store — this
+    // write has NO gate of its own. The guard skips the corrupt ally (loud
+    // console.error, zero writes for it); the finite BI spend still lands.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('skips the corrupt ally with zero writes when tandemFootworkBonus is %s', async (_label, bonus) => {
+      const ps = makePlayerStats({ level: 3 });
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': 2,
+        'Ally1:tandemFootworkBonus:TestCampaign': bonus,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
+      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+        { name: 'Ally1', type: 'player', initiative: '' },
+      ]));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await handle(action, ps, campaignName, null);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Refusing tandem-footwork bonus write — stored tandemFootworkBonus is not a finite number:',
+          'Ally1',
+        );
+        // The corrupt ally's bonus write is skipped; only the finite BI spend lands.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+          'Ally1', 'tandemFootworkBonus', expect.anything(), campaignName,
+        );
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string tandemFootworkBonus still accumulates', async () => {
+      const ps = makePlayerStats({ level: 3 });
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': 2,
+        'Ally1:tandemFootworkBonus:TestCampaign': '3',
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
+      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+        { name: 'Ally1', type: 'player', initiative: '' },
+      ]));
+
+      await handle(action, ps, campaignName, null);
+
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Ally1', 'tandemFootworkBonus', 13, campaignName,
+      );
+    });
+
     it('spends one use and returns the initiative_buff popup; a null combat context persists nothing', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });

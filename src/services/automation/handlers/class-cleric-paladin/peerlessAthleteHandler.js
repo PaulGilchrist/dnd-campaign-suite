@@ -31,6 +31,26 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric channelDivinityCharges bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and the spend would write NaN into the runtime store. Refuse loudly
+    // naming the defect, ZERO writes, no refusal-log row (a corrupt store is NOT
+    // a W13=A exhaustion row). Finite faces untouched — finiteness, not typeof.
+    if (storedCharges != null && !Number.isFinite(currentCharges)) {
+        console.error('[peerlessAthleteHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerName, storedCharges);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): peerless_athlete_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });

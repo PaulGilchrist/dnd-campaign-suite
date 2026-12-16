@@ -102,6 +102,19 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric channelDivinityCharges bucket coerces to
+    // NaN through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
+    // the spend would write NaN into the runtime store. Refuse loudly naming the
+    // defect, ZERO writes; never repair or silently coerce the corrupt bucket. A
+    // corrupt store is NOT a uses-exhausted W13=A row, so no refusal-log row is
+    // added. Finite faces (numeric strings included) are untouched — this checks
+    // finiteness, not typeof.
+    if (storedCharges != null && !Number.isFinite(currentCharges)) {
+        console.error('[saveAttackHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name, storedCharges);
+        return refusalPopup(action, auto, 'No Channel Divinity charges remaining.');
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -118,6 +131,16 @@ async function consumeWildShapeUses(action, auto, playerStats, campaignName, res
     const currentWS = getRuntimeValue(playerStats.name, 'wildShapeUses', campaignName);
     const resolvedWS = currentWS != null ? Number(currentWS) : maxWS;
     const cost = auto.doubleEmanation ? 2 : 1;
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom): a non-numeric
+    // wildShapeUses bucket coerces to NaN through Number(), and `NaN < cost` is
+    // FALSE — the gate below would PASS and the spend would write NaN into the
+    // runtime store. Refuse loudly naming the defect, ZERO writes. Finite faces
+    // (numeric strings included) are untouched — this checks finiteness, not typeof.
+    if (currentWS != null && !Number.isFinite(resolvedWS)) {
+        console.error('[saveAttackHandler] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:', playerStats.name, currentWS);
+        return refusalPopup(action, auto, `${action.name}: Not enough Wild Shape uses remaining. ${cost} use${cost > 1 ? 's' : ''} required.`);
+    }
 
     if (resolvedWS < cost) {
         // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
@@ -181,20 +204,18 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
         const storedValue = getRuntimeValue(playerStats.name, usesKey);
         const currentUses = Number(storedValue ?? maxUses);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom): a non-numeric
+        // uses bucket coerces to NaN through Number(), and `NaN <= 0` is FALSE —
+        // the gate below would PASS and the decrement would write NaN into the
+        // runtime store. Refuse loudly naming the defect, ZERO writes. Finite
+        // faces (numeric strings included) are untouched — finiteness, not typeof.
+        if (storedValue != null && !Number.isFinite(currentUses)) {
+            console.error('[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey, storedValue);
+            return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
+        }
         if (currentUses <= 0) {
             if (auto.recharge === 'long_rest_or_expend_rage') {
-                const storedRage = getRuntimeValue(playerStats.name, 'ragePoints', campaignName);
-                const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
-                if (currentRage <= 0) {
-                    // W13=A refusal row (popup kept): uses exhausted AND the rage
-                    // pool is empty — compound token per the illusorySelfHandler
-                    // no_uses_remaining_no_slots precedent (the same
-                    // long_rest_or_expend_rage mechanic zealousPresenceHandler.js
-                    // carries). Before the rage payment — "Nothing spent." honest.
-                    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' });
-                    return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
-                }
-                await setRuntimeValue(playerStats.name, 'ragePoints', currentRage - 1, campaignName);
+                return payWithRagePointOrRefuse(action, auto, playerStats, campaignName);
             } else {
                 // W13=A refusal row (popup kept): uses-exhausted leg — the fleet
                 // tracked-uses token, why mirroring the popup's Long Rest copy
@@ -207,6 +228,39 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
             await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
         }
     }
+    return null;
+}
+
+// Pays one Rage point for a uses-exhausted long_rest_or_expend_rage feature.
+// Returns the refusal popup when the rage pool is corrupt (non-finite) or
+// empty, null when a point was spent. EXTRACTED from consumeTrackedUses to keep
+// that function decision-neutral under the complexity ratchet (#295 law) — the
+// NaN-GATE validate-first guard adds a refusal path the ratchet-capped function
+// cannot carry inline. Behaviour-preserving: the spend and both refusal legs are
+// verbatim from the inline form.
+async function payWithRagePointOrRefuse(action, auto, playerStats, campaignName) {
+    const storedRage = getRuntimeValue(playerStats.name, 'ragePoints', campaignName);
+    const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric ragePoints bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the spend
+    // would write NaN into the runtime store. Refuse loudly naming the defect,
+    // ZERO writes; never repair or silently coerce the corrupt bucket. Finite
+    // faces (numeric strings included) are untouched — finiteness, not typeof.
+    if (storedRage != null && !Number.isFinite(currentRage)) {
+        console.error('[saveAttackHandler] Refusing rage-point spend — stored ragePoints is not a finite number:', playerStats.name, storedRage);
+        return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
+    }
+    if (currentRage <= 0) {
+        // W13=A refusal row (popup kept): uses exhausted AND the rage
+        // pool is empty — compound token per the illusorySelfHandler
+        // no_uses_remaining_no_slots precedent (the same
+        // long_rest_or_expend_rage mechanic zealousPresenceHandler.js
+        // carries). Before the rage payment — "Nothing spent." honest.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' });
+        return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
+    }
+    await setRuntimeValue(playerStats.name, 'ragePoints', currentRage - 1, campaignName);
     return null;
 }
 

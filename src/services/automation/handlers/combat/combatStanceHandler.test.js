@@ -287,6 +287,86 @@ describe('combatStanceHandler - resource exhaustion', () => {
             reason: 'no_channel_divinity_charges',
         }));
     });
+
+    // ── Corrupt buckets (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, and `NaN <= 0` is FALSE —
+    // pre-fix the gate PASSED and the spend wrote NaN into the runtime store.
+    // Validate-first: loud console.error naming the defect, the leg's own
+    // refusal popup, ZERO writes, no refusal-log row (a corrupt store is NOT a
+    // W13=A exhaustion row). Finite faces untouched — finiteness, not typeof.
+    it.each([
+        {
+            gate: 'tracked-uses bucket',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:rageUses:TestCampaign': 'abc',
+            },
+            automation: { effect: 'stance', options: [], uses: 1, resourceKey: 'rageUses' },
+            refusal: 'Rage has been used and cannot be used again until a Long Rest.',
+            errorPrefix: '[combatStanceHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
+            errorArgs: ['TestBarbarian', 'rageUses', 'abc'],
+        },
+        {
+            gate: 'channel-divinity bucket',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:channelDivinityCharges:TestCampaign': 'abc',
+            },
+            automation: { effect: 'stance', options: [], resourceCost: 'channel_divinity' },
+            refusal: 'No Channel Divinity charges remaining.',
+            errorPrefix: '[combatStanceHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+            errorArgs: ['TestBarbarian', 'abc'],
+        },
+        {
+            gate: 'rage-point pool bucket',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:customResource:TestCampaign': 'abc',
+            },
+            automation: { effect: 'stance', options: [], resourceKey: 'customResource' },
+            refusal: 'No Rage uses remaining.',
+            errorPrefix: '[combatStanceHandler] Refusing resource spend — stored bucket is not a finite number:',
+            errorArgs: ['TestBarbarian', 'customResource', 'abc'],
+        },
+    ])('blocks activation loudly with zero writes when the stored $gate is corrupt — no refusal row', async ({ mocks, automation, refusal, errorPrefix, errorArgs }) => {
+        setupRuntimeMocks(mocks);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(automation), makePlayerStats(), campaignName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe(refusal);
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(errorPrefix, ...errorArgs);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no refusal-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string tracked-uses bucket still decrements by one, silently', async () => {
+        // The new guard checks FINITENESS, not typeof — '2' coerces finite and
+        // must ride the historical path exactly (no over-refusal).
+        setupRuntimeMocks({
+            'TestBarbarian:activeBuffs:TestCampaign': [],
+            'TestBarbarian:rageUses:TestCampaign': '2',
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ effect: 'stance', options: [], uses: 2, resourceKey: 'rageUses' }, 'Invocations');
+            const result = await handle(action, makePlayerStats(), campaignName);
+
+            expect(result.type).toBe('popup');
+            const usesWrites = runtimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'rageUses');
+            expect(usesWrites).toEqual([['TestBarbarian', 'rageUses', 1, campaignName]]);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
 });
 
 // ─── handle: activeBuffs null handling ───

@@ -316,6 +316,60 @@ describe('saveAttackHandler - handle', () => {
       }));
     });
 
+    // ── Corrupt buckets (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, and `NaN <= 0` / `NaN < cost`
+    // are FALSE — pre-fix the gates PASSED and the spends wrote NaN into the
+    // runtime store. Validate-first: loud console.error naming the defect, the
+    // leg's own refusal popup, ZERO writes, no refusal-log row (a corrupt store
+    // is NOT a W13=A exhaustion row). Finite faces untouched — finiteness, not
+    // typeof.
+    it.each([
+      {
+        title: 'channelDivinityCharges bucket',
+        ps: { level: 1, class: { class_levels: [{ level: 1, channel_divinity: 2 }] } },
+        automation: { resourceCost: 'channel_divinity' },
+        seed: { channelDivinityCharges: 'abc' },
+        description: 'No Channel Divinity charges remaining.',
+        errorPrefix: '[saveAttackHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        errorArgs: ['TestCaster', 'abc'],
+      },
+      {
+        title: 'wildShapeUses bucket',
+        ps: { class: { class_levels: [{ level: 5, wild_shape: 2 }] } },
+        automation: { resourceCost: 'wild_shape' },
+        seed: { wildShapeUses: 'abc' },
+        description: 'Breath Weapon: Not enough Wild Shape uses remaining. 1 use required.',
+        errorPrefix: '[saveAttackHandler] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:',
+        errorArgs: ['TestCaster', 'abc'],
+      },
+    ])('refuses loudly with zero writes when the stored $title is corrupt', async ({ ps: psOverrides, automation, seed, description, errorPrefix, errorArgs }) => {
+      seedRuntime(seed);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction(automation);
+        const result = await handle(action, makePlayerStats(psOverrides), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Breath Weapon',
+            description,
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(errorPrefix, ...errorArgs);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        // A corrupt store is NOT a W13=A exhaustion row — no refusal-log row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it.each([
       {
         title: 'channel divinity decrements by 1',

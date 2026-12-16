@@ -258,7 +258,19 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
 
     if (maxUses > 0) {
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
-        const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? maxUses);
+        const storedValue = getRuntimeValue(playerName, usesKey, campaignName);
+        const currentUses = Number(storedValue ?? maxUses);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+        // run2#1831 precedent): a non-numeric uses bucket coerces to NaN through
+        // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+        // decrement would write NaN into the runtime store. Refuse loudly naming
+        // the defect, ZERO writes; never repair or silently coerce the corrupt
+        // bucket. Finite faces (numeric strings included) are untouched — this
+        // checks finiteness, not typeof.
+        if (storedValue != null && !Number.isFinite(currentUses)) {
+            console.error('[combatStanceHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:', playerName, usesKey, storedValue);
+            return stanceRefusal(action, auto, `${action.name} has been used and cannot be used again until a Long Rest.`);
+        }
         if (currentUses <= 0) {
             // W13=A refusal row (popup kept): <stance-slug>_refused, zero spend.
             logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
@@ -281,6 +293,16 @@ async function consumeChannelDivinityCharge(action, auto, playerStats, campaignN
     const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom): a non-numeric
+    // channelDivinityCharges bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — the gate below would PASS and the spend would write
+    // NaN into the runtime store. Refuse loudly naming the defect, ZERO writes.
+    // Finite faces (numeric strings included) are untouched — finiteness, not typeof.
+    if (storedCharges != null && !Number.isFinite(currentCharges)) {
+        console.error('[combatStanceHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerName, storedCharges);
+        return stanceRefusal(action, auto, 'No Channel Divinity charges remaining.');
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): <stance-slug>_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -291,15 +313,35 @@ async function consumeChannelDivinityCharge(action, auto, playerStats, campaignN
     return { currentUses: 0 };
 }
 
+// Resolves a character's max Rage pool from class data (2024 `rages` field vs
+// 5e `class_specific.rage_count`). EXTRACTED from consumeRagePointResource to
+// keep that function decision-neutral under the complexity ratchet (#295 law) —
+// the NaN-GATE validate-first guard adds a refusal path the ratchet-capped
+// function cannot carry inline. Behaviour-preserving: the ??-chain is verbatim.
+function resolveMaxRage(playerStats) {
+    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    const is2024 = playerStats.rules === '2024';
+    return is2024
+        ? (classLevel?.rages || 0)
+        : (classLevel?.class_specific?.rage_count || 0);
+}
+
 async function consumeRagePointResource(action, auto, playerStats, campaignName, playerName) {
     const resourceKey = auto.resourceKey || 'ragePoints';
     const storedResource = getRuntimeValue(playerName, resourceKey, campaignName);
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-    const is2024 = playerStats.rules === '2024';
-    const maxRage = is2024
-        ? (classLevel?.rages || 0)
-        : (classLevel?.class_specific?.rage_count || 0);
+    const maxRage = resolveMaxRage(playerStats);
     const currentResource = storedResource != null ? Number(storedResource) : (playerStats._trackedResources?.ragePoints?.current ?? maxRage);
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric resource bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the spend
+    // would write NaN into the runtime store. Refuse loudly naming the defect,
+    // ZERO writes; never repair or silently coerce the corrupt bucket. Finite faces
+    // (numeric strings included) are untouched — this checks finiteness, not typeof.
+    if (storedResource != null && !Number.isFinite(currentResource)) {
+        console.error('[combatStanceHandler] Refusing resource spend — stored bucket is not a finite number:', playerName, resourceKey, storedResource);
+        return stanceRefusal(action, auto, `No ${action.name} uses remaining.`);
+    }
 
     if (currentResource <= 0) {
         // W13=A refusal row (popup kept): rage-point pool face — 'no_rage_uses'

@@ -64,6 +64,29 @@ export async function handle(action, playerStats, campaignName) {
 
     const currentCharges = getRemainingCharges(playerStats, campaignName);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): getRemainingCharges coerces a non-numeric
+    // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
+    // FALSE — the gate below would PASS and the spend would write NaN−1 into
+    // the bucket. The default leg is provably finite (class data ??
+    // class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+    // Refuse loudly naming the defect with the leg's own popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a uses-exhausted row).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[sacredWeaponHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerName)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): sacred_weapon_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -103,7 +126,17 @@ export async function cancelSacredWeapon(action, playerStats, campaignName) {
     const stored = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
     if (stored == null) return;
     const max = getMaxCharges(playerStats);
-    await setRuntimeValue(playerName, 'channelDivinityCharges', Math.min(max, Number(stored) + 1), campaignName);
+    // NaN-GATE guard (fixpass#18 idiom, healingPoolHandler run2#360 precedent):
+    // a corrupt bucket coerces to NaN through Number(), and Math.min(max,
+    // NaN + 1) RETURNS NaN (Math.min with a NaN argument is NaN) into the
+    // refund write. Refuse the refund loudly, ZERO writes. Finiteness, not
+    // typeof. The max leg is provably finite (class data ?? class_specific ?? 2).
+    const refunded = Number(stored) + 1;
+    if (!Number.isFinite(refunded)) {
+        console.error('[sacredWeaponHandler] Refusing charge refund — stored channelDivinityCharges is not a finite number:', playerName)
+        return;
+    }
+    await setRuntimeValue(playerName, 'channelDivinityCharges', Math.min(max, refunded), campaignName);
 }
 
 export async function applyDamageTypeChoice(action, playerStats, campaignName, chosenOptionName) {

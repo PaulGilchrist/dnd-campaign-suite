@@ -28,6 +28,28 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check Channel Divinity charges
     const { currentCharges } = resolveChannelDivinityCharges(playerStats);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): the shared resolver coerces a non-numeric
+    // channelDivinityCharges bucket to NaN through Number(), and `NaN <= 0` is
+    // FALSE — the gate below would PASS and the spend line would write NaN−1
+    // into the charge bucket. The default leg is provably finite (class data ??
+    // class_specific ?? 2), so non-finite can ONLY be a corrupt stored bucket.
+    // Refuse loudly naming the defect with the leg's own popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a uses-exhausted row).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[radianceOfDawnHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): radiance_of_dawn_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });

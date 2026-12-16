@@ -209,6 +209,60 @@ describe('CLA-276 Psychic Whispers', () => {
       });
     });
 
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric psionicEnergy
+    // bucket coerces to NaN through Number(), and `NaN <= 0` is FALSE —
+    // pre-fix a corrupt bucket sailed past the gate and the paid leg wrote
+    // NaN−1 into psionicEnergy. The guard refuses BEFORE any toggleBuff: loud
+    // console.error, ZERO writes, ZERO buffs, and NO W13=A refusal row (a
+    // corrupt store is NOT an exhaustion row). Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when psionicEnergy is %s and the use is not free — NaN would sail past `<= 0` into the spend', async (_label, pool) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: true, psychicWhispersTargets: [], psionicEnergy: pool });
+        const action = makeWhispersAction();
+
+        const result = await confirmPsychicWhispers(action, makePlayerStats(), campaignName, ['Ally1']);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Psychic Whispers',
+            automationType: 'temp_buff',
+            description: 'Psychic Whispers: No Psionic Energy remaining. Recharges on a Short or Long Rest.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[buffHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:',
+          'AasimarTest',
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('free use is exempt from the corrupt-pool guard: a free first use still grants with a corrupt bucket (the free leg never consults the pool)', async () => {
+      // conditionHandler's gatedBy-leg precedent: guard only where the corrupt
+      // value can reach a write — the free leg writes only the free flag.
+      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: null, psychicWhispersTargets: [], psionicEnergy: 'abc' });
+      vi.spyOn(Math, 'random').mockReturnValue(0.25); // d10 → 3
+
+      const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, ['Ally1']);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('Free first use after Long Rest');
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('AasimarTest', 'psionicEnergy', expect.anything(), campaignName);
+    });
+
     it('caps selected targets at proficiency bonus: excess targets get no buff, stored link holds only the cap', async () => {
       stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: null, psychicWhispersTargets: [], psionicEnergy: null });
       const many = ['Ally1', 'Ally2', 'Extra1', 'Extra2', 'Extra3', 'Extra4', 'Extra5'];

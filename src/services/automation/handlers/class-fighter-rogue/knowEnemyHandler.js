@@ -97,6 +97,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
     const currentUses = storedUses != null ? Number(storedUses) : defaultMax;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric superiority-dice bucket coerces to NaN
+    // through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
+    // spendSuperiorityOrRelentless would write NaN into the runtime store (both
+    // the relentless and plain-decrement legs). Refuse loudly naming the defect,
+    // ZERO writes. Finite faces untouched — finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[knowEnemyHandler] Refusing Superiority Dice spend — stored bucket is not a finite number:', playerStats.name, usesKey, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: No Superiority Dice remaining. Recharges on a Short or Long Rest.`,
+                automation: auto,
+            },
+        };
+    }
+
     const { relentlessAvailable, currentRound } = resolveRelentlessState(playerStats, campaignName);
 
     if (currentUses <= 0 && !relentlessAvailable) {

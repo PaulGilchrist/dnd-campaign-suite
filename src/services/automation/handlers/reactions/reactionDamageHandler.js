@@ -208,6 +208,19 @@ async function consumeResourceCost(auto, playerStats, campaignName, actionName) 
         const maxFocus = classLevel?.focus_points || 0;
         const currentFocus = Number(getRuntimeValue(playerStats.name, 'focusPoints', campaignName) ?? maxFocus);
 
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // elementalBurstHandler #360 precedent — same focusPoints shape): a
+        // non-numeric focusPoints bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — the gate below would PASS and the spend would
+        // write NaN−1. The default leg is provably finite (focus_points || 0,
+        // coerced), so non-finite can ONLY be a corrupt stored bucket. Refuse
+        // loudly naming the defect with the leg's own {ok:false} refusal, ZERO
+        // writes. Finiteness, not typeof.
+        if (!Number.isFinite(currentFocus)) {
+            console.error('[reactionDamageHandler] Refusing Focus Point spend — stored focusPoints is not a finite number:', playerStats.name);
+            return { ok: false, message: 'No Focus Points remaining.' };
+        }
+
         if (currentFocus <= 0) {
             return { ok: false, message: 'No Focus Points remaining.' };
         }
@@ -219,7 +232,21 @@ async function consumeResourceCost(auto, playerStats, campaignName, actionName) 
     if (auto.uses_expression) {
         const usesKey = getRuntimeUsesKey(actionName);
         const maxUses = evaluateAutoExpression(auto.uses_expression, playerStats);
-        const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
+        const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
+        const currentUses = Number(storedUses ?? maxUses);
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): a
+        // non-numeric uses bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — the gate below would PASS and the spend would
+        // write NaN−1. TWO-operand form: the default leg is the automation
+        // expression evaluator (NOT provably finite — it can return ±Infinity),
+        // so only a PRESENT non-finite stored bucket is refused here; an
+        // evaluator-side non-finite default is a data defect for its own line.
+        // Refuse loudly naming the defect with the leg's own {ok:false} refusal,
+        // ZERO writes. Finiteness, not typeof.
+        if (storedUses != null && !Number.isFinite(currentUses)) {
+            console.error('[reactionDamageHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey, storedUses);
+            return { ok: false, message: `${actionName} has no uses remaining.` };
+        }
         if (currentUses <= 0) {
             return { ok: false, message: `${actionName} has no uses remaining.` };
         }

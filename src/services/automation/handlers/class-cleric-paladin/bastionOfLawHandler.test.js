@@ -178,6 +178,55 @@ describe('bastionOfLawHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric sorceryPoints
+        // bucket coerces to NaN through Number(), and `NaN < sp` is FALSE —
+        // pre-fix a corrupt bucket sailed the gate and the deduction wrote
+        // NaN−sp into sorceryPoints. The guard refuses with static copy (no
+        // corrupt value in player-facing text): loud console.error, ZERO
+        // writes, no ward state. Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when stored sorceryPoints is %s — NaN would sail past `< sp` into the deduction', async (_label, sp) => {
+            getRuntimeValue.mockReturnValue(sp);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+
+                const result = await handleApply(action, makePlayerStats(), campaignName, 2, targetName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Bastion of Law',
+                        description: 'Bastion of Law: Not enough Sorcery Points.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[bastionOfLaw] Refusing Sorcery Point spend — stored sorceryPoints is not a finite number:',
+                    playerName,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string sorceryPoints bucket still deducts', async () => {
+            // The guard checks FINITENESS, not typeof — '4' coerces finite and deducts.
+            getRuntimeValue.mockReturnValue('4');
+
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 2, targetName);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'sorceryPoints', 2, campaignName);
+            expect(result.payload.description).not.toContain('Not enough');
+        });
+
         it('deducts SP, creates the ward on the target, and returns the ward-info popup', async () => {
             const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
 

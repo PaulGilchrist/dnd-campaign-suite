@@ -339,6 +339,50 @@ describe('revelationInFleshHandler', () => {
             );
         });
 
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): the real
+        // getCurrentSorceryPoints coerces a corrupt sorceryPoints bucket to
+        // NaN (or ±Infinity) through Number(), and `NaN < cost` is FALSE —
+        // pre-fix the corrupt value sailed the gate and
+        // Math.max(0, NaN − len) wrote NaN into sorceryPoints. ('abc'/{}
+        // collapse to NaN at the resolver seam — useMetamagic's lane — so the
+        // faces the real resolver can deliver are exactly these.) The guard
+        // refuses with the file's static no-SP popup: loud console.error,
+        // ZERO writes. Finiteness, not typeof. Finite faces stay pinned by
+        // the suite's spend tests (the resolver's Number() output is already
+        // numeric — a numeric-string face is unreachable through this seam).
+        it.each([
+            ['a coerced NaN', NaN],
+            ['a positive Infinity', Infinity],
+            ['a negative Infinity', -Infinity],
+        ])('refuses loudly with zero writes when sorceryPoints resolves to %s — NaN would sail past `< cost` into the spend', async (_label, sp) => {
+            metamagic.getCurrentSorceryPoints.mockReturnValue(sp);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeActionWithOptions();
+
+                const result = await applyRevelationOptions(action, makePlayerStats(), campaignName, ['Option A']);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Revelation in Flesh',
+                        automationType: 'revelation_in_flesh',
+                        description: 'Revelation in Flesh: No Sorcery Points available. Cost: 1 SP per selection.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[revelationInFlesh] Refusing Sorcery Point spend — stored sorceryPoints is not a finite number:',
+                    playerName,
+                );
+                expect(setRuntimeCalls('sorceryPoints')).toEqual([]);
+                expect(setRuntimeCalls('activeBuffs')).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('uses custom action name in log entries', async () => {
             const action = {
                 name: 'Custom Revelation',

@@ -197,6 +197,77 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(addEntry).not.toHaveBeenCalled();
     });
 
+    // ── Corrupt buckets (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, and `NaN <= 0` is FALSE —
+    // pre-fix the gate PASSED and the decrement / rage spend wrote NaN into the
+    // runtime store. Validate-first: loud console.error naming the defect, the
+    // leg's own refusal popup, ZERO writes, no refusal-log row (a corrupt store
+    // is NOT a W13=A exhaustion row). Finite faces untouched — finiteness, not
+    // typeof.
+    it.each([
+      {
+        title: 'uses bucket',
+        seed: ['abc', null],
+        errorPrefix: '[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
+        errorArgs: ['TestCaster', 'breathWeaponUses', 'abc'],
+      },
+      {
+        title: 'rage bucket on the expend_rage leg',
+        seed: [0, 'abc'],
+        errorPrefix: '[saveAttackHandler] Refusing rage-point spend — stored ragePoints is not a finite number:',
+        errorArgs: ['TestCaster', 'abc'],
+      },
+    ])('refuses loudly with zero writes when the stored $title is corrupt', async ({ seed: [usesValue, rageValue], errorPrefix, errorArgs }) => {
+      seedUses(usesValue, rageValue);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ usesMax: 1, recharge: 'long_rest_or_expend_rage' });
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Breath Weapon',
+            description: 'Breath Weapon has been used and cannot be used again until a long rest.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(errorPrefix, ...errorArgs);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // A corrupt store is NOT a W13=A exhaustion row — no refusal-log row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string uses bucket still decrements by exactly one, silently', async () => {
+      // The new guard checks FINITENESS, not typeof — '2' coerces finite and
+      // must ride the historical path exactly (no over-refusal).
+      seedUses('2');
+      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ usesMax: 1, damage: '1d6' });
+
+        await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+          'TestCaster',
+          'breathWeaponUses',
+          1,
+          campaignName,
+        );
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('skips the whole uses lane when maxUses is 0 (at-will action)', async () => {
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
 

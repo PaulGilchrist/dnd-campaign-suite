@@ -204,6 +204,66 @@ describe('handOfUltimateMercyHandler.handle', () => {
       ));
       zeroSpend();
     });
+
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): resolveFocusPoints coerces a
+    // non-numeric focusPoints bucket to NaN through Number(), and
+    // `NaN < costAmount` is FALSE — pre-fix a corrupt bucket sailed BOTH the
+    // handle() pre-screen and the commit re-read, and the spend wrote NaN−cost
+    // into focusPoints. The commit guard (the write-lane choke point shared by
+    // the armed direct lane and the picker commit) refuses with static copy:
+    // loud console.error, ZERO writes, ZERO log rows. Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('commit refuses loudly with zero writes when focusPoints is %s — NaN would sail past `< cost` into the spend', async (_label, fp) => {
+      mockRuntime({ fp });
+      mockPlayerTarget('DownedAlly');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ resourceCostAmount: 5 });
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual(expectedPopup('Not enough Focus Points.', action.automation));
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[handOfUltimateMercy] Refusing Focus Point spend — stored focusPoints is not a finite number:',
+          'TestCleric',
+        );
+        // Zero-spend census (armed lane): resolveTarget ran (armed resolution)
+        // but the guard sits BEFORE the roll — nothing else fired.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(logPoster.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string focusPoints bucket still commits the spend (armed census: focus 7 → 2)', async () => {
+      // The guard checks FINITENESS, not typeof — '7' coerces finite and spends.
+      mockRuntime({ fp: '7', maxHp: 112 });
+      mockRoll(12);
+      mockPlayerTarget();
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'focusPoints', 2, campaignName);
+        expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+          '[handOfUltimateMercy] Refusing Focus Point spend — stored focusPoints is not a finite number:',
+          'TestCleric',
+        );
+        expect(result.payload.description).toContain('Expended 5 Focus Points.');
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   describe('0-HP gate refusals (armed target)', () => {

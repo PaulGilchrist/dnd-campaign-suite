@@ -189,6 +189,58 @@ describe('starryFormHandler', () => {
         description: 'Starry Form refused: no uses remaining. Nothing spent.',
       }));
     });
+
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric wildShapeUses
+    // bucket coerces to NaN through Number(), and `NaN <= 0` is FALSE —
+    // pre-fix a corrupt bucket sailed the gate and the spend wrote NaN−1.
+    // spendWildShapeUseOrRefuse's guard refuses with the leg's own popup:
+    // loud console.error, ZERO writes, NO W13=G12c refusal row (a corrupt
+    // store is NOT a uses-exhausted row). Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when wildShapeUses is %s — NaN would sail past `<= 0` into the spend', async (_label, uses) => {
+      mockRuntime({ buffs: [], uses });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Starry Form',
+            automationType: 'starry_form',
+            description: 'Starry Form has no uses remaining.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[starryForm] Refusing use spend — stored wildShapeUses is not a finite number:',
+          playerName,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // A corrupt store is NOT a uses-exhausted row: no refusal row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
+      // The guard checks FINITENESS, not typeof — '3' coerces finite and spends.
+      mockRuntime({ buffs: [], uses: '3' });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+      expect(result.type).toBe('modal');
+      expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 2, campaignName);
+      expect(addEntry).not.toHaveBeenCalled();
+    });
   });
 
   describe('handle - the disk economy lane (no `uses` byte: reads wildShapeUses directly)', () => {
@@ -242,6 +294,43 @@ describe('starryFormHandler', () => {
         reason: 'no_wild_shape_uses',
         description: 'Starry Form refused: no Wild Shape uses remaining. Nothing spent.',
       }));
+    });
+
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): the class-data default arm of
+    // spendWildShapeUseOrRefuse carries the SAME corrupt-bucket leak — the
+    // guard refuses loudly, ZERO writes, NO refusal row. Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when wildShapeUses is %s on the disk-economy arm', async (_label, uses) => {
+      mockRuntime({ buffs: [], uses });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({ uses: 0 });
+
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Starry Form',
+            automationType: 'starry_form',
+            description: 'Starry Form has no uses remaining.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[starryForm] Refusing use spend — stored wildShapeUses is not a finite number:',
+          playerName,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

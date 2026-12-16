@@ -311,6 +311,59 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
     expect(keys.filter(k => k.includes('freeCast'))).toEqual([]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
+
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric charge bucket
+  // coerces through Number(), and `NaN <= 0` is FALSE — pre-fix a corrupt
+  // bucket sailed past the gate and the spend line wrote NaN−1 into
+  // channelDivinityCharges. The guard refuses with the leg's own popup: loud
+  // console.error, ZERO writes, NO W13=A refusal row (a corrupt store is NOT a
+  // uses-exhausted row). Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when stored channelDivinityCharges is %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      storedTable({ 'channelDivinityCharges': charges });
+      const action = makeAction('Radiant Authority', { spell: 'Fire Bolt', resourceCost: 'channel_divinity' });
+
+      const result = await handle(action, ps(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Radiant Authority',
+          description: 'No Channel Divinity charges remaining.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[spellCastHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        'TestWizard',
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      // A corrupt store is NOT a uses-exhausted row: no W13=A refusal row.
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string charge bucket still spends exactly 1', async () => {
+    // The guard checks FINITENESS, not typeof — '3' coerces finite and spends.
+    storedTable({ 'channelDivinityCharges': '3' });
+    const action = makeAction('Radiant Authority', { spell: 'Shield of Faith', resourceCost: 'channel_divinity' });
+
+    await handle(action, ps(), campaignName, null);
+
+    expect(chargeWrites()).toEqual([
+      ['TestWizard', 'channelDivinityCharges', 2, campaignName],
+    ]);
+  });
 });
 
 describe('spellCastHandler.resourceCost - FREE_CAST_ROUTES match + order (L387-392, evaluated L416)', () => {
@@ -440,6 +493,67 @@ describe('spellCastHandler.resourceCost - route[0] uses_expression counter (hand
     expect(result.payload.description).toBe('No free casts remaining. Finish a Long Rest to regain them.');
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
+
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric free-cast counter
+  // coerces through Number(), and `NaN <= 0` is FALSE — pre-fix a corrupt
+  // counter sailed past the gate and the spend line wrote NaN−1 into it. The
+  // guard refuses with the leg's own popup: loud console.error, ZERO writes.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when the stored counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      storedTable({ '_Fey_Step_freeCastCount': count });
+      const action = makeAction('Fey Step', {
+        spell: 'Misty Step',
+        uses_expression: 'WIS modifier_min_1',
+        usesMax: 3,
+        uses: 3,
+        recharge: 'long_rest',
+      });
+
+      const result = await handle(action, ps(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Fey Step',
+          description: 'No free casts remaining. Finish a Long Rest to regain them.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[spellCastHandler] Refusing free cast — stored free-cast counter is not a finite number:',
+        'TestWizard', '_Fey_Step_freeCastCount',
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string counter still spends exactly 1', async () => {
+    storedTable({ '_Fey_Step_freeCastCount': '2' });
+    const action = makeAction('Fey Step', {
+      spell: 'Misty Step',
+      uses_expression: 'WIS modifier_min_1',
+      usesMax: 3,
+      uses: 3,
+      recharge: 'long_rest',
+    });
+
+    const result = await handle(action, ps(), campaignName, null);
+
+    expect(result.payload.html).toContain('(1 remaining)');
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      ['TestWizard', '_Fey_Step_freeCastCount', 1, campaignName],
+    ]);
+  });
 });
 
 describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + rechargeTextFor canon (L229-261)', () => {
@@ -555,5 +669,41 @@ describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + recha
       ['TestWizard', '_Sacred_Charge_freeCastCount', 0, campaignName],
       ['TestWizard', '_Sacred_Charge_freeCastCount', 1, campaignName],
     ]);
+  });
+
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): same corrupt-counter leak as
+  // route[0] — `NaN <= 0` is FALSE, the spend line would write NaN−1. The
+  // short_rest prose discriminates this route's rechargeTextFor composition.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when the stored counter is %s — NaN would sail past `<= 0` into the spend', async (_label, count) => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      storedTable({ '_Sacred_Charge_freeCastCount': count });
+      const action = makeAction('Sacred Charge', { spell: 'Sanctuary', uses: 1, recharge: 'short_rest' });
+
+      const result = await handle(action, ps(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Sacred Charge',
+          description: 'No free casts remaining. Finish a Short Rest to regain them.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[spellCastHandler] Refusing free cast — stored free-cast counter is not a finite number:',
+        'TestWizard', '_Sacred_Charge_freeCastCount',
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

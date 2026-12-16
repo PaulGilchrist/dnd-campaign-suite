@@ -307,4 +307,77 @@ describe('fontOfInspirationHandler.handle', () => {
       });
     });
   });
+
+  // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): two coupled leaks in the
+  // SAME :73-74 write batch (slot spend + BI regain commit together). Finite
+  // faces are already covered by 'converts string runtime values to numbers'
+  // above — the guard checks finiteness, not typeof.
+  describe('NaN-GATE corrupt stored buckets', () => {
+    // biStored leak: a non-numeric bardicInspirationUses coerces to NaN, and
+    // `NaN >= biMax` is FALSE — the at-maximum gate would PASS and the regain
+    // write would store NaN+1. The guard is the FIRST check, so every corrupt
+    // face reaches it. Loud console.error, ZERO writes, no log rows.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses the regain loudly when bardicInspirationUses is %s', async (_label, uses) => {
+      mockRuntimeState({ bardicInspirationUses: uses, spell_slots_level_1: 4 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Font of Inspiration',
+            description: 'Font of Inspiration: stored Bardic Inspiration uses are invalid — nothing was expended.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[fontOfInspirationHandler] Refusing regain — stored bardicInspirationUses is not a finite number:',
+          playerName,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // slotStored leak: findLowestAvailableSpellSlot's `stored > 0` select filter
+    // BLOCKS a NaN bucket (NaN > 0 is FALSE — it skips to a lower level or
+    // returns null) but PASSES Infinity, and `Infinity <= 0` is also FALSE — so
+    // an infinite stored slot would spend Infinity−1. Only the Infinity face
+    // leaks here (NaN is filtered upstream). Loud console.error, ZERO writes.
+    it('refuses the slot spend loudly when the stored slot counter is Infinity', async () => {
+      mockRuntimeState({ bardicInspirationUses: 0, spell_slots_level_1: Infinity });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Font of Inspiration',
+            description: 'Font of Inspiration: No spell slots of level 1 available.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[fontOfInspirationHandler] Refusing slot spend — stored spell-slot counter is not a finite number:',
+          playerName,
+          'spell_slots_level_1',
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+  });
 });

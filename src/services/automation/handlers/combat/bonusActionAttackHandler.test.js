@@ -151,6 +151,59 @@ describe('bonusActionAttackHandler', () => {
                 }));
             });
 
+            // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+            // uses bucket coerces to NaN through Number(), and `NaN <= 0` is
+            // FALSE — pre-fix a corrupt bucket sailed the gate and the dispatched
+            // leg (resolvePoleStrikeLeg :96-97 / resolveWarPriestLeg :161-163,
+            // the ONLY spend sites, reached solely via this handle()→dispatchLeg
+            // chain) wrote NaN−1. The guard refuses with the gate's own popup:
+            // loud console.error, ZERO writes, NO refusal-log row (contrast the
+            // exhaustion test above, which logs one). Finiteness, not typeof.
+            it.each([
+                ['a non-numeric string', 'abc'],
+                ['an object', {}],
+                ['a literal NaN', NaN],
+                ['an infinite number', Infinity],
+            ])('refuses loudly with zero writes when warPriestUses is %s', async (_label, uses) => {
+                const action = makeAction({ automation: { type: 'bonus_action_attack', usesMax: 3 } });
+                mockUses(uses);
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+                    expect(result).toEqual({
+                        type: 'popup',
+                        payload: {
+                            type: 'automation_info',
+                            name: 'Bonus Action Attack',
+                            automationType: 'bonus_action_attack',
+                            description: 'Bonus Action Attack has no uses remaining. Recharges on a Long Rest.',
+                            automation: action.automation,
+                        },
+                    });
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing uses spend — stored uses bucket is not a finite number:',
+                        'TestHero',
+                        'warPriestUses',
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
+                const action = makeAction({ automation: { usesMax: 3 } });
+                mockUses('2');
+                armCombat();
+
+                const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                // '2' coerces finite → the leg spends down to 1 (guard checks finiteness, not typeof).
+                expect(result.type).toBe('attack_roll');
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'warPriestUses', 1, CAMPAIGN_NAME);
+            });
+
             it('should decrement uses and return attack_roll', async () => {
                 const action = makeAction({ automation: { usesMax: 3 } });
                 mockUses(2);

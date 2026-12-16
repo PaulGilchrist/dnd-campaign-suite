@@ -96,6 +96,46 @@ describe('elementalBurstHandler', () => {
             expect(result.payload.description).toContain('Not enough Focus Points');
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
+
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric focusPoints
+        // bucket coerces to NaN through Number(), and `NaN < 2` is FALSE —
+        // pre-fix a corrupt bucket sailed the gate and the spend wrote NaN−2.
+        // The guard refuses with the leg's own popup: loud console.error, ZERO
+        // writes, no dispatch. Finiteness, not typeof. (The finite-face leg —
+        // a numeric-string bucket still deducts — is pinned by the
+        // 'coerces a string-stored FP before deducting' test below.)
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when focusPoints is %s — NaN would sail past `< 2` into the spend', async (_label, fp) => {
+            mockFP(fp);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+
+                const result = await handle(action, makePlayerStats(), campaignName, mapName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Elemental Burst',
+                        description: 'Elemental Burst: Not enough Focus Points remaining. 2 required.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[elementalBurst] Refusing Focus Point spend — stored focusPoints is not a finite number:',
+                    'TestSorcerer',
+                );
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(dispatchSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
     });
 
     describe('sufficient FP — modal contract and deduction', () => {

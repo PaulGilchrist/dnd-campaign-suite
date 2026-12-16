@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-16
 // Deterministic mocked-seam lane; runtime store, combat summary, storage, dataLoader and
 // logService are module-mocked; Date.now frozen. Pins the handler's own contract: refusal
 // families with zero-spend write censuses, full caster-folded creature-row toEqual per beast,
@@ -7,6 +7,12 @@
 // and the CLA-036 Bestial Fury double-strike gate + Hunter's Mark rider. Real diceRoller for
 // rollExpression legs (totals unpinned via expect.any); rollD20 mocked for the fix#169
 // initiative fallback. Disk-row fingerprint owned by MonsterAction.ma1344 sibling.
+// 2026-12-16 prose-parity fix: the spell-attack fold is sign-aware (mirrors
+// summonSpiritHandler.js:91) — the honest '++6' pins flipped to the fixed output and a
+// negative-modifier regression pin added (twin-lane model).
+// 2026-12-16 sign-normalization fix: the WIS fold outputs pass through a
+// module-local normalizeSigns copy (twin mirror of summonSpiritHandler.js —
+// two-copies precedent 76fd3104b) — negative-WIS regression pin added.
 import { handle, confirmPrimalCompanionSummon, handleCommand, handleRestore, handleBonusActionCommand, applyBonusActionCommand, resolveBestialFuryStrikeGate, resolveBestialFuryMarkStrike, resolveBestialFuryBonus, BESTIAL_FURY_STRIKES_KEY, BESTIAL_FURY_MARK_LATCH_KEY } from './primalCompanionHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -64,7 +70,7 @@ vi.mock('../../../dice/diceRoller.js', async (importOriginal) => ({
     rollD20: vi.fn(),
 }));
 
-import { rollD20 } from '../../../dice/diceRoller.js';
+import { rollD20, canRollExpression } from '../../../dice/diceRoller.js';
 
 // Frozen wall clock so every timestamp pin is exact (no expect.any(Number) slack).
 const FROZEN_NOW = 1730000000000;
@@ -303,8 +309,9 @@ describe('primalCompanionHandler', () => {
                 actions: [
                     {
                         name: "Beast's Strike",
-                        // Prose artifact pinned honestly: '+spell attack modifier' folds to '++6'.
-                        description: 'Melee Weapon Attack: ++6, reach 5 ft. Hit: 1d8+2+3 Bludgeoning/Piercing/Slashing damage.',
+                        // Sign-aware fold (parity with summonSpiritHandler.js:91): the
+                        // authored '+' is consumed — '+spell attack modifier' renders '+6'.
+                        description: 'Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+2+3 Bludgeoning/Piercing/Slashing damage.',
                         attack_bonus: 6,
                         reach: '5 ft.',
                         damage_dice_primary: '1d8+2+3',
@@ -331,7 +338,7 @@ describe('primalCompanionHandler', () => {
                 actions: [
                     {
                         name: "Beast's Strike",
-                        description: 'Melee Spell Attack: ++6, reach 5 ft. Hit: 1d6+2+3 Bludgeoning or Piercing damage (your choice), and the target has the Grappled condition (escape DC = 8 + Proficiency Bonus + 3).',
+                        description: 'Melee Spell Attack: +6, reach 5 ft. Hit: 1d6+2+3 Bludgeoning or Piercing damage (your choice), and the target has the Grappled condition (escape DC = 8 + Proficiency Bonus + 3).',
                         attack_bonus: 6,
                         reach: '5 ft.',
                         damage_dice_primary: '1d6+2+3',
@@ -363,7 +370,7 @@ describe('primalCompanionHandler', () => {
                         // (1d8+2+WIS), NOT from the config's attacks (1d4, 3+WIS) —
                         // the config attacks[] is never consulted for row building.
                         name: "Beast's Strike",
-                        description: 'Melee Weapon Attack: ++6, reach 5 ft. Hit: 1d8+2+3 Piercing damage.',
+                        description: 'Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+2+3 Piercing damage.',
                         attack_bonus: 6,
                         reach: '5 ft.',
                         damage_dice_primary: '1d8+2+3',
@@ -486,6 +493,59 @@ describe('primalCompanionHandler', () => {
             const chargeRow = creature.actions.find(a => a.name === "Beast's Strike — Charge");
             expect('attack_bonus' in chargeRow).toBe(false);
             expect('damage_dice_primary' in chargeRow).toBe(false);
+        });
+
+        // Sign-aware fold regression (parity with summonSpiritHandler.js:91): a
+        // NEGATIVE caster modifier renders "-3" — never "+-3"/"++-3". Mirrors the
+        // twin lane's negative-fold pin (summonSpiritHandler.mao-huge-slam.test.js:165).
+        it('negative spell attack modifier folds to "-3" — no sign artifact', async () => {
+            getRuntimeValue.mockImplementation((scope, key) => {
+                if (scope === 'campaign' && key === 'targetEffects') return [];
+                return null;
+            });
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger', initiative: '15', initiativeBonus: 2 }] });
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const negativeToHitStats = {
+                ...mockPlayerStats,
+                spellAbilities: { ...mockPlayerStats.spellAbilities, toHit: -3 },
+            };
+
+            await confirmPrimalCompanionSummon(makeAction(), negativeToHitStats, mockCampaignName, 'Beast of the Land');
+
+            const strike = storage.set.mock.calls[0][1].creatures
+                .find(c => c.name === 'Primal Companion (Beast of the Land)')
+                .actions.find(a => a.name === "Beast's Strike");
+            expect(strike.description).toBe('Melee Weapon Attack: -3, reach 5 ft. Hit: 1d8+2+3 Bludgeoning/Piercing/Slashing damage.');
+            expect(strike.attack_bonus).toBe(-3);
+        });
+
+        // Sign-normalization regression (twin pin summonSpiritHandler.mao-huge-slam.test.js:176):
+        // a NEGATIVE WIS modifier folds "1d8+2+WIS modifier" to the "+-" collision
+        // "1d8+2+-1" — parseExpression's ([+-]\d+)+ tail rejects it and the
+        // damage seam dies. The module-local normalizeSigns copy collapses the
+        // run to its arithmetic total ("+2" + "-1" = "+1") in BOTH the dice and
+        // the description prose.
+        it('negative WIS modifier folds sign-normalized: "1d8+2+-1" collapses to "1d8+1" — chip stays rollable', async () => {
+            getRuntimeValue.mockImplementation((scope, key) => {
+                if (scope === 'campaign' && key === 'targetEffects') return [];
+                return null;
+            });
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger', initiative: '15', initiativeBonus: 2 }] });
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const negativeWisStats = {
+                ...mockPlayerStats,
+                abilities: [{ name: 'Wisdom', bonus: -1 }],
+            };
+
+            await confirmPrimalCompanionSummon(makeAction(), negativeWisStats, mockCampaignName, 'Beast of the Land');
+
+            const strike = storage.set.mock.calls[0][1].creatures
+                .find(c => c.name === 'Primal Companion (Beast of the Land)')
+                .actions.find(a => a.name === "Beast's Strike");
+            expect(strike.damage_dice_primary).toBe('1d8+1');
+            expect(canRollExpression(strike.damage_dice_primary)).toBe(true);
+            expect(strike.description).toBe('Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+1 Bludgeoning/Piercing/Slashing damage.');
+            expect(strike.attack_bonus).toBe(6);
         });
 
         it('rolls the companion initiative through the canonical rollD20 lane when the caster has no initiative (fix#169)', async () => {
@@ -845,7 +905,7 @@ describe('primalCompanionHandler', () => {
                         // suffix + gate/rider stamps ride the WEAPON row only
                         // (save_dc-gated, run2#1766 — the save-row twin below
                         // stays byte-identical).
-                        description: 'Melee Weapon Attack: ++9, reach 5 ft. Hit: 1d8+2+3 Force damage. (can be used twice per turn)',
+                        description: 'Melee Weapon Attack: +9, reach 5 ft. Hit: 1d8+2+3 Force damage. (can be used twice per turn)',
                         attack_bonus: 9,
                         reach: '5 ft.',
                         damage_dice_primary: '1d8+2+3',

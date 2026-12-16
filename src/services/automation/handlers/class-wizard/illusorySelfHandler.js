@@ -44,6 +44,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const maxUses = auto.uses || 1;
     let currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric use counter coerces to NaN through
+    // Number(), and `NaN >= maxUses` is FALSE — the exhaustion gate below would
+    // be SKIPPED and the counter increment would write NaN+1 into USES_KEY.
+    // The default leg is provably finite (?? 0), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly naming the defect with the sibling
+    // leg's static popup, ZERO writes, no refusal-log row. Finiteness, not
+    // typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[illusorySelf] Refusing activation — stored use counter is not a finite number:', playerName)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} has no uses remaining. Recharges on a Short or Long Rest.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (currentUses >= maxUses) {
         // Check if player can expend a level 2+ spell slot to restore a use
         if (auto.spellSlotRestore) {
@@ -90,6 +111,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         }
     }
 
+    // 3+4. Commit tail extracted as a behavior-preserving helper
+    // (complexity-ratchet law — the NaN-GATE guard pushed handle() over the
+    // ceiling and the baseline is never raised; the #360
+    // payWithRagePointOrRefuse/gateSpellThiefUses extraction precedent).
+    return commitIllusoryDuplicate({ auto, playerName, campaignName, featureName, attackerName, maxUses, currentUses });
+}
+
+// Steps 3+4 of handle(), moved out byte-for-byte: increment the use counter,
+// roll back the attack damage via the shared utility, log the miss when nothing
+// was healed, and compose the result popup. `currentUses` is the post-gate
+// count (the slot-restore arm may have reset it to 0 before arriving here).
+async function commitIllusoryDuplicate({ auto, playerName, campaignName, featureName, attackerName, maxUses, currentUses }) {
     // 3. Increment use counter
     await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
 

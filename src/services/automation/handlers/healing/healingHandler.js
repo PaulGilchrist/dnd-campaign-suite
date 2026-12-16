@@ -216,6 +216,17 @@ async function handleHealersKit(action, auto, playerStats, campaignName, charact
     const hitDieSize = await resolveTargetHitDieSize(targetStats, targetName, playerStats, campaignName);
 
     const targetHitDice = Number(getRuntimeValue(targetName, 'shortRestHitDice', campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): a
+    // non-numeric shortRestHitDice bucket coerces to NaN through Number(), and
+    // `NaN < 1` is FALSE — the gate below would PASS and the decrement write at
+    // the end of this handler would store Math.max(0, NaN − 1) = NaN. The
+    // default leg is provably finite (literal 0), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly with the gate's own popup, ZERO
+    // writes (this gate has no refusal-log row to suppress). Finiteness, not typeof.
+    if (!Number.isFinite(targetHitDice)) {
+        console.error('[healingHandler] Refusing healer-kit heal — stored shortRestHitDice is not a finite number:', targetName);
+        return infoPopup(action, `${targetName} has no hit dice remaining.`);
+    }
     if (targetHitDice < 1) {
         return infoPopup(action, `${targetName} has no hit dice remaining.`);
     }
@@ -575,6 +586,21 @@ function gateTrackedUses(action, auto, playerStats, campaignName) {
     const maxUses = maxFromTracked ?? auto.usesMax ?? auto.uses ?? 1;
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
 
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // spellCastHandler free-cast-counter #361 precedent — same uses-counter
+    // shape): a non-numeric uses bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — the gate below would PASS and consumeSelfHealingUse
+    // would write NaN−1. Non-finite comes from a corrupt stored counter OR
+    // corrupt/missing tracked-uses data (maxFromTracked ?? auto.usesMax ??
+    // auto.uses ?? 1) — both data defects; a non-finite use count can never be
+    // decremented, so single-operand refuses any non-finite. ZERO writes, NO
+    // refusal-log row (a corrupt store is NOT a uses-exhausted row). Finiteness,
+    // not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[healingHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey);
+        return { popup: infoPopup(action, `${action.name} has no uses remaining. Recharges on a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}.`) };
+    }
+
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
         // popup-only; log before the popup (nothing spent).
@@ -891,6 +917,21 @@ async function handleUsesHealing(action, auto, playerStats, campaignName, slotLe
     const maxUses = auto.usesMax ?? auto.uses;
     const usesKey = usesKeyFor(action, auto);
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
+
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // spellCastHandler free-cast-counter #361 precedent — same auto.usesMax
+    // default shape): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+    // spend would write NaN−1 (both the flat leg here and the expression leg's
+    // twin write). Non-finite comes from a corrupt stored counter or missing
+    // automation uses data — both data defects; the default leg (auto.usesMax ??
+    // auto.uses) is class/automation data. Refuse loudly with the gate's own
+    // popup, ZERO writes, NO refusal-log row (a corrupt store is NOT a
+    // uses-exhausted row). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[healingHandler] Refusing uses heal — stored uses bucket is not a finite number:', playerStats.name, usesKey);
+        return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a Long Rest.`);
+    }
 
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept) — closes the in-file divergence with

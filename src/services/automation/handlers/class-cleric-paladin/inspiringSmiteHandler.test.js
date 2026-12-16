@@ -56,6 +56,7 @@ window.dispatchEvent = vi.fn((event) => {
 
 import { handle } from './inspiringSmiteHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as logService from '../../../ui/logService.js';
 import * as automationService from '../../../combat/automation/automationService.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as mapsService from '../../../maps/mapsService.js';
@@ -100,10 +101,11 @@ function makeDivineSmiteAttack(attackerName = 'TestPaladin') {
 }
 
 // Route runtime reads: lastAttack gate passes unless overridden per-test.
-function mockRuntime({ lastAttack = makeDivineSmiteAttack(), selectedAllies } = {}) {
+function mockRuntime({ lastAttack = makeDivineSmiteAttack(), selectedAllies, channelDivinityCharges } = {}) {
   useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
     if (name === 'campaign' && key === 'lastAttack') return lastAttack;
     if (name === 'TestPaladin' && key === 'selectedAllies') return selectedAllies;
+    if (name === 'TestPaladin' && key === 'channelDivinityCharges') return channelDivinityCharges;
     return undefined;
   });
 }
@@ -343,6 +345,68 @@ describe('inspiringSmiteHandler.handle', () => {
       const event = getPendingEvent();
       // No map, so no range checking - only self is included
       expect(event.detail.creatureTargets).toEqual([{ name: 'TestPaladin', type: 'player' }]);
+    });
+  });
+
+  // ── NaN-GATE corrupt-charge guard (fixpass⚠#360 PART 2(1)) ──
+  // The shared resolveChannelDivinityCharges coerces the stored bucket through
+  // Number(), and `NaN <= 0` is FALSE — pre-fix, a corrupt bucket sailed past
+  // the gate into the modal event, where useCharActionsModalHandlers spent
+  // NaN−1 into channelDivinityCharges. The guard refuses with the leg's own
+  // popup: loud console.error, ZERO writes, NO W13=A refusal row (a corrupt
+  // store is NOT a uses-exhausted row).
+  describe('corrupt channelDivinityCharges guard', () => {
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when stored charges are %s — NaN would sail past `<= 0` into the modal spend', async (_label, charges) => {
+      mockRuntime({ channelDivinityCharges: charges });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Inspiring Smite',
+            description: 'Inspiring Smite: No Channel Divinity charges remaining.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[inspiringSmiteHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+          'TestPaladin',
+        );
+        // Zero writes: guard sits BEFORE the castToken latch write too.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // No W13=A refusal row, no smite-refused row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        // No modal event dispatched.
+        expect(getPendingEvent()).toBeUndefined();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string charge bucket still rides the modal event', async () => {
+      // The guard checks FINITENESS, not typeof — '1' coerces finite and passes.
+      mockRuntime({ channelDivinityCharges: '1' });
+      diceRoller.rollExpression.mockReturnValue({ total: 12 });
+      automationService.resolveDiceExpression.mockReturnValue('2d8 + 8');
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result).toBeNull();
+      const event = getPendingEvent();
+      expect(event).toBeDefined();
+      expect(event.detail.channelDivinityCharges).toBe(1);
+      expect(useRuntimeState.setRuntimeValue.mock.calls
+        .filter(([, key]) => key === 'channelDivinityCharges')).toEqual([]);
     });
   });
 });

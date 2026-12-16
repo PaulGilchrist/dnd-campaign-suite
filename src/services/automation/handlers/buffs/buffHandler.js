@@ -529,6 +529,32 @@ async function gateBuffUses({ action, auto, playerStats, campaignName, usesMax, 
     const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
     const usesRemaining = storedUses != null ? Number(storedUses) : usesMax;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN > 0` is FALSE — but the `|| buffActiveBefore` disjunct
+    // and the psionic-pay branch below can still let NaN ride through to
+    // consumeBuffUse, whose Math.max(0, NaN − 1) clamp RETURNS NaN (Math.max
+    // with a NaN argument is NaN) and WRITES it. The default leg is provably
+    // finite (resolveBuffUsesMax), so non-finite can ONLY be a corrupt stored
+    // bucket. Refuse loudly with the leg's own popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a uses-exhausted row).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(usesRemaining)) {
+        console.error('[buffHandler] Refusing tracked buff activation — stored uses bucket is not a finite number:', playerStats.name, usesKey)
+        return {
+            popup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name} has been used and cannot be used again until a Long Rest.`,
+                    automation: auto,
+                },
+            },
+        };
+    }
+
     const storedBuffsBefore = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
     const buffActiveBefore = (Array.isArray(storedBuffsBefore) ? storedBuffsBefore : []).some(b => b.name === action.name);
 
@@ -979,6 +1005,66 @@ function relinkTelepathicTargets(playerName, featureName, buffAuto, finalTargets
     }
 }
 
+// NaN-GATE validate-first guard as an extracted helper (complexity-ratchet law:
+// confirmPsychicWhispers sits at the ceiling, and the guard is +2 — the
+// #360 payWithRagePointOrRefuse/gateSpellThiefUses extraction precedent):
+// fixpass#18 idiom, healingPoolHandler run2#360 — a non-numeric psionicEnergy
+// bucket coerces to NaN through Number(), and `NaN <= 0` is FALSE — the caller's
+// gate would PASS and the paid leg would write NaN−1 into psionicEnergy. The
+// free-use leg never consults nor writes the pool, so it is exempt
+// (conditionHandler's gatedByChannelDivinityCharges precedent — guard only
+// where the corrupt value can reach a write). The default leg is provably
+// finite (|| 0), so non-finite can ONLY be a corrupt stored bucket. Refuse
+// loudly naming the defect, ZERO writes, no refusal-log row. Finiteness, not
+// typeof. Returns the refusal popup, or null when the pool is finite or the
+// use is free.
+function psionicCorruptPoolRefusal({ isFreeUse, poolBefore, featureName, auto, playerName }) {
+    if (isFreeUse || Number.isFinite(poolBefore)) return null;
+    console.error('[buffHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:', playerName)
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            automationType: auto.type,
+            description: `${featureName}: No Psionic Energy remaining. Recharges on a Short or Long Rest.`,
+            automation: auto,
+        },
+    };
+}
+
+// Behavior-preserving extraction (complexity-ratchet law — the NaN-GATE guard
+// pushed confirmPsychicWhispers over the ceiling and the baseline is never
+// raised): the activation commit tail (cost/link copy, ability_use row, popup)
+// moved out byte-for-byte.
+async function commitPsychicWhispersActivation({ isFreeUse, poolBefore, defaultMax, dieSize, dieRoll, hours, finalTargets, playerName, featureName, auto, campaignName }) {
+    const costText = isFreeUse
+        ? 'Free first use after Long Rest — no Psionic Energy Die expended.'
+        : `Expended 1 Psionic Energy Die. Psionic Energy: ${poolBefore - 1}/${defaultMax}.`;
+    const linkText = finalTargets.length > 0
+        ? `${finalTargets.join(', ')} can speak telepathically with ${playerName}`
+        : 'no creatures were linked';
+
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: `${playerName} activated ${featureName}: Rolled d${dieSize} for ${hoursLabel(hours)} — ${linkText} (within 35 feet). ${costText}`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[buffHandler] Psychic Whispers log error:', e); });
+
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            automationType: auto.type,
+            description: `${featureName} activated: ${linkText} for ${hoursLabel(hours)} (Rolled d${dieSize}: ${dieRoll}). ${costText}`,
+            automation: auto,
+        },
+    };
+}
+
 export async function confirmPsychicWhispers(action, playerStats, campaignName, targetNames) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -993,6 +1079,9 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
 
     const defaultMax = playerStats._trackedResources?.psionicEnergy?.max || 0;
     const poolBefore = Number(getRuntimeValue(playerName, 'psionicEnergy', campaignName) ?? defaultMax);
+
+    const corruptPoolRefusal = psionicCorruptPoolRefusal({ isFreeUse, poolBefore, featureName, auto, playerName });
+    if (corruptPoolRefusal) return corruptPoolRefusal;
 
     if (!isFreeUse && poolBefore <= 0) {
         // Economy-exhausted refusal leaves a campaign log row (every-automation-
@@ -1039,29 +1128,5 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
 
     await setRuntimeValue(playerName, PSYCHIC_WHISPERS_TARGETS_KEY, [...finalTargets], campaignName);
 
-    const costText = isFreeUse
-        ? 'Free first use after Long Rest — no Psionic Energy Die expended.'
-        : `Expended 1 Psionic Energy Die. Psionic Energy: ${poolBefore - 1}/${defaultMax}.`;
-    const linkText = finalTargets.length > 0
-        ? `${finalTargets.join(', ')} can speak telepathically with ${playerName}`
-        : 'no creatures were linked';
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
-        description: `${playerName} activated ${featureName}: Rolled d${dieSize} for ${hoursLabel(hours)} — ${linkText} (within 35 feet). ${costText}`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error('[buffHandler] Psychic Whispers log error:', e); });
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: featureName,
-            automationType: auto.type,
-            description: `${featureName} activated: ${linkText} for ${hoursLabel(hours)} (Rolled d${dieSize}: ${dieRoll}). ${costText}`,
-            automation: auto,
-        },
-    };
+    return commitPsychicWhispersActivation({ isFreeUse, poolBefore, defaultMax, dieSize, dieRoll, hours, finalTargets, playerName, featureName, auto, campaignName });
 }

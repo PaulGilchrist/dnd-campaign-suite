@@ -128,6 +128,17 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric channelDivinityCharges bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and the spend would write NaN into the runtime store. Refuse loudly
+    // naming the defect, ZERO writes, no refusal-log row (a corrupt store is NOT
+    // a W13=A exhaustion row). Finite faces untouched — finiteness, not typeof.
+    if (storedCharges != null && !Number.isFinite(currentCharges)) {
+        console.error('[autoRerollHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name, storedCharges);
+        return infoPopup(playerStats.name, 'No Channel Divinity charges remaining.', auto);
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -141,7 +152,18 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
 async function consumeFocusPoints(action, auto, playerStats, campaignName) {
     const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
     const maxFocus = classLevel?.focus_points || getClassFeatures(playerStats)?.maxFocusPoints || 0;
-    const currentFocus = Number(getRuntimeValue(playerStats.name, 'focusPoints') ?? maxFocus);
+    const storedFocus = getRuntimeValue(playerStats.name, 'focusPoints');
+    const currentFocus = Number(storedFocus ?? maxFocus);
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom): a non-numeric
+    // focusPoints bucket coerces to NaN through Number(), and `NaN <= 0` is
+    // FALSE — the gate below would PASS and the spend would write NaN into the
+    // runtime store. Refuse loudly naming the defect, ZERO writes. Finite faces
+    // untouched — finiteness, not typeof.
+    if (storedFocus != null && !Number.isFinite(currentFocus)) {
+        console.error('[autoRerollHandler] Refusing Focus Points spend — stored focusPoints is not a finite number:', playerStats.name, storedFocus);
+        return infoPopup(playerStats.name, 'No Focus Points remaining.', auto);
+    }
 
     if (currentFocus <= 0) {
         // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.

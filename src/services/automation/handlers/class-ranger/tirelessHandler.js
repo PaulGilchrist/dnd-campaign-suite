@@ -4,6 +4,17 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
+// Resolves Tireless's max uses: the runtime-tracked mirror when present, else
+// the WIS-based cap (min 1). EXTRACTED from handle() to keep it decision-neutral
+// under the complexity ratchet (#295 law) — the NaN-GATE validate-first guard
+// adds a refusal path the ratchet-capped handle() cannot carry inline.
+// Behaviour-preserving: the ??-chain is verbatim.
+function resolveTirelessMaxUses(playerStats, resourceKey) {
+    const trackedMax = playerStats._trackedResources?.[resourceKey]?.current;
+    const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
+    return trackedMax ?? Math.max(wis?.bonus || 0, 1);
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -11,10 +22,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const resourceKey = auto.resourceKey || 'tirelessUses';
 
     const storedUses = getRuntimeValue(playerName, resourceKey, campaignName);
-    const trackedMax = playerStats._trackedResources?.[resourceKey]?.current;
-    const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const maxUses = trackedMax ?? Math.max(wis?.bonus || 0, 1);
+    const maxUses = resolveTirelessMaxUses(playerStats, resourceKey);
     const currentUses = storedUses != null ? Number(storedUses) : maxUses;
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+    // decrement would write NaN into the runtime store. Refuse loudly naming the
+    // defect, ZERO writes. Finite faces (numeric strings included) are untouched
+    // — this checks finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[tirelessHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerName, resourceKey, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} has no uses remaining. Regains all on a Long Rest.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was

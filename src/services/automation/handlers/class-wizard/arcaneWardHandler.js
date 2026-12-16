@@ -206,6 +206,25 @@ export async function onAbjurationSpellCast(action, playerStats, spellName, spel
     // Ward already active — restore HP
     const currentHp = Number(getRuntimeValue(playerName, ARCAN_WARD_KEY, campaignName) ?? 0);
     const maxHp = Number(getRuntimeValue(playerName, ARCAN_WARD_MAX_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): a
+    // non-numeric arcaneWardHp / arcaneWardMax bucket coerces to NaN through
+    // Number(), and Math.min RETURNS NaN with a NaN argument — the ward write
+    // below would store NaN. Both default legs are provably finite (?? 0), so
+    // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+    // defect, ZERO writes (no ward write, no log rows), static player-facing
+    // copy. Finiteness, not typeof.
+    if (!Number.isFinite(currentHp) || !Number.isFinite(maxHp)) {
+        console.error('[arcaneWardHandler] Refusing ward restore — stored ward HP bucket is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Arcane Ward',
+                description: 'Arcane Ward could not be restored — its stored HP is invalid. No HP was restored.',
+                automation: action.automation,
+            },
+        };
+    }
     const newHp = Math.min(maxHp, currentHp + restoreAmount);
 
     await setRuntimeValue(playerName, ARCAN_WARD_KEY, newHp, campaignName);

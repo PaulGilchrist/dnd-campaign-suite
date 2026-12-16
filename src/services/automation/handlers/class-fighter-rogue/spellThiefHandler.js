@@ -56,6 +56,37 @@ function resolveStolenSpellName(action, attackEvent) {
     return normalizeStolenSpellName(action.spellName || attackEvent.attackName || attackEvent.damageName || 'unknown spell');
 }
 
+// fixpass#18 NaN-GATE validate-first gate for Spell Thief's uses bucket. Returns
+// the refusal popup when the bucket is corrupt (non-finite) or exhausted, null
+// when a use is available. EXTRACTED from handle() to keep it decision-neutral
+// under the complexity ratchet (#295 law) — the NaN-GATE validate-first guard
+// adds a refusal path the ratchet-capped handle() cannot carry inline.
+// Behaviour-preserving: both popups are byte-identical to the inline form.
+function gateSpellThiefUses({ featureName, auto, storedUses, currentUses, playerName, usesKey }) {
+    const noUsesPopup = {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName} has no uses remaining. Recharges after a Long Rest.`,
+            automation: auto,
+        },
+    };
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the exhaustion gate below would PASS and
+    // the decrement would write NaN into the runtime store. Refuse loudly naming
+    // the defect, ZERO writes. Finite faces untouched — finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[spellThiefHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerName, usesKey, storedUses);
+        return noUsesPopup;
+    }
+    if (currentUses <= 0) {
+        return noUsesPopup;
+    }
+    return null;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -65,17 +96,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const storedUses = getRuntimeValue(playerName, usesKey);
     const currentUses = storedUses != null ? Number(storedUses) : 1;
 
-    if (currentUses <= 0) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: featureName,
-                description: `${featureName} has no uses remaining. Recharges after a Long Rest.`,
-                automation: auto,
-            },
-        };
-    }
+    const usesRefusal = gateSpellThiefUses({ featureName, auto, storedUses, currentUses, playerName, usesKey });
+    if (usesRefusal) return usesRefusal;
 
     // CLA-325: trigger gate (mirrors the Counterspell reaction gate and the
     // CLA-315 Slow Fall refusal pattern) — the Reaction may only be taken

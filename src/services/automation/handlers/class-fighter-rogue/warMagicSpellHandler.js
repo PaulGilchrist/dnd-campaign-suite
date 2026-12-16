@@ -114,6 +114,17 @@ function expendSpellSlot(playerName, spellLevel, playerStats, campaignName) {
     const stored = getRuntimeValue(playerName, slotKey, campaignName);
     const maxSlots = (playerStats.spellAbilities && playerStats.spellAbilities[slotKey]) || 0;
     const available = stored != null ? Number(stored) : maxSlots;
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric slot counter coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+    // spend would write NaN−1 into the slot key. The default leg is provably
+    // finite (|| 0), so non-finite can ONLY be a corrupt stored bucket. Refuse
+    // loudly naming the defect with this leg's own refusal (false — the caller
+    // renders its own no-slot path), ZERO writes. Finiteness, not typeof.
+    if (!Number.isFinite(available)) {
+        console.error('[warMagicSpell] Refusing slot spend — stored spell-slot counter is not a finite number:', playerName, slotKey)
+        return false;
+    }
     if (available <= 0) {
         return false;
     }

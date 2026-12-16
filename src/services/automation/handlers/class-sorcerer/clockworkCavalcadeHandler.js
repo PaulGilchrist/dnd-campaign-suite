@@ -93,6 +93,22 @@ export async function consumeUse(action, playerStats, campaignName) {
     const { featureName, restoreCost } = getFeatureInfo(action);
     const usesRemaining = getUsesRemaining(playerName, campaignName);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): getUsesRemaining coerces a non-numeric uses bucket
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the restore branch
+    // would be skipped and the spend line's Math.max(0, NaN − 1) RETURNS NaN
+    // (Math.max with a NaN argument is NaN) into the bucket. The default leg is
+    // provably finite (literal 1), so non-finite can ONLY be a corrupt stored
+    // bucket. Refuse loudly naming the defect with this leg's own refused shape
+    // (static copy — no corrupt value in player-facing text), ZERO writes.
+    // This is the write-lane choke point: handle()'s pre-screen opens the
+    // modal on a corrupt bucket, but every confirm routes through here.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(usesRemaining)) {
+        console.error('[clockworkCavalcade] Refusing use consume — stored uses bucket is not a finite number:', playerName)
+        return { ok: false, reason: `${featureName} has no uses remaining.` };
+    }
+
     let spentSP = 0;
     if (usesRemaining <= 0) {
         const maxSP = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
@@ -146,6 +162,21 @@ async function healCubeTarget({ combatSummary, playerStats, campaignName, featur
     const creature = creatures.find(c => c.name === targetName);
     const maxHp = resolveCubeTargetMaxHp(creature, targetName, playerStats, campaignName);
     const currentHp = resolveCubeTargetCurrentHp(creature, targetName, maxHp, campaignName);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): the
+    // cube-target resolvers return RAW Number(storedMax/storedHp) with NO cap for
+    // player targets — a corrupt bucket yields NaN, and `NaN > 0` below is FALSE
+    // (the heal is skipped) but the NaN still flows UNGATED into the hp_change
+    // log row, the returned healAmount → totalHealed → the ability_use row and
+    // the popup; an INFINITE stored max makes missingHp Infinity so a real
+    // (uncapped) heal fires. The resolver default legs are capped (|| 0) or fall
+    // back to maxHp, so non-finite can ONLY be a corrupt stored bucket. Refuse
+    // loudly, ZERO writes for this target — null is this function's own inert-skip
+    // refusal (the caller `continue`s). Finiteness, not typeof. This is the HP
+    // frame ONLY — do NOT re-touch consumeUse's #361 uses guard.
+    if (!Number.isFinite(maxHp) || !Number.isFinite(currentHp)) {
+        console.error('[clockworkCavalcade] Refusing cube heal — stored HP bucket is not a finite number:', targetName);
+        return null;
+    }
     const missingHp = Math.max(0, maxHp - currentHp);
     const actualHeal = Math.min(amount, missingHp, remainingPool);
 

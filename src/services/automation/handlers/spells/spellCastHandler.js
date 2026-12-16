@@ -157,6 +157,27 @@ async function handleChannelDivinity(action, auto, playerStats, campaignName) {
     const maxCharges = resolveChannelDivinityMaxCharges(playerStats);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric channelDivinityCharges bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and the spend line would write NaN−1 into the charge bucket. The
+    // default leg is provably finite (class data ?? class_specific ?? 2), so
+    // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+    // defect with the leg's own popup, ZERO writes, no refusal-log row (a
+    // corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[spellCastHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): <feature-slug>_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -203,6 +224,27 @@ async function handleUsesExpressionFreeCast(action, auto, playerStats, campaignN
     const freeCastKey = `_${action.name.replace(/\s+/g, '_')}_freeCastCount`;
     const currentCount = Number(getRuntimeValue(playerStats.name, freeCastKey, campaignName) ?? auto.usesMax);
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric free-cast counter coerces to NaN
+    // through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
+    // the spend line would write NaN−1 into the counter. Non-finite comes from
+    // a corrupt stored counter or missing automation uses data — both data
+    // defects; the default leg (auto.usesMax) is class/automation data. Refuse
+    // loudly naming the defect with the leg's own popup, ZERO writes, no
+    // refusal-log row. Finiteness, not typeof.
+    if (!Number.isFinite(currentCount)) {
+        console.error('[spellCastHandler] Refusing free cast — stored free-cast counter is not a finite number:', playerStats.name, freeCastKey)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'No free casts remaining. Finish a Long Rest to regain them.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCount <= 0) {
         return {
             type: 'popup',
@@ -236,6 +278,27 @@ async function handleUsesRechargeFreeCast(action, auto, playerStats, campaignNam
     const { noConcLabel, durLabel } = castLabels(auto);
     const freeCastKey = `_${action.name.replace(/\s+/g, '_')}_freeCastCount`;
     const currentCount = Number(getRuntimeValue(playerStats.name, freeCastKey, campaignName) ?? auto.uses);
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): a non-numeric free-cast counter coerces to NaN
+    // through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
+    // the spend line would write NaN−1 into the counter. Non-finite comes from
+    // a corrupt stored counter or missing automation uses data — both data
+    // defects; the default leg (auto.uses) is class/automation data. Refuse
+    // loudly naming the defect with the leg's own popup, ZERO writes, no
+    // refusal-log row. Finiteness, not typeof.
+    if (!Number.isFinite(currentCount)) {
+        console.error('[spellCastHandler] Refusing free cast — stored free-cast counter is not a finite number:', playerStats.name, freeCastKey)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `No free casts remaining. ${rechargeTextFor(auto, 'Finish a Long Rest to regain them.')}`,
+                automation: auto,
+            },
+        };
+    }
 
     if (currentCount <= 0) {
         return {

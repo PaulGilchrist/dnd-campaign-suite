@@ -111,8 +111,13 @@ export function mergeChecklist(existingChecklist, links) {
   return [...merged, ...custom];
 }
 
+/**
+ * Progress counts over a session checklist. Rows loaded from designer output
+ * can even be null/undefined (same input source as mergeChecklist) — they are
+ * dropped once here, so neither the count nor the filter dereferences a null.
+ */
 export function checklistProgress(checklist) {
-  const items = Array.isArray(checklist) ? checklist : [];
+  const items = (Array.isArray(checklist) ? checklist : []).filter(item => item);
   const total = items.length;
   const done = items.filter(item => item.done).length;
   return { done, total, pct: total === 0 ? 0 : Math.round((done / total) * 100) };

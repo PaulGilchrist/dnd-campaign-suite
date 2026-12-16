@@ -263,6 +263,60 @@ describe('radianceOfDawnHandler.handle', () => {
     expect(result.payload.creatureTargets).toEqual([]);
     expect(combatData.loadCombatSummary).toHaveBeenCalledTimes(1);
   });
+
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): the shared
+  // resolveChannelDivinityCharges coerces the stored bucket through Number(),
+  // and `NaN <= 0` is FALSE — pre-fix, a corrupt bucket sailed past the gate
+  // and the spend line wrote NaN−1 into channelDivinityCharges. The guard
+  // refuses with the leg's own popup: loud console.error, ZERO writes, NO
+  // W13=A refusal row (a corrupt store is NOT a uses-exhausted row).
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when stored charges are %s — NaN would sail past `<= 0` into the spend', async (_label, charges) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(charges);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const action = makeAction();
+
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Radiance of the Dawn',
+          description: 'No Channel Divinity charges remaining.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[radianceOfDawnHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        'TestCleric',
+      );
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(combatData.loadCombatSummary.mock.calls).toEqual([]);
+      expect(logService.addEntry.mock.calls).toEqual([]);
+      expect(diceRoller.rollExpression.mock.calls).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string charge bucket still spends exactly 1 and opens the modal', async () => {
+    // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
+    useRuntimeState.getRuntimeValue.mockReturnValue('2');
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
+    ]);
+    expect(result.type).toBe('modal');
+  });
 });
 
 // ── confirmRadianceOfDawn() ────────────────────────────────────

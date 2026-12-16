@@ -13,6 +13,30 @@ export async function handle(action, playerStats, campaignName) {
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric channelDivinityCharges bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and activateVowOfEnmity would write NaN into the runtime store.
+    // Refuse loudly naming the defect, ZERO writes, no refusal-log row (a corrupt
+    // store is NOT a W13=A exhaustion row). No `storedCharges != null` antecedent:
+    // the default leg (class data ?? class_specific ?? 2) is provably finite, so
+    // non-finite can ONLY be a corrupt stored bucket — and the single-operand test
+    // keeps this ratchet-capped handle() within the complexity ceiling (#295 law).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[vowOfEnmity] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerName, storedCharges);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+
     if (currentCharges <= 0) {
         // W13=A refusal row (popup kept): vow_of_enmity_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
@@ -65,6 +89,24 @@ export async function applyTargetChoice(action, playerStats, campaignName, chose
     const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges', campaignName);
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom): the confirm lane
+    // re-reads the store with NO exhaustion gate of its own — a corrupt bucket
+    // would sail straight into activateVowOfEnmity's `currentCharges - 1` write.
+    // Same idiom as the handle() gate above: loud console.error, the same
+    // refusal popup, ZERO writes. Finite faces untouched — finiteness, not typeof.
+    if (storedCharges != null && !Number.isFinite(currentCharges)) {
+        console.error('[vowOfEnmity] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name, storedCharges);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: action.automation.type,
+                description: 'No Channel Divinity charges remaining.',
+                automation: action.automation,
+            },
+        };
+    }
     return activateVowOfEnmity(action, playerStats, campaignName, chosenTargetName, currentCharges);
 }
 

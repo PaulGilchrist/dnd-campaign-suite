@@ -109,6 +109,30 @@ describe('SessionOnePager', () => {
     expect(container.textContent).toContain('☐');
   });
 
+  it('drops null/undefined checklist rows without crashing the print face — progress and rows derive from the clean list', () => {
+    // Regression (Cat-2 sibling of the mergeChecklist/checklistProgress boundary
+    // fixes): the one-pager reads the RAW saved row — no mergeChecklist seeding
+    // lane — so a null row inside session.checklist dereferenced item.id in the
+    // render map and took down the whole print preview. Rows are dropped once at
+    // the section boundary (the landed precedent's "dropped once here" shape):
+    // nulls print nothing and count toward neither done nor total.
+    const withNulls = {
+      ...session,
+      checklist: [null, { id: 'a1', label: 'Smuggler Cave set as active map', auto: true, done: true }, undefined],
+    };
+    expect(() => renderPager({ session: withNulls })).not.toThrow();
+    const { container } = renderPager({ session: withNulls });
+    expect(container.textContent).toContain('1 of 1 ready');
+    expect(container.querySelectorAll('.handout-checklist-item')).toHaveLength(1);
+    expect(container.textContent).toContain('Smuggler Cave set as active map');
+    expect(container.querySelector('.handout-checklist-done')).not.toBeNull();
+    // All-null checklist: total 0 → the section prints nothing (the same guard
+    // the empty checklist rides — mirrors the precedent's all-null face).
+    const allNull = { ...session, checklist: [null, undefined] };
+    const { container: blankContainer } = renderPager({ session: allNull });
+    expect(blankContainer.textContent).not.toContain('Prep Checklist');
+  });
+
   it('prints the party XP budget guide from the party rows', () => {
     const { container } = renderPager();
     expect(container.textContent).toContain('XP Budget Guide');

@@ -60,6 +60,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check Wild Shape uses remain
     const maxWS = resolveWildShapeMax(playerStats);
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // starryFormHandler #360 precedent — same wildShapeUses shape): a
+    // non-numeric wildShapeUses bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — the gate below would PASS, arming the resistance
+    // write + expiration clock and opening the modal on a corrupt bucket. The
+    // default leg is provably finite (wild_shape || 0, coerced), so non-finite
+    // can ONLY be a corrupt stored bucket. Refuse loudly with the gate's own
+    // popup, ZERO writes, NO refusal-log row (a corrupt store is NOT a
+    // uses-exhausted row). Finiteness, not typeof.
+    if (!Number.isFinite(currentWS)) {
+        console.error('[naturesSanctuaryHandler] Refusing activation — stored wildShapeUses is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: No Wild Shape uses remaining.`,
+                automation: auto,
+            },
+        };
+    }
     if (currentWS <= 0) {
         // W13=A refusal row (popup kept): natures_sanctuary_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });
@@ -189,6 +210,27 @@ export async function activateNaturesSanctuary(action, playerStats, campaignName
     // Expend 1 Wild Shape use
     const maxWS = resolveWildShapeMax(playerStats);
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): this
+    // is the modal-confirm WRITE-LANE choke point — every activation confirm
+    // routes through here and re-reads the store fresh. A non-numeric
+    // wildShapeUses bucket coerces to NaN through Number(), and there is NO gate
+    // on this write, so NaN−1 would land in the store. The default leg is
+    // provably finite (wild_shape || 0, coerced), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly, ZERO writes, NO refusal-log row (a
+    // corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
+    if (!Number.isFinite(currentWS)) {
+        console.error('[naturesSanctuaryHandler] Refusing activation spend — stored wildShapeUses is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: No Wild Shape uses remaining.`,
+                automation: auto,
+            },
+        };
+    }
     await setRuntimeValue(playerName, 'wildShapeUses', currentWS - 1, campaignName);
 
     // Activate the sanctuary and store creature list

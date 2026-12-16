@@ -221,6 +221,59 @@ describe('zealousPresenceHandler.handle', () => {
         }));
     });
 
+    // ── Corrupt ragePoints bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): the rage
+    // payment leg coerces the stored bucket through Number(), and `NaN <= 0` is
+    // FALSE — pre-fix the gate PASSED and the spend wrote NaN-1 (NaN) into the
+    // runtime store. Validate-first: invalid bucket → loud console.error naming
+    // the defect, the used-up popup, ZERO writes, no refusal-log row (a corrupt
+    // store is NOT a uses-exhausted W13=A row). Finite faces (numeric strings
+    // included) are untouched — this checks finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when stored ragePoints is %s — NaN would sail past `<= 0` and be spent', async (_label, rage) => {
+        mockRuntime({ zealousPresenceUses: 0, ragePoints: rage });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ uses: 1, recharge: 'long_rest_or_expend_rage' });
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual(EXHAUSTED_POPUP(action));
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[zealousPresence] Refusing rage-point spend — stored ragePoints is not a finite number:',
+                playerName, rage,
+            );
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(getCombatContext).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string ragePoints bucket still spends exactly 1, silently', async () => {
+        // The new guard checks FINITENESS, not typeof — '3' coerces finite and
+        // must ride the historical path exactly (no over-refusal).
+        mockRuntime({ zealousPresenceUses: 0, ragePoints: '3' });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ uses: 1, recharge: 'long_rest_or_expend_rage' });
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result.type).toBe('modal');
+            expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+                [playerName, 'ragePoints', 2, campaignName],
+            ]);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('opens the chooser modal with the full payload: untracked (maxUses 0) writes nothing, lenient non-self targets pass the 60-ft gate, default maxTargets 10', async () => {
         const action = makeAction();
         const playerStats = makePlayerStats();

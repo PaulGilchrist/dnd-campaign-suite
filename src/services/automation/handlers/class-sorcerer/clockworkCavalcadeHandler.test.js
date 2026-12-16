@@ -218,6 +218,48 @@ describe('clockworkCavalcadeHandler', () => {
                 description: 'TestSorcerer restored Clockwork Cavalcade by spending 7 Sorcery Points.',
             }));
         });
+
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): getUsesRemaining coerces a
+        // non-numeric uses bucket to NaN through Number(), and `NaN <= 0` is
+        // FALSE — pre-fix the restore branch was skipped and the spend line's
+        // Math.max(0, NaN − 1) RETURNED NaN (Math.max with a NaN argument is
+        // NaN) into the bucket. The guard refuses with this leg's own refused
+        // shape (static copy): loud console.error, ZERO writes. The restore
+        // branch's SP spend is unreachable on a corrupt bucket too.
+        // Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when the uses bucket is %s — NaN would sail past `<= 0` into the clamp write', async (_label, uses) => {
+            useRuntimeState.getRuntimeValue.mockReturnValue(uses);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await consumeUse(makeAction(), makePlayerStats(), CAMPAIGN);
+
+                expect(result).toEqual({ ok: false, reason: 'Clockwork Cavalcade has no uses remaining.' });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[clockworkCavalcade] Refusing use consume — stored uses bucket is not a finite number:',
+                    'TestSorcerer',
+                );
+                expect(getUsesCalls()).toEqual([]);
+                expect(spendSorceryPoints).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string uses bucket still decrements', async () => {
+            // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
+            useRuntimeState.getRuntimeValue.mockReturnValue('2');
+
+            const result = await consumeUse(makeAction(), makePlayerStats(), CAMPAIGN);
+
+            expect(result).toEqual({ ok: true, spentSP: 0, usesLeft: 1 });
+            expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 1, CAMPAIGN]]);
+        });
     });
 
     describe('confirmClockworkCavalcadeHeal', () => {

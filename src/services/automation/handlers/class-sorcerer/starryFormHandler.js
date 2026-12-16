@@ -68,6 +68,54 @@ export async function cancelStarryFormClock(playerName, campaignName) {
     }
 }
 
+// Wild-shape-economy spend arm (auto.uses default / class-data default arms of
+// handle()), WITH the NaN-GATE validate-first guard (fixpass#18 idiom,
+// healingPoolHandler run2#360 precedent): a non-numeric wildShapeUses bucket
+// coerces to NaN through Number(), and `NaN <= 0` is FALSE — the gate would
+// PASS and the spend would write NaN−1. Both default legs are provably finite
+// (auto.uses || 0 / wild_shape || 0, coerced), so non-finite can ONLY be a
+// corrupt stored bucket. CORRUPT: refuse loudly with the leg's own popup,
+// ZERO writes, NO refusal-log row (a corrupt store is NOT a uses-exhausted
+// row). EXHAUSTED: the W13=G12c refusal row + the same popup (bytes preserved
+// from the two inline arms). Extracted as a helper because the two guards
+// pushed handle() over the complexity ceiling — ratchet law: never raise the
+// baseline. Finiteness, not typeof. Returns the refusal popup, or undefined
+// after spending exactly 1.
+async function spendWildShapeUseOrRefuse({ action, auto, playerStats, campaignName, stored, defaultCharges, refusalReason, refusalWhy }) {
+    const playerName = playerStats.name;
+    const current = stored != null ? Number(stored) : Number(defaultCharges);
+
+    if (!Number.isFinite(current)) {
+        console.error('[starryForm] Refusing use spend — stored wildShapeUses is not a finite number:', playerName)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} has no uses remaining.`,
+                automation: auto,
+            },
+        };
+    }
+    if (current <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: refusalReason, why: refusalWhy });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} has no uses remaining.`,
+                automation: auto,
+            },
+        };
+    }
+    await setRuntimeValue(playerName, 'wildShapeUses', current - 1, campaignName);
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -85,45 +133,25 @@ export async function handle(action, playerStats, campaignName) {
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
         const maxWildShapeUses = classLevel?.wild_shape || 0;
 
+        let refusal;
         if (usesMax > 0) {
-            const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
-            if (currentUses <= 0) {
-                // W13=G12c promotion (G11-a list): press-path zero-uses refusal
-                // was popup-only; log before the popup (nothing spent).
-                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining.' });
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: action.name,
-                        automationType: auto.type,
-                        description: `${action.name} has no uses remaining.`,
-                        automation: auto,
-                    },
-                };
-            }
-            await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+            refusal = await spendWildShapeUseOrRefuse({
+                action, auto, playerStats, campaignName,
+                stored: getRuntimeValue(playerName, usesKey, campaignName),
+                defaultCharges: usesMax,
+                refusalReason: 'no_uses_remaining',
+                refusalWhy: 'no uses remaining.',
+            });
         } else {
-            const resourceKey = 'wildShapeUses';
-            const storedResource = getRuntimeValue(playerName, resourceKey, campaignName);
-            const currentResource = storedResource != null ? Number(storedResource) : maxWildShapeUses;
-            if (currentResource <= 0) {
-                // W13=G12c promotion (G11-a list): sibling wild-shape-economy
-                // arm — same popup-only promotion.
-                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: action.name,
-                        automationType: auto.type,
-                        description: `${action.name} has no uses remaining.`,
-                        automation: auto,
-                    },
-                };
-            }
-            await setRuntimeValue(playerName, resourceKey, currentResource - 1, campaignName);
+            refusal = await spendWildShapeUseOrRefuse({
+                action, auto, playerStats, campaignName,
+                stored: getRuntimeValue(playerName, 'wildShapeUses', campaignName),
+                defaultCharges: maxWildShapeUses,
+                refusalReason: 'no_wild_shape_uses',
+                refusalWhy: 'no Wild Shape uses remaining.',
+            });
         }
+        if (refusal) return refusal;
     }
 
     return {

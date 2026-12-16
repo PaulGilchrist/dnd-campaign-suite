@@ -120,6 +120,35 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         expect(result.logEntries[0].description).toContain('Used Parry as a reaction.');
     });
 
+    // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt HP bucket coerces to
+    // NaN through Number(), and the write gate `newHp !== currentHp` is TRUE
+    // for NaN (NaN !== NaN) — Math.min with a NaN argument RETURNS NaN into
+    // currentHitPoints. applyManeuverDamageReduction's guard skips the heal
+    // loudly: the parry's other clauses (die, latch, parryResolved) are
+    // unaffected, ZERO HP writes. Finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('skips the heal with zero HP writes when the server-fresh currentHitPoints is %s', async (_label, hp) => {
+        stubServerHp({ currentHitPoints: hp, hitPoints: 112 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
+
+            expect(result.payload.description).toContain('Damage reduced by 8 (4 + 4 from STR/DEX modifier).');
+            expect(result.payload.description).not.toContain('HP restored');
+            expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeActionManeuvers] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:',
+                'EvasiveFighter',
+            );
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('second press in the SAME round refuses zero-spend with parry_refused (already_used_this_round)', async () => {
         mockKeys({ _Parry_usedRound: 1 });
 

@@ -25,7 +25,10 @@ export async function grantCelestialResilience(playerStats, campaignName, source
     if (!auto) return null;
 
     const selfTempHp = evaluateAutoExpression(auto.tempHpExpression || 'warlock level + CHA modifier', playerStats);
-    if (typeof selfTempHp !== 'number' || selfTempHp <= 0) return null;
+    // !Number.isFinite subsumes the former typeof arm — refuses NaN AND Infinity
+    // (the evaluator's 1/0 face; automationExpressions.js:280 gates NaN but passes
+    // ±Infinity) at the same decision count (fixpass#295 / 🔴 PP63 idiom).
+    if (!Number.isFinite(selfTempHp) || selfTempHp <= 0) return null;
 
     await setTempHp(playerStats.name, selfTempHp, campaignName);
 
@@ -52,7 +55,8 @@ async function collectRangeCandidates(mapName, campaignName, playerStats) {
 
 async function attachAllyGrant(result, playerStats, campaignName, auto, mapName) {
     const allyTempHp = evaluateAutoExpression(auto.allyTempHpExpression || 'floor(warlock level / 2) + CHA modifier', playerStats);
-    if (typeof allyTempHp !== 'number' || allyTempHp <= 0) return;
+    // Same !Number.isFinite arm-substitution as the self leg above (fixpass#295 idiom).
+    if (!Number.isFinite(allyTempHp) || allyTempHp <= 0) return;
 
     const rangeFt = rangeToFeet(auto.range || '60_ft');
     const allies = [];

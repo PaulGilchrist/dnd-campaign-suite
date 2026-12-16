@@ -314,6 +314,20 @@ export async function handle(action, playerStats, campaignName, _mapName, _allEq
 
     if (usesMax > 0) {
         const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // healingPoolHandler run2#360 precedent): a non-numeric uses bucket
+        // coerces to NaN through Number(), and `NaN <= 0` is FALSE — the gate
+        // below would PASS and the dispatched leg (resolvePoleStrikeLeg :96-97 /
+        // resolveWarPriestLeg :161-163, the ONLY spend sites, reached solely via
+        // this handle()→dispatchLeg chain) would write NaN−1. The default leg is
+        // provably finite (resolveUsesMax: Number(rawUsesMax) || 0), so non-finite
+        // can ONLY be a corrupt stored bucket. Refuse loudly naming the defect
+        // with the gate's own popup, ZERO writes, NO refusal-log row (a corrupt
+        // store is NOT a uses-exhausted row). Finiteness, not typeof.
+        if (!Number.isFinite(currentUses)) {
+            console.error('[bonusActionAttackHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey);
+            return refusal(`${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`);
+        }
         if (currentUses <= 0) {
             const reason = `${action.name} has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`;
             await logRefusal(reason);

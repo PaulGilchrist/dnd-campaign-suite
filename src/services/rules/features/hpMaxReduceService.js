@@ -66,9 +66,25 @@ function npcHpMaxDrainWrite({ target, combatSummary, newMax, campaignName }) {
 async function pcHpMaxDrainWrite({ target, damage, newMax, campaignName }) {
     const standingReduction = Number(getRuntimeValue(target.name, 'hpMaxReduction', campaignName) || 0);
     const currentHp = Number(getRuntimeValue(target.name, 'currentHitPoints', campaignName) || 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): the
+    // `|| 0` default sits INSIDE Number(), so a truthy non-numeric stored bucket
+    // ('abc' / {}) coerces to NaN — Math.min/Math.max RETURN NaN with a NaN
+    // argument, so :70 would store Math.max(0, NaN) = NaN and :71 NaN + damage.
+    // (newMax itself is finite — baseMax is integer-validated and reduced is
+    // || 0-coerced — so the census's "origin of newMax" is really these two
+    // buckets.) The default leg (literal 0 for null/''/0/NaN stored) is
+    // provably finite, so non-finite can ONLY be a corrupt stored bucket. Refuse
+    // the WHOLE drain all-or-nothing (a partial stamp desyncs the te ledger from
+    // the HP keys), ZERO writes; false rides writeHpMaxDrain's existing
+    // refuse-before-write contract. Finiteness, not typeof.
+    if (!Number.isFinite(standingReduction) || !Number.isFinite(currentHp)) {
+        console.error('[hpMaxReduceService] Refusing HP-max drain write — stored bucket is not a finite number:', target.name);
+        return false;
+    }
     await setRuntimeValue(target.name, 'hitPoints', Math.max(0, newMax), campaignName);
     await setRuntimeValue(target.name, 'currentHitPoints', Math.max(0, Math.min(currentHp, newMax)), campaignName);
     await setRuntimeValue(target.name, 'hpMaxReduction', standingReduction + damage, campaignName);
+    return true;
 }
 
 // RAW death-at-0: the max reaching 0 or below drops the victim via the
@@ -165,8 +181,10 @@ function preGateHpMaxReduce({ attackName, target, amount, attackerName, logEntry
 
 async function writeHpMaxDrain({ target, combatSummary, damage, newMax, campaignName }) {
     if (target.type === 'player') {
-        await pcHpMaxDrainWrite({ target, damage, newMax, campaignName });
-        return true;
+        // Propagate pcHpMaxDrainWrite's refuse-before-write result so a corrupt
+        // PC bucket refusal (NaN-GATE guard) reaches applyHpMaxReduce's existing
+        // refusal leg instead of stamping the te ledger on unwritten keys.
+        return await pcHpMaxDrainWrite({ target, damage, newMax, campaignName });
     }
     return npcHpMaxDrainWrite({ target, combatSummary, newMax, campaignName });
 }

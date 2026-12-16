@@ -244,6 +244,76 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     );
   });
 
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): a corrupt uses bucket coerces
+  // to NaN through Number(), and `NaN > 0` is FALSE — but Psychic Veil's
+  // psionic escape hatch still let the NaN ride the gate (paying one die),
+  // and consumeBuffUse's Math.max(0, NaN − 1) clamp RETURNS NaN (Math.max
+  // with a NaN argument is NaN) and WRITES it to psychicVeilUses. The guard
+  // refuses before ANY spend: loud console.error, ZERO writes, NO W13=A
+  // refusal row (a corrupt store is NOT a uses-exhausted row).
+  // Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when psychicVeilUses is %s and the psionic hatch could pay — NaN pre-fix rode the gate into the clamp write', async (_label, uses) => {
+    const ps = makeSoulknife();
+    const action = makePsychicVeil();
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'psychicVeilUses') return uses;
+      if (key === 'psionicEnergy') return 3;
+      if (key === 'activeBuffs') return [];
+      return undefined;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Psychic Veil',
+          automationType: 'temp_buff',
+          description: 'Psychic Veil has been used and cannot be used again until a Long Rest.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[buffHandler] Refusing tracked buff activation — stored uses bucket is not a finite number:',
+        ps.name, 'psychicVeilUses',
+      );
+      // Zero writes: neither the die spend nor the clamped uses write fires.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      // A corrupt store is NOT a uses-exhausted row: no W13=A refusal row.
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
+    // The guard checks FINITENESS, not typeof — '1' coerces finite and passes
+    // the `> 0` gate.
+    const ps = makeSoulknife();
+    const action = makePsychicVeil();
+    stubUses('1');
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      ps.name,
+      'psychicVeilUses',
+      0,
+      campaignName,
+    );
+    expect(result.payload.description).toBe(
+      'Psychic Veil activated on yourself (1_hour) (0 uses remaining)',
+    );
+  });
+
   it('toggling OFF does not refund the consumed use and writes no log', async () => {
     const ps = makeSoulknife();
     const action = makePsychicVeil();

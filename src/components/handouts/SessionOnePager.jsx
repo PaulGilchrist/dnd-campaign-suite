@@ -67,14 +67,20 @@ function ContingenciesSection({ contingencies }) {
 }
 
 function ChecklistSection({ checklist }) {
-  const { done, total } = checklistProgress(checklist);
+  // Rows loaded from designer output can even be null/undefined (the same
+  // input source mergeChecklist/checklistProgress drop at their own boundaries)
+  // — and this sheet prints the RAW saved row with no seeding lane, so they are
+  // dropped once here: the progress count and the printed rows both derive from
+  // the clean list and neither can dereference a null.
+  const items = (Array.isArray(checklist) ? checklist : []).filter(item => item);
+  const { done, total } = checklistProgress(items);
   if (total === 0) return null;
   return (
     <div className="handout-session-checklist">
       <h3 className="handout-section-title">
         Prep Checklist <span className="handout-checklist-progress">({done} of {total} ready)</span>
       </h3>
-      {checklist.map(item => (
+      {items.map(item => (
         <p key={item.id} className={`handout-checklist-item${item.done ? ' handout-checklist-done' : ''}`}>
           <span className="handout-checklist-box">{item.done ? '☑' : '☐'}</span> {item.label}
         </p>

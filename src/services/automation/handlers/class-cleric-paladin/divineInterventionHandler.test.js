@@ -174,6 +174,44 @@ describe('divineInterventionHandler', () => {
             expect(fallback).toBeNull();
         });
 
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric
+        // divineInterventionUses bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and
+        // the spend wrote NaN−1 into it. The guard refuses with this leg's own
+        // refusal (null): loud console.error, ZERO writes, no refusal row.
+        // Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('should return null with zero writes when uses are %s — NaN would sail past `<= 0` into the spend', async (_label, uses) => {
+            mockUses(uses);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await onSpellSelected(makeAction(), makePlayerStats(), campaignName, { name: 'Cure Wounds' });
+
+                expect(result).toBeNull();
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[divineIntervention] Refusing spend — stored divineInterventionUses is not a finite number:',
+                    'Player One',
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string uses bucket still decrements exactly 1', async () => {
+            // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
+            mockUses('2');
+
+            const result = await onSpellSelected(makeAction(), makePlayerStats(), campaignName, { name: 'Cure Wounds' });
+
+            expect(result.type).toBe('spell_selected');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Player One', 'divineInterventionUses', 1, campaignName, true);
+        });
+
         it('should decrement uses and return success for normal spell selection', async () => {
             mockUses(2);
             const selectedSpell = { name: 'Cure Wounds' };

@@ -470,6 +470,47 @@ describe('warMagicSpellHandler', () => {
             }
         })
 
+        // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric slot counter
+        // coerces to NaN through Number(), and `NaN <= 0` is FALSE — pre-fix a
+        // corrupt bucket sailed expendSpellSlot's gate and the spend wrote
+        // NaN−1 into the slot key. The guard returns this leg's own refusal
+        // (false → the caller's no_spell_slots popup + refusal row), with a
+        // loud console.error and ZERO writes. Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses with the no_spell_slots popup and zero writes when the stored slot counter is %s — NaN would sail past `<= 0` into the spend', async (_label, slots) => {
+            setupConfirm({ slots })
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: { type: 'automation_info', name: 'War Magic', description: 'No level 1 spell slots available to cast Magic Missile.' },
+                })
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[warMagicSpell] Refusing slot spend — stored spell-slot counter is not a finite number:',
+                    'TestFighter', 'spell_slots_level_1',
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([])
+                expect(applyDamageToTarget.mock.calls).toEqual([])
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        })
+
+        it('finite coercion faces are untouched: a numeric-string slot counter still pays the slot', async () => {
+            // The guard checks FINITENESS, not typeof — '3' coerces finite and pays 3 → 2.
+            setupConfirm({ slots: '3' })
+
+            await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+
+            expect(setRuntimeValue.mock.calls[0]).toEqual(['TestFighter', 'spell_slots_level_1', 2, mockCampaignName])
+        })
+
         it('resolves Magic Missile end-to-end: pays the slot, 3 auto-hit darts, weapon rider, ordered full-shape logs', async () => {
             setupConfirm()
             const action = makeAction()

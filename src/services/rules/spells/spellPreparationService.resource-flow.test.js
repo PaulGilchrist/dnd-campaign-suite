@@ -358,6 +358,34 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     expect(errSpy).toHaveBeenCalledTimes(0);
   });
 
+  // NaN-GATE family PART 2(1) (fixpass⚠#360): a non-numeric sorceryPoints
+  // bucket coerces to NaN through Number(), and `NaN < effectiveSpellLevel`
+  // is FALSE — pre-fix a corrupt bucket sailed the payment gate and the spend
+  // wrote NaN−level into sorceryPoints. The guard refuses the payment loudly
+  // (the caster pays the slot instead — this lane's own fall-through shape):
+  // loud console.error, ZERO SP writes, no psionic_sorcery log.
+  // Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses the PS payment with zero SP writes when sorceryPoints is %s — NaN would sail past `< cost` into the spend', async (_label, sp) => {
+    const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
+    seed(SORCERER, { sorceryPoints: sp, spell_slots_level_1: 2 });
+
+    const result = await cast(diskAoH24, stats, { usePsionicPayment: true });
+
+    // The payment refusal falls through to the slot lane — the ONLY write.
+    expect(result.slotConsumed).toBe(true);
+    expect(setRuntimeValue.mock.calls).toEqual([[SORCERER, 'spell_slots_level_1', 1, CAMPAIGN]]);
+    expect(addEntry).toHaveBeenCalledTimes(0);
+    expect(errSpy).toHaveBeenCalledWith(
+      '[spellPreparationService] Refusing Psionic Sorcery payment — stored sorceryPoints is not a finite number:',
+      SORCERER,
+    );
+  });
+
   it('PS + LIST-backed free (NR selection): free outranks SP — sorceryPoints never READ, slot never READ; the NR consume writes land (null + used true) and the grant logs its own row', async () => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: 5, spell_slots_level_1: 2, naturalRecoveryFreeCast: ['Arms of Hadar'] });

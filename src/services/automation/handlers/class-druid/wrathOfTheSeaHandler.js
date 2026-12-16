@@ -58,6 +58,28 @@ async function activateWrathEmanation(action, auto, playerStats, playerName, cam
     const maxWS = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.wild_shape || 0;
     const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
 
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // starryFormHandler #360 precedent — same wildShapeUses shape): a
+    // non-numeric wildShapeUses bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — the gate below would PASS and the spend would write
+    // NaN−1 (plus the active flag + emanation clock behind it). The default leg
+    // is provably finite (wild_shape || 0, coerced), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly with the gate's own popup, ZERO
+    // writes, NO refusal-log row (a corrupt store is NOT a uses-exhausted row).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentWS)) {
+        console.error('[wrathOfTheSeaHandler] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: No Wild Shape uses remaining.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (currentWS <= 0) {
         // W13=A refusal row (popup kept): wrath_of_the_sea_refused, zero spend.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_wild_shape_uses', why: 'no Wild Shape uses remaining.' });

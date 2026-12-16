@@ -29,6 +29,29 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const biCurrent = getRuntimeValue(playerName, 'bardicInspirationUses');
     const biStored = biCurrent != null ? Number(biCurrent) : biMax;
 
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): a
+    // non-numeric bardicInspirationUses bucket coerces to NaN through Number(),
+    // and `NaN >= biMax` is FALSE — the at-maximum gate below would PASS and the
+    // regain write at the end of this handler would store NaN+1. (Coupled leak
+    // in the SAME :73-74 write batch as the slotStored guard below — the slot
+    // spend and the BI regain commit together, found in the full trace of the
+    // cited :59-61 site; an Infinity biStored is already refused by `>= biMax`,
+    // so this arm catches the NaN face.) The default leg is provably finite
+    // (charisma bonus || 0, coerced), so non-finite can ONLY be a corrupt stored
+    // bucket. Refuse loudly, ZERO writes. Finiteness, not typeof.
+    if (!Number.isFinite(biStored)) {
+        console.error('[fontOfInspirationHandler] Refusing regain — stored bardicInspirationUses is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: stored Bardic Inspiration uses are invalid — nothing was expended.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (biStored >= biMax) {
         return {
             type: 'popup',
@@ -57,6 +80,28 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentSlot = getRuntimeValue(playerName, spellSlot.key);
     const slotMax = playerStats.spellAbilities?.[spellSlot.key] ?? 0;
     const slotStored = currentSlot != null ? Number(currentSlot) : slotMax;
+
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // warMagicSpellHandler expendSpellSlot #360 precedent — same slot-counter
+    // shape): `findLowestAvailableSpellSlot`'s `stored > 0` select filter BLOCKS
+    // a NaN bucket (NaN > 0 is FALSE) but PASSES Infinity — and `Infinity <= 0`
+    // below is also FALSE, so an infinite stored slot would spend Infinity−1
+    // into the key (a non-finite spellAbilities data default leaks the same way).
+    // The default leg is provably finite (slot table ?? 0), so non-finite comes
+    // from a corrupt stored bucket or corrupt slot data. Refuse loudly with the
+    // gate's own popup, ZERO writes. Finiteness, not typeof.
+    if (!Number.isFinite(slotStored)) {
+        console.error('[fontOfInspirationHandler] Refusing slot spend — stored spell-slot counter is not a finite number:', playerName, spellSlot.key);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: No spell slots of level ${spellSlot.level} available.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (slotStored <= 0) {
         return {

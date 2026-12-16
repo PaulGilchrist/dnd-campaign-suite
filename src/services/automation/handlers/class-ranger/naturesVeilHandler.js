@@ -17,6 +17,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return Math.max(wis?.bonus || 0, 1);
     })();
     const currentUses = storedUses != null ? Number(storedUses) : maxUses;
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
+    // run2#1831 precedent): a non-numeric uses bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — the gate below would PASS and the
+    // decrement would write NaN into the runtime store. Refuse loudly naming the
+    // defect, ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A
+    // exhaustion row). No `storedUses != null` antecedent: the default leg
+    // (trackedMax ?? WIS-based max) is provably finite, so non-finite can ONLY
+    // be a corrupt stored bucket — and the single-operand test keeps this
+    // ratchet-capped handle() decision-neutral (#295 law). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[naturesVeilHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerName, resourceKey, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} has been used and cannot be used again until a Long Rest.`,
+                automation: auto,
+            },
+        };
+    }
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept): no_uses_remaining, why matching the
         // autoRerollHandler/tempHpBuffHandler Long Rest precedent. Before the

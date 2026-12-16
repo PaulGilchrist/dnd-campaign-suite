@@ -382,6 +382,21 @@ async function runDamageReduction(maneuver, playerStats, dieValue, campaignName)
     const storedCurrentHp = getRuntimeValue(playerStats.name, 'currentHitPoints', campaignName);
     const maxHp = storedMaxHp != null ? Number(storedMaxHp) : (storedCurrentHp || 10);
     const currentHp = storedCurrentHp != null ? Number(storedCurrentHp) : 10;
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, healingPoolHandler
+    // run2#360 precedent): corrupt HP buckets coerce to NaN through Number()
+    // (and the maxHp default leg rides the RAW storedCurrentHp — a corrupt
+    // string there is non-finite uncoerced), and the write gate
+    // `newHp !== currentHp` is TRUE for NaN (NaN !== NaN) — Math.min with a
+    // NaN argument RETURNS NaN into currentHitPoints. The literal default legs
+    // (|| 10) are provably finite, so non-finite can ONLY be a corrupt stored
+    // bucket. Skip the heal loudly naming the defect — this function has no
+    // refusal popup of its own (it returns a description fragment mid-
+    // maneuver); the maneuver's other clauses are unaffected. ZERO writes.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(maxHp) || !Number.isFinite(currentHp)) {
+        console.error('[executeManeuver] Skipping damage-reduction heal — stored hitPoints/currentHitPoints are not finite numbers:', playerStats.name)
+        return description;
+    }
     const newHp = Math.min(maxHp, currentHp + reduction);
     if (newHp !== currentHp) {
         await setRuntimeValue(playerStats.name, 'currentHitPoints', newHp, campaignName);

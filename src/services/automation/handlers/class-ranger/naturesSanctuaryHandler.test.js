@@ -150,6 +150,48 @@ describe("Nature's Sanctuary Handler", () => {
       }));
     });
 
+    // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+    // wildShapeUses bucket coerces to NaN through Number(), and `NaN <= 0` is
+    // FALSE — pre-fix a corrupt bucket sailed the gate, armed the resistance
+    // write + expiration clock and opened the modal. The guard refuses with the
+    // gate's own popup: loud console.error, ZERO writes, NO refusal-log row (a
+    // corrupt store is NOT a uses-exhausted row — contrast the test above, which
+    // logs one). Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
+      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+        if (key === 'wildShapeUses') return uses;
+        return null;
+      });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: "Nature's Sanctuary",
+            description: "Nature's Sanctuary: No Wild Shape uses remaining.",
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[naturesSanctuaryHandler] Refusing activation — stored wildShapeUses is not a finite number:',
+          'Druid',
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('returns error when sanctuary is already active', async () => {
       useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
         if (key === 'wildShapeUses') return 3;
@@ -380,6 +422,46 @@ describe("Nature's Sanctuary Handler", () => {
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         description: expect.stringContaining('covering 0 creature(s): none'),
       }));
+    });
+
+    // NaN-GATE family PART 2(3): the modal-confirm WRITE-LANE choke point
+    // re-reads the store fresh. A corrupt wildShapeUses bucket would write NaN−1
+    // (this write has NO gate of its own — the handle() prescreen above is a
+    // different call at a different time). The guard refuses loudly, ZERO
+    // writes, NO refusal-log row. Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when wildShapeUses is %s on the confirm leg', async (_label, uses) => {
+      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+        if (key === 'wildShapeUses') return uses;
+        return null;
+      });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction();
+        const result = await activateNaturesSanctuary(action, makePlayerStats(), campaignName, null, ['Goblin']);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: "Nature's Sanctuary",
+            automationType: 'nature_sanctuary',
+            description: "Nature's Sanctuary: No Wild Shape uses remaining.",
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[naturesSanctuaryHandler] Refusing activation spend — stored wildShapeUses is not a finite number:',
+          'Druid',
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 
