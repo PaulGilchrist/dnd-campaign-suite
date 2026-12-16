@@ -263,22 +263,33 @@ describe('maps - generalized whole-map PUT erasure guard', () => {
     });
 
     it('wholeMapErasureError is a pure key-shape test (no stored doc / no missing key → null)', async () => {
-        expect(wholeMapErasureError(null, {}, false)).toBeNull();
-        expect(wholeMapErasureError({ type: 'indoor' }, { type: 'indoor' }, false)).toBeNull();
-        expect(wholeMapErasureError({ type: 'indoor', gridSize: 20 }, { type: 'indoor' }, false))
+        expect(wholeMapErasureError(null, {}, 'indoor')).toBeNull();
+        expect(wholeMapErasureError({ type: 'indoor' }, { type: 'indoor' }, 'indoor')).toBeNull();
+        expect(wholeMapErasureError({ type: 'indoor', gridSize: 20 }, { type: 'indoor' }, 'indoor'))
             .toMatch(/"gridSize"/);
         // Explicit null passes (intentional clear), even for a stored doc that has it.
-        expect(wholeMapErasureError({ walls: ['1,1'] }, { walls: null }, false)).toBeNull();
+        expect(wholeMapErasureError({ walls: ['1,1'] }, { walls: null }, 'indoor')).toBeNull();
         // Outdoor docs are policed against the OUTDOOR set only (placedItems is indoor-structural).
-        expect(wholeMapErasureError({ placedItems: [] }, {}, true)).toBeNull();
-        expect(wholeMapErasureError({ pois: [] }, {}, true)).toMatch(/"pois"/);
+        expect(wholeMapErasureError({ placedItems: [] }, {}, 'outdoor')).toBeNull();
+        expect(wholeMapErasureError({ pois: [] }, {}, 'outdoor')).toMatch(/"pois"/);
         // players arm: array-shape semantics (omission OR non-array refuses;
         // stored doc without a players array is never policed; outdoor stays free).
-        expect(wholeMapErasureError({ players: [] }, {}, false)).toMatch(/"players"/);
-        expect(wholeMapErasureError({ players: [] }, { players: null }, false)).toMatch(/"players"/);
-        expect(wholeMapErasureError({ players: [] }, { players: [] }, false)).toBeNull();
-        expect(wholeMapErasureError({ players: null }, {}, false)).toBeNull();
-        expect(wholeMapErasureError({ players: [] }, {}, true)).toBeNull();
+        expect(wholeMapErasureError({ players: [] }, {}, 'indoor')).toMatch(/"players"/);
+        expect(wholeMapErasureError({ players: [] }, { players: null }, 'indoor')).toMatch(/"players"/);
+        expect(wholeMapErasureError({ players: [] }, { players: [] }, 'indoor')).toBeNull();
+        expect(wholeMapErasureError({ players: null }, {}, 'indoor')).toBeNull();
+        expect(wholeMapErasureError({ players: [] }, {}, 'outdoor')).toBeNull();
+        // Settlement docs (settlement-maps plan §3.4) are policed against the
+        // SETTLEMENT set — scale, roads, buildings and BOTH token lanes; the
+        // outdoor-only keys (pois/terrain) stay free, and settlementId is the
+        // OPTIONAL 1:1 link whose omission is the sanctioned unbind lane.
+        expect(wholeMapErasureError({ buildings: [] }, {}, 'settlement')).toMatch(/"buildings"/);
+        expect(wholeMapErasureError({ feetPerCell: 10 }, {}, 'settlement')).toMatch(/"feetPerCell"/);
+        expect(wholeMapErasureError({ roads: [] }, {}, 'settlement')).toMatch(/"roads"/);
+        expect(wholeMapErasureError({ placedItems: [] }, {}, 'settlement')).toMatch(/"placedItems"/);
+        expect(wholeMapErasureError({ roads: [], buildings: [] }, { roads: [], buildings: [] }, 'settlement')).toBeNull();
+        expect(wholeMapErasureError({ settlementId: 'Ironhaven' }, {}, 'settlement')).toBeNull();
+        expect(wholeMapErasureError({ pois: [] }, {}, 'settlement')).toBeNull();
     });
 });
 

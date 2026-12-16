@@ -1,0 +1,153 @@
+/* SettlementMap — component-scoped styles (settlement-maps plan §3.1).
+   Dark-chrome idioms mirror the hex board's toolbar/canvas family; every rule
+   is scoped under .settlement-map so nothing bleeds into the indoor/hex
+   boards. The save-status strip carries the SAME self-contained mirror the
+   .hex-map twin uses (MapSaveStatus.css scopes its tokens per board root). */
+
+.settlement-map {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    position: relative;
+}
+
+/* Toolbar */
+.settlement-map-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px;
+    background: #2a2a2a;
+    border-bottom: 1px solid #444;
+    flex-shrink: 0;
+}
+
+.settlement-map-toolbar button {
+    background: #444;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    padding: 6px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.settlement-map-toolbar button:hover {
+    background: #555;
+}
+
+.settlement-map-title {
+    color: #e0e0e0;
+    font-weight: 600;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settlement-map-scale {
+    margin-left: auto;
+    color: #ccc;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+/* Board canvas — the Phase-0 face is a static FIT: the viewBox scales the
+   whole board into the canvas (preserveAspectRatio keeps it square); Phase 1
+   swaps in the zoom/pan lane. */
+.settlement-map-board {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: var(--background-color-main);
+}
+
+.settlement-map-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.settlement-building-label {
+    fill: #f2ead8;
+    font-size: 11px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: rgba(20, 16, 10, 0.75);
+    stroke-width: 2.5px;
+    pointer-events: none;
+}
+
+.settlement-map-loading,
+.settlement-map-error {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ccc;
+    font-size: 14px;
+    gap: 8px;
+}
+
+.settlement-map-error {
+    color: #ffb3ae;
+}
+
+/* Save-failure strip — self-contained mirror of the .hex-map twin (the
+   .map-scoped tokens in Map.css / MapSaveStatus.css are out of selector
+   range here). bottom 104px + pointer-events:auto = the sticky variant the
+   Retry control needs. */
+.settlement-map .map-save-status {
+    position: fixed;
+    bottom: 104px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(229, 57, 53, 0.18);
+    border: 1px solid #e53935;
+    color: #ffb3ae;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    pointer-events: auto;
+    z-index: 30;
+}
+
+[data-theme="light"] .settlement-map .map-save-status {
+    background: #ffebee;
+    border-color: #c62828;
+    color: #8e1b12;
+}
+
+.settlement-map .map-save-status-retry {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    background: transparent;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #999;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.settlement-map .map-save-status-retry:hover {
+    border-color: #888;
+    color: #ccc;
+}
+
+[data-theme="light"] .settlement-map .map-save-status-retry {
+    border-color: #b9945a;
+    color: #7a5200;
+}
+
+[data-theme="light"] .settlement-map .map-save-status-retry:hover {
+    border-color: #8a6a30;
+    color: #4a3000;
+}

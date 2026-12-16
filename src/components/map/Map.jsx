@@ -66,6 +66,7 @@ import MapSaveStatus from './MapSaveStatus.jsx';
 import { OverlayShape, DEFAULTS } from '../../models/SpellOverlay.js';
 import HexMap from '../hex-map/HexMap';
 import '../hex-map/HexMap.css';
+import SettlementMap from '../settlement-map/SettlementMap.jsx';
 import PlayerContextMenu from './PlayerContextMenu.jsx';
 import useMapLoader from './hooks/useMapLoader';
 import useEphemeralToast from './hooks/useEphemeralToast';
@@ -137,6 +138,70 @@ function selectionChromeFor(selectedItem, placedItems, viewMode, isLocalhost) {
         menuSelection: clickSelected ? null : selectedItem,
         dockItem: chromeVisible ? placed : null,
     };
+}
+
+// Delegated board kinds (settlement-maps plan §3.1): everything that is NOT
+// the indoor editor renders through DelegatedBoard below, keeping Map's body
+// under its complexity ceiling. Both delegation branches share one contract:
+// Map's indoor loader stays mounted and INERT on the document (its dirty gate
+// never writes a doc the delegated board owns — the outdoor branch proved the
+// pattern), and the delegated board carries its own loader on the same file +
+// SSE lanes.
+const DELEGATED_BOARD_TYPES = new Set(['outdoor', 'settlement']);
+
+// Outdoor hex maps render entirely through HexMap; settlement maps render
+// entirely through SettlementMap (the third kind, settlement-maps plan §3.1).
+// The loaded document's authored displayName flows to the arena-spawn naming
+// so "QA Hex 2" never re-title-cases into "Qa Hex 2" (backlog 2026-10-25
+// eve); a blank one falls back inside buildEncounterMapDisplayName to the
+// title-cased slug.
+// key={mapName} (#798): a same-kind flip must remount the board so its
+// loader guard resets and reloads — without the key the same instance keeps
+// the previous map's terrain/pois (or settlement roads/buildings) on screen.
+function DelegatedBoard({
+    mapData, campaignName, mapName, mapDisplayName, onBack, backMapTarget,
+    characters, onEncounterCreated, onPoiEntered, isLocalhost,
+    localCharacterName, onOpenSettlements,
+}) {
+    if (mapData.type === 'outdoor') {
+        return (
+            <HexMap
+                key={mapName}
+                campaignName={campaignName}
+                mapName={mapName}
+                parentDisplayName={mapData.displayName}
+                mapDisplayName={mapDisplayName}
+                onBack={onBack}
+                backMapTarget={backMapTarget}
+                characters={characters}
+                onEncounterCreated={onEncounterCreated}
+                isLocalhost={isLocalhost}
+                onPoiEntered={onPoiEntered}
+                // This device's sidebar-selected character (the ownership-tint
+                // identity) — the travel challenge modal rolls approaches AS this
+                // character (travel-events-expansion plan §1: "their character,
+                // their bonus", from their own device).
+                localCharacterName={localCharacterName}
+                // POI popover deep link (map-campaign-weave §2): the GM-only
+                // "Open in Settlements" button on a settlement-bound POI's card
+                // navigates to the Settlements planner (the sidebar's view
+                // handler — the popover renders the button GM-only, matching
+                // the planner's localhostOnly lane).
+                onOpenSettlements={onOpenSettlements}
+            />
+        );
+    }
+    return (
+        <SettlementMap
+            key={mapName}
+            campaignName={campaignName}
+            mapName={mapName}
+            parentDisplayName={mapData.displayName}
+            onBack={onBack}
+            backMapTarget={backMapTarget}
+            isLocalhost={isLocalhost}
+        />
+    );
 }
 
 function getWalls(mapData) {
@@ -663,38 +728,22 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
 
     if (!mapData) return null;
 
-    // Outdoor hex maps render entirely through HexMap (everything below is the
-    // indoor branch). The loaded document's authored displayName flows to the
-    // arena-spawn naming so "QA Hex 2" never re-title-cases into "Qa Hex 2"
-    // (backlog 2026-10-25 eve); a blank one falls back inside
-    // buildEncounterMapDisplayName to the title-cased slug.
-    // key={mapName} (#798): an outdoor→outdoor flip must remount HexMap so
-    // its useMapLoader guard resets and reloads — without the key the same
-    // instance keeps the previous map's terrain/pois on screen.
-    if (mapData.type === 'outdoor') {
+    // Outdoor + settlement boards delegate entirely (see DelegatedBoard);
+    // everything below is the indoor branch.
+    if (DELEGATED_BOARD_TYPES.has(mapData.type)) {
         return (
-            <HexMap
-                key={mapName}
+            <DelegatedBoard
+                mapData={mapData}
                 campaignName={campaignName}
                 mapName={mapName}
-                parentDisplayName={mapData.displayName}
                 mapDisplayName={mapDisplayName}
                 onBack={onBack}
                 backMapTarget={backMapTarget}
                 characters={characters}
                 onEncounterCreated={onEncounterCreated}
-                isLocalhost={isLocalhost}
                 onPoiEntered={onPoiEntered}
-                // This device's sidebar-selected character (the ownership-tint
-                // identity) — the travel challenge modal rolls approaches AS this
-                // character (travel-events-expansion plan §1: "their character,
-                // their bonus", from their own device).
+                isLocalhost={isLocalhost}
                 localCharacterName={localCharacterName}
-                // POI popover deep link (map-campaign-weave §2): the GM-only
-                // "Open in Settlements" button on a settlement-bound POI's card
-                // navigates to the Settlements planner (the sidebar's view
-                // handler — the popover renders the button GM-only, matching
-                // the planner's localhostOnly lane).
                 onOpenSettlements={onOpenSettlements}
             />
         );

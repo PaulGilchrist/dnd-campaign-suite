@@ -361,6 +361,51 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         description: 'Cure Wounds refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
       }));
     });
+
+    // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): handleUsesHealing's
+    // `<= 0` gate. A non-numeric uses bucket coerces to NaN through Number(),
+    // and `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
+    // spend wrote NaN−1 (both the flat leg :911 and the expression leg's twin
+    // :783). The guard refuses with the gate's OWN popup (byte-identical to the
+    // exhaustion case above) but adds a loud console.error and NO refusal-log
+    // row (a corrupt store is NOT a uses-exhausted row). ZERO writes, before
+    // target resolution. Finite uses are covered by the success tests below.
+    // Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('NaN-GATE corrupt handleUsesHealing (%s) refuses with the gate popup, zero writes, NO refusal row', async (_label, uses) => {
+      runtimeMap({ currentHitPoints: 10, cureWoundsUses: uses });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1, recharge: 'short_rest' });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Cure Wounds',
+            automationType: 'healing',
+            description: 'Cure Wounds has been used and cannot be used again until you finish a Long Rest.',
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[healingHandler] Refusing uses heal — stored uses bucket is not a finite number:',
+          'TestHealer',
+          'cureWoundsUses',
+        );
+        expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   // ── handleUsesExpressionHealing (expression rolled onto the target) ──

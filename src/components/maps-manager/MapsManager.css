@@ -513,6 +513,54 @@
   color: #fff;
 }
 
+.map-type-badge.settlement {
+  background: #9a6b3f;
+  color: #fff;
+}
+
+/* Settlement create choices (settlement-maps plan §2.2) — a full-width
+   sub-row under the type selector riding the SAME input tokens as the create
+   field (the flex:0 override beats .maps-manager-create input's flex:1 at
+   equal specificity — this rule comes later in the file). */
+.map-settlement-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  align-items: center;
+}
+
+.map-settlement-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.map-settlement-option select,
+.map-settlement-option input {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  font-size: 13px;
+  border: 1px solid var(--border-color-input);
+  border-radius: 4px;
+  background-color: var(--background-color-input);
+  color: var(--color-text);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.map-settlement-option input {
+  width: 76px;
+}
+
+.map-settlement-option select:focus,
+.map-settlement-option input:focus {
+  border-color: var(--border-color-focus);
+}
+
 .maps-manager .generate-dungeon-btn {
   display: flex;
   align-items: center;

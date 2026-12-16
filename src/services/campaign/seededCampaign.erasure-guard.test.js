@@ -131,8 +131,10 @@ const createdOutdoorDoc = (mapName, gridSize) => ({
 });
 
 // Assert one PUT body passes BOTH server guards against its stored doc.
-function expectGuardsPass(storedDoc, body, isOutdoor) {
-  expect(wholeMapErasureError(storedDoc, body, isOutdoor)).toBeNull();
+// `kind` is the doc-kind enum the erasure guard selects its set by
+// ('indoor' | 'outdoor' | 'settlement' — settlement-maps plan §3.4).
+function expectGuardsPass(storedDoc, body, kind) {
+  expect(wholeMapErasureError(storedDoc, body, kind)).toBeNull();
   expect(erasesStoredPlayers(storedDoc, body)).toBe(false);
 }
 
@@ -141,7 +143,7 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     const raw = generateDungeon({ gridSize: 24, density: 0.55, seed: 3 });
     // The generator really does omit `type` — the client merge is the fix.
     expect(raw.type).toBeUndefined();
-    const message = wholeMapErasureError(createdIndoorDoc('raw', raw.gridSize), raw, false);
+    const message = wholeMapErasureError(createdIndoorDoc('raw', raw.gridSize), raw, 'indoor');
     expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
     expect(message).toContain('"type"');
   });
@@ -153,7 +155,7 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     const stored = createdOutdoorDoc('wilds', 12);
     expect(stored.hexCols).toBe(10);
     const bodyWithoutHexCols = { type: 'outdoor', gridSize: 12, terrain: {}, pois: [] };
-    const message = wholeMapErasureError(stored, bodyWithoutHexCols, true);
+    const message = wholeMapErasureError(stored, bodyWithoutHexCols, 'outdoor');
     expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
     expect(message).toContain('"hexCols"');
   });
@@ -166,7 +168,7 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     const stored = createdOutdoorDoc('wilds', 12);
     expect(stored.miPerHex).toBe(DEFAULT_MI_PER_HEX);
     const bodyWithoutMiPerHex = { type: 'outdoor', gridSize: 12, hexCols: 10, terrain: {}, pois: [] };
-    const message = wholeMapErasureError(stored, bodyWithoutMiPerHex, true);
+    const message = wholeMapErasureError(stored, bodyWithoutMiPerHex, 'outdoor');
     expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
     expect(message).toContain('"miPerHex"');
     expect(message).toContain('how many miles one hex spans');
@@ -178,7 +180,7 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     for (const [, mapName, body] of mapsService.saveMapData.mock.calls) {
       expect(body.type).toBe('indoor');
       expect(body.walls.length).toBeGreaterThan(0); // carved walls ride the same PUT
-      expectGuardsPass(createdIndoorDoc(mapName, body.gridSize), body, false);
+      expectGuardsPass(createdIndoorDoc(mapName, body.gridSize), body, 'indoor');
     }
   });
 
@@ -199,8 +201,8 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     // it back or the stored stamp the legend renders is flattened.
     expect(hexPut[2].miPerHex).toBe(DEFAULT_MI_PER_HEX);
     expect(hexPut[2].miPerHex).toBe(6);
-    expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], false);
-    expectGuardsPass(createdOutdoorDoc(hexPut[1], hexPut[2].gridSize), hexPut[2], true);
+    expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], 'indoor');
+    expectGuardsPass(createdOutdoorDoc(hexPut[1], hexPut[2].gridSize), hexPut[2], 'outdoor');
   });
 
   it('regenerateAdventure: the fresh dungeon PUT body passes the guard', async () => {
@@ -225,6 +227,6 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     const dungeonPut = mapsService.saveMapData.mock.calls.find(([, , b]) => b.type === 'indoor');
     expect(dungeonPut).toBeTruthy();
     expect(dungeonPut[1]).toBe(result.dungeonTitle);
-    expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], false);
+    expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], 'indoor');
   });
 });

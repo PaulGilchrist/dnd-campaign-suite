@@ -199,3 +199,43 @@ describe('SP-008 Aura of Life blocks HP max reduction (preGate seam)', () => {
         expect(logs.map(l => l.automationType)).toEqual(['hp_max_reduce']);
     });
 });
+
+describe('NaN-GATE family PART 2(3) — corrupt PC drain buckets (pcHpMaxDrainWrite guard)', () => {
+    // The `|| 0` default sits INSIDE Number(), so a TRUTHY non-numeric bucket
+    // ('abc'/{}/Infinity) coerces to NaN/Infinity — Math.min/Math.max RETURN NaN
+    // — and the drain would write NaN into currentHitPoints/hpMaxReduction. (The
+    // literal-NaN face is FALSY → `|| 0` coerces it to 0, so it never reaches the
+    // guard and the clamp writes 0, not NaN — the guard's job is the truthy
+    // non-finite buckets, hence only those three faces are pinned here.) The
+    // refusal rides writeHpMaxDrain's refuse-before-write contract →
+    // applyHpMaxReduce's refuseHpMaxReduce leg → ZERO writes, NO te-ledger stamp.
+    // The finite drain-lands face is pinned by the 'non-boolean truthy flag' test
+    // above + the sibling producer lanes. Finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['an infinite number', Infinity],
+    ])('refuses the PC drain with zero writes + no ledger when currentHitPoints is %s', async (_label, corrupt) => {
+        runtimeStore['ElderPaladin.auraOfLifeHpMaxProtected'] = false; // gate abstains → drain proceeds
+        runtimeStore['ElderPaladin.currentHitPoints'] = corrupt;
+
+        const result = await call({ damage: 10 });
+
+        expect(result).toBeNull();
+        // THE FIX: zero store writes, no te-ledger stamp (the drain is refused,
+        // never partially applied).
+        expect(writes).toEqual([]);
+        expect(registered).toEqual([]);
+        expect(consoleError).toHaveBeenCalledWith(
+            '[hpMaxReduceService] Refusing HP-max drain write — stored bucket is not a finite number:',
+            'ElderPaladin',
+        );
+        // REMAINDER (reported, fence-excluded): the refusal rides the lane's
+        // EXISTING refuseHpMaxReduce leg (writeHpMaxDrain → false), which logs an
+        // 'hp_max_reduce_refused' advisory ("max HP not resolvable — GM-enforced")
+        // + its own console.error. That is pre-existing lane behavior outside the
+        // :67-70 guard scope; the NaN write AND the false ledger stamp are both
+        // closed. Pinned honestly so a future refactor is caught.
+        expect(logs.map(l => l.automationType)).toEqual(['hp_max_reduce_refused']);
+    });
+});

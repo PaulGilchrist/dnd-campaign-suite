@@ -1,0 +1,339 @@
+# Settlement Maps — Implementation Plan
+
+**Origin:** owner request 2026-12-16 (planning session, nine owner rulings recorded below).
+**Status:** IN PROGRESS — Phase 0 COMPLETE (2026-12-16): config + registry + geometry module + all ten server seams + MapsManager entry + minimal SettlementMap board; lint clean, timers guard clean, full suite green (36,899 tests), and the create/GET/GM-PUT/visitor-403/visitor-players-200/list/400/DELETE lanes live-verified against a running server in test-campaign (smoke map deleted after). Phase 1 (2D authoring) is next.
+
+Settlement maps are a third map type sitting between outdoor (6 mi/hex) and indoor (5 ft/square): town-scale boards where the GM authors roads and named building POIs, players move their own icons, NPCs can be placed, and everything weaves into the existing outdoor-POI / settlement-record / indoor-map link lattice.
+
+---
+
+## 1. Owner rulings (2026-12-16) — locked, do not re-litigate
+
+1. **Square grid** (not hex). Settlements reuse the indoor square-grid engine idioms.
+2. **`feetPerCell` is per-doc and GM-selectable at creation**: 5 | 10 | 15 | 20, **default 10**. Precedent: outdoor's per-doc `miPerHex` (`src/config/outdoorConfig.js:16`).
+3. **3D art = ~12–14 Blender archetypes + per-type variants** (wall/roof tint + hanging-sign icon), NOT 21 bespoke models. 2D gets a sprite/icon per type.
+4. **Settlement ↔ map link = `settlementId` on the map doc**, 1 map ↔ 1 settlement. Settlement records are untouched (zero migration). Sidebar deep-link is a derived lookup.
+5. **Roads = painted cell strokes, stored raw, rendered as smoothed curves** (Catmull-Rom), per-road width (1|2 cells) and surface (dirt|cobble).
+6. **Procedural generator is IN the core plan** (Phase 5), not deferred.
+7. **Rotation = free-angle.** Anchor snaps to cells; building art rotates at any angle; rotation auto-derives from the nearest road's curve tangent (auto-facing) and the GM can override with a slider; token occupancy is computed from the rotated footprint. Precedent: indoor `placedItems` already render arbitrary-angle rotation transforms (`PlacedItems.test.jsx` pins rotation 45).
+8. **Player-token lane is open to all origins** (client-enforced "own token" convention; server guards shape/erasure/bounds; roads/buildings stay GM-only). Trust model = the owner-ratified `/spell-overlay` shared-table precedent (AGENTS.md "Map Lane Write Authority"). The server has no per-player identity (no auth in the app) — identity enforcement is impossible and not attempted.
+9. **Token movement on settlement maps is FREE** — no BFS movement budget (indoor's `resolveMovementBudgetDrop` does not apply). Settlement maps are social/exploration spaces, not tactical boards.
+
+---
+
+## 2. Data model
+
+### 2.1 Settlement map document (canonical shape — the ONLY shape; no legacy readers)
+
+Stored as one JSON per map under `public/campaigns/<campaign>/maps/<kebab-slug>.json` (same dir as indoor/outdoor; the doc's `type` field discriminates — `server/routes/maps.js` convention, no formal enum exists).
+
+```js
+{
+  type: 'settlement',
+  displayName: 'Phandalin',        // rename lane rewrites file + name + displayName
+  name: 'Phandalin',
+  gridSize: 60,                    // scalar; square board; clamp 20..120 (SETTLEMENT_GRID_MIN/MAX)
+  feetPerCell: 10,                 // 5 | 10 | 15 | 20 — creation choice, stored per-doc
+  settlementId: 'Ironhaven',       // OPTIONAL; settlements-lane row name (idField 'name');
+                                   // canonical UNBOUND shape = key ABSENCE (poiStory law)
+  roads: [
+    { id: 'road-1', cells: ['12,30', '13,30', …], width: 2, surface: 'cobble' }
+    // cells = painted cell runs, stored RAW (render-time smoothing); width 1|2 cells; surface dirt|cobble
+  ],
+  buildings: [
+    {
+      id: 'b-1',
+      type: 'inn',                 // BUILDING_TYPES registry id (§2.3)
+      name: 'The Prancing Pony',   // defaults to the type's label at placement; GM-renames
+      x: 14, y: 28,                // anchor cell (integer, snapped)
+      w: 4, h: 3,                  // footprint in CELLS (integer ≥1; converted to feet via feetPerCell for ruler/labels)
+      rotation: 32,                // degrees, ANY angle, 0..360
+      autoFacing: true,            // true until manual rotation; re-derives when roads change
+      visible: true,               // false = hidden (thieves' hideout law): GM sees HIDDEN_MARKER_OPACITY dim, players never see
+      linkedMap: null,             // → indoor interior map display name (Enter lane); null = no link
+      // Phase 3 story bindings (same four fields as outdoor POI rows; ABSENCE = unbound):
+      // settlementId?, questIds?, npcIds?, factionTags?
+    }
+  ],
+  players: [ { id, name, gridX, gridY } ],   // SAME shape as indoor players[] (server guards apply as-is)
+  placedItems: [ /* npc/monster token rows — SAME shape as indoor (GM-authored) */ ],
+  zoom, panX, panY,                // same flat view-state fields as the other types
+  description: '',
+  seed?, generationOpts?           // generator provenance (indoor/outdoor precedent)
+}
+```
+
+No weather, no travelState, no fog, no lighting, no marchingOrder — settlements are known places on a turn-based board (nothing time-based ever exists; No Game Timers law untouched).
+
+### 2.2 Config module — `src/config/settlementConfig.js` (new)
+
+Following the `outdoorConfig.js` / `mapConfig.js` precedent (registry lives in code config, NOT `public/data/**` — building types are app content, not textbook rules content, so the Data Authority law is not engaged):
+
+- `SETTLEMENT_CELL_SIZE` (px; pick to sit between indoor's 40px and readable-at-zoom-out — decide at implementation, pin here)
+- `FEET_PER_CELL_OPTIONS = [5, 10, 15, 20]`, `DEFAULT_FEET_PER_CELL = 10`
+- `SETTLEMENT_GRID_MIN = 20`, `SETTLEMENT_GRID_MAX = 120`
+- `TOKEN_SCALE = 0.6` — settlement icons render at ~60% of cell (a 5-ft creature in a 10-ft cell); stacking fan reuses `tokenStackOffsets.js` unchanged
+- `ROAD_WIDTHS = [1, 2]`, `ROAD_SURFACES = ['dirt', 'cobble']`
+- `ROAD_SETBACK_FT` — building front edge sits this far from the road edge when auto-faced (≈ half a cell at default scale)
+- `BUILDING_TYPES` — the registry (§2.3)
+- Rotation convention constant (0° = door faces grid-south; pinned + tested)
+
+### 2.3 Building type registry — 21 requirement entries → 23 registry ids
+
+The owner's requirement list has 21 bullets; two bullets carry two names each ("Bakery / Butcher", "Warehouse / Granary"). Recommendation (owner may trim): split those into separate ids sharing one archetype — zero art cost, more GM flexibility.
+
+| # | Registry id | Label | Archetype | Kind |
+|---|---|---|---|---|
+| 1 | `inn` | Inn / Tavern | tavern | building |
+| 2 | `general_store` | General Store | shop | building |
+| 3 | `blacksmith` | Blacksmith | workshop (chimney + forge awning) | building |
+| 4 | `alchemist` | Alchemist / Apothecary | cottage (variant tint) | building |
+| 5 | `temple` | Temple / Shrine | temple | building |
+| 6 | `market_square` | Market Square | plaza | **area** (paved quad + stall props, no roof) |
+| 7 | `town_hall` | Town Hall / Mayor's Manor | hall | building |
+| 8 | `barracks` | Guard Barracks / Watchtower | barracks | building |
+| 9 | `jail` | Jail / Stockade | jail (small keep) | building |
+| 10 | `stables` | Stables | stable (long/low) | building |
+| 11 | `arcane_shop` | Arcane Shop / Wizard's Tower | tower | building |
+| 12 | `healer` | Healer's House / Clinic | cottage | building |
+| 13 | `bakery` | Bakery | shop | building |
+| 14 | `butcher` | Butcher | shop (variant) | building |
+| 15 | `tailor` | Tailor / Leatherworker | shop (variant) | building |
+| 16 | `mill` | Mill | mill (wheel) | building |
+| 17 | `warehouse` | Warehouse | warehouse | building |
+| 18 | `granary` | Granary | warehouse (variant) | building |
+| 19 | `guildhall` | Guildhall | hall (variant) | building |
+| 20 | `cemetery` | Cemetery / Crypt | graveyard | **area** (grounds + tombstones + mausoleum prop) |
+| 21 | `noble_estate` | Noble Estate | manor | building |
+| 22 | `thieves_hideout` | Thieves' Hideout | shop-front shell | building — ships `visible:false` by default (the "hidden behind a legitimate front" law; GM reveals when discovered) |
+| 23 | `custom` | Custom Building | generic | building — **the flexibility mechanism**: context-menu "Change type…" retypes it to any registry entry (name/footprint/rotation persist) |
+
+Registry entries: `{ id, name (label), archetype, kind: 'building'|'area', defaultFootprint: {w, h} (cells), description, signIcon }`. `custom`'s default art is the generic shell.
+
+Vocabulary alignment note: the settlements lane's 13 `SERVICE_TYPE_LABELS` (inn, tavern, blacksmith, …) stay UNTOUCHED — service rows are prose on the settlement record; building rows are map objects. Names overlap deliberately; no cross-walk is built (no-legacy law: one canonical shape per concept, and these are different concepts).
+
+---
+
+## 3. Architecture
+
+### 3.1 New client surface — `src/components/settlement-map/` (kebab folder, PascalCase files)
+
+| File | Role |
+|---|---|
+| `SettlementMap.jsx` | Board root (dispatch target from `Map.jsx`); owns layer composition, tool state, `viewMode` 2D/3D swap (the `HexMap.jsx:417` / `Map.jsx:192` idiom); mount-proof `data-testid="map-editor"` parity |
+| `SettlementMap.css` | Component-scoped styles (no inline styles, no `!important`) |
+| `SettlementGridLayer.jsx` | Square grid + cell hover/coord readout (indoor `GridAndWalls` idiom, no walls) |
+| `SettlementRoadLayer.jsx` | Painted-run → smoothed ribbon render (SVG path; dirt/cobble stroke treatment); hit area for road select/erase |
+| `SettlementBuildingLayer.jsx` | Rotated footprint rects + ridge-line roof detail + type icon chip + name label + door marker; hidden-building dim (`HIDDEN_MARKER_OPACITY`, GM-only) |
+| `SettlementMapToolbar.jsx` | Tools (select / road paint / road erase / building place / rotate / delete), feetPerCell readout, ruler, zoom, 3D button, back-button (shared `backToMapLabel`), MapSaveStatus (shared) |
+| `BuildingPanel.jsx` | Draggable palette, one row per `BUILDING_TYPES` entry (the `POIPanel.jsx` idiom) |
+| `BuildingContextMenu.jsx` | Rename (inline), Change type…, Rotate (slider + 90° steps), Resize, Link to Map… (indoor picker), Hide/Reveal, Bind… (Phase 3), Delete (named confirm for areas? standard confirm) |
+| `SettlementTokenLayer.jsx` | Players + npc/monster tokens: reuse `tokenStackOffsets.js` (fan-out stacking = the shared-cell requirement), `tokenOwnership.js`, token cosmetics rings; icons at `TOKEN_SCALE`; drag via the shared player-drag hook (§3.3) |
+| `Settlement3D/` | `SettlementMap3D.jsx` + `settlement3dScene.js` + `settlement3dCensus.js` (Map3D/HexMap3D pattern: imperative three.js class, dynamic GLTFLoader import, per-archetype cache, `useHeldKeys` camera, dev handle, read-only) |
+| `hooks/useSettlementRoadPainting.js` | Cell-run paint/erase; merges adjacent strokes into road rows |
+| `hooks/useBuildingPlacement.js` | Palette drop → place at default footprint + auto-facing; drag-move; resize handles; rotation |
+| `hooks/useAutoFacing.js` | Re-derives `rotation` for `autoFacing:true` buildings whenever `roads` change or a building moves |
+
+### 3.2 New services
+
+- **`src/services/maps/settlementGeometry.js`** — THE single geometry source (2D render, 3D scene, drag guards, generator all import it):
+  - `smoothRoadCenterline(cells)` → Catmull-Rom sampled points through cell centers
+  - `nearestRoadPoint(points, x, y)` → `{ roadId, point, tangent, distance }`
+  - `autoFacingRotation(tangent)` → degrees (facade perpendicular to street, door side toward road)
+  - `buildingCorners(building)` → rotated-rect corner set
+  - `occupiedCells(building, gridSize)` → `Set<'x,y'>` (rotated-rect rasterization — token collision source)
+  - `footprintFeet(building, feetPerCell)` / ruler conversions
+- **`src/services/maps/settlementGenerator.js`** — seeded deterministic generator (§7).
+- **`src/services/maps/settlementSprites.js`** — sprite resolution (`public/images/settlements/<typeId>.png` → else inline SVG symbol), mirroring `poiSprites.js` / `itemSprites.js`.
+
+### 3.3 Reuse map (reuse services and idioms; do NOT fork indoor component internals)
+
+**Reused as-is:** `Map.jsx` dispatcher (new branch), `MapSaveStatus`, `MapDescriptionPanel`, `DeleteFromMapModal`, `backToMapLabel`, enter/back-history chain (`App.handleEnterMap` / `mapHistory` / `handleBackFromMap`), `map-data-<campaign>-<slug>` SSE adopt lane (type-blind), `useZoomPan` (indoor copy), `useRuler`, `tokenStackOffsets.js`, `tokenOwnership.js`, `tokenCosmetics`, `useNpcImageCache` + bestiary rename idiom (`MonsterNameAutocomplete`), `POIPanel`/`POIBindModal`/`POIPopover`/`poiStory.js` patterns, `rng.js` + `shop-names.json`/`settlement-names.json` data, `HIDDEN_MARKER_OPACITY`, `useHeldKeys`, dev-census test pattern.
+
+**Extended additively (indoor call sites stay byte-identical):**
+- `usePlayerDragging.js` — optional config param for obstacle set (building occupancy instead of walls) and budget-off mode (ruling 9). One implementation, indoor behavior pinned by existing tests.
+- `HexMap.jsx` link picker (`:665`, currently `m.type === 'indoor'` only) — see §5.1.
+- `poiBindingShapeError` (`maps.js:705`) — generalized to validate binding fields on ANY poi-like row (outdoor `pois[]` and settlement `buildings[]`); outdoor behavior + its tests unchanged.
+- `sweepDanglingPoiLinks` (`maps.js:1837`) — extended to rewrite `buildings[].linkedMap` on settlement docs when the target map is deleted.
+- Maps list rows — expose `settlementId` (sidebar lookup, §5.3).
+
+**Token layers:** build `SettlementTokenLayer` on the shared services rather than reusing `Players.jsx`/`PlacedItems.jsx` internals (they are indoor-shaped: walls, props, doors, fog). Extract a shared token-chip component ONLY if the extraction is clean and fully test-covered — never refactor indoor files speculatively mid-feature.
+
+### 3.4 Server seams — `server/routes/maps.js` (the ~10 touch points, from the 2026-12-16 survey)
+
+1. `MAP_DOC_TOP_LEVEL_KEYS` (`:519`) += `buildings`, `feetPerCell` (others already in the union).
+2. `buildSettlementMapData(name, opts)` create builder (beside `:984`/`:1024`): defaults `gridSize: 60`, `feetPerCell: 10`, empty roads/buildings/players/placedItems, flat zoom/pan; stamps `seed`/`generationOpts` when generated.
+3. `ERASURE_GUARD_FIELDS` (`:433`) += `settlement: ['type', 'gridSize', 'feetPerCell', 'roads', 'buildings']` (+ the shared `players` arm).
+4. **`settlementEditorDelta(stored, body)`** — GM-only deep-match scope: `{ roads, buildings, placedItems, gridSize, feetPerCell, settlementId, draft }`. All-origin-allowed deltas: `players`, `zoom`, `panX`, `panY`. Mirrors `outdoorEditorDelta` (`:113`) exactly, including the deny-safe missing-stored-doc rule.
+5. PUT authority branch in `refuseMapPutUnlessAuthorized` (`:139`, decision at `:1676`): `storedData.type === 'settlement'` → settlement lane (GM editor deltas 403 + `auditWriteRejected`; players/view deltas pass).
+6. **`settlementBuildingsShapeError`** — id string; `type` ∈ registry; non-empty string name; integer x/y within grid; integer w/h ≥ 1 (cap w·h sane, e.g. ≤ 400 cells); numeric rotation 0..360; boolean autoFacing/visible; `linkedMap` string|null; binding fields via the generalized POI-binding guard. Plain-English 400 copy (house tone).
+7. **`settlementRoadsShapeError`** — id; `cells` array of in-bounds `'x,y'`; `width` ∈ ROAD_WIDTHS; `surface` ∈ ROAD_SURFACES.
+8. gridSize clamp 20..120 + `feetPerCell` enum validation on create AND PUT, with honest clamp echo via `saveResponse` (`:1523` precedent).
+9. Maps list (`:254`): type fallback + **`settlementId` exposure per row** (for the sidebar Open-Map lookup).
+10. `POST` create accepts `{ type: 'settlement', feetPerCell, gridSize, settlementId }` (GM-gated as all creates are).
+
+**No new change-data keys, no `CAMPAIGN_KEYS` registration** — map docs are file documents on the `map-data-` SSE lane, not runtime keys (survey §9). Settlement records keep riding their existing `settlements-list-` lane untouched.
+
+`players[]` guards (erasure `:392`, shape `:736`, id normalization `:545`, coords) are type-blind and apply to settlement docs unchanged.
+
+---
+
+## 4. Phases
+
+Every phase: co-located Vitest coverage, `npm run lint` (zero warnings) + `npm run test:run` green, `node .opencode/plans/no-timers-guard.mjs` clean. One subagent at a time. No backward-compat branches anywhere (new feature — there IS no legacy settlement data; any fixture pinned during development is updated in-place, never dual-read).
+
+### Phase 0 — Foundation (doc exists, creates, saves, loads read-only)
+- `src/config/settlementConfig.js` (full registry + constants, §2.2/§2.3).
+- `settlementGeometry.js` + unit tests (smoothing, nearest-point, auto-facing angles, rotated-rect occupancy rasterization at 0/30/45/90°, bounds).
+- Server: all ten seams from §3.4 + server route tests (create/settlement builder, buildings/roads shape 400s, erasure guard, editor-delta 403 for visitors + own-player 200, clamp echoes, `write_rejected` audit rows).
+- Client: `mapsService.createMap` options pass-through; `Map.jsx` dispatch branch; minimal `SettlementMap.jsx` (grid render + doc load/save + MapSaveStatus + visitors read-only); MapsManager third radio "Settlement" + badge + create modal (gridSize, feetPerCell picker, settlement dropdown §5.3).
+- **Exit:** an empty settlement map can be created from MapsManager, opened, saved, and is read-only from a LAN-visitor context.
+
+### Phase 1 — 2D authoring (roads + buildings)
+- Road paint/erase tool (cell runs → road rows), smoothed ribbon render (dirt/cobble, width 1|2), road select/erase/delete.
+- Building place (palette drag, default footprint, name = type label), drag-move (cell-snapped anchor), resize (cell-step handles), free-angle rotate (slider + 90° buttons; sets `autoFacing:false`), rename (inline), Change type… (retype persists name/footprint/rotation), hide/reveal (`visible`), delete.
+- Auto-facing: on place/move/road-edit, `autoFacing:true` buildings re-derive rotation + setback from `nearestRoadPoint`; "Snap to road" context action re-faces a manual building.
+- Area types render as plaza/graveyard quads (no roof), still rotatable/renameable.
+- `SettlementMapToolbar` complete (tools, ruler with feet conversion via feetPerCell, zoom, coords).
+- **Exit:** a GM can paint a wandering road network and populate it with named, auto-faced, rotated buildings; a visitor tab sees it read-only and changes nothing.
+
+### Phase 2 — Tokens (players + NPCs, shared cells)
+- `SettlementTokenLayer`: player chips (ItemsPanel-style "Characters" section — chars not yet on the map), drop-to-place (dedupe by name, snap off building-occupied cells), per-player drag via extended `usePlayerDragging` (building occupancy obstacles, NO budget), `TOKEN_SCALE` icons, `tokenStackOffsets` fan stacking (the shared-square requirement), cosmetics rings, own-token context-menu rule for visitors.
+- All-origin `players[]` write lane verified end-to-end (ruling 8): visitor moves own token → SSE echo moves it on every tab; visitor PUT touching roads/buildings → 403 + audit row.
+- GM NPC/monster tokens in `placedItems` (npc chip → rename via `MonsterNameAutocomplete` → bestiary image via `useNpcImageCache`; monster rows same as indoor).
+- **Exit:** two devices each move their own icon; a cell holding 3+ tokens stays individually grabbable (stack fan); GM places and renames NPC tokens.
+
+### Phase 3 — Weave (the four links + story bindings)
+- **5.1 Outdoor → settlement map:** link picker on `city`/`settlement` POI context menus offers **settlement maps only** (clean hierarchy: outdoor POI → settlement map → building → interior; other POI types keep the indoor-only picker unchanged). The existing Enter lane works as-is (party-adjacency gate + `validLinkedMaps` probe are type-blind); back button returns to the outdoor map.
+- **5.2 Building → indoor map:** `linkedMap` via context-menu picker (indoor maps); Enter from building popover/context menu — GM free, players gated on their token adjacent to the building's occupied cells (consistent with the outdoor adjacency law); enter/back via the shared history chain.
+- **5.3 Map ↔ Settlements sidebar:** "Open Map" row action on `Settlements.jsx` (lookup: maps list where `type==='settlement' && settlementId===row.name`; 1 hit → activate+navigate; >1 → picker; 0 → offer Create Map pre-filled); "Part of <settlement>" chip on the settlement map chrome (name visible to all origins — settlement names are public via the board lane; deep-link button GM-only, `POIPopover` "Open in Settlements" precedent); creation-modal settlement dropdown stamps `settlementId`.
+- **5.4 Building story bindings:** `questIds`/`npcIds`/`factionTags`/`settlementId` on building rows via the generalized bind guard + a `POIBindModal`-pattern bind editor; building popover (read-only, every origin) resolves bindings through `buildPoiStory` generalized to building rows — quest status pills, NPC chips, faction chips; dangling ids omit sections (existing law).
+- Dangling-link sweep extended to settlement `buildings[]` on map DELETE.
+- **Exit:** all four link directions work live with SSE convergence; a deleted interior map leaves no ghost Enter buttons anywhere.
+
+### Phase 4 — 3D + Blender art
+- **2D assets:** per-type icons/sprites → `public/images/settlements/<typeId>.png` (the `public/images/pois/` precedent) + inline SVG fallbacks.
+- **3D assets:** ~12–14 archetype GLBs → `public/models/settlements/` (static-served, the `public/models/pois/` precedent): tavern, shop, workshop, cottage, temple, hall, barracks, jail, stable, tower, mill, warehouse, manor, generic. **Archetypes are stretch-friendly** (repeating roof bays along the length axis, fixed height/depth) so one asset serves every footprint of its type; per-type wall/roof tint + hanging-sign canvas texture (type icon) for instant recognition. Area-type props (stall, tombstone, well) reuse existing `src/assets/3d-map/` GLBs (crate/table/fountain…) where possible.
+- Generated in-repo via the Blender MCP; art-batch recipe recorded in `docs/test-setup-playbook.md` (art batches are external-style work per the playbook precedent).
+- `Settlement3D` scene: ground plane; roads as extruded ribbons from sampled centerlines (surface-colored); buildings = archetype GLB at anchor, rotated, length-axis-scaled to footprint (procedural box stand-in until the GLB streams — `hex3dScene` precedent); area quads; tokens as discs + label sprites with the 2D stack fan mirrored; read-only camera (`useHeldKeys` + pointer).
+- `settlement3dCensus.js` + census test (the `map3dCensus`/`hex3dScene.census` pattern): every registry type resolves its sprite + archetype and the scene builds without missing-asset errors.
+- **Exit:** 2D⇄3D toggle on a populated town; every type renders identically identifiable in both views.
+
+### Phase 5 — Generator (core, per ruling 6)
+- `settlementGenerator.js` — seeded, deterministic (`rng.js`): wandering main-road spine (momentum random walk between edge points) + 1–3 curved branch alleys → plots sampled along both sides with jitter → buildings auto-faced at setback → type distribution weighted by size class (village: inn/blacksmith/temple/stables…; metropolis: everything incl. guildhall/noble_estate/thieves_hideout hidden) → some plots left empty for realism → market_square biased near the center → names from `shop-names.json` + type-suffix patterns → `seed`/`generationOpts` stamped on the doc.
+- Unit tests: seed → byte-identical doc; size-weighted type distribution; all buildings' `autoFacing` derivations valid; determinism across module re-import (the `adjacentDungeonGenerator` test idiom).
+- UI: `GenerateSettlementMapModal` in MapsManager (name, seed, gridSize, feetPerCell, settlement dropdown, size class — the `GenerateTerrainModal` pattern) + "Create Map" action on `Settlements.jsx` rows (pre-fills settlementId + size class from the record).
+- Optional polish: `qa-starter`/seeded-campaign quick-create seeds one small settlement map (verify against the throwaway-campaign scope law before touching).
+- **Exit:** "Generate Settlement" produces a coherent, road-facing town from a seed in one click; the same seed reproduces byte-identically.
+
+### Phase 6 — QA & discoverability (the owner's MUST-haves)
+
+**Playwright visual matrix** — `tests/e2e/screenshots/settlement-maps-2026-12/`, reviewed frame-by-frame; "looks great" is an explicit gate, not a checkbox:
+
+| Frame | Content |
+|---|---|
+| 01–03 | Empty board (dark desktop); generated village sample; generated metropolis sample |
+| 04–05 | Road curves with auto-facing close-up; manual free-angle rotation (odd angle, e.g. 32°) |
+| 06–07 | **All 23 types 2D contact sheet; all types 3D gallery** (the "all POI look great" gate) |
+| 08–09 | Area types (market square + cemetery); hidden building (GM dim vs player-invisible) |
+| 10–11 | Stacked tokens (3–4 in one cell, grabbable fan); two-device player movement over SSE |
+| 12–14 | Outdoor map with linked settlement POI + Enter badge; Enter → settlement map; building → interior Enter + back button |
+| 15–17 | Building popover with bindings; Settlements "Open Map" deep link; "Part of" chip |
+| 18–20 | Light theme set; phone 390px 2D; phone 3D |
+| 21–23 | Visitor read-only + own-token move; toolbar/palette open; ruler with feet conversion |
+| 24–25 | Create modal (feetPerCell + settlement dropdown); generator modal |
+
+**e2e-explore discoverability** (future runs of `.opencode/commands/e2e-explore.md` must find everything without guidance):
+- **Testid families** (mounted in components, documented in the plan + exploration map): `settlement-map-*` (editor root, toolbar tools, view toggle), `settlement-road-*` (paint tool, road row), `settlement-building-*` (palette rows `settlement-building-<type>`, context-menu rows, `settlement-building-rename`, `settlement-building-retype-<type>`, `settlement-building-rotate`, `settlement-building-link`, `settlement-building-hide`, `settlement-building-enter`, `settlement-building-bind`), `settlement-token-*`, `settlement-popover-*`, `settlement-open-map` (sidebar row action), `settlement-part-of` (chrome chip), `generate-settlement-modal-*`.
+- `docs/app-exploration.md`: new coverage block "SETTLEMENT-MAPS completion depth seeds" with Coverage/Testids/Screenshot-matrix/Depth-seeds sub-lines tagged with source paths (`src/components/settlement-map/, src/services/maps/settlement*.js, server/routes/maps.js`) — the tag is what makes the event-driven staleness check cheap.
+- Depth seeds to plant: visitor own-token × GM building edit interleave; reload mid-drag; auto-facing × road erase under a faced building; retype × hidden hideout; stacked-token grab ambiguity class (the GA-2026-11-10 law on the new layer); generator determinism across tabs; enter × deleted-interior self-heal; two settlement maps racing one settlementId.
+- `docs/test-setup-playbook.md`: settlement-map rigs (paint a road fast, generate-from-seed, place-ten-buildings recipe), Blender art-batch recipe.
+- `AGENTS.md`: two new rows in the Map Lane Write Authority table (settlement editor PUT = GM-only deltas / all-tab players lane with the spell-overlay trust citation) + a Key Gotchas bullet (building occupancy is derived geometry — never store it; autoFacing re-derivation lives in `settlementGeometry.js`).
+- Roadmap funnel: the implement workflow stamps a `Status:` line on this plan file when shipped, so e2e-explore's roadmap-discovery step promotes it to a top Priority Target automatically.
+
+---
+
+## 5. Linking matrix (summary — all four owner requirements)
+
+| Link | Mechanism | Gate |
+|---|---|---|
+| Outdoor `city`/`settlement` POI → settlement map | `poi.linkedMap` (existing field) + existing Enter lane; picker offers settlement maps for these two POI types only | Party adjacent (existing law) |
+| Settlement building → indoor map | `building.linkedMap` + context-menu/popover Enter | GM free; player token adjacent to footprint |
+| Settlement map → sidebar Settlements record | `settlementId` on map doc; Settlements row "Open Map" via maps-list lookup; "Part of" chip deep-links back | GM (activate is GM-only; chip name is public) |
+| Building → quests/NPCs/factions | Binding fields + generalized bind guard + `buildPoiStory` popover | GM authors; all origins read |
+
+Delete sweeps: deleting any map rewrites `pois[].linkedMap` (existing) AND `buildings[].linkedMap` (new) on every doc that pointed at it. Map rename does not rewrite links — parity with today's indoor behavior (no change).
+
+---
+
+## 6. Write-authority matrix (new settlement-map rows for AGENTS.md)
+
+| Lane | Endpoint | GM | Visitor | Guard |
+|---|---|---|---|---|
+| Settlement map editor (roads, buildings, gridSize, feetPerCell, settlementId, placedItems, draft) | `PUT /api/campaigns/:c/:mapname` | write | 403 | `settlementEditorDelta` deep-match (mirrors `outdoorEditorDelta`) + `auditWriteRejected` |
+| Settlement player tokens + view state | same PUT | write | **write — INTENTIONAL** (ruling 8) | players[] shape/erasure/coord guards; own-token rule is client convention (no auth in app; `/spell-overlay` trust precedent) |
+| Settlement map create/rename/activate/deactivate/delete | existing lanes | write | 403 | `refuseUnlessGm` (unchanged) |
+| Settlement map read / SSE | existing lanes | read | read | unchanged |
+
+---
+
+## 7. Explicitly out of scope
+
+- Combat/encounters on settlement maps (tokens exist; encounter integration is a follow-up ruling).
+- Fog of war, lighting, weather, travel state, marching order — settlements are known places; nothing time-based (No Game Timers law).
+- Spell overlays on settlement maps (follow-up).
+- Multiple settlement maps per settlement (ruled 1:1) and settlement-record schema changes (zero migration).
+- Minimap, free-form (non-cell-snapped) building anchors.
+- Cross-walk between settlement `services[]` rows and building rows (different concepts; no dual readers).
+- `public/data/**` changes of any kind (registry is app config per §2.2).
+
+---
+
+## 8. Repo laws this plan binds itself to
+
+- **No backward compatibility** — one canonical settlement-doc shape; no dual-readers, no legacy fixtures.
+- **No game timers** — nothing on this board advances, expires, or resolves on wall-clock time; `guard:no-timers` stays clean (save debounce is the only timer class touched, already allowlisted).
+- **Server-first** — all settlement state flows through map-doc file + SSE lanes; zero localStorage game state (ESLint-enforced).
+- **Code conventions** — JS/ESM only, no inline styles, no `!important`, component-scoped CSS, Font Awesome icons, PascalCase components / kebab-case folders / camelCase services, co-located tests.
+- **GM localhost-only** except the ratified players[] lane; campaign lockdown: build and test ONLY in `test-campaign` (+ `qa-arena`/`qa-starter` throwaways for generator/seeding lanes), never a production campaign.
+- **Data Authority** — not engaged (no `public/data/**` edits; building registry is app config).
+
+---
+
+## 9. Phase 0 implementation record + carry-forward notes (2026-12-16)
+
+**Phase 0 shipped and live-verified.** Lint clean, `guard:no-timers` clean, full suite green (3,935 files / 36,899 tests), and the create → GM-PUT → visitor-403 → visitor-players-200 → list → 400 → DELETE lanes were smoke-proved against a running server in `test-campaign` (smoke map deleted after the run; working tree clean of campaign changes). Phases 1+ read this section before touching code.
+
+### 9.1 What shipped
+
+| Surface | Files |
+|---|---|
+| Config + registry | `src/config/settlementConfig.js` (+ `.test.js`) |
+| Geometry source | `src/services/maps/settlementGeometry.js` (+ `.test.js`) |
+| Server lanes | `server/routes/maps.js` (all ten seams) + `server/routes/maps.settlement-lane.test.js` (35 tests) |
+| Board | `src/components/settlement-map/` — `SettlementMap.jsx` (+ `.render.test.jsx`), `SettlementGridLayer.jsx`, `SettlementRoadLayer.jsx`, `SettlementBuildingLayer.jsx`, `SettlementMap.css`, `hooks/useSettlementMapLoader.js` (+ `.test.js`) |
+| Dispatch | `src/components/map/Map.jsx` (+ `Map.settlement-dispatch.test.jsx`) |
+| Create flow | `src/components/maps-manager/MapsManager.jsx` / `.css` (+ `MapsManager.settlement-create.test.jsx`) |
+
+### 9.2 Architecture decisions Phases 1+ MUST know
+
+1. **Map.jsx delegates via a hoisted `DelegatedBoard`** (`DELEGATED_BOARD_TYPES = Set(['outdoor','settlement'])`) — extracted to keep Map under the complexity ceiling. Settlement currently receives: `campaignName, mapName, parentDisplayName, onBack, backMapTarget, isLocalhost`. **Phase 2 adds `characters`/`localCharacterName`; Phase 3 adds `onOpenSettlements`** when tokens/popovers need them (no dead props before then). `key={mapName}` remount law (#798) rides inside DelegatedBoard.
+2. **The kind enum is canonical**: `mapDocKind(storedData, body)` → `'indoor' | 'outdoor' | 'settlement'` (deny-safe: unknown/absent → indoor). `wholeMapErasureError(stored, body, kind)` takes the KIND STRING (the old boolean is gone — fixtures in `maps.whole-map-erasure-guard.test.js` and `seededCampaign.erasure-guard.test.js` were migrated in the same change).
+3. **Settlement rows are gated POST-CLAMP** in the `refusePutBoundsError` family — its THIRD leg `refuseSettlementRowsBounds(req, res, kind, doc, audit)` runs after `sanitizeIndoorWalls` against the clamped doc, so bounds always see the effective grid. The walls leg now runs for every non-outdoor kind (settlement docs piggyback it as a poison guard for slipped-in `walls` keys). Create side: `refuseCreateRowsError(res, target, body, kind)` skips the hex register for settlement, and `refuseCreateSettlementRows(res, target, kind, mapData)` gates the BUILT doc. Both take a `target` object `{campaign, name, fileName}` — the **max-params: 5 law** forced the fold.
+4. **ESLint complexity counts `||`/`&&`** in this repo (hit twice: `buildingRowError` scored 36, MapsManager 19). Consequences: building validation is split into `buildingIdentityError` / `buildingGeometryError` (+ `gridCoordError`) / `buildingOptionsError`; MapsManager's radios + settlement options row are hoisted components (`MapTypeRadios`, `SettlementCreateOptions` — the latter owns the GM-only settlements-dropdown fetch). **Keep new guards/JSX conditionals small; fold into hoisted helpers when a function approaches 13 branch units.**
+5. **Loader contract** (`useSettlementMapLoader`): whole-document state; stored bytes ARE the dirty baseline (zero-edit open = zero PUTs); SSE adoption (`map-data-<campaign>-<map>`) re-baselines **unless a local save is queued** (pendingSaveRef wins); GM-only 1s debounced save; `MapSaveStatus` + Retry re-run the chokepoint. **Phase 2's all-tab players[] lane needs its OWN writer path** — visitors must not write from this lane; follow the outdoor party-travel-lane pattern (a narrow players-only flush, or extend the loader with an explicit `savePlayers` seam). Design it before building the token drag UI.
+6. **Render laws pinned by tests** (don't drift): root testid is `map-editor` (parity across all three kinds — automation's Open-navigation proof works uniformly); type-specific testids `settlement-map-board` / `-scale` / `-title`; hidden buildings = players never see the row, GM sees `HIDDEN_MARKER_OPACITY` (0.4) dim; unknown building types ride `GENERIC_BUILDING_APPEARANCE` (never a crash); a one-cell road stub renders NO ribbon; building names counter-rotate about the footprint center; door tick sits on local +y (south at 0°).
+7. **Geometry API Phase 1 consumes** (all in `settlementGeometry.js`): `smoothRoadCenterline(cells)` / `smoothRoads(roads)` (Catmull-Rom, dedupes consecutive duplicates, ≥2 points or passthrough), `nearestRoadPoint(smoothRoads, x, y)` → `{roadId, point, tangent, distance}`, `autoFacingRotation(building, roads)` (null when no road / center-on-road), `anchorForFacing(building, roadPoint)` (setback placement, exact support at any angle), `occupiedCells(building)` / `pointInBuilding` (rotated-rect rasterization — token collision source), `buildingCorners`, `footprintFeet`, `cellKey`/`parseCellKey`, `normalizeRotation`, `doorNormal(deg)` = `(−sin r, cos r)`.
+8. **`SettlementCreateOptions` state lives in MapsManager** (`settlementFeetPerCell` / `settlementGridSize` (string) / `settlementLink`) because `handleCreate` reads them; the dropdown OPTIONS list lives inside the hoisted component. Create payload law: `{type:'settlement', feetPerCell, gridSize? (only when parsed finite), settlementId? (only when non-empty)}` — settlementId ABSENT is the unbound shape.
+
+### 9.3 Test-harness recipes (reuse, don't rediscover)
+
+- **Server settlement-lane tests** (`maps.settlement-lane.test.js`): MOCK_FS + `vi.mock('fs')` with a **Dirent-aware `readdirSync`** (strings by default, `{name, isFile(){}}` under `{withFileTypes:true}` — the /maps list route needs Dirents); `vi.mock('./log.js')` capturing `addEntry` → assert ONE `write_rejected` audit row per refusal; `campaignPaths` mock must include `campaignImagesDir`; visitor = `.set('Host', '192.168.0.224')` (isLocalhost follows the Host header); `readMap(slug)` helper per created name.
+- **Render tests**: mock Subscriber at `'../common/Subscriber.jsx'` (from `settlement-map/` — one `../` less than from `hooks/`); the loader hook test uses fake timers + `await act(async () => { await Promise.resolve(); })` microtask flushes.
+- **Dispatch test**: `Map.settlement-dispatch.test.jsx` mocks the whole indoor hook set (copied from `Map.outdoor-switch.test.jsx`) + a capitalized `SettlementStub` in the `vi.mock` factory (rules-of-hooks requires the component name) with a mount census proving `key={mapName}` remounts.
+- **Live API smoke**: `PORT=8484 node server.js` (background; :8484 free), bounded curl loop until UP, then create → GET → GM-PUT (road+building) → visitor building-delta PUT (expect 403) → visitor players-only PUT (expect 200, editor bytes untouched) → list row check → bad-enum 400 → DELETE → `ls` the maps dir. test-campaign ONLY; delete the smoke map after.
+
+### 9.4 Phase 1 entry points (what to build first)
+
+Server authority is DONE (`settlementEditorDelta` already 403s visitor editor deltas + audits them) — Phase 1 is client-only + tests: road paint/erase hook (`useSettlementRoadPainting` — cell runs → road rows with width/surface stamps), building placement (palette drag → default footprint + `autoFacing:true` + name = type label), drag-move / resize handles / rotate (slider + 45° steps → `autoFacing:false`), rename inline, Change type…, hide/reveal, delete, the auto-facing re-derive hook on road/building changes, `SettlementMapToolbar` (tools + palette + ruler), and the visitor read-only gate on every tool. Existing seeds to re-use: `POIPanel.jsx` (palette drag rows), `ItemContextMenu.jsx` (menu idiom), `useTerrainPainting.js` (paint-tool gate idiom `isPaintTool`), `MapToolbar.jsx` (chrome). Phase 1's exit gate per §4: a GM paints a wandering road network and populates it with named, auto-faced, rotated buildings; a visitor sees it read-only and changes nothing.
+

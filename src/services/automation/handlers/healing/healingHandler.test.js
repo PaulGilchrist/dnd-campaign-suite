@@ -367,6 +367,53 @@ describe('healingHandler self_healing', () => {
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
   });
 
+  // ── NaN-GATE family PART 2(3) (fixpass⚠#361 remainder) ──────
+  // gateTrackedUses: a non-numeric uses bucket coerces to NaN through
+  // Number(), and `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the
+  // gate and consumeSelfHealingUse wrote NaN−1. The guard refuses with the
+  // gate's OWN popup (byte-identical to the exhaustion case above) but adds a
+  // loud console.error and NO refusal-log row (a corrupt store is NOT a
+  // uses-exhausted row — contrast the `refusalLog` case above, which logs one).
+  // ZERO writes. Finite faces are covered by the uses-tracking it.each above.
+  // Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('NaN-GATE corrupt gateTrackedUses (%s) refuses with the gate popup, zero writes, NO refusal row', async (_label, uses) => {
+    runtimeMap({ healingTouchUses: uses });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(
+        makeAction({ healExpression: '1d4', uses: 1, recharge: 'long_rest' }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Healing Touch',
+          automationType: 'self_healing',
+          description: 'Healing Touch has no uses remaining. Recharges on a Long Rest.',
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[healingHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
+        'TestHealer',
+        'healingTouchUses',
+      );
+      expect(diceRoller.rollExpression.mock.calls).toEqual([]);
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([]);
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   // ── Expression substitution ────────────────────────────────
 
   it("substitutes 'fighter level' with the 1 fallback when level is missing", async () => {

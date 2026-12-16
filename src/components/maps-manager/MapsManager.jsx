@@ -2,6 +2,14 @@ import { useState, useEffect, useCallback } from 'react';
 import useSSEEqualityGuard from '../../hooks/runtime/useSSEEqualityGuard.js';
 import useEphemeralToast from '../map/hooks/useEphemeralToast.js';
 import * as mapsService from '../../services/maps/mapsService.js';
+import { loadSettlements } from '../../services/campaign/settlementsService.js';
+import {
+    FEET_PER_CELL_OPTIONS,
+    DEFAULT_FEET_PER_CELL,
+    DEFAULT_SETTLEMENT_GRID_SIZE,
+    SETTLEMENT_GRID_MIN,
+    SETTLEMENT_GRID_MAX,
+} from '../../config/settlementConfig.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import Subscriber from '../common/Subscriber.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
@@ -26,7 +34,114 @@ const GENERATE_BUTTONS = {
         label: 'Generate Terrain',
         title: 'Generate a terrain map with biomes',
     },
+    // Settlement generation lands in Phase 5 of the settlement-maps plan —
+    // until then the type has NO generator entry and the create row hides the
+    // button (generateModalOpeners[mapType] is the render gate below).
 };
+
+// The map-kind labels shared by the create radios and the list-row badges —
+// one vocabulary, the doc `type` enum (settlement-maps plan §3.4 seam 8).
+const MAP_TYPE_LABELS = {
+    indoor: 'Indoor',
+    outdoor: 'Outdoor',
+    settlement: 'Settlement',
+};
+
+// Create-lane type radios (settlement-maps plan §3.4 seam 8): hoisted out of
+// MapsManager to keep the component under its complexity ceiling — the active
+// class ternaries and the radio wiring live here, the state lives above.
+function MapTypeRadios({ mapType, setMapType }) {
+    const radios = [
+        { value: 'indoor', icon: 'fa-solid fa-dungeon', label: 'Indoor' },
+        { value: 'outdoor', icon: 'fa-solid fa-tree', label: 'Outdoor' },
+        { value: 'settlement', icon: 'fa-solid fa-city', label: 'Settlement' },
+    ];
+    return (
+        <div className="map-type-selector">
+            {radios.map(({ value, icon, label }) => (
+                <label key={value} className={`map-type-option ${mapType === value ? 'active' : ''}`}>
+                    <input type="radio" name="mapType" value={value} checked={mapType === value}
+                        onChange={() => setMapType(value)} />
+                    <i className={icon}></i> {label}
+                </label>
+            ))}
+        </div>
+    );
+}
+
+// Settlement create choices (settlement-maps plan §2.2): the per-doc board
+// scale, the board size and the OPTIONAL 1:1 settlement link. Renders ONLY
+// while the settlement type is armed; the dropdown rides the GM-only
+// settlements lane (settlements.js refuseUnlessGm), so a visitor tab sees the
+// scale/board choices and not the dropdown — its create is refused by the
+// server's GM gate anyway.
+function SettlementCreateOptions({
+    mapType, isLocalhost, campaignName,
+    feetPerCell, setFeetPerCell, gridSize, setGridSize, settlementLink, setSettlementLink,
+}) {
+    const [settlementOptions, setSettlementOptions] = useState([]);
+
+    // The settlements lane is consulted ONLY while the type is armed on the
+    // GM lane. The service owns the one service line per failed leg; the
+    // empty face is the honest UI state for a campaign with no settlements.
+    useEffect(() => {
+        if (mapType !== 'settlement' || !isLocalhost) return;
+        let cancelled = false;
+        loadSettlements(campaignName)
+            .then((data) => {
+                if (!cancelled) setSettlementOptions(data.settlements || []);
+            })
+            .catch(() => {
+                if (!cancelled) setSettlementOptions([]);
+            });
+        return () => { cancelled = true; };
+    }, [mapType, isLocalhost, campaignName]);
+
+    if (mapType !== 'settlement') return null;
+
+    return (
+        <div className="map-settlement-options">
+            <label className="map-settlement-option">
+                Scale
+                <select
+                    value={feetPerCell}
+                    onChange={(e) => setFeetPerCell(Number(e.target.value))}
+                    aria-label="Settlement board scale — feet per cell"
+                >
+                    {FEET_PER_CELL_OPTIONS.map((feet) => (
+                        <option key={feet} value={feet}>{feet} ft/cell</option>
+                    ))}
+                </select>
+            </label>
+            <label className="map-settlement-option">
+                Board
+                <input
+                    type="number"
+                    min={SETTLEMENT_GRID_MIN}
+                    max={SETTLEMENT_GRID_MAX}
+                    value={gridSize}
+                    onChange={(e) => setGridSize(e.target.value)}
+                    aria-label="Settlement board size — cells per side"
+                />
+            </label>
+            {isLocalhost && (
+                <label className="map-settlement-option">
+                    Settlement
+                    <select
+                        value={settlementLink}
+                        onChange={(e) => setSettlementLink(e.target.value)}
+                        aria-label="Link this map to a settlement"
+                    >
+                        <option value="">None</option>
+                        {settlementOptions.map((s) => (
+                            <option key={s.name} value={s.name}>{s.name}</option>
+                        ))}
+                    </select>
+                </label>
+            )}
+        </div>
+    );
+}
 
 // Named-delete copy wrapper over the shared DeleteConfirmModal (the dialog +
 // focus-trap machinery was extracted from here VERBATIM so the indoor map
@@ -213,7 +328,15 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     const [renameValue, setRenameValue] = useState('');
     const [deletingMap, setDeletingMap] = useState(null);
     const [error, setError] = useState(null);
-    const [mapType, setMapType] = useState('indoor'); // 'indoor' | 'outdoor'
+    const [mapType, setMapType] = useState('indoor'); // 'indoor' | 'outdoor' | 'settlement'
+    // Settlement create-lane choices (settlement-maps plan §2.2): the board
+    // scale is a per-doc field the GM picks at creation (the miPerHex
+    // precedent), the grid defaults to the 60-cell town core, and the
+    // settlement dropdown stamps the OPTIONAL 1:1 settlementId link (the
+    // settlements lane is GM-only, so the options load only on localhost).
+    const [settlementFeetPerCell, setSettlementFeetPerCell] = useState(DEFAULT_FEET_PER_CELL);
+    const [settlementGridSize, setSettlementGridSize] = useState(String(DEFAULT_SETTLEMENT_GRID_SIZE));
+    const [settlementLink, setSettlementLink] = useState('');
     const [showGenerateModal, setShowGenerateModal] = useState(false);
     const [showTerrainModal, setShowTerrainModal] = useState(false);
     const [editModalOpen, setEditModalOpen] = useState(false);
@@ -306,7 +429,17 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
         }
         try {
             setError(null);
-            const result = await mapsService.createMap(campaignName, name, { type: mapType });
+            // Settlement creates carry the per-doc board scale + the optional
+            // 1:1 settlement link (owner rulings 2/4 — feetPerCell is stored
+            // per-doc like miPerHex; settlementId stays ABSENT when unbound).
+            const options = { type: mapType };
+            if (mapType === 'settlement') {
+                options.feetPerCell = settlementFeetPerCell;
+                const parsedGrid = Number.parseInt(settlementGridSize, 10);
+                if (Number.isFinite(parsedGrid)) options.gridSize = parsedGrid;
+                if (settlementLink) options.settlementId = settlementLink;
+            }
+            const result = await mapsService.createMap(campaignName, name, options);
             if (result?.alreadyExists) {
                 // Kebab collision the display-name dup-check above missed
                 // (e.g. '??' when '!!!' exists) — surface the server message
@@ -550,29 +683,34 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                         }
                     }}
                 />
-                <div className="map-type-selector">
-                    <label className={`map-type-option ${mapType === 'indoor' ? 'active' : ''}`}>
-                        <input type="radio" name="mapType" value="indoor" checked={mapType === 'indoor'}
-                            onChange={() => setMapType('indoor')} />
-                        <i className="fa-solid fa-dungeon"></i> Indoor
-                    </label>
-                    <label className={`map-type-option ${mapType === 'outdoor' ? 'active' : ''}`}>
-                        <input type="radio" name="mapType" value="outdoor" checked={mapType === 'outdoor'}
-                            onChange={() => setMapType('outdoor')} />
-                        <i className="fa-solid fa-tree"></i> Outdoor
-                    </label>
-                </div>
+                <MapTypeRadios mapType={mapType} setMapType={setMapType} />
+                <SettlementCreateOptions
+                    mapType={mapType}
+                    isLocalhost={isLocalhost}
+                    campaignName={campaignName}
+                    feetPerCell={settlementFeetPerCell}
+                    setFeetPerCell={setSettlementFeetPerCell}
+                    gridSize={settlementGridSize}
+                    setGridSize={setSettlementGridSize}
+                    settlementLink={settlementLink}
+                    setSettlementLink={setSettlementLink}
+                />
                 <button onClick={handleCreate} disabled={!createName.trim()} aria-label="Create Map">
                     Create Map
                 </button>
-                <button
-                    className="generate-dungeon-btn"
-                    onClick={() => generateModalOpeners[mapType](true)}
-                    title={GENERATE_BUTTONS[mapType].title}
-                    aria-label={GENERATE_BUTTONS[mapType].label}
-                >
-                    <i className={GENERATE_BUTTONS[mapType].icon}></i> {GENERATE_BUTTONS[mapType].label}
-                </button>
+                {/* The generator button renders ONLY for kinds with a generator
+                    (settlement generation lands in Phase 5 — the type honestly
+                    has no door until then). */}
+                {generateModalOpeners[mapType] && (
+                    <button
+                        className="generate-dungeon-btn"
+                        onClick={() => generateModalOpeners[mapType](true)}
+                        title={GENERATE_BUTTONS[mapType].title}
+                        aria-label={GENERATE_BUTTONS[mapType].label}
+                    >
+                        <i className={GENERATE_BUTTONS[mapType].icon}></i> {GENERATE_BUTTONS[mapType].label}
+                    </button>
+                )}
                 {/* Carve lane is a GM editor lane server-side (refuseUnlessGm on
                     the carve POST); the control gates its own door on isLocalhost
                     and owns its modal (position:fixed overlay). */}
@@ -646,10 +784,10 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                                     rename, as the badge used to be while the input replaces it. */}
                                 {map.type && renamingMap !== map.fileName && (
                                     <span
-                                        className={`map-type-badge ${map.type === 'outdoor' ? 'outdoor' : 'indoor'}`}
-                                        aria-label={`Map type: ${map.type === 'outdoor' ? 'Outdoor' : 'Indoor'}`}
+                                        className={`map-type-badge ${map.type}`}
+                                        aria-label={`Map type: ${MAP_TYPE_LABELS[map.type]}`}
                                     >
-                                        {map.type === 'outdoor' ? 'Outdoor' : 'Indoor'}
+                                        {MAP_TYPE_LABELS[map.type]}
                                     </span>
                                 )}
                                 {map.isActive && <span className="maps-manager-active-badge">Active</span>}

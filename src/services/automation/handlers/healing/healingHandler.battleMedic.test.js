@@ -243,6 +243,58 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
+
+    // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+    // shortRestHitDice bucket coerces to NaN through Number(), and `NaN < 1` is
+    // FALSE — pre-fix a corrupt bucket sailed the gate and the decrement wrote
+    // Math.max(0, NaN − 1) = NaN. The guard refuses with the SAME popup as the
+    // `< 1` gate but adds a loud console.error (the gate itself logs nothing);
+    // ZERO writes. Finiteness, not typeof. (Infinity also sails `< 1`, so all
+    // four faces reach the guard.)
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when shortRestHitDice is %s', async (_label, dice) => {
+      const ps = makePlayerStats({
+        inventory: { equipped: ["Healer's Kit"], backpack: [] },
+      });
+      const action = makeBattleMedicAction();
+      kitRuntime(dice);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Ally has no hit dice remaining.');
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[healingHandler] Refusing healer-kit heal — stored shortRestHitDice is not a finite number:',
+          'Ally',
+        );
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string hit-dice count still spends 1', async () => {
+      const ps = makePlayerStats({
+        inventory: { equipped: ["Healer's Kit"], backpack: [] },
+      });
+      const action = makeBattleMedicAction();
+      kitRuntime('1');
+      restRules.getHitDieSize.mockReturnValue(6);
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 12, maxHp: ALLY_MAX_HP, actualHeal: 8 });
+
+      await handle(action, ps, campaignName, null, makeCharacters('Ally', 6));
+
+      // '1' coerces finite → spends down to 0 (guard checks finiteness, not typeof).
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Ally', 'shortRestHitDice', 0, campaignName, true,
+      );
+    });
   });
 
   describe('successful heal on an ally', () => {

@@ -14,6 +14,21 @@ import { addEntry as addLogEntry } from './log.js';
 // miPerHex canonical-shape change) — the client's fresh-board default reads
 // the same constant, so a created doc and its board can never disagree.
 import { hexColsForSquare, DEFAULT_MI_PER_HEX } from '../../src/config/outdoorConfig.js';
+// Settlement-map creation law (settlement-maps plan §2.2, owner rulings
+// 2026-12-16): the server reads the SAME client config the create lane stamps
+// from (the outdoorConfig import above is the precedent) — registry ids, the
+// feetPerCell enum and the grid clamp can never drift between the two seams.
+import {
+  BUILDING_TYPE_IDS,
+  FEET_PER_CELL_OPTIONS,
+  DEFAULT_FEET_PER_CELL,
+  SETTLEMENT_GRID_MIN,
+  SETTLEMENT_GRID_MAX,
+  DEFAULT_SETTLEMENT_GRID_SIZE,
+  SETTLEMENT_MAX_BUILDING_CELLS,
+  ROAD_WIDTHS,
+  ROAD_SURFACES,
+} from '../../src/config/settlementConfig.js';
 
 const { isEqual } = lodash;
 
@@ -129,15 +144,57 @@ function refuseOutdoorEditorWriteUnlessGm(req, res) {
   res.status(403).json({ error: 'Access denied: GM-only feature' });
 }
 
+// Settlement-map editor scope (settlement-maps plan §3.4, owner ruling 8
+// 2026-12-16): the settlement whole-doc PUT mirrors the outdoor lane's shape —
+// GM authors the CONTENT (roads, buildings, NPC tokens, board scale, grid,
+// the settlement binding, draft) and every origin keeps a narrow players/view
+// lane (players[] tokens, zoom/panX/panY). The server has no per-player
+// identity (no auth anywhere in the app), so "each player moves only their own
+// icon" is the client's convention; the trust model is the owner-ratified
+// /spell-overlay shared-table precedent. A visitor PUT carrying ANY editor
+// delta 403s exactly like an outdoor terrain paint.
+const settlementEditorDelta = (storedData, body) => {
+  if (!storedData) return true;
+  const editorView = (doc) => ({
+    roads: doc.roads ?? [],
+    buildings: doc.buildings ?? [],
+    placedItems: doc.placedItems ?? [],
+    gridSize: doc.gridSize,
+    feetPerCell: doc.feetPerCell,
+    settlementId: doc.settlementId,
+    draft: doc.draft === true,
+  });
+  return !isEqual(editorView(storedData), editorView(body ?? {}));
+};
+
+function refuseSettlementEditorWriteUnlessGm(req, res) {
+  console.log(`[maps] BLOCKED non-localhost PUT ${req.originalUrl} — settlement editor fields (roads/buildings/placedItems/gridSize/feetPerCell/settlementId) are GM-only`);
+  res.status(403).json({ error: 'Access denied: GM-only feature' });
+}
+
 // PUT authority decision in one seam (behavioral twin of the inline branch
 // it was extracted from): indoor docs are wholly GM-only; outdoor docs keep
 // the narrow all-tab party-travel lane and 403 only editor-scope deltas
-// (see outdoorEditorDelta). Returns true when the response was refused.
+// (see outdoorEditorDelta); settlement docs keep the narrow all-tab
+// players[]/view lane and 403 only editor-scope deltas (see
+// settlementEditorDelta). `kind` is the doc-kind enum from mapDocKind
+// ('indoor' | 'outdoor' | 'settlement'). Returns true when the response was
+// refused.
 // Both 403 legs stamp one write_rejected audit row (gm-guard origin — an
 // authority refusal) naming the map; the refusal only ever fires from the
 // whole-doc PUT, so the row can never misattribute a read or a parse failure.
-function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit) {
-  if (!isOutdoor) {
+function refuseMapPutUnlessAuthorized(req, res, storedData, kind, audit) {
+  if (kind === 'settlement') {
+    if (isLocalhost(req) || !settlementEditorDelta(storedData, req.body)) return false;
+    refuseSettlementEditorWriteUnlessGm(req, res);
+    auditWriteRejected(
+      audit,
+      'Access denied: GM-only feature — settlement editor fields (roads/buildings/placedItems/gridSize/feetPerCell/settlementId) are GM-only',
+      'gm-guard'
+    );
+    return true;
+  }
+  if (kind !== 'outdoor') {
     if (refuseUnlessGm(req, res)) return false;
     auditWriteRejected(audit, 'Access denied: GM-only feature', 'gm-guard');
     return true;
@@ -152,14 +209,30 @@ function refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit) {
   return true;
 }
 
+// The doc-kind decision for the whole-doc PUT (the pre-settlement isOutdoor
+// line, generalized): a readable stored type wins; a missing/unreadable file
+// falls back to the claimed body type (deny-safe on unknown — an unknown or
+// absent kind reads 'indoor', the wholly-GM lane).
+const mapDocKind = (storedData, body) => {
+  const claimed = storedData ? storedData.type : body?.type;
+  if (claimed === 'outdoor') return 'outdoor';
+  if (claimed === 'settlement') return 'settlement';
+  return 'indoor';
+};
+
+// Kind-aware grid clamp (the one-shared-rule law per lane): settlement boards
+// clamp 20..120, the legacy kinds keep 5..150.
+const clampGridForKind = (kind) =>
+  (kind === 'settlement' ? clampSettlementGridSize : clampGridSize);
+
 // Shape refusal on the GM editor-scope outdoor PUT (mirrors the type-field 400
 // and the gridSize clamp: validity, not authority). Indoor docs and non-GM
 // tabs return early — the narrow visitor lane cannot change terrain at all
 // (outdoorEditorDelta above answers any terrain delta with the GM-only 403),
 // so its legitimate party-travel echo of an EXISTING stored doc must not gain
 // a refusal the editor never asked for.
-function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit) {
-  if (!isOutdoor || !isLocalhost(req)) return false;
+function refuseOutdoorTerrainBoundsUnlessGm(req, res, kind, doc, audit) {
+  if (kind !== 'outdoor' || !isLocalhost(req)) return false;
   const error = outdoorTerrainBoundsError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
@@ -174,10 +247,29 @@ function refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit) {
 // (refuseUnlessGm), so there is no visitor echo lane here to protect. Outdoor
 // docs skip the check — the hex builder never stores walls, and their
 // party-travel echo lane must not gain a refusal the editor never asked for
-// (the terrain doctrine).
-function refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit) {
-  if (isOutdoor) return false;
+// (the terrain doctrine). Settlement docs (settlement-maps plan §3.4) piggyback
+// the SAME hygiene as a poison guard: they never carry walls, but a hand-
+// crafted body could slip the key through the top-level union, and a malformed
+// row must still 400 rather than persist.
+function refuseIndoorWallsBounds(req, res, kind, doc, audit) {
+  if (kind === 'outdoor') return false;
   const error = indoorWallsBoundsError(doc);
+  if (!error) return false;
+  console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
+  res.status(400).json({ error });
+  return true;
+}
+
+// Settlement row gate against the POST-CLAMP document (settlement-maps plan
+// §3.4 — the third leg of the bounds family): scale enums + cell-run roads +
+// building rows, first offender wins, one 400, one audit row. The bounds arm
+// sees the EFFECTIVE grid, so a shrink-clamped save can never persist rows
+// outside the grid it stores. Outdoor/indoor docs skip it entirely (their rows
+// rode the raw-body register at the handler head).
+function refuseSettlementRowsBounds(req, res, kind, doc, audit) {
+  if (kind !== 'settlement') return false;
+  const error = settlementRowsShapeError(doc);
   if (!error) return false;
   console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
   auditWriteRejected(audit, error);
@@ -187,12 +279,13 @@ function refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit) {
 
 // PUT-lane bounds gates in one seam — the indoor twin of the create lane's
 // refuseCreateBoundsError fold (the handler's complexity-ceiling law): terrain
-// (outdoor, GM-checked) and walls (indoor) refuse in EXACTLY the order of the
-// two sequential calls this replaces — same messages, same audit rows, same
-// short-circuit (a terrain refusal never reaches the walls gate).
-function refusePutBoundsError(req, res, isOutdoor, doc, audit) {
-  return refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit)
-    || refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit);
+// (outdoor, GM-checked), walls (every non-outdoor kind) and settlement rows
+// (settlement) refuse in sequence — same messages, same audit rows, same
+// short-circuit (an earlier refusal never reaches the later gates).
+function refusePutBoundsError(req, res, kind, doc, audit) {
+  return refuseOutdoorTerrainBoundsUnlessGm(req, res, kind, doc, audit)
+    || refuseIndoorWallsBounds(req, res, kind, doc, audit)
+    || refuseSettlementRowsBounds(req, res, kind, doc, audit);
 }
 
 // Create-lane bounds gates in one seam — both builders take the authored
@@ -281,6 +374,12 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     // placedItems/terrain/rivers) stay in the per-slug GET lane. Hand-authored
     // maps (never generated) honestly omit the key.
     let generationOpts;
+    // The settlement 1:1 link rides the list row (settlement-maps plan §3.4):
+    // the Settlements sidebar's "Open Map" lookup resolves a settlement name →
+    // its settlement map from the list alone, no per-row whole-doc GET (the
+    // generationOpts precedent). Non-string/blank values and every
+    // non-settlement doc omit the key (undefined drops from the JSON).
+    let settlementId;
     try {
       const mapContent = JSON.parse(fs.readFileSync(path.join(mapsDir, f), 'utf-8'));
       mapType = mapContent.type || 'indoor';
@@ -289,6 +388,9 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
       isDraftMap = mapContent.draft === true;
       if (mapContent.generationOpts && typeof mapContent.generationOpts === 'object') {
         generationOpts = mapContent.generationOpts;
+      }
+      if (typeof mapContent.settlementId === 'string' && mapContent.settlementId !== '') {
+        settlementId = mapContent.settlementId;
       }
     } catch (_e) { /* ignore */ }
     // Draft invisibility (campaign-authoring plan Phase 3): an AI-drafted map
@@ -301,6 +403,7 @@ router.get('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
       slug: slugFromFileName(f),
       type: mapType,
       description,
+      settlementId,
       draft: isDraftMap || undefined,
       generationOpts,
       isActive: slugFromFileName(f) === activeMap
@@ -316,6 +419,13 @@ const DEFAULT_GRID_SIZE = 20;
 // On the square law the ceiling board is 150 rows × 130 cols = 19,500 hexes, inside
 // the proven 20,000-hex client envelope.
 const clampGridSize = (gridSize) => Math.max(5, Math.min(150, gridSize ?? DEFAULT_GRID_SIZE));
+
+// Settlement grid clamp (settlement-maps plan §2.2, owner ruling 2026-12-16):
+// square boards 20..120 cells — at the default 10 ft that is a 200 ft hamlet
+// core up to a 1,200 ft city core. Same helper shape as clampGridSize (the
+// one shared rule per lane, create AND PUT).
+const clampSettlementGridSize = (gridSize) =>
+  Math.max(SETTLEMENT_GRID_MIN, Math.min(SETTLEMENT_GRID_MAX, gridSize ?? DEFAULT_SETTLEMENT_GRID_SIZE));
 
 // revealed[] entries are "gx,gy" strings (see useFogOfWar / mergeNewlyRevealed).
 // Cells outside the current grid can never be rendered or matched by fog math
@@ -433,6 +543,11 @@ export function erasesStoredPlayers(storedData, incomingData) {
 const ERASURE_GUARD_FIELDS = {
   outdoor: ['type', 'gridSize', 'hexCols', 'miPerHex', 'terrain', 'pois'],
   indoor: ['type', 'gridSize', 'players', 'walls', 'placedItems'],
+  // Settlement docs (settlement-maps plan §3.4): the board scale, the painted
+  // roads, the building rows and BOTH token lanes are carried by EVERY
+  // legitimate save envelope (the settlement loader's whole-doc spread), so an
+  // omission is always a flatten. `players` keeps its own array-shape arm.
+  settlement: ['type', 'gridSize', 'feetPerCell', 'players', 'roads', 'buildings', 'placedItems'],
 };
 
 // Plain-English consequence per guarded field (the "every player token would
@@ -443,10 +558,13 @@ const ERASURE_HARM = {
   gridSize: 'its grid dimensions would be lost',
   hexCols: 'the board column count would be lost and the rectangle could not render at its true width',
   miPerHex: 'the board scale would be lost and the legend could not state how many miles one hex spans',
+  feetPerCell: 'the board scale would be lost and no distance could convert to feet',
   walls: 'every wall would be erased from the map',
   placedItems: 'every placed item would be erased from the map',
   terrain: 'the entire terrain layout would be erased from the map',
   pois: 'every point of interest would be erased from the map',
+  roads: 'every road would be erased from the map',
+  buildings: 'every building would be erased from the map',
 };
 
 const quoteFields = (fields) => {
@@ -465,10 +583,12 @@ const quoteFields = (fields) => {
 // `players` arm: it keeps the players-clobber guard's array-shape semantics
 // verbatim (a stored players array demands an ARRAY back — omission or a
 // non-array value like null both refuse, so an explicit null is NOT the
-// sanctioned clear for tokens).
-export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
+// sanctioned clear for tokens). `kind` selects the guard set ('outdoor' |
+// 'settlement' | anything else → the indoor set — the pre-settlement boolean
+// law, restated as the doc-kind enum; settlement-maps plan §3.4).
+export function wholeMapErasureError(storedData, incomingData, kind) {
   if (!storedData) return null;
-  const missing = (isOutdoor ? ERASURE_GUARD_FIELDS.outdoor : ERASURE_GUARD_FIELDS.indoor)
+  const missing = (ERASURE_GUARD_FIELDS[kind] ?? ERASURE_GUARD_FIELDS.indoor)
     .filter((field) => (field === 'players'
       ? erasesStoredPlayers(storedData, incomingData)
       : storedData[field] !== undefined && incomingData?.[field] === undefined));
@@ -516,6 +636,15 @@ export function wholeMapErasureError(storedData, incomingData, isOutdoor) {
 //     derived) + the mount-fit stamp fitVersion (hexViewMath.js). POI story
 //     bindings (settlementId/questIds/npcIds/factionTags) ride INSIDE the
 //     pois rows — no top-level key of their own (map-campaign-weave).
+//   • settlement (buildSettlementMapData, settlement-maps plan §2.1):
+//     buildings (the GM-authored building rows — the settlement board's POI
+//     lane; story bindings ride INSIDE the rows like the outdoor pois),
+//     feetPerCell (the board's OWN feet-per-cell scale — the miPerHex
+//     precedent, stored per-doc, GM-picked at creation) + settlementId (the
+//     OPTIONAL 1:1 link to a settlements-lane row — key ABSENCE is the
+//     canonical unbound shape). `roads` is shared with the outdoor key set
+//     above but carries the settlement cell-run shape ({cells, width,
+//     surface}), guarded by settlementRoadsShapeError on settlement docs.
 export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'displayName', 'name', 'type', 'gridSize', 'description', 'seed',
   'generationOpts', 'generationMode', 'draft', 'revealed',
@@ -525,6 +654,7 @@ export const MAP_DOC_TOP_LEVEL_KEYS = Object.freeze(new Set([
   'lighting', 'lastKnownMode',
   'terrain', 'pois', 'rivers', 'roads', 'marchingOrder', 'partyPosition',
   'weather', 'travelState', 'fitVersion', 'hexCols', 'miPerHex',
+  'buildings', 'feetPerCell', 'settlementId',
 ]));
 
 // Returns a plain-English 400 naming EVERY top-level body key outside
@@ -682,10 +812,11 @@ const poiBindingLabel = (row, i) => {
 // the plain-English reason. A non-object row is named with the register's
 // rowKind; a binding field is policed only on PRESENCE (absent = the canonical
 // unbound shape and always passes).
-function poiRowBindingError(row) {
-  if (!row || typeof row !== 'object' || Array.isArray(row)) {
-    return `POIs are objects — entry was ${rowKind(row)}`;
-  }
+// The FIELD loop is the shared poi-like-row law (settlement-maps plan §3.4):
+// outdoor `pois` rows and settlement `buildings` rows carry the same four
+// binding fields under the same absence-is-unbound rule, so one function
+// answers both — only the container verdict and the offender label differ.
+function bindingFieldsError(row) {
   for (const field of POI_BINDING_FIELDS) {
     const value = row[field];
     if (value === undefined) continue;
@@ -700,6 +831,13 @@ function poiRowBindingError(row) {
     }
   }
   return null;
+}
+
+function poiRowBindingError(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return `POIs are objects — entry was ${rowKind(row)}`;
+  }
+  return bindingFieldsError(row);
 }
 
 export function poiBindingShapeError(mapData) {
@@ -719,16 +857,239 @@ export function poiBindingShapeError(mapData) {
   return `Map save rejected: ${listed}${more}.`;
 }
 
+// ---------------------------------------------------------------------------
+// Settlement-map row guards (settlement-maps plan §3.4, owner rulings
+// 2026-12-16). A settlement doc's authored content is `buildings` (the GM's
+// building rows) and `roads` (painted CELL runs — the settlement register,
+// NOT the outdoor hex register: settlement roads carry `cells`, outdoor roads
+// carry `hexes`, and each doc kind is policed by its own register). Same
+// single-rule law as the outdoor rows/binding guards: runs on EVERY lane that
+// writes a settlement document (create, whole-doc PUT), first offender wins,
+// plain-English "Map save rejected: …" 400, one audit row, no file written.
+// Absent/null fields pass — the erasure guard owns the omission protocol.
+// Bounds follow the walls/terrain asymmetry: an untrusted gridSize (absent/
+// null/non-integer) skips the bounds arm rather than inventing bounds.
+// ---------------------------------------------------------------------------
+const trustedGridSize = (mapData) => {
+  const gridSize = mapData?.gridSize;
+  return Number.isInteger(gridSize) && gridSize > 0 ? gridSize : null;
+};
+
+// The offender-list register shared by the settlement guards: cap at five
+// named rows, count the rest (the poi-binding guard's law, verbatim).
+const settlementOffenderMessage = (offenders) => {
+  if (offenders.length === 0) return null;
+  const listed = offenders.slice(0, 5).join('; ');
+  const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
+  return `Map save rejected: ${listed}${more}.`;
+};
+
+const buildingLabel = (row, i) => {
+  const name = typeof row?.name === 'string' && row.name.trim() !== '' ? row.name.trim() : '';
+  const id = typeof row?.id === 'string' && row.id.trim() !== '' ? row.id.trim() : '';
+  return name || id ? `building "${name || id}" (entry ${i})` : `building entry ${i}`;
+};
+
+// Value describer for the register's "— got X" tails: a string is echoed
+// JSON-quoted (so a numeric 5 never reads as the string "5" — the walls
+// guard's law), anything else by rowKind.
+const describeValue = (value) => (typeof value === 'string' ? JSON.stringify(value) : rowKind(value));
+
+// Per-row building verdict: null when the row is canonical, else the
+// plain-English reason. The core authoring fields (id, type, name, x, y, w,
+// h, rotation) are REQUIRED — one canonical row shape, no half-row tolerance
+// (the no-legacy doctrine); autoFacing/visible/linkedMap and the four story
+// bindings are OPTIONAL but enum/shape-validated on presence. `gridSize`
+// (nullable) arms the x/y bounds arm. Split into identity/geometry/options
+// validators — the complexity ceiling makes one 13-if function a lint failure,
+// and the fold order (identity → geometry → options) IS the refusal order.
+function buildingIdentityError(row) {
+  if (typeof row.id !== 'string' || row.id.trim() === '') {
+    return '"id" must be a non-empty string';
+  }
+  if (typeof row.type !== 'string' || !BUILDING_TYPE_IDS.includes(row.type)) {
+    return `"type" must be one of: ${BUILDING_TYPE_IDS.join(', ')} — got ${describeValue(row.type)}`;
+  }
+  if (typeof row.name !== 'string' || row.name.trim() === '') {
+    return '"name" must be a non-empty string (the GM-visible building name)';
+  }
+  return null;
+}
+
+// One grid coordinate: integer, ≥ 0, and in-bounds only against a TRUSTED grid
+// (the walls/terrain bounds asymmetry — an untrusted gridSize skips the bounds
+// arm rather than inventing bounds).
+function gridCoordError(value, gridSize, axis, kindWord) {
+  if (!Number.isInteger(value) || value < 0) {
+    return `"${axis}" must be a grid ${kindWord}`;
+  }
+  if (gridSize !== null && value >= gridSize) {
+    return `"${axis}" must be a grid ${kindWord} (0..${gridSize - 1})`;
+  }
+  return null;
+}
+
+function buildingGeometryError(row, gridSize) {
+  const coord = gridCoordError(row.x, gridSize, 'x', 'column')
+    || gridCoordError(row.y, gridSize, 'y', 'row');
+  if (coord) return coord;
+  if (!Number.isInteger(row.w) || row.w < 1) {
+    return '"w" must be an integer of at least 1 cell';
+  }
+  if (!Number.isInteger(row.h) || row.h < 1) {
+    return '"h" must be an integer of at least 1 cell';
+  }
+  if (row.w * row.h > SETTLEMENT_MAX_BUILDING_CELLS) {
+    return `a footprint above ${SETTLEMENT_MAX_BUILDING_CELLS} cells (w·h) is not a building`;
+  }
+  if (typeof row.rotation !== 'number' || !Number.isFinite(row.rotation)) {
+    return '"rotation" must be a number between 0 and 360 degrees';
+  }
+  if (row.rotation < 0 || row.rotation > 360) {
+    return '"rotation" must be a number between 0 and 360 degrees';
+  }
+  return null;
+}
+
+function buildingOptionsError(row) {
+  if (row.autoFacing !== undefined && typeof row.autoFacing !== 'boolean') {
+    return '"autoFacing" must be true or false';
+  }
+  if (row.visible !== undefined && typeof row.visible !== 'boolean') {
+    return '"visible" must be true or false';
+  }
+  if (row.linkedMap !== undefined && row.linkedMap !== null && typeof row.linkedMap !== 'string') {
+    return '"linkedMap" must be a map display name or null';
+  }
+  return bindingFieldsError(row);
+}
+
+function buildingRowError(row, gridSize) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    return `buildings are objects — entry was ${rowKind(row)}`;
+  }
+  return buildingIdentityError(row)
+    || buildingGeometryError(row, gridSize)
+    || buildingOptionsError(row);
+}
+
+export function settlementBuildingsShapeError(mapData) {
+  const buildings = mapData?.buildings;
+  if (buildings === undefined || buildings === null) return null;
+  if (!Array.isArray(buildings)) {
+    return 'Map save rejected: "buildings" must be a list of building objects — got ' + rowKind(buildings) + '.';
+  }
+  const gridSize = trustedGridSize(mapData);
+  const offenders = buildings
+    .map((row, i) => ({ row, i, error: buildingRowError(row, gridSize) }))
+    .filter(({ error }) => error)
+    .map(({ row, i, error }) => `${buildingLabel(row, i)}: ${error}`);
+  return settlementOffenderMessage(offenders);
+}
+
+// Settlement road rows: { id?, cells: ["x,y", …], width?, surface? }. The
+// cell-string test is the walls register's ("gx,gy", non-negative integers —
+// isWallCellRow above); width/surface are enum-validated on presence (the
+// client paint lane and the generator always stamp them; a hand-authored row
+// may omit them and the render laws default — config ROAD_WIDTHS/ROAD_SURFACES).
+function settlementRoadRowError(road, gridSize) {
+  if (!road || typeof road !== 'object' || Array.isArray(road)) {
+    return `roads are objects shaped { id, cells: ["7,2", …], width, surface } — entry was ${rowKind(road)}`;
+  }
+  if (!Array.isArray(road.cells)) {
+    return 'every road must carry "cells" — a list of "x,y" cell strings like "7,2"';
+  }
+  for (let j = 0; j < road.cells.length; j++) {
+    const cell = road.cells[j];
+    if (!isWallCellRow(cell)) {
+      return `every road cell must be an "x,y" cell string like "7,2" — road entry cell ${j} was ${rowKind(cell)}`;
+    }
+    if (gridSize !== null) {
+      const [cx, cy] = cell.split(',').map(Number);
+      if (cx >= gridSize || cy >= gridSize) {
+        return `road cell "${cell}" is outside the map's ${gridSize}×${gridSize} grid`;
+      }
+    }
+  }
+  if (road.width !== undefined && !ROAD_WIDTHS.includes(road.width)) {
+    return `"width" must be one of: ${ROAD_WIDTHS.join(', ')} cells — got ${JSON.stringify(road.width)}`;
+  }
+  if (road.surface !== undefined && !ROAD_SURFACES.includes(road.surface)) {
+    return `"surface" must be one of: ${ROAD_SURFACES.join(', ')} — got ${JSON.stringify(road.surface)}`;
+  }
+  return null;
+}
+
+export function settlementRoadsShapeError(mapData) {
+  const roads = mapData?.roads;
+  if (roads === undefined || roads === null) return null;
+  if (!Array.isArray(roads)) {
+    return 'Map save rejected: "roads" must be a list of road objects shaped { id, cells: ["7,2", …], width, surface } — got ' + rowKind(roads) + '.';
+  }
+  const gridSize = trustedGridSize(mapData);
+  const offenders = roads
+    .map((road, i) => ({ road, i, error: settlementRoadRowError(road, gridSize) }))
+    .filter(({ error }) => error)
+    .map(({ i, error }) => `road entry ${i}: ${error}`);
+  return settlementOffenderMessage(offenders);
+}
+
+// The settlement scale/binding scalars: `feetPerCell` (the per-doc board scale
+// — the miPerHex precedent) and the OPTIONAL `settlementId` 1:1 link. Both
+// are enum/shape-strict on PRESENCE; explicit null is NOT a sanctioned clear
+// for feetPerCell (a board without a scale cannot convert any distance), and
+// settlementId's canonical unbound shape is key ABSENCE (the poiStory law —
+// unbinding happens by omitting the key, never by nulling it).
+export function settlementScaleError(mapData) {
+  const feetPerCell = mapData?.feetPerCell;
+  if (feetPerCell !== undefined && !FEET_PER_CELL_OPTIONS.includes(feetPerCell)) {
+    return `Map save rejected: "feetPerCell" must be one of: ${FEET_PER_CELL_OPTIONS.join(', ')} — got ${JSON.stringify(feetPerCell)}.`;
+  }
+  const settlementId = mapData?.settlementId;
+  if (settlementId !== undefined && (typeof settlementId !== 'string' || settlementId.trim() === '')) {
+    return 'Map save rejected: "settlementId" must be a non-empty settlement name — or omit the key entirely for an unbound map.';
+  }
+  return null;
+}
+
+// ONE fold for the settlement lanes (the refuseCreateRowsError precedent):
+// scale + roads + buildings, first offender wins, one 400, one audit row.
+export function settlementRowsShapeError(mapData) {
+  return settlementScaleError(mapData)
+    || settlementRoadsShapeError(mapData)
+    || settlementBuildingsShapeError(mapData);
+}
+
 // The create lane's row-shape refusal gate (ONE call → one 400 → one audit
-// row): rivers/roads + the POI story bindings, first offender wins. No file
-// is written on refusal. (The PUT lane keeps its two guards as separate
-// blocks — its handler carries the complexity headroom and each leg stamps
-// its own console label.)
-function refuseCreateRowsError(res, campaign, name, fileName, body) {
+// row): outdoor/indoor keeps rivers/roads + the POI story bindings, first
+// offender wins. No file is written on refusal. Settlement creates pass this
+// gate WITHOUT the hex register (its rows are mutually exclusive shapes) and
+// are policed POST-BUILD by refuseCreateSettlementRows instead — the builder
+// clamps gridSize first, so the bounds arm sees the effective grid (the
+// refuseCreateBoundsError precedent — bounds need the effective grid).
+// (The PUT lane keeps its guards as separate blocks — its handler carries the
+// complexity headroom and each leg stamps its own console label.)
+// `target` carries the refusal-audit identity {campaign, name, fileName} —
+// one object keeps the signature inside the max-params law.
+function refuseCreateRowsError(res, target, body, kind) {
+  if (kind === 'settlement') return false;
   const error = outdoorRowsShapeError(body) || poiBindingShapeError(body);
   if (!error) return false;
-  console.log(`[maps] BLOCKED POST ${campaign} (create "${name}") — ${error}`);
-  auditWriteRejected({ campaign, mapName: slugFromFileName(fileName) }, error);
+  console.log(`[maps] BLOCKED POST ${target.campaign} (create "${target.name}") — ${error}`);
+  auditWriteRejected({ campaign: target.campaign, mapName: slugFromFileName(target.fileName) }, error);
+  res.status(400).json({ error });
+  return true;
+}
+
+// The settlement create gate (the refuseCreateRowsError twin, POST-BUILD):
+// scale enums + cell-run roads + building rows against the BUILT document,
+// first offender wins, one 400, one audit row, nothing written.
+function refuseCreateSettlementRows(res, target, kind, mapData) {
+  if (kind !== 'settlement') return false;
+  const error = settlementRowsShapeError(mapData);
+  if (!error) return false;
+  console.log(`[maps] BLOCKED POST ${target.campaign} (create "${target.name}") — ${error}`);
+  auditWriteRejected({ campaign: target.campaign, mapName: slugFromFileName(target.fileName) }, error);
   res.status(400).json({ error });
   return true;
 }
@@ -981,6 +1342,11 @@ const centrePartyPosition = (gridSize, hexCols) => ({
 const createGridSize = (requested) =>
   requested === null ? null : clampGridSize(requested);
 
+// Settlement twin of createGridSize (settlement-maps plan §2.2): same
+// omission-vs-null asymmetry, clamped through the settlement 20..120 law.
+const createSettlementGridSize = (requested) =>
+  requested === null ? null : clampSettlementGridSize(requested);
+
 const buildOutdoorMapData = (name, body) => {
   const gridSize = createGridSize(body.gridSize);
   // The offset board's column count (plan hex-offset-rectangular-map.md
@@ -1049,6 +1415,44 @@ const buildIndoorMapData = (name, body) => dedupeWallsRows({
   bgFill: body.bgFill,
 });
 
+// Settlement create builder (settlement-maps plan §2.1/§3.4): the THIRD map
+// kind's canonical empty document. `type` is stamped 'settlement' (the branch
+// that selects this builder already read body.type), the board scale is the
+// per-doc feetPerCell default (the create gate has already refused any
+// non-enum value), settlementId passes through verbatim (undefined drops from
+// the JSON — key ABSENCE is the canonical unbound shape), and the content
+// lanes start empty. roads/buildings/players/placedItems echo the sibling
+// builders' `?? []` law; seed/generationOpts ride the verbatim-passthrough
+// law (the Phase-5 generator stamps them).
+const buildSettlementMapData = (name, body) => ({
+  displayName: createDisplayName(name, body),
+  name: toKebabCase(name.trim()),
+  type: 'settlement',
+  gridSize: createSettlementGridSize(body.gridSize),
+  feetPerCell: body.feetPerCell ?? DEFAULT_FEET_PER_CELL,
+  settlementId: body.settlementId,
+  roads: body.roads ?? [],
+  buildings: body.buildings ?? [],
+  players: body.players ?? [],
+  placedItems: body.placedItems ?? [],
+  description: body.description,
+  seed: body.seed,
+  generationOpts: body.generationOpts,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+});
+
+// The create lane's builder selection in one seam (complexity-ceiling law):
+// the POST handler reads the claimed kind ONCE and delegates — settlement
+// docs get the settlement builder, outdoor the hex builder, everything else
+// the indoor builder (the pre-settlement boolean, restated as the kind enum).
+const buildCreateMapData = (kind, name, body) => {
+  if (kind === 'settlement') return buildSettlementMapData(name, body);
+  if (kind === 'outdoor') return buildOutdoorMapData(name, body);
+  return buildIndoorMapData(name, body);
+};
+
 // POST /api/campaigns/:campaign/maps - Create a new map
 // GM-only (Paul adjudicated 2026-10-28): travel/hex-event resolution is
 // GM-driven — players may ENTER/LEAVE the active outdoor map (read lanes stay
@@ -1112,12 +1516,13 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
   // The create lane's TWO row-shape guards (rivers/roads + the POI story
   // bindings, map-campaign-weave) fold into ONE gate call — first offender
   // wins, one audit row, one 400 (the handler's complexity-ceiling law).
-  if (refuseCreateRowsError(res, campaign, name, fileName, body)) return;
+  // Settlement creates ride the POST-BUILD gate below instead (their bounds
+  // need the clamped grid — the refuseCreateBoundsError precedent).
+  const createKind = body.type ?? 'indoor';
+  const createTarget = { campaign, name, fileName };
+  if (refuseCreateRowsError(res, createTarget, body, createKind)) return;
 
-  const isOutdoorCreate = (body.type ?? 'indoor') === 'outdoor';
-  const defaultMapData = isOutdoorCreate
-    ? buildOutdoorMapData(name, body)
-    : buildIndoorMapData(name, body);
+  const defaultMapData = buildCreateMapData(createKind, name, body);
 
   // Same players[] token-id normalization as the PUT (shared helper, backlog
   // 2026-11-04 CQ): a create body carrying an id-less (or name-less) player
@@ -1143,10 +1548,15 @@ router.post('/api/campaigns/:campaign/maps', asyncHandler((req, res) => {
     return res.status(400).json({ error: createCoordsError });
   }
 
+  // Settlement row guards against the BUILT document (settlement-maps plan
+  // §3.4 — the refuseCreateSettlementRows gate: scale + cell-run roads +
+  // building rows, bounds against the clamped grid). No file is written.
+  if (refuseCreateSettlementRows(res, createTarget, createKind, defaultMapData)) return;
+
   // Bounds guard on the create lane (terrain keys for outdoor docs, walls
   // rows for indoor docs — see refuseCreateBoundsError). No file is written
   // on refusal.
-  if (refuseCreateBoundsError(res, campaign, name, normalizedCreate.mapData, isOutdoorCreate)) {
+  if (refuseCreateBoundsError(res, campaign, name, normalizedCreate.mapData, createKind === 'outdoor')) {
     return;
   }
 
@@ -1668,16 +2078,17 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const fileName = normalizeMapFile(mapname);
   const filePath = path.join(mapsDir, fileName);
 
-  // ONE read of the stored document feeds the outdoor/authority decision, the
-  // players-clobber guard and the authored-name guard below. Outdoor decision
-  // keeps isOutdoorMapDocument semantics: readable stored type wins; missing/
-  // unreadable file falls back to the claimed body type (deny-safe on unknown).
+  // ONE read of the stored document feeds the kind decision, the
+  // players-clobber guard and the authored-name guard below. The kind law
+  // (mapDocKind): readable stored type wins; missing/unreadable file falls
+  // back to the claimed body type (deny-safe on unknown).
   const storedData = readStoredMapDocument(filePath);
-  const isOutdoor = storedData ? storedData.type === 'outdoor' : req.body?.type === 'outdoor';
+  const kind = mapDocKind(storedData, req.body);
+  const isOutdoor = kind === 'outdoor';
   // Audit target naming the map (fileName minus .json) every write_rejected
   // row this refusal lane stamps below carries.
   const audit = { campaign, mapName: slugFromFileName(fileName) };
-  if (refuseMapPutUnlessAuthorized(req, res, storedData, isOutdoor, audit)) return;
+  if (refuseMapPutUnlessAuthorized(req, res, storedData, kind, audit)) return;
 
   // Unknown-field guard (owner ruling 2026-11-30): AFTER the authority gates
   // (so the GM-only 403s above stay byte-identical) and BEFORE every write
@@ -1697,7 +2108,7 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // missing `players` AND `walls` learns both names in one 400 instead of
   // one-per-round-trip. Same omission-vs-null asymmetry per field; nothing on
   // disk is touched on refusal.
-  const erasureError = wholeMapErasureError(storedData, req.body, isOutdoor);
+  const erasureError = wholeMapErasureError(storedData, req.body, kind);
   if (erasureError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — body without required stored fields would flatten the map document`);
     auditWriteRejected(audit, erasureError);
@@ -1713,7 +2124,12 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // lane keeps the erasure guard's players arm byte-identical.
   if (refuseCreatePlayersShape(req, res, storedData, req.body, audit)) return;
 
-  const rowsError = outdoorRowsShapeError(req.body);
+  // Kind-aware row-shape register: outdoor AND indoor docs keep the hex
+  // register on the raw body (the pre-settlement law — roads/rivers shape).
+  // Settlement docs run the settlement register AFTER the grid clamp below,
+  // so the bounds arm sees the EFFECTIVE grid (the walls/terrain post-clamp
+  // precedent — a body can never persist rows the stored grid cannot render).
+  const rowsError = kind === 'settlement' ? null : outdoorRowsShapeError(req.body);
   if (rowsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
     auditWriteRejected(audit, rowsError);
@@ -1765,17 +2181,19 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   const bodyDoc = normalizedPlayers.mapData;
   const clampedDoc = bodyDoc?.gridSize == null
     ? bodyDoc
-    : { ...bodyDoc, gridSize: clampGridSize(bodyDoc.gridSize) };
+    : { ...bodyDoc, gridSize: clampGridForKind(kind)(bodyDoc.gridSize) };
 
   // Terrain bounds checked against the EFFECTIVE (post-clamp) grid the write
   // is about to store — same seam pruneRevealedToGrid validates against, so a
   // body can never persist terrain the stored grid cannot render. Walls ride
   // the sibling gate (refuseIndoorWallsBounds), the indoor twin — fed by the
   // walls hygiene pass first (dedupe + shrink-prune, see sanitizeIndoorWalls).
-  // Both gates ride ONE seam call (refusePutBoundsError — the handler's
+  // Settlement docs ride the family's THIRD gate (refuseSettlementRowsBounds):
+  // scale + cell-run roads + building rows against the post-clamp document.
+  // All gates ride ONE seam call (refusePutBoundsError — the handler's
   // complexity-ceiling law, the refuseCreateBoundsError precedent).
   const wallsDoc = sanitizeIndoorWalls(isOutdoor, clampedDoc, storedData);
-  if (refusePutBoundsError(req, res, isOutdoor, wallsDoc, audit)) return;
+  if (refusePutBoundsError(req, res, kind, wallsDoc, audit)) return;
 
   const mapData = preserveAuthoredNames(
     storedData,
@@ -1820,19 +2238,20 @@ const poiLinkTargetsFile = (linkedMap, deletedFileName) =>
     normalizeMapFile(sanitizeMapName(linkedMap.trim())) === deletedFileName
   );
 
-// DELETE-seam dangling POI-link sweep (backlog 2026-12-05 run BB): before this
-// sweep existed, deleting a linked map only LIVE-HID the Enter badge (fresh
-// validity probe) while every stored doc kept the stale `pois[i].linkedMap`
-// until a GM happened to click the hidden badge and the client's lazy clear
-// fired — and a mounted hex tab could even RESURRECT the dangling link by
-// autosaving its stale pois (party-marker/travel PUTs). Sweep every OTHER map
-// document in the campaign at delete time: rewrite `linkedMap` to `null` — the
-// canonical no-link shape the baseline/seeded rows already carry — on POIs
-// that resolve to the just-deleted file (the POI shape carries no other link
-// field — display-name caches don't exist), leave every other field and every
+// DELETE-seam dangling-link sweep (backlog 2026-12-05 run BB; extended for
+// settlement buildings — settlement-maps plan §3.4): before this sweep
+// existed, deleting a linked map only LIVE-HID the Enter badge (fresh
+// validity probe) while every stored doc kept the stale `linkedMap` until a GM
+// happened to click the hidden badge and the client's lazy clear fired — and
+// a mounted tab could even RESURRECT the dangling link by autosaving its stale
+// rows. Sweep every OTHER map document in the campaign at delete time: rewrite
+// `linkedMap` to `null` — the canonical no-link shape the baseline/seeded rows
+// already carry — on the poi-like rows that resolve to the just-deleted file
+// (outdoor `pois` AND settlement `buildings`; both link lanes carry the same
+// field and the same null-is-unbound law), leave every other field and every
 // valid link untouched, and publish each swept document over its `map-data-`
 // SSE lane so mounted tabs adopt the honest doc instead of replaying stale
-// pois. Same fail-safe doctrine as pruneStrandedTokenArt: no disk condition
+// rows. Same fail-safe doctrine as pruneStrandedTokenArt: no disk condition
 // ever fails the delete; every error is console.error'd, never silent.
 function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
   if (!fs.existsSync(mapsDir)) return;
@@ -1845,6 +2264,13 @@ function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
     console.error('[maps] dangling POI-link sweep could not read the maps directory:', e);
     return;
   }
+  const sweepRows = (rows) => {
+    const swept = rows.map(row => {
+      if (!row || !poiLinkTargetsFile(row.linkedMap, deletedFileName)) return row;
+      return { ...row, linkedMap: null };
+    });
+    return swept.every((row, i) => row === rows[i]) ? null : swept;
+  };
   for (const name of names) {
     if (!name.endsWith('.json') || name === deletedFileName) continue;
     const filePath = path.join(mapsDir, name);
@@ -1855,13 +2281,16 @@ function sweepDanglingPoiLinks(mapsDir, deletedFileName, campaign) {
       console.error(`[maps] dangling POI-link sweep skipped unreadable map document ${name}:`, e);
       continue;
     }
-    if (!Array.isArray(doc.pois)) continue;
-    const sweptPois = doc.pois.map(poi => {
-      if (!poi || !poiLinkTargetsFile(poi.linkedMap, deletedFileName)) return poi;
-      return { ...poi, linkedMap: null };
-    });
-    if (sweptPois.every((poi, i) => poi === doc.pois[i])) continue;
-    doc.pois = sweptPois;
+    let changed = false;
+    for (const lane of ['pois', 'buildings']) {
+      if (!Array.isArray(doc[lane])) continue;
+      const swept = sweepRows(doc[lane]);
+      if (swept) {
+        doc[lane] = swept;
+        changed = true;
+      }
+    }
+    if (!changed) continue;
     try {
       fs.writeFileSync(filePath, JSON.stringify(doc, null, 2));
     } catch (e) {

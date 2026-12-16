@@ -302,6 +302,48 @@ describe('clockworkCavalcadeHandler', () => {
             expect(enemyLog).toEqual(expect.objectContaining({ delta: 10, currentHp: 40, maxHp: 40, isHealing: true }));
         });
 
+        // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): the HP-frame leg.
+        // resolveCubeTargetMaxHp/CurrentHp return RAW Number(storedMax/storedHp)
+        // with NO cap for PLAYER targets — a corrupt bucket yields NaN, and while
+        // `NaN > 0` skips the heal, the NaN still flows UNGATED into the hp_change
+        // log row + the returned healAmount → totalHealed → the ability_use row and
+        // popup; an INFINITE stored max makes missingHp Infinity so a real (uncapped)
+        // heal fires. The guard refuses with this function's own inert-`null` skip
+        // (the caller `continue`s): loud console.error, ZERO heal writes, NO hp_change
+        // row for the corrupt target. (The use is already consumed by consumeUse's
+        // #361-guarded spend before the loop — pre-existing structure.) All four
+        // faces reach the guard (the player maxHp branch has no `|| 0` coercion).
+        // The finite heal face is pinned by the test above. Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses the cube heal with zero heal writes when the player target hitPoints is %s', async (_label, corrupt) => {
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === USES_KEY) return '1';
+                if (name === 'Ally' && key === 'hitPoints') return corrupt;
+                if (name === 'Ally' && key === 'currentHitPoints') return 20;
+                return null;
+            });
+            getCombatContext.mockResolvedValue(makeCombatSummary([
+                { name: 'Ally', type: 'player', currentHp: 20, maxHp: 50 },
+            ]));
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ally: 30 }, 100);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[clockworkCavalcade] Refusing cube heal — stored HP bucket is not a finite number:',
+                    'Ally',
+                );
+                // THE FIX: no heal applied, no hp_change row for the corrupt target.
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(hpChangeLogs()).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('caps total healing at the pool', async () => {
             useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === USES_KEY) return '1';

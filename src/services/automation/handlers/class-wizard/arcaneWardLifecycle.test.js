@@ -117,6 +117,54 @@ describe('onAbjurationSpellCast', () => {
         expect(result.payload.description).toContain('restored 6 HP');
     });
 
+    // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): the restore leg. A
+    // non-numeric arcaneWardHp / arcaneWardMax bucket coerces to NaN through
+    // Number(), and Math.min RETURNS NaN with a NaN argument — pre-fix the
+    // restore wrote NaN. Both default legs are `?? 0` (provably finite), so
+    // non-finite is a corrupt bucket only. The guard's `||` covers BOTH buckets
+    // (corrupting arcaneWardMax trips the same check). Refuse loudly, ZERO
+    // writes, static player-facing copy. Finite faces are covered by the restore
+    // tests above. Finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses the restore loudly with zero writes when arcaneWardHp is %s', async (_label, wardHp) => {
+        setWardMocks((player, key) => {
+            if (key === 'arcaneWardActive') return true;
+            if (key === 'arcaneWardHp') return wardHp;
+            if (key === 'arcaneWardMax') return 13;
+            return undefined;
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await onAbjurationSpellCast(
+                { name: 'Arcane Ward' },
+                makeWizardStats('TestWizard', 5, 3),
+                'Mage Armor',
+                1,
+                campaignName,
+            );
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Arcane Ward',
+                    description: 'Arcane Ward could not be restored — its stored HP is invalid. No HP was restored.',
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[arcaneWardHandler] Refusing ward restore — stored ward HP bucket is not a finite number:',
+                'TestWizard',
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it.each([
         ['invalid', 10],
         [undefined, 10],

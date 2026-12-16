@@ -273,6 +273,63 @@ describe('wrathOfTheSeaHandler', () => {
             }));
         });
 
+        // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): a non-numeric
+        // wildShapeUses bucket coerces to NaN through Number(), and `NaN <= 0`
+        // is FALSE — pre-fix a corrupt bucket sailed the gate and the manifest
+        // leg wrote NaN−1 (plus the active flag + emanation clock behind it).
+        // The guard refuses with the gate's own popup: loud console.error, ZERO
+        // writes, NO refusal-log row (contrast the exhaustion test above, which
+        // logs one). Finiteness, not typeof.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
+                if (name === playerName && key === 'wildShapeUses') return uses;
+                return undefined;
+            });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = mockNonAllyAttack();
+                const result = await handle(action, makePlayerStats(), campaignName);
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Wrath of the Sea',
+                        description: 'Wrath of the Sea: No Wild Shape uses remaining.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:',
+                    playerName,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string wildShapeUses still spends 1', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
+                if (name === playerName && key === 'wildShapeUses') return '2';
+                return undefined;
+            });
+
+            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+            // '2' coerces finite → spends down to 1 and activates (guard checks finiteness, not typeof).
+            expect(result.payload.description).toContain('activated');
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 1, campaignName);
+        });
+
         it.each([
             { label: 'runtime wildShapeUses present wins over class derivation', uses: 1, stats: makePlayerStats() },
             { label: 'runtime wildShapeUses missing derives from class_levels', uses: undefined, stats: makePlayerStats({ level: 3 }) },
