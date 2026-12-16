@@ -53,7 +53,34 @@ import SettlementMapToolbar from './SettlementMapToolbar.jsx';
 import SettlementBuildingPalette from './SettlementBuildingPalette.jsx';
 import SettlementBuildingInspector from './SettlementBuildingInspector.jsx';
 import SettlementRulerOverlay from './SettlementRulerOverlay.jsx';
+import Settlement3D from './Settlement3D/Settlement3D.jsx';
 import './SettlementMap.css';
+
+// 2D authoring console ↔ read-only 3D diorama stage (the HexMapStage twin —
+// settlement-maps Phase 5). The branch lives HERE — a hoisted component — so
+// the swap never inflates SettlementMap's own render complexity. In 3D the
+// toolbar/board/panels subtree is replaced wholesale; every hook above keeps
+// running, so SSE keeps flowing and token ticks patch the diorama live via
+// Settlement3D's patch lane. The swap is per-client view state (lane matrix:
+// no server lane, every origin gets 3D).
+function SettlementStage({
+    viewMode, title, campaignName, mapData, characters, npcImages, tokenOffsets, isLocalhost,
+    onExit, children,
+}) {
+    if (viewMode !== '3d') return children;
+    return (
+        <Settlement3D
+            title={title}
+            campaignName={campaignName}
+            mapData={mapData}
+            characters={characters}
+            npcImages={npcImages}
+            tokenOffsets={tokenOffsets}
+            isLocalhost={isLocalhost}
+            onExit={onExit}
+        />
+    );
+}
 
 // The armed-palette ghost: the type's default footprint (sprite when art
 // resolves) centered on the hovered cell, dashed gold outline — RED when the
@@ -337,6 +364,9 @@ function SettlementMap({
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [roadWidth, setRoadWidth] = useState(DEFAULT_ROAD_WIDTH);
     const [roadSurface, setRoadSurface] = useState(DEFAULT_ROAD_SURFACE);
+    // 2D authoring ↔ read-only 3D diorama (Phase 5; the HexMap viewMode twin,
+    // per-client view state — never written to the doc).
+    const [viewMode, setViewMode] = useState('2d');
 
     const editing = useSettlementBuildingEditing({
         mapData, setMapData, isLocalhost, getGridFromEvent, svgRef,
@@ -442,6 +472,17 @@ function SettlementMap({
         // proof works identically across all three kinds).
         <div className="settlement-map" data-testid="map-editor">
             <Subscriber campaignName={campaignName} handleEvent={handleBoardEvent} />
+            <SettlementStage
+                viewMode={viewMode}
+                title={title}
+                campaignName={campaignName}
+                mapData={mapData}
+                characters={characters}
+                npcImages={npcImages}
+                tokenOffsets={tokenStackOffsets}
+                isLocalhost={isLocalhost}
+                onExit={() => setViewMode('2d')}
+            >
             <div className="settlement-map-toolbar">
                 <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
                     <i className="fa-solid fa-arrow-left"></i>
@@ -466,6 +507,7 @@ function SettlementMap({
                     onToggleTokens={() => setTokensOpen((open) => !open)}
                     rulerMode={rulerMode}
                     onToggleRuler={() => setRulerMode(!rulerMode)}
+                    onEnter3D={() => setViewMode('3d')}
                     zoomIn={zoomIn}
                     zoomOut={zoomOut}
                     resetView={resetView}
@@ -626,6 +668,7 @@ function SettlementMap({
                     onRenameCommit={tokenActions.commitRename}
                 />
             </div>
+            </SettlementStage>
             <MapSaveStatus saveFailed={saveFailed} onRetry={() => { flushSave(); flushPlayers(); }} />
         </div>
     );

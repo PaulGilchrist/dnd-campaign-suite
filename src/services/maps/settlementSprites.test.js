@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { settlementSpriteHref } from './settlementSprites.js';
+import { settlementSpriteHref, settlementModelHref } from './settlementSprites.js';
 import { BUILDING_TYPES, BUILDING_TYPE_IDS } from '../../config/settlementConfig.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -26,6 +26,20 @@ describe('settlementSprites', () => {
     expect(settlementSpriteHref('')).toBeNull();
     expect(settlementSpriteHref(undefined)).toBeNull();
     expect(settlementSpriteHref(null)).toBeNull();
+  });
+
+  it('resolves the bespoke per-type GLB href for every registered type (ruling 12)', () => {
+    for (const id of BUILDING_TYPE_IDS) {
+      expect(settlementModelHref(id)).toBe(`/models/settlements/${id}.glb`);
+    }
+  });
+
+  it('resolves unknown type ids to the custom generic-shell GLB — never null (Phase 5)', () => {
+    // The 3D twin of the 2D generic-shell render law: every row has a model.
+    expect(settlementModelHref('dragon')).toBe('/models/settlements/custom.glb');
+    expect(settlementModelHref('')).toBe('/models/settlements/custom.glb');
+    expect(settlementModelHref(undefined)).toBe('/models/settlements/custom.glb');
+    expect(settlementModelHref(null)).toBe('/models/settlements/custom.glb');
   });
 
   it('census: every registered type has its sprite PNG on disk', () => {

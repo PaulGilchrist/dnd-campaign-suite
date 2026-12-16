@@ -1019,3 +1019,56 @@ describe('SettlementMap — the overlap law (plan §9.14)', () => {
         expect(screen.queryByTestId('building-drag-overlap')).toBeNull();
     });
 });
+
+// ── Phase 5: the 2D⇄3D stage swap (plan §4 Phase 5) ──────────────────────
+// The Settlement3D stub stands in for the WebGL lane (jsdom has no GPU);
+// the pins are the WIRING laws: the toolbar button (every origin), the stage
+// replacing the whole authoring subtree, the exit button restoring it, and
+// the board title flowing into the diorama header.
+vi.mock('./Settlement3D/Settlement3D.jsx', () => ({
+    default: ({ title, isLocalhost, onExit }) => (
+        <div data-testid="settlement3d-stub" data-localhost={String(isLocalhost)}>
+            <span data-testid="settlement3d-title">{title}</span>
+            <button type="button" data-testid="settlement3d-exit" onClick={onExit}>2D</button>
+        </div>
+    ),
+}));
+
+describe('SettlementMap — Phase 5 3D stage swap', () => {
+    it('the toolbar carries the 3D button and the swap mounts the diorama', async () => {
+        await renderMap();
+        fireEvent.click(screen.getByTestId('tool-3d'));
+        const stage = screen.getByTestId('settlement3d-stub');
+        expect(stage).toBeTruthy();
+        // The title flows through (displayName law) and the whole authoring
+        // subtree is replaced — the 2D board is GONE while 3D dwells.
+        expect(screen.getByTestId('settlement3d-title').textContent).toBe('Phandalin');
+        expect(screen.queryByTestId('settlement-map-board')).toBeNull();
+        expect(screen.queryByTestId('settlement-map-toolbar')).toBeNull();
+    });
+
+    it('the exit button restores the 2D board byte-intact', async () => {
+        await renderMap();
+        fireEvent.click(screen.getByTestId('tool-3d'));
+        fireEvent.click(screen.getByTestId('settlement3d-exit'));
+        expect(screen.getByTestId('settlement-map-board')).toBeTruthy();
+        expect(screen.getByTestId('settlement-map-toolbar')).toBeTruthy();
+        expect(screen.queryByTestId('settlement3d-stub')).toBeNull();
+    });
+
+    it('the 3D swap is per-client view state — visitors get the button too', async () => {
+        await renderMap({ isLocalhost: false });
+        const button = screen.getByTestId('tool-3d');
+        expect(button).toBeTruthy();
+        fireEvent.click(button);
+        expect(screen.getByTestId('settlement3d-stub').getAttribute('data-localhost')).toBe('false');
+    });
+
+    it('the swap never writes the document (per-client view state, no server lane)', async () => {
+        await renderMap();
+        const savesBefore = mapsService.saveMapData.mock.calls.length;
+        fireEvent.click(screen.getByTestId('tool-3d'));
+        fireEvent.click(screen.getByTestId('settlement3d-exit'));
+        expect(mapsService.saveMapData.mock.calls.length).toBe(savesBefore);
+    });
+});

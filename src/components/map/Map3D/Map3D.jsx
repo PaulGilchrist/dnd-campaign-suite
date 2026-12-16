@@ -3,25 +3,9 @@ import { Map3DScene } from './map3dScene.js';
 import { buildCensusLine } from './map3dCensus.js';
 import { ActiveOverlays } from '../SpellOverlayControls.jsx';
 import { isValidOverlay } from '../../../models/SpellOverlay.js';
+import { computePlayerAvatars } from '../../../services/maps/playerAvatars.js';
 import useHeldKeys from '../../../hooks/ui/useHeldKeys.js';
 import './Map3D.css';
-
-// Mirrors Players.jsx getPlayerImage: resolve a player's portrait to a
-// URL the TextureLoader can fetch (campaign-relative or absolute http).
-function computePlayerAvatars(players, characters, campaignName) {
-    const avatars = {};
-    for (const player of players) {
-        const character = (characters || []).find((c) => c.name === player.name);
-        const relativePath = character?.imagePath;
-        if (!relativePath) continue;
-        if (relativePath.startsWith('http')) {
-            avatars[player.id] = relativePath;
-        } else if (campaignName) {
-            avatars[player.id] = `campaigns/${campaignName}/${relativePath}`;
-        }
-    }
-    return avatars;
-}
 
 function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fog, npcImages, overlays, onRemoveOverlay, onClearOverlays, ghostCells, onExit }) {
     const containerRef = useRef(null);

@@ -1,0 +1,169 @@
+/* Read-only 3D settlement diorama (Settlement3D) — mirrors the HexMap3D.css
+   idiom under settlement3d-* class names so the three 3D views (indoor,
+   hex, settlement) never share mutable chrome. SettlementMap mounts this
+   inside .settlement-map, so the settlement board's scoped rules never
+   reach it and the bare global button fell back to dark-on-dark in the
+   other boards (the HexMap3D toolbar-chrome lesson, applied up front). */
+
+.settlement3d {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+/* Toolbar chrome — the indoor bytes from Map.css (.map/.toolbar rules)
+   mirrored under .settlement3d. */
+.settlement3d .toolbar-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+}
+
+.settlement3d .toolbar {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.settlement3d .toolbar button {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #2a2a2a;
+    color: #ccc;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.settlement3d .toolbar button:hover {
+    background: #3a3a3a;
+    border-color: #555;
+}
+
+.settlement3d .toolbar button i {
+    font-size: 14px;
+}
+
+[data-theme="light"] .settlement3d .toolbar button {
+    background: #e8e8e8;
+    border-color: #ccc;
+    color: #333;
+}
+
+[data-theme="light"] .settlement3d .toolbar button:hover {
+    background: #d8d8d8;
+    border-color: #aaa;
+}
+
+[data-theme="light"] .settlement3d-toggle {
+    background: #e8e8e8;
+    border-color: #ccc;
+    color: #333;
+}
+
+[data-theme="light"] .settlement3d-toggle:hover {
+    background: #d8d8d8;
+}
+
+@media (prefers-color-scheme: light) {
+    body:not([data-theme="dark"]) .settlement3d .toolbar button {
+        background: #e8e8e8;
+        border-color: #ccc;
+        color: #333;
+    }
+
+    body:not([data-theme="dark"]) .settlement3d .toolbar button:hover {
+        background: #d8d8d8;
+        border-color: #aaa;
+    }
+
+    body:not([data-theme="dark"]) .settlement3d-toggle {
+        background: #e8e8e8;
+        border-color: #ccc;
+        color: #333;
+    }
+
+    body:not([data-theme="dark"]) .settlement3d-toggle:hover {
+        background: #d8d8d8;
+    }
+}
+
+.settlement3d-counts {
+    color: #99a;
+    font-size: 12px;
+    margin-left: 8px;
+}
+
+/* Camera-control hint — .travel-panel-hint idiom: small, muted, italic
+   one-liner with info icon, ABOVE the viewport so it can never intercept
+   canvas drags. */
+.settlement3d-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: #99a;
+    font-size: 11px;
+    font-style: italic;
+    padding: 0 0 4px;
+}
+
+.settlement3d-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #2a2a2a;
+    color: #ccc;
+    font-size: 13px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.settlement3d-toggle:hover {
+    background: #3a3a3a;
+}
+
+.settlement3d-viewport {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background: #111;
+}
+
+.settlement3d-viewport canvas {
+    display: block;
+}
+
+.settlement3d-error,
+.settlement3d-loading {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    background: rgba(40, 20, 20, 0.9);
+    border: 1px solid #6b2b2b;
+    color: #ffb4ad;
+}
+
+.settlement3d-loading {
+    background: rgba(20, 20, 30, 0.9);
+    border-color: #334;
+    color: #bcd;
+}

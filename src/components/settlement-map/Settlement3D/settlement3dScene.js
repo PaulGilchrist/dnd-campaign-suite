@@ -1,0 +1,659 @@
+// @maintained-by-ai 2026-12-16
+// Settlement3DScene — the read-only 3D town diorama (settlement-maps plan
+// Phase 5). Lifecycle twin of Hex3DScene/Map3DScene (init → buildMap →
+// patch lanes → dispose), scaled to the settlement doc:
+//
+//   • WORLD SCALE = CELLS (1 cell = 1 world unit). The per-type GLBs are
+//     authored at exactly that scale (scripts/settlement-art: w/h in cells,
+//     1 Blender unit = 1 cell), so owner ruling 12 holds with NO stretching
+//     and NO tint lane — the building IS its GLB, placed at its footprint.
+//   • Orientation law (pinned by settlement3dScene.test.js): the art is built
+//     with the door/front on Blender +Y (set_builders.py), and the glTF
+//     export maps Blender +Y → glTF −Z. The 2D board's rotation law is
+//     degrees with 0° = door facing grid SOUTH (+y screen-down = +z world),
+//     positive toward WEST. Composing the two: rotation.y = π − r.
+//   • Roads are FLAT RIBBONS from the SAME geometry laws the 2D layer rides
+//     (settlementGeometry): roadMergeOrder gives the paint order (mergers
+//     first, under their targets), roadRenderPoints applies the tip burial —
+//     in 3D "paint order" becomes a tiny per-road Y lift so a through road's
+//     surface always covers the merger's end (no z-fight, no cap-crossing).
+//   • Tokens ride a PATCH lane (updateTokens) so SSE token ticks never tear
+//     down (or re-frame) the town — the HexMap3D party-lane law. The stack
+//     fan mirrors the 2D buildTokenStackOffsets Map {dx,dy} entries converted
+//     px → world units.
+//   • Hidden law (the 2D hidden-building law, both faces): players NEVER see
+//     a visible === false building/placedItem row; the GM sees it dimmed
+//     (HIDDEN_MARKER_OPACITY) with no label (the name is the secret).
+import {
+    ROAD_SURFACE_COLORS,
+    DEFAULT_ROAD_WIDTH,
+    TOKEN_SCALE,
+    SETTLEMENT_CELL_SIZE,
+    getBuildingTypeDef,
+    GENERIC_BUILDING_APPEARANCE,
+} from '../../../config/settlementConfig.js';
+import { HIDDEN_MARKER_OPACITY } from '../../../config/mapConfig.js';
+import {
+    roadMergeOrder,
+    roadRenderPoints,
+} from '../../../services/maps/settlementGeometry.js';
+import { settlementModelHref } from '../../../services/maps/settlementSprites.js';
+import { CREATURE_ITEM_TYPES, isStackedToken } from '../../../services/maps/tokenStackOffsets.js';
+import { applyCameraStep } from '../../../services/maps/cameraStep.js';
+// Pure canvas-label layout reused UNCHANGED from the hex diorama (the
+// screen-constant label law — labelHeightForSpan/labelSpriteLayout are
+// exported pure helpers for exactly this cross-scene reuse).
+import { labelHeightForSpan, labelSpriteLayout } from '../../hex-map/HexMap3D/hex3dScene.js';
+
+const LABEL_FONT = 'bold 64px -apple-system, sans-serif';
+const LABEL_OUTLINE = 10;
+
+// Token palette — the 2D SettlementMap.css disc colors, one source of truth
+// for the 3D twin (player/npc/monster fill + ring stroke).
+const TOKEN_COLORS = {
+    player: { fill: 0x4a90d9, stroke: 0x2c5f8a },
+    npc: { fill: 0xc0392b, stroke: 0xe74c3c },
+    monster: { fill: 0x6c3483, stroke: 0xa569bd },
+};
+
+// Ground/board palette: muted town grass + faint grid (the 2D board's grid
+// layer, 3D whisper). Roads sit above it; the grid never z-fights (0.01 lift).
+const GROUND_COLOR = 0x66754d;
+const GRID_COLOR = 0x57653f;
+const SKY_ZENITH = 0x6f9cc9;
+const SKY_HORIZON = 0xc9d8e4;
+
+// Road ribbon lift law: base 0.02 above the ground, +0.005 per road in paint
+// order — later (through) roads always paint over earlier (merger) ends.
+const ROAD_Y_BASE = 0.02;
+const ROAD_Y_STEP = 0.005;
+
+// Token geometry at settlement scale (cell = 1 unit, TOKEN_SCALE 0.6):
+// radius 0.3, cylinder height 0.72 (the indoor 20/48 @ 40px cell × 0.6).
+const TOKEN_RADIUS = (TOKEN_SCALE * 1) / 2;
+const TOKEN_HEIGHT = 0.72;
+
+// Shared per-type GLB template cache (the POI_MODEL_CACHE idiom): one fetch +
+// parse per registry type, cloned per placement; cache-owned geometry is
+// flagged so disposal never touches it.
+const BUILDING_MODEL_CACHE = new Map();
+
+// The orientation law as a pure function (test-pinned): 2D rotation degrees
+// (0° = door south) → three.js rotation.y on a glTF-exported building.
+export function buildingRotationY(rotationDeg) {
+    return Math.PI - (rotationDeg * Math.PI) / 180;
+}
+
+// The creature-token art precedence, mirrored from the 2D SettlementTokenLayer
+// verbatim: per-token imagePath (campaign-relative) wins; else the name-keyed
+// bestiary cache; else null (plain disc + label). Exported pure for tests.
+export function itemAvatarUrl(item, campaignName, npcImages) {
+    if (item.imagePath) return `campaigns/${campaignName}/${item.imagePath}`;
+    return (npcImages && npcImages[item.name]) || null;
+}
+
+// One token's stack-fan offset in world units: the 2D buildTokenStackOffsets
+// Map entries are pixel {dx,dy}; the settlement cell is SETTLEMENT_CELL_SIZE
+// px = 1 world unit, so the fan converts by division (the mirror law).
+function tokenFanOffset(offsetMap, id) {
+    const entry = offsetMap.get(id);
+    if (!entry) return { dx: 0, dy: 0 };
+    return { dx: entry.dx / SETTLEMENT_CELL_SIZE, dy: entry.dy / SETTLEMENT_CELL_SIZE };
+}
+
+// The road ribbon as a pure function (test-pinned): smoothed centerline points
+// ({x,y} in cell space) + half width → flat [x0,z0, x1,z1, …] vertex pairs
+// (left/right of the tangent at every sample). Cell space maps to world as
+// (x → x, y → z); the perpendicular is (-tz, tx).
+export function ribbonVertexXZ(points, halfWidth) {
+    const out = [];
+    const n = points.length;
+    for (let i = 0; i < n; i++) {
+        const prev = points[Math.max(i - 1, 0)];
+        const next = points[Math.min(i + 1, n - 1)];
+        let tx = next.x - prev.x;
+        let tz = next.y - prev.y;
+        const len = Math.hypot(tx, tz) || 1;
+        tx /= len;
+        tz /= len;
+        const nx = -tz;
+        const nz = tx;
+        out.push(points[i].x + nx * halfWidth, points[i].y + nz * halfWidth);
+        out.push(points[i].x - nx * halfWidth, points[i].y - nz * halfWidth);
+    }
+    return out;
+}
+
+export class Settlement3DScene {
+    constructor(container) {
+        this.container = container;
+        this.THREE = null;
+        this.renderer = null;
+        this.scene = null;
+        this.camera = null;
+        this.controls = null;
+        this.mapGroup = null;
+        this.tokenGroup = null;
+        this.showLabels = true;
+        this.disposed = false;
+        this.buildGen = 0;
+        this.tokenGen = 0;
+        this._raf = 0;
+        this._resizeObserver = null;
+        this._framed = false;
+        this._mapSpan = 60;
+        this._gridSize = 0;
+        this._labelWorldH = 0.9;
+        this._textureCache = {};
+        this._sharedTextures = new Set();
+        this._textureLoader = null;
+    }
+
+    async init() {
+        const [THREE, controlsModule] = await Promise.all([
+            import('three'),
+            import('three/addons/controls/OrbitControls.js'),
+        ]);
+        if (this.disposed) return;
+        this.THREE = THREE;
+
+        const width = this.container.clientWidth || 1;
+        const height = this.container.clientHeight || 1;
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(width, height);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 0.95;
+        this.container.appendChild(renderer.domElement);
+        renderer.domElement.addEventListener('contextmenu', (e) => e.preventDefault());
+        this.renderer = renderer;
+        this._textureLoader = new THREE.TextureLoader();
+
+        const scene = new THREE.Scene();
+        scene.background = this._makeSkyTexture();
+        this.scene = scene;
+        const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 4000);
+        this.camera = camera;
+
+        // Same mouse map as the indoor/hex dioramas (LEFT pan / RIGHT orbit /
+        // wheel zoom).
+        const controls = new controlsModule.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.maxPolarAngle = Math.PI * 0.495; // never dive under the board
+        controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+        this.controls = controls;
+
+        // Daylight rig tuned for a town-scale board (buildings ~1–2 units on a
+        // 20–120 unit board): soft ambient + hemisphere fill + one shadow sun.
+        scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+        scene.add(new THREE.HemisphereLight(0xdfeaff, 0x3a4232, 0.5));
+        const dir = new THREE.DirectionalLight(0xfff1e0, 1.2);
+        dir.position.set(40, 90, 30);
+        dir.castShadow = true;
+        dir.shadow.mapSize.set(2048, 2048);
+        this._sun = dir;
+        scene.add(dir);
+        scene.add(dir.target);
+
+        this.mapGroup = new THREE.Group();
+        scene.add(this.mapGroup);
+        // Tokens live OUTSIDE mapGroup so the SSE token patch lane never tears
+        // down (or re-frames) the town — the HexMap3D partyGroup law.
+        this.tokenGroup = new THREE.Group();
+        scene.add(this.tokenGroup);
+
+        this._resizeObserver = new ResizeObserver(() => this._onResize());
+        this._resizeObserver.observe(this.container);
+
+        const loop = () => {
+            if (this.disposed) return;
+            this._raf = requestAnimationFrame(loop);
+            controls.update();
+            this.renderer.render(scene, camera);
+        };
+        loop();
+    }
+
+    _onResize() {
+        if (!this.renderer) return;
+        const width = this.container.clientWidth;
+        const height = this.container.clientHeight;
+        if (!width || !height) return;
+        this.camera.aspect = width / height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(width, height);
+    }
+
+    _makeSkyTexture() {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        canvas.width = 2;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, `#${SKY_ZENITH.toString(16).padStart(6, '0')}`);
+        grad.addColorStop(1, `#${SKY_HORIZON.toString(16).padStart(6, '0')}`);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 2, 256);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        this._sharedTextures.add(tex);
+        return tex;
+    }
+
+    // ---- labels ---------------------------------------------------------------
+    _makeLabel(text) {
+        const THREE = this.THREE;
+        const canvas = document.createElement('canvas');
+        const measureCtx = canvas.getContext('2d');
+        measureCtx.font = LABEL_FONT;
+        const measured = measureCtx.measureText(text).width;
+        const layout = labelSpriteLayout(measured, this._labelWorldH);
+        canvas.width = layout.canvasWidth;
+        canvas.height = layout.canvasHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.font = LABEL_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = LABEL_OUTLINE;
+        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+        ctx.strokeText(text, layout.centerX, layout.centerY);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, layout.centerX, layout.centerY);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.anisotropy = 4;
+        this._sharedTextures.add(tex);
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+        sprite.scale.set(layout.spriteScaleX, layout.spriteScaleY, 1);
+        sprite.renderOrder = 999;
+        sprite.userData.isTokenLabel = true;
+        sprite.visible = this.showLabels;
+        return sprite;
+    }
+
+    setToggles({ showLabels }) {
+        if (showLabels !== undefined) this.showLabels = showLabels;
+        if (!this.scene) return;
+        for (const g of [this.mapGroup, this.tokenGroup]) {
+            if (!g) continue;
+            g.traverse((o) => {
+                if (o.userData.isTokenLabel) o.visible = this.showLabels;
+            });
+        }
+    }
+
+    topDown() {
+        if (!this.renderer) return;
+        const span = this._mapSpan;
+        const c = span / 2;
+        this.camera.position.set(c, span * 1.05, c + 0.01);
+        this.controls.target.set(c, 0, c);
+        this.controls.update();
+    }
+
+    // Keyboard camera lane (the shared pure-math driver — useHeldKeys twin).
+    stepCamera(input) {
+        return applyCameraStep(this.controls, this.camera, input);
+    }
+
+    _frameCamera() {
+        if (this._framed) return; // one frame per board — the board remounts per map
+        this._framed = true;
+        const span = this._mapSpan;
+        const c = span / 2;
+        this.camera.near = 0.1;
+        this.camera.far = span * 12;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(c + span * 0.1, span * 0.5, c + span * 0.7);
+        this.controls.target.set(c, 0, c);
+        this.controls.minDistance = span * 0.06;
+        this.controls.maxDistance = span * 3;
+        this.controls.update();
+        const sc = this._sun.shadow.camera;
+        sc.left = -span * 0.7;
+        sc.right = span * 0.7;
+        sc.top = span * 0.7;
+        sc.bottom = -span * 0.7;
+        sc.near = 1;
+        sc.far = span * 4;
+        sc.updateProjectionMatrix();
+    }
+
+    // ---- disposal ---------------------------------------------------------------
+    _disposeObject(obj) {
+        obj.traverse((o) => {
+            // Building template geometries are cache-owned and shared across
+            // placements — never dispose them with a single placement.
+            if (o.geometry && !o.userData.sharedBuildingAsset) o.geometry.dispose();
+            const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            for (const m of mats) {
+                if (o.isSprite && m.map && !this._sharedTextures.has(m.map)) m.map.dispose();
+                m.dispose();
+            }
+        });
+    }
+
+    _clearGroup(group) {
+        for (const child of [...group.children]) {
+            group.remove(child);
+            this._disposeObject(child);
+        }
+    }
+
+    // ---- build ------------------------------------------------------------------
+    // Resolves `true` ONLY when this generation fully populated the scene
+    // (the HexMap3D/Map3DScene boolean contract — the dev census handle gates
+    // on the first `true`).
+    async buildMap(data) {
+        if (!this.renderer) return false;
+        const gen = ++this.buildGen;
+        const { gridSize, roads, buildings, isLocalhost } = data;
+        this._gridSize = gridSize || 0;
+        this._mapSpan = Math.max(gridSize || 1, 1);
+        this._labelWorldH = labelHeightForSpan(this._mapSpan);
+
+        this._clearGroup(this.mapGroup);
+        this._buildGround();
+        this._buildRoads(roads || []);
+        await this._buildBuildings(buildings || [], isLocalhost, gen);
+        this._frameCamera();
+        return !this.disposed && gen === this.buildGen;
+    }
+
+    _buildGround() {
+        const THREE = this.THREE;
+        const span = this._mapSpan;
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(span, span),
+            new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1 }));
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.set(span / 2, 0, span / 2);
+        ground.receiveShadow = true;
+        ground.userData.census = { kind: 'ground' };
+        this.mapGroup.add(ground);
+
+        // The 2D grid layer, 3D whisper (the board reads its cells without the
+        // 2D line weight).
+        const grid = new THREE.GridHelper(span, this._gridSize || 1, GRID_COLOR, GRID_COLOR);
+        grid.position.set(span / 2, 0.01, span / 2);
+        grid.material.transparent = true;
+        grid.material.opacity = 0.35;
+        this.mapGroup.add(grid);
+    }
+
+    _buildRoads(roads) {
+        const THREE = this.THREE;
+        // The 2D junction laws, verbatim: merge order (mergers first) + tip
+        // burial. "Paint order" becomes the per-road Y lift.
+        const ordered = roadMergeOrder(roads);
+        ordered.forEach((road, index) => {
+            const points = roadRenderPoints(road, roads);
+            if (points.length < 2) return; // a one-cell stub is a painted cell, not a ribbon
+            const halfWidth = (road.width || DEFAULT_ROAD_WIDTH) / 2;
+            const flat = ribbonVertexXZ(points, halfWidth);
+            const positions = new Float32Array((flat.length / 2) * 3);
+            for (let i = 0; i < flat.length / 2; i++) {
+                positions[i * 3] = flat[i * 2];
+                positions[i * 3 + 1] = ROAD_Y_BASE + index * ROAD_Y_STEP;
+                positions[i * 3 + 2] = flat[i * 2 + 1];
+            }
+            const indices = [];
+            const pairs = flat.length / 4; // quads between consecutive samples
+            for (let i = 0; i < pairs - 1; i++) {
+                const a = i * 2;
+                indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setIndex(indices);
+            geometry.computeVertexNormals();
+            const surface = ROAD_SURFACE_COLORS[road.surface] || ROAD_SURFACE_COLORS.dirt;
+            const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+                color: new THREE.Color(surface.fill), roughness: 1, side: THREE.DoubleSide,
+            }));
+            mesh.receiveShadow = true;
+            mesh.userData.census = { kind: 'roads', roadId: road.id };
+            this.mapGroup.add(mesh);
+        });
+    }
+
+    async _loadBuildingModel(typeId) {
+        const href = settlementModelHref(typeId);
+        const key = href;
+        if (!BUILDING_MODEL_CACHE.has(key)) {
+            BUILDING_MODEL_CACHE.set(key, (async () => {
+                try {
+                    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+                    const gltf = await new GLTFLoader().loadAsync(href);
+                    return gltf.scene;
+                } catch (err) {
+                    console.error(`[settlement3dScene] building model load failed for ${href}:`, err);
+                    return null;
+                }
+            })());
+        }
+        return BUILDING_MODEL_CACHE.get(key) || null;
+    }
+
+    // One placement: clone the cached template (shared geometry), own materials
+    // (the hidden-dim mutates opacity per row), seat at the footprint center
+    // with the orientation law. On load failure: an honest footprint placeholder
+    // box in the type's roof tint + the console.error above (never silent,
+    // census-identical — the map3dScene fallback-mesh precedent).
+    async _placeBuilding(row, isLocalhost, gen) {
+        const THREE = this.THREE;
+        const def = getBuildingTypeDef(row.type);
+        const group = new THREE.Group();
+        group.position.set(row.x + row.w / 2, 0, row.y + row.h / 2);
+        group.rotation.y = buildingRotationY(row.rotation || 0);
+        group.userData.census = { kind: 'buildings' };
+
+        const template = await this._loadBuildingModel(row.type);
+        if (this.disposed || gen !== this.buildGen) return;
+
+        let height = 1.2;
+        if (template) {
+            const root = template.clone(true);
+            root.traverse((o) => {
+                if (!o.isMesh) return;
+                o.castShadow = true;
+                o.receiveShadow = true;
+                o.userData.sharedBuildingAsset = true; // cache owns the geometry
+                if (Array.isArray(o.material)) o.material = o.material.map((m) => m.clone());
+                else if (o.material) o.material = o.material.clone();
+            });
+            root.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(root);
+            height = isFinite(box.max.y) ? box.max.y : 1.2;
+            group.add(root);
+        } else {
+            const placeholder = new THREE.Mesh(
+                new THREE.BoxGeometry(row.w, 1.2, row.h),
+                new THREE.MeshStandardMaterial({
+                    color: new THREE.Color((def || GENERIC_BUILDING_APPEARANCE).roof), roughness: 0.9,
+                }));
+            placeholder.position.y = 0.6;
+            placeholder.castShadow = true;
+            placeholder.receiveShadow = true;
+            group.add(placeholder);
+        }
+
+        // The hidden law: players NEVER see a hidden row; the GM sees it dimmed
+        // with no label (the name is the secret — the 2D token law verbatim).
+        if (row.visible === false) {
+            if (!isLocalhost) return;
+            this._setDimmed(group);
+        } else {
+            const label = this._makeLabel(row.name || (def ? def.name : 'Building'));
+            label.position.y = height + 0.5;
+            group.add(label);
+        }
+        this.mapGroup.add(group);
+    }
+
+    async _buildBuildings(buildings, isLocalhost, gen) {
+        await Promise.all(buildings.map((row) => this._placeBuilding(row, isLocalhost, gen)));
+    }
+
+    _setDimmed(obj) {
+        obj.traverse((o) => {
+            if (o.isMesh && o.material) {
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                for (const m of mats) {
+                    m.transparent = true;
+                    m.opacity = HIDDEN_MARKER_OPACITY;
+                    m.depthWrite = false;
+                }
+            }
+        });
+    }
+
+    // ---- token patch lane (never touches mapGroup, never re-frames) ------------
+    // Its OWN generation counter (tokenGen): an SSE token tick must never
+    // cancel an in-flight building placement (buildGen), and vice versa —
+    // the two lanes rebuild disjoint groups.
+    updateTokens(data) {
+        if (!this.renderer || !this.tokenGroup) return;
+        const gen = ++this.tokenGen;
+        const {
+            players, placedItems, tokenOffsets, playerAvatars, npcImages, campaignName, isLocalhost,
+        } = data;
+        this._clearGroup(this.tokenGroup);
+        this._rebuildPlayerTokens(players || [], tokenOffsets, playerAvatars, gen);
+        this._rebuildItemTokens({
+            placedItems: placedItems || [], tokenOffsets, npcImages, campaignName, isLocalhost, gen,
+        });
+    }
+
+    _rebuildPlayerTokens(players, tokenOffsets, playerAvatars, gen) {
+        const offsets = tokenOffsets || { players: new Map(), items: new Map() };
+        for (const p of players) {
+            const fan = tokenFanOffset(offsets.players, p.id);
+            // The 2D buried law verbatim: an entry EXISTS ⇒ the token shares a
+            // crowded cell (isStackedToken, including the centred stack top).
+            const buried = isStackedToken(offsets.players, p.id);
+            const token = this._makeToken(p.name || 'Player', TOKEN_COLORS.player, buried);
+            token.userData.census = { kind: 'players' };
+            token.position.set(p.gridX + 0.5 + fan.dx, 0, p.gridY + 0.5 + fan.dy);
+            this.tokenGroup.add(token);
+            const url = playerAvatars ? playerAvatars[p.id] : null;
+            if (url) this._attachAvatar(token, url, gen);
+        }
+    }
+
+    _rebuildItemTokens({ placedItems, tokenOffsets, npcImages, campaignName, isLocalhost, gen }) {
+        const offsets = tokenOffsets || { players: new Map(), items: new Map() };
+        const items = placedItems.filter((i) => CREATURE_ITEM_TYPES.includes(i.type));
+        const monsters = items.filter((i) => i.type === 'monster');
+        const npcs = items.filter((i) => i.type === 'npc');
+        for (const item of [...monsters, ...npcs]) { // monsters paint first (the 2D stack order)
+            const isMonster = item.type === 'monster';
+            // The hidden law: players never see a hidden row; the GM sees it dimmed.
+            if (item.visible === false && !isLocalhost) continue;
+            const fan = tokenFanOffset(offsets.items, item.id);
+            const buried = isStackedToken(offsets.items, item.id);
+            const palette = isMonster ? TOKEN_COLORS.monster : TOKEN_COLORS.npc;
+            const token = this._makeToken(item.name || 'NPC', palette, buried);
+            token.userData.census = { kind: isMonster ? 'monsters' : 'npcs' };
+            token.position.set(item.gridX + 0.5 + fan.dx, 0, item.gridY + 0.5 + fan.dy);
+            if (item.visible === false) this._setDimmed(token); // GM lane only (above)
+            this.tokenGroup.add(token);
+            const url = itemAvatarUrl(item, campaignName, npcImages);
+            if (url) this._attachAvatar(token, url, gen);
+        }
+    }
+
+    // The token disc: cylinder + ring + name label (the map3dScene _makeToken
+    // idiom at settlement scale, opaque like the 2D discs; buried fan members
+    // fade at the 2D .settlement-token-buried law).
+    _makeToken(name, palette, buried) {
+        const THREE = this.THREE;
+        const g = new THREE.Group();
+        const opacity = buried ? 0.55 : 1;
+        const body = new THREE.Mesh(
+            new THREE.CylinderGeometry(TOKEN_RADIUS, TOKEN_RADIUS, TOKEN_HEIGHT, 24),
+            new THREE.MeshStandardMaterial({ color: palette.fill, roughness: 0.5, transparent: opacity < 1, opacity }));
+        body.position.y = TOKEN_HEIGHT / 2;
+        body.castShadow = true;
+        g.add(body);
+        const ring = new THREE.Mesh(
+            new THREE.RingGeometry(TOKEN_RADIUS - 0.04, TOKEN_RADIUS, 28),
+            new THREE.MeshBasicMaterial({ color: palette.stroke, side: THREE.DoubleSide, transparent: opacity < 1, opacity }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.005;
+        g.add(ring);
+        const label = this._makeLabel(name);
+        label.position.y = TOKEN_HEIGHT + this._labelWorldH * 0.75;
+        g.add(label);
+        return g;
+    }
+
+    _makeAvatar(texture) {
+        const THREE = this.THREE;
+        const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(TOKEN_RADIUS - 0.03, 32),
+            new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }));
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.y = TOKEN_HEIGHT + 0.01;
+        return disc;
+    }
+
+    _loadTexture(url) {
+        if (this._textureCache[url]) return this._textureCache[url];
+        const THREE = this.THREE;
+        this._textureCache[url] = new Promise((resolve) => {
+            this._textureLoader.load(url,
+                (tex) => {
+                    tex.colorSpace = THREE.SRGBColorSpace;
+                    tex.anisotropy = 8;
+                    this._sharedTextures.add(tex);
+                    resolve(tex);
+                },
+                undefined,
+                () => resolve(null));
+        });
+        return this._textureCache[url];
+    }
+
+    _attachAvatar(token, url, gen) {
+        this._loadTexture(url).then((tex) => {
+            if (!tex || gen !== this.tokenGen || this.disposed) return;
+            token.add(this._makeAvatar(tex));
+        });
+    }
+
+    // ---- live census (dev handle) ------------------------------------------------
+    // Reads the LIVE scene graph every call (the Map3DScene.getCensus law):
+    // patch-lane writes show through with no remount.
+    getCensus() {
+        const census = { buildings: 0, roads: 0, players: 0, npcs: 0, monsters: 0 };
+        const visit = (obj) => {
+            const kind = obj.userData?.census?.kind;
+            if (kind && kind in census) census[kind] += 1;
+            for (const child of obj.children) visit(child);
+        };
+        if (this.mapGroup) this.mapGroup.children.forEach(visit);
+        if (this.tokenGroup) this.tokenGroup.children.forEach(visit);
+        return census;
+    }
+
+    dispose() {
+        if (this.disposed) return;
+        this.disposed = true;
+        if (this._raf) cancelAnimationFrame(this._raf);
+        this._resizeObserver?.disconnect();
+        this._resizeObserver = null;
+        if (this.mapGroup) this._clearGroup(this.mapGroup);
+        if (this.tokenGroup) this._clearGroup(this.tokenGroup);
+        for (const tex of this._sharedTextures) tex.dispose();
+        this._sharedTextures.clear();
+        this.renderer?.dispose();
+        if (this.renderer?.domElement?.parentNode) {
+            this.renderer.domElement.parentNode.removeChild(this.renderer.domElement);
+        }
+    }
+}

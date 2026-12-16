@@ -30,6 +30,7 @@ function SettlementMapToolbar({
     onToggleTokens,
     rulerMode,
     onToggleRuler,
+    onEnter3D,
     zoomIn,
     zoomOut,
     resetView,
@@ -149,6 +150,20 @@ function SettlementMapToolbar({
                 <span className="settlement-view-only" data-testid="settlement-view-only">
                     <i className="fa-solid fa-eye" aria-hidden="true"></i> View only
                 </span>
+            )}
+            {/* The 3D diorama swap — every origin (the lane-matrix law: 3D is
+                per-client VIEW state with no server lane; the hex toolbar's
+                "Read-only view, players included" comment is the precedent). */}
+            {onEnter3D && (
+                <button
+                    type="button"
+                    onClick={onEnter3D}
+                    title="View settlement in 3D"
+                    aria-label="View settlement in 3D"
+                    data-testid="tool-3d"
+                >
+                    <i className="fa-solid fa-cube" aria-hidden="true"></i> 3D
+                </button>
             )}
             <div className="settlement-tool-group settlement-zoom-group">
                 <button type="button" onClick={zoomIn} title="Zoom in" aria-label="Zoom in" data-testid="zoom-in">

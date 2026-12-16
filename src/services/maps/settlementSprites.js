@@ -21,3 +21,14 @@ const ART_TYPES = new Set(BUILDING_TYPE_IDS);
 export function settlementSpriteHref(typeId) {
   return ART_TYPES.has(typeId) ? `/images/settlements/${typeId}.png` : null;
 }
+
+// The 3D twin (settlement-maps Phase 5, owner ruling 12): bespoke PER-TYPE
+// GLBs — one file per registry id with tint AND yard features baked in, so
+// the per-type scene the sprite renders IS the GLB and 2D/3D never drift.
+// The href NEVER returns null: an unknown/absent type resolves to the
+// `custom` generic-shell GLB — the 3D twin of the 2D generic-shell render
+// law (settlementConfig.GENERIC_BUILDING_APPEARANCE), never a crash.
+export function settlementModelHref(typeId) {
+  const id = ART_TYPES.has(typeId) ? typeId : 'custom';
+  return `/models/settlements/${id}.glb`;
+}
