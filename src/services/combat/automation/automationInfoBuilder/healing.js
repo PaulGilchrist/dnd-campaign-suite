@@ -66,6 +66,26 @@ export const healingHandlers = {
         }
     },
 
+    // item-7 surface wiring (PP67 owner ruling, option (a)): the 5e Healer
+    // feat's kit_stabilize disk row (public/data/feats.json — Stabilize + 1 HP)
+    // needs a DISPATCH builder or buildAttackInfo returns null, the collector
+    // drops the row, and it never reaches specialActions. Envelope mirrors
+    // spare_the_dying (core-handlers.js): display/collection info only — the
+    // kit gate + heal logic live in kitStabilizeHandler, so the disk row's
+    // healExpression/requiresHealersKit/action are handler-side reads, DROPPED
+    // here (the auto_effect envelope-drop idiom). No range: the disk row
+    // authors none. Unlisted in automationRouter ROUTES → the specialActions
+    // default fallback (the bonus_healing/Replenishing Meal lane).
+    'kit_stabilize': (feature, _playerStats) => {
+        const auto = feature.automation
+        return {
+            type: 'kit_stabilize',
+            name: feature.name,
+            casting_time: auto.casting_time || '1 action',
+            hasAutomation: true
+        }
+    },
+
     'healing_pool': (feature, playerStats) => {
         const auto = feature.automation
         const prof = playerStats.proficiency || 0

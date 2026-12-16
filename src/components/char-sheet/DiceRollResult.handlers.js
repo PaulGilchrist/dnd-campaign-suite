@@ -69,9 +69,18 @@ export function createDiceRollHandlers(props, state) {
     };
 
     const handleBardicInspirationDefense = async () => {
+        // No-fallback doctrine (PP39): boosting an UNKNOWN AC must never
+        // fabricate a base of 0 — refuse inertly, the lane's missing-data
+        // refusal idiom (mirror: the parent's targetName guard). No die
+        // rolled, no state, no verdict, no dispatch. A LEGAL targetAc:0 is
+        // not nullish and still computes exactly as before (0 + die).
+        if (props.targetAc == null) {
+            console.error('[BI Defense] targetAc is nullish — refusing to fabricate a base AC of 0.');
+            return;
+        }
         const dieSize = bardicInspirationDefenseDieSize || 6;
         const dieValue = Math.floor(Math.random() * dieSize) + 1;
-        const newAc = (props.targetAc || 0) + dieValue;
+        const newAc = props.targetAc + dieValue;
         const attackTotal = state.finalTotal;
         const willMiss = attackTotal < newAc;
         setBardicInspirationDefenseResult({ dieValue, dieSize, newAc, willMiss, attackTotal });

@@ -75,6 +75,9 @@ const FB24 = spellByName(spells2024, 'Fire Bolt');
 const EB5 = spellByName(spells5e, 'Eldritch Blast');
 const SW = spellByName(spells5e, 'Spiritual Weapon');
 const MM = spellByName(spells5e, 'Magic Missile');
+// fixpass#300 (#22): the ONLY damage+heal row on either disk — its
+// 'half_damage' dynamic-heal token rides the attack context (T1b).
+const VT = spellByName(spells2024, 'Vampiric Touch');
 
 // Disk-drift alarms at module scope: every fixture byte this lane consumes must
 // still match disk (and the sibling cites). Fails once, loudly, before any test runs.
@@ -95,11 +98,14 @@ const ROLL_STUB = Object.freeze({ total: 8, rolls: Object.freeze([7, 1]), modifi
 
 // Exact key set buildNoSaveAttackContext emits for metaCtx {} (no fabricated keys;
 // psychic-optin.test.js lists the hub-spread superset of the same builder).
+// fixpass#300 (#22): 'dynamicHealToken' joined the contract — the row's
+// 'half_damage' dynamic-heal token at the cast slot level rides the attack
+// context to the post-damage chokepoint (null = no heal ladder, byte-inert).
 const BASE_KEYS = [
   'attackName', 'targetName', 'attackerName', 'damageType',
   'autoDamageFormula', 'autoDamageName', 'spellName', 'autoDamageSchool',
   'overchannelActive', 'overchannelUseCount', 'overchannelSpellLevel',
-  'autoDamageRollResult', 'isCantrip', 'playerStats',
+  'autoDamageRollResult', 'dynamicHealToken', 'isCantrip', 'playerStats',
 ].sort();
 
 function deps(over = {}) {
@@ -161,6 +167,7 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
       overchannelUseCount: 0,
       overchannelSpellLevel: 2, // no slotLevel -> spell.level
       autoDamageRollResult: ROLL_STUB,
+      dynamicHealToken: null, // no heal ladder on the row — byte-inert
       isCantrip: false,
       playerStats: d.playerStats,
     });
@@ -178,6 +185,27 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
     // QUIRK (silent-undefined ?.): getTargetInfo resolving undefined still rolls, targetName undefined
     const { d: d2 } = await cast({ getTargetInfo: vi.fn(async () => undefined) });
     expect(capturedCtx(d2.rollAttack)[2].targetName).toBeUndefined();
+  });
+
+  // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal token PRODUCER
+  // leg. Vampiric Touch's 'half_damage' heal token rides the attack context at
+  // the CAST slot level (metaCtx.slotLevel wins, else spell.level) to the
+  // post-damage chokepoint. The resolver itself (dynamicHeal.test.js) is the
+  // REAL module here — never mocked (same posture as resolveSpellDamageAtLevel).
+  it('T1b dynamicHealToken producer: the VT disk row transports "half_damage" at the cast slot level', async () => {
+    const { d } = await cast({ spell: VT });
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.dynamicHealToken).toBe('half_damage'); // spell.level 3 → exact tier
+    expect(Object.keys(ctx).sort()).toEqual(BASE_KEYS); // no extra keys
+
+    // upcast face: metaCtx.slotLevel wins over spell.level (slot 6 tier)
+    const { d: d2 } = await cast({ spell: VT, metaCtx: { slotLevel: 6 } });
+    expect(capturedCtx(d2.rollAttack)[2].dynamicHealToken).toBe('half_damage');
+
+    // heal-only rows never reach this lane (no formula → runNoDamagePath), but
+    // the producer law holds if one ever did: the token transports verbatim.
+    const { d: d3 } = await cast({ spell: { ...VT, level: 3, damage: undefined, heal_at_slot_level: { 3: '1d8 + MOD' } } });
+    expect(capturedCtx(d3.rollAttack)[2].dynamicHealToken).toBe('1d8 + MOD');
   });
 
   it('T2 damageType channel: caller param overrides the disk byte; attack_type-only row passes the guard with undefined type and empty formula', async () => {

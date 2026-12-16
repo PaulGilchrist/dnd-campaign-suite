@@ -143,7 +143,11 @@ vi.mock('./ArcaneVigorModal.jsx', () => ({
   default: vi.fn(() => <div data-testid="arcane-vigor-modal">Arcane Vigor</div>),
 }));
 
-vi.mock('../../services/rules/core/spellDamageUtils.js', () => ({
+// importOriginal: the REAL isHealOnlySpell (fixpass#300 #22 — the heal-vs-
+// damage row rule the component now imports); the stubs below keep their
+// exact per-test behavior.
+vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveSpellDamageAtLevel: vi.fn(() => null),
   isAutoHitSpell: vi.fn(() => false),
   resolveHealExpression: vi.fn(() => ''),

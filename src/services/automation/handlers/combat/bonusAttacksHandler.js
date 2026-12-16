@@ -84,12 +84,26 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
     };
 }
 
+// fixpass⚠#310 (PP75): the null-face derivations live outside
+// buildAttackResultLines (complexity budget) — a null verdict (AC unknown)
+// renders the repo's null faces ('N/A' + '—'), never a MISS claim against a
+// fabricated AC. hitStyle keeps its existing ternary (color is cosmetic).
+function flurryHitText(r) {
+    if (r.isCrit) return 'CRIT!';
+    if (r.hit == null) return 'N/A';
+    return r.hit ? 'Hit' : 'Miss';
+}
+
+function acLabel(ac) {
+    return ac != null ? ac : '—';
+}
+
 function buildAttackResultLines(attackResults) {
     let description = '';
     for (const r of attackResults) {
-        const hitText = r.isCrit ? 'CRIT!' : r.hit ? 'Hit' : 'Miss';
+        const hitText = flurryHitText(r);
         const hitStyle = r.isCrit ? ' style="color: var(--color-crit, #ff4444)"' : r.hit ? ' style="color: var(--color-hit, #44bb44)"' : ' style="color: var(--color-miss, #bb4444)"';
-        description += `<div class="attack-result-line"><span${hitStyle}><b>${hitText}</b></span> — ${r.targetName} (AC ${r.ac})<br/>`;
+        description += `<div class="attack-result-line"><span${hitStyle}><b>${hitText}</b></span> — ${r.targetName} (AC ${acLabel(r.ac)})<br/>`;
         description += `d20: ${r.d20Roll} + ${r.totalAttack - r.d20Roll} = ${r.totalAttack} | `;
         if (r.hit && r.damageResult) {
             const dr = r.damageResult;
@@ -167,7 +181,11 @@ function buildFlurryTargetSnapshots(cs, playerName) {
     for (const creature of cs.creatures) {
         if (creature.name !== playerName) {
             targetSnapshots[creature.name] = {
-                ac: creature.ac || 10,
+                // fixpass⚠#310 (PP39/PP48): a missing ac stays null — never a
+                // fabricated 10 (player rows carry no ac on the combat summary;
+                // the character record is the player-AC source) — and a legal
+                // ac: 0 stays 0. rollFlurryAttackRoll's verdict tri-states on it.
+                ac: creature.ac ?? null,
                 currentHp: creature.currentHp,
                 maxHp: creature.maxHp,
             };
@@ -483,17 +501,19 @@ function resolveFlurryHealingHarm(playerStats, campaignName) {
         handOfHarmAuto = resolveHandOfHarmAutomation(playerStats);
         handOfHealingAuto = resolveHandOfHealingAutomation(playerStats);
         if (!handOfHarmAuto) {
-            console.error('[bonusAttacksHandler] Flurry of Healing and Harm held but Hand of Harm automation not found in specialActions/reactions/automation.reactions — harm saves will refuse:', playerStats.name);
-            // PP58/W13=A (owner ruling 2026-11-30): the console.error above was
-            // the ONLY trace of this refusal (console ≠ campaign log). Row shape
-            // mirrors the in-file dead-branch template in registerHandOfHarmSave
-            // (the hand_of_harm_refused automationType + the "automation could
-            // not be resolved — no CON save" clause), placed per
+            console.error('[bonusAttacksHandler] Flurry of Healing and Harm held but Hand of Harm automation not found in specialActions/reactions/automation.reactions — the flurry refuses cleanly:', playerStats.name);
+            // PP58/W13=A (owner ruling 2026-11-30): row shape mirrors the
+            // in-file dead-branch template in registerHandOfHarmSave (the
+            // hand_of_harm_refused automationType + the "automation could not
+            // be resolved — no CON save" clause), placed per
             // armorOfAgathysHandler MA-1215 (refusal row BEFORE any write —
-            // this setup precedes every flurry damage write). Damage/CON-save
-            // behavior is UNCHANGED (the 🗑 carve-out): the flurry still deals
-            // full damage and arms no save; the dead branch stays byte-identical
-            // as the fix template.
+            // this setup precedes every flurry damage write). The row stays
+            // byte-identical; SESSION 10 ruling #7 (A) (2026-12-15) closes the
+            // old 🗑 behavior carve-out AROUND it: applyFlurryOfBlows now
+            // REFUSES CLEANLY on this face (zero application + the
+            // automation_info refusal popup) instead of applying the degraded
+            // full-damage flurry with no CON save — the no-fallback doctrine
+            // forbids silently applying a degraded effect.
             logFeatureRefusal(campaignName, {
                 featureName: 'Hand of Harm',
                 characterName: playerStats.name,
@@ -503,7 +523,10 @@ function resolveFlurryHealingHarm(playerStats, campaignName) {
         }
     }
 
-    return { hasFlurryHealingHarm, flurryHealingHarmUses, handOfHarmAuto, handOfHealingAuto };
+    // SESSION 10 ruling #7 (A): the unresolvable fact is derived ONCE here
+    // (the same place the W13=A refusal row fires) and reported to
+    // applyFlurryOfBlows, which refuses the whole usage on it.
+    return { hasFlurryHealingHarm, flurryHealingHarmUses, handOfHarmAuto, handOfHealingAuto, handOfHarmUnresolvable: hasFlurryHealingHarm && !handOfHarmAuto };
 }
 
 // CLA-143: attackType:'unarmed_strike' rows (Flurry of Blows / Heightened
@@ -538,7 +561,11 @@ function rollFlurryAttackRoll(d20Roll, attackBonus, ac) {
     const totalAttack = d20Roll + attackBonus;
     const isCrit = DEBUG_FORCE_CRIT || d20Roll === 20;
     const isAutoMiss = d20Roll === 1;
-    const hit = isAutoMiss ? false : (totalAttack >= ac);
+    // fixpass⚠#310 (PP39 tri-state): a nullish ac makes the verdict null — the
+    // caller's damage gate is null-exact (no damage on an unconfirmed hit).
+    // NEVER `totalAttack >= ac` with a null ac: null coerces to 0 and would
+    // hit every strike. A natural 1 stays a definitive MISS (rules auto-miss).
+    const hit = isAutoMiss ? false : (ac != null ? totalAttack >= ac : null);
     return { totalAttack, isCrit, hit };
 }
 
@@ -576,8 +603,26 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
     const openHandFeature = playerStats.automation?.actions?.find(a => a.type === 'open_hand_technique');
 
     const flurryHarmSetup = resolveFlurryHealingHarm(playerStats, campaignName);
-    const { hasFlurryHealingHarm, handOfHarmAuto, handOfHealingAuto } = flurryHarmSetup;
+    const { hasFlurryHealingHarm, handOfHarmAuto, handOfHealingAuto, handOfHarmUnresolvable } = flurryHarmSetup;
     let flurryHealingHarmUses = flurryHarmSetup.flurryHealingHarmUses;
+
+    // SESSION 10 ruling #7 (A) REFUSE CLEANLY (2026-12-15): the unresolvable
+    // face logs its W13=A refusal row in setup (hand_of_harm_refused /
+    // automation_unresolvable, once per flurry); the behavior now matches —
+    // ZERO application (no strikes, no damage, no heal, no save, no runtime
+    // writes, no riders), never the old degraded full-damage flurry with no
+    // CON save. Popup per the file's handle() refusal idiom + armorOfAgathys
+    // MA-1215 precedent; callers surface any { type: 'popup' } envelope.
+    if (handOfHarmUnresolvable) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'Hand of Harm refused: the automation could not be resolved — Flurry of Healing and Harm is refused cleanly (no strikes, no damage, no Constitution save). Nothing spent.',
+            },
+        };
+    }
 
     for (const [targetName, attackCount] of Object.entries(distribution)) {
         if (!attackCount || attackCount <= 0) continue;

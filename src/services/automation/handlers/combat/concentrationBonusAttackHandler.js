@@ -14,16 +14,27 @@ const LATCH_KEY = '_Telekinetic_Master_attack_usedRound';
 // (spending nothing) when not concentrating, latches once per turn, and routes a real
 // weapon attack through the damage pipeline (roll → damage → applyDamage → logs),
 // mirroring bonusAttacksHandler's single-strike model.
+// fixpass#312 (PP39 + PP75): a null verdict (target AC unknown — player rows on
+// the combat summary carry no ac) renders the repo's null face 'N/A' (the
+// shadowyDodgeHandler/warMagicSpellHandler idiom), never a MISS claim against a
+// fabricated AC. damageClause needs no guard: a null hit applies no damage, so
+// its falsy branch already renders the honest empty clause.
 function hitLabel(isCrit, hit) {
+    if (hit == null) return 'N/A';
     return isCrit ? 'CRIT' : hit ? 'HIT' : 'MISS';
 }
 
 function hitText(isCrit, hit) {
+    if (hit == null) return 'N/A';
     return isCrit ? 'CRITICAL HIT' : hit ? 'HIT' : 'MISS';
 }
 
 function damageClause(hit, finalDamage, damageType) {
     return hit ? `, ${finalDamage} ${damageType} damage` : '';
+}
+
+function acLabel(ac) {
+    return ac != null ? ac : '—';
 }
 
 function resolveMeleeWeapon(playerStats) {
@@ -146,13 +157,23 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const { attackBonus, damageFormula, damageType, weaponName, weaponType } = resolveMeleeWeapon(playerStats);
-    const ac = target.ac ?? 10;
+    // fixpass#312 (PP39 tri-state + PP48 legal-0): the `?? 10` FABRICATED an AC
+    // of 10 — not a rules default for any creature. Player rows carry no ac on
+    // the combat summary (setupCreatures stamps none; the character record is
+    // the player-AC source) and this lane has no character-record fallback, so
+    // the armed target row's nullish ac is legitimately reachable. `??` already
+    // preserves a legal ac: 0 — the defect was purely the fabrication.
+    const ac = target.ac ?? null;
 
     const d20Roll = rollD20();
     const total = d20Roll + attackBonus;
     const isCrit = DEBUG_FORCE_CRIT || d20Roll === 20;
     const isAutoMiss = d20Roll === 1;
-    const hit = !isAutoMiss && total >= ac;
+    // fixpass#312 (PP39 tri-state): never `total >= ac` with a null ac — null
+    // coerces to 0 and would hit everything. A natural 1 stays a definitive
+    // MISS (rules auto-miss, AC-independent); the damage gate below is
+    // null-exact (no damage rolls on an unconfirmed hit).
+    const hit = isAutoMiss ? false : (ac != null ? total >= ac : null);
 
     // Write the attack roll into lastAttack BEFORE applyDamageToTarget so its
     // merge preserves attacker/target/hit for downstream riders + re-verify.
@@ -206,7 +227,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: action.name,
-        description: `${playerName} used ${action.name} — bonus-action ${weaponName} attack on ${targetName}: ${hitLabel(isCrit, hit)} (${d20Roll}+${attackBonus}=${total} vs AC ${ac})${damageClause(hit, finalDamage, damageType)}.`,
+        description: `${playerName} used ${action.name} — bonus-action ${weaponName} attack on ${targetName}: ${hitLabel(isCrit, hit)} (${d20Roll}+${attackBonus}=${total} vs AC ${acLabel(ac)})${damageClause(hit, finalDamage, damageType)}.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[concentrationBonusAttackHandler:log-error]", e); });
 
@@ -218,7 +239,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `${action.name}: bonus-action ${weaponName} attack on ${targetName} — <b>${hitText(isCrit, hit)}</b> (${d20Roll}+${attackBonus}=${total} vs AC ${ac})${damageClause(hit, finalDamage, damageType)}.`,
+            description: `${action.name}: bonus-action ${weaponName} attack on ${targetName} — <b>${hitText(isCrit, hit)}</b> (${d20Roll}+${attackBonus}=${total} vs AC ${acLabel(ac)})${damageClause(hit, finalDamage, damageType)}.`,
             automation: auto,
         },
     };

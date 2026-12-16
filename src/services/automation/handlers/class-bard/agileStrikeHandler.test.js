@@ -160,12 +160,36 @@ describe('agileStrikeHandler.handle', () => {
       expect(logService.addEntry).toHaveBeenCalledTimes(1);
     });
 
-    it('uses default AC of 15 when target has no ac property', async () => {
-      // d20(12) + 5 = 17 >= 15 (default) = HIT; damage = die(7) + DEX(3) = 10
+    // fixpass⚠#310 (PP39 tri-state + PP48 legal-0): the retired
+    // `target.ac || 15` variant default FABRICATED an AC of 15 — not a rules
+    // default for any creature. A target with no ac on the combat summary (a
+    // player row — the character record is the player-AC source) renders the
+    // honest null faces: no verdict, no damage. A legal ac: 0 keeps computing.
+    it('resolves no verdict against a target with no AC — no damage, N/A face', async () => {
+      // d20(12) + 5 = 17 vs AC unknown → verdict null; BI die still rolls + displays.
       mockAttack({ target: makeTarget({ ac: undefined }), d20: 12, damageRoll: { total: 7, rolls: [7] } });
 
-      await handle(makeAction(), makePlayerStats(), campaignName);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
+      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('vs AC —');
+      expect(result.payload.description).toContain('N/A');
+      expect(result.payload.description).toContain('no damage');
+      const logEntry = logService.addEntry.mock.calls[0][1];
+      expect(logEntry.description).toContain('vs AC —');
+      expect(logEntry.description).toContain('N/A');
+    });
+
+    it('computes against a legal AC-0 target instead of falling it through to 15', async () => {
+      // d20(5) + 5 = 10 lands BELOW the fabricated 15: under the retired
+      // `|| 15` this read as a MISS; the legal AC-0 verdict is 10 >= 0 → HIT.
+      mockAttack({ target: makeTarget({ ac: 0 }), d20: 5, damageRoll: { total: 7, rolls: [7] } });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+      expect(result.payload.description).toContain('vs AC 0');
+      expect(result.payload.description).toContain('HIT');
+      // damage = die(7) + DEX(3) = 10
       expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
         expect.any(Object),
         'Goblin',

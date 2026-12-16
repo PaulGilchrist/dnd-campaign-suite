@@ -58,8 +58,11 @@ ClairvoyantCombatantModal:291 (comment-only), TacticalMasterModal:81 (sanitizeHt
 > mutation-proved (9/9 + 9/9 revert-fail, zero collateral). D2 corrections: #39 under-count
 > CONFIRMED (fixture-markup pin test:131/:152 — migrated); #35/#36 skepticism passes clean; #33's
 > header posture comment rewritten. **INJECTION-AUDIT FAMILY COMPLETE — Wave E has NO remaining code
-> work: #42 verdict recorded (PP11) · #43 co-wrapped (PP13) · #44 ChoiceListModal dead component →
-> OWNER PACKET (delete vs keep+wrap; #139-shape test-LIVE). #41's shape is preference-sensitive
+> work: #42 verdict recorded (PP11) · #43 co-wrapped (PP13) · #44 ChoiceListModal DISPOSITION
+> LANDED (fixpass#303): census at current bytes re-verified zero live callers +
+> test-LIVE (#139-shape — the async-confirm-handlers vi.mock is an inert vestige)
+> → owner ruling SESSION 10 → KEEP + sanitize-wrap (:32 sink wrapped per the
+> Wave A idiom + hostile-input pins added). #41's shape is preference-sensitive
 > (registry-proof vs plain-shape purity) — owner packet, no code action.**
 
 ## 1. Active-sink triage table

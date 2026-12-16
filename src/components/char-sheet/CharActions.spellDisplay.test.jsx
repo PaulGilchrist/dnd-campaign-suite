@@ -196,7 +196,11 @@ vi.mock('../../services/automation/contextBuilder.js', () => ({
   buildAttackContextSync: vi.fn(() => ({ hitBonus: 5 })),
 }));
 
-vi.mock('../../services/rules/core/spellDamageUtils.js', () => ({
+// importOriginal: the REAL isHealOnlySpell (fixpass#300 #22 — the heal-vs-
+// damage row rule the component now imports); the stubs below keep their
+// exact per-test behavior.
+vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveSpellDamageAtLevel: vi.fn((spell) => {
     if (spell?.damage && typeof spell.damage === 'string') return spell.damage;
     return '';

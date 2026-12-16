@@ -12,6 +12,14 @@ function pipelineCtxValue(pipelineCtx, pendingCtxOverrides, key) {
     return pipelineCtx?.[key] || pendingCtxOverrides?.[key] || null;
 }
 
+// fixpass#300 (#22): dynamic-heal token transport field for the minimalCtx
+// builders (standalone + hook twins). Hoisted spread helper (the
+// buildPopupData-cap precedent): keeps both builders under the complexity cap
+// while shipping the ONE canonical token shape. null = byte-inert no-heal row.
+function dynamicHealTokenField(overrides) {
+    return { dynamicHealToken: overrides?.dynamicHealToken || null };
+}
+
 // Merge the freshly-built damage-phase ctx with pending overrides and the
 // triggering pipeline ctx, preferring pipeline values then pending overrides.
 function mergeDamagePipelineCtx(ctx, pendingCtxOverrides, pipelineCtx) {
@@ -56,6 +64,9 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
             // FT-101: OA marker must reach the plain-damage seam — the
             // handlePlainDamage Sentinel (Halt) gate reads context.isOpportunityAttack.
             isOpportunityAttack: o.isOpportunityAttack || false,
+            // fixpass#300 (#22): dynamic-heal token must reach the
+            // plain-damage seam too (the standalone lane's whitelist twin).
+            ...dynamicHealTokenField(o),
         };
         rollDamage({ name: attack.name, formula: formula, total: total, rolls: rolls, modifier: modifier, context: minimalCtx });
     };
@@ -191,6 +202,11 @@ function buildNormalizedCtx(autoDamage, isCrit, empoweredEvocationModifier) {
     autoDamageSchool: autoDamage.autoDamageSchool || '',
     d20Roll: autoDamage.d20Roll,
     isOpportunityAttack: autoDamage.isOpportunityAttack || false,
+    // fixpass#300 (#22): dynamic-heal token passthrough (Vampiric Touch
+    // 'half_damage') — the post-damage chokepoint (handlePlainDamage) reads
+    // it off the pipeline ctx. Bare passthrough: undefined on every non-heal
+    // row (byte-inert; toEqual pins drop undefined keys).
+    dynamicHealToken: autoDamage.dynamicHealToken,
   };
 }
 
@@ -445,6 +461,9 @@ export default function useAttackDamageResolution({
                 // FT-101 parity (standalone twin :57): OA marker must reach the plain-damage
                 // seam — the handlePlainDamage Sentinel (Halt) gate reads context.isOpportunityAttack.
                 isOpportunityAttack: o.isOpportunityAttack || false,
+                // fixpass#300 (#22): dynamic-heal token must reach the
+                // plain-damage seam too (the standalone lane's whitelist twin).
+                ...dynamicHealTokenField(o),
             };
             rollDamage({ name: attack.name, formula: formula, total: total, rolls: rolls, modifier: modifier, context: minimalCtx });
         }

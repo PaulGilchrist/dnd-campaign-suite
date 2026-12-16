@@ -31,7 +31,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -110,7 +110,7 @@ const baseArgs = {
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],
@@ -147,7 +147,7 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     getDailyHexBudget.mockReturnValue(6);
     getHexMoveCostWithRoad.mockReturnValue(1);
     shouldTriggerEvent.mockReturnValue(false);
@@ -161,19 +161,19 @@ describe('useTravelManagement — map-file write-back publisher', () => {
   it('publishes planning and each advance exactly once with the exact snapshot shape', () => {
     const { result, onTravelStateChange } = renderPublishing();
 
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
     expect(onTravelStateChange).toHaveBeenLastCalledWith(snapshot({
-      destination: { q: 2, r: 0 },
-      path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
+      destination: { col: 2, row: 0 },
+      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
     }));
 
     act(() => { result.current.advanceOneHex(); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(2);
     expect(onTravelStateChange).toHaveBeenLastCalledWith(snapshot({
       travelMode: 'traveling',
-      destination: { q: 2, r: 0 },
-      path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
+      destination: { col: 2, row: 0 },
+      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
       pathIndex: 1,
       accruedCost: 1,
     }));
@@ -181,7 +181,7 @@ describe('useTravelManagement — map-file write-back publisher', () => {
 
   it('clears the map file to null on BOTH trip exits — cancel and arrival', () => {
     const { result, onTravelStateChange } = renderPublishing();
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     act(() => { result.current.advanceOneHex(); });
 
     // Cancel exit: the completed-trip keys park on idle bytes, so
@@ -193,7 +193,7 @@ describe('useTravelManagement — map-file write-back publisher', () => {
     // Arrival exit: a re-planned trip walked to its final hex sheds the
     // finished trip from the map file exactly like change-data does.
     onTravelStateChange.mockClear();
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     act(() => { result.current.advanceOneHex(); });
     onTravelStateChange.mockClear();
 
@@ -206,10 +206,10 @@ describe('useTravelManagement — map-file write-back publisher', () => {
   it('publishes the over-budget flag and the forced-march reset in the snapshot', () => {
     getDailyHexBudget.mockReturnValue(2);
     calculatePath.mockReturnValue([
-      { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 },
+      { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 },
     ]);
     const { result, onTravelStateChange } = renderPublishing();
-    act(() => { result.current.setDestinationAndPath({ q: 3, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 3, row: 0 }); });
     act(() => { result.current.advanceOneHex(); });
     act(() => { result.current.advanceOneHex(); });   // spends the day's budget (2)
     // No legal move remains today, so the day flags — and the flag rides in
@@ -235,22 +235,22 @@ describe('useTravelManagement — map-file write-back publisher', () => {
 
   it('does NOT re-publish when a churn writes byte-identical values (SSE echo lane)', () => {
     const { result, onTravelStateChange } = renderPublishing();
-    calculatePath.mockImplementation(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    calculatePath.mockImplementation(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
 
     // Same bytes, new array/object identities — exactly what an SSE echo
     // round-trip through the store produces.
     act(() => {
-      result.current.setDestinationAndPath({ q: 2, r: 0 });
+      result.current.setDestinationAndPath({ col: 2, row: 0 });
     });
     expect(onTravelStateChange).toHaveBeenCalledTimes(1);
   });
 
   it('adopts a late file trip into a working trip and never re-adopts churn', () => {
     const trip = {
-      travelMode: 'traveling', travelPace: 'normal', destination: { q: 16, r: 10 },
-      path: [{ q: 20, r: 10 }, { q: 19, r: 10 }, { q: 18, r: 10 }, { q: 17, r: 10 }, { q: 16, r: 10 }],
+      travelMode: 'traveling', travelPace: 'normal', destination: { col: 16, row: 10 },
+      path: [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, { col: 16, row: 10 }],
       pathIndex: 2, accruedCost: 1.5, dailyBudget: 4, dayExhausted: false, forcedMarchHours: 0,
     };
     const { rerender, result } = renderHook(

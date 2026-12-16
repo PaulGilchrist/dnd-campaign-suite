@@ -33,7 +33,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 4),
   // Base cost is never consulted under a null moveCostMod, but keep it real.
   getHexMoveCostWithRoad: vi.fn(() => 0.75),
@@ -114,7 +114,7 @@ const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: EXTREME,
   monsters: [],
@@ -151,7 +151,7 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
   ])('blocked advance — $case', ({ weather, copy }) => {
     const args = baseArgs({ weather });
     const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
     let res;
     act(() => { res = result.current.advanceOneHex(); });
@@ -174,7 +174,7 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
     // The first press under the EXTREME closure bakes the blocked day:
     // floor(4 × budgetMod 0) = 0 (the bake lane itself is arm-budget's).
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
     let rejected;
     act(() => { rejected = result.current.advanceOneHex(); });

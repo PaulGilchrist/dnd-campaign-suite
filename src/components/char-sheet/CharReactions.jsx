@@ -35,7 +35,7 @@ import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js'
 import { useSpellPositionResolver } from '../../hooks/combat/useSpellPositionResolver.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
-import { resolveSpellDamageAtLevel, isAutoHitSpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js'
+import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js'
 import { signFormatter } from '../../services/ui/formatUtils.js';
 import './CharActions.css'
 
@@ -337,7 +337,11 @@ function renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAc
 
 function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAttack, gateMetamagic, getReactionSpellDamageDisplay, isSlowed, refuseSlowedReaction, setSelectedSpell, setPopupHtml }) {
     const damageType = typeof spell.damage === 'string' ? '' : (spell.damage?.damage_type || '');
-    const resolvedDamage = spell.heal_at_slot_level
+    // fixpass#300 (#22): heal-ONLY rows display the heal expression; a
+    // damage+heal row (Vampiric Touch) displays its DAMAGE formula and rolls
+    // its authored attack — the 'half_damage' heal is a post-damage
+    // capability, not the row's display face.
+    const resolvedDamage = isHealOnlySpell(spell)
         ? resolveHealExpression(spell, playerStats.level, playerStats.spellAbilities?.modifier || 0)
         : resolveSpellDamageAtLevel(spell, playerStats.level);
     const autoHit = isAutoHitSpell(spell);
@@ -363,7 +367,7 @@ function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAtt
             // NEVER call reactionCastAction, castAction, or executeSpellCast directly from JSX onClick handlers.
             gateMetamagic(spell, {});
         }}>{getReactionSpellDamageDisplay(spell)}</div>
-        <div className='left'>{damageType || (spell.heal_at_slot_level ? 'Healing' : 'Utility')}</div>
+        <div className='left'>{damageType || (isHealOnlySpell(spell) ? 'Healing' : 'Utility')}</div>
     </React.Fragment>;
 }
 
@@ -507,7 +511,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
     const pwhStance = useRuntimeValue(playerStats?.name, 'powerWordHealStandPermission', campaignName);
 
     const getReactionSpellDamageDisplay = React.useCallback((spell) => {
-        if (spell.heal_at_slot_level) {
+        if (isHealOnlySpell(spell)) {
             const spellCastingMod = playerStats.spellAbilities?.modifier || 0;
             return resolveHealExpression(spell, playerStats.level, spellCastingMod);
         }

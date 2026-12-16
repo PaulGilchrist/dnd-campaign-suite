@@ -222,6 +222,8 @@ describe('resolveAttackDamageStandalone — proceedWithDamage minimalCtx at roll
                 autoDamageSecondaryDamageType: 'fire', saveDc: 15, saveType: 'Dexterity',
                 dcSuccess: 'half', metamagicTwinTarget: 'Orc', metamagicHeighten: true,
                 isOpportunityAttack: false,
+                // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
+                dynamicHealToken: null,
             },
         },
         {
@@ -235,6 +237,8 @@ describe('resolveAttackDamageStandalone — proceedWithDamage minimalCtx at roll
                 autoDamageSecondaryDamageType: null, saveDc: null, saveType: null,
                 dcSuccess: null, metamagicTwinTarget: null, metamagicHeighten: false,
                 isOpportunityAttack: false,
+                // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
+                dynamicHealToken: null,
             },
         },
     ])('$label', async ({ ctxOverrides, expectedContext }) => {

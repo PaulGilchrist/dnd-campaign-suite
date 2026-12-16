@@ -170,6 +170,9 @@ function makeServices(overrides = {}) {
 
 // Exact key set handed to rollAttack by noSavePath.buildNoSaveAttackContext
 // (spread of the cast metaCtx included). No fabricated keys.
+// fixpass#300 (#22): 'dynamicHealToken' joined the contract — the row's
+// dynamic-heal token at the cast slot level (null when the row carries no
+// heal ladder) rides the attack context to the post-damage chokepoint.
 const ATTACK_CTX_KEYS = [
   'attackerName',
   'attackName',
@@ -178,6 +181,7 @@ const ATTACK_CTX_KEYS = [
   'autoDamageRollResult',
   'autoDamageSchool',
   'damageType',
+  'dynamicHealToken',
   'featsOfChaosArmedAtCast',
   'finalFormula',
   'isCantrip',

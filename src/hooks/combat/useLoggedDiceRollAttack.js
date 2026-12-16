@@ -233,6 +233,10 @@ function buildAutoDamage({ context, name, characterName, ctx, autoDamageSourceRe
         name: context.autoDamageName || name,
         formula: context.autoDamageFormula,
         autoDamageSchool: context.autoDamageSchool,
+        // fixpass#300 (#22): the dynamic-heal token rides the popup auto-damage
+        // transport to the Done→pipeline seam (undefined = byte-inert on every
+        // non-heal row — same transport law as bestialFuryRider above).
+        dynamicHealToken: context.dynamicHealToken,
         damageType: context.damageType,
         damageTypeChoices: context.damageTypeChoices,
         targetName: targetName,

@@ -295,6 +295,17 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const pending = getPending('stoneSkin')
     if (!pending) return
 
+    // No-target guard (landed EA park idiom — useTwoStageHandlers
+    // handleEnhanceAbilityConfirm): Stone Skin targets a willing creature — a
+    // nullish confirm would have cleared the pending, eaten the Diamond Dust leg,
+    // PAID the lv4 slot, logged the phantom targets:[undefined] cast row AND
+    // applied to an undefined target: a paid slot spent on nothing. Guard BEFORE
+    // any clear/spend/pay — zero writes, pending stays armed, a real pick still
+    // completes once. (Production-unreachable via the SecondaryTargetModal guard:
+    // handleConfirm refuses !selected — defense-in-depth twin of the landed EA
+    // fix per the no-fallback doctrine.)
+    if (!targetName) return
+
     cfClearPending('stoneSkin')
     await consumeMaterial(playerStats, 'Diamond Dust (100 gp)', campaignName)
 
@@ -387,9 +398,17 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
     const pending = getPending('wardingBond')
     if (!pending) return
 
-    cfClearPending('wardingBond')
+    // No-target guard BEFORE the clear (landed EA park idiom — useTwoStageHandlers
+    // handleEnhanceAbilityConfirm): the old ordering cleared first, so a nullish
+    // confirm silently DISMISSED the pending instead of parking it recoverable.
+    // Guard-before-clear ordering law: zero writes, pending stays armed, a real
+    // pick still completes once. (Production-unreachable via the
+    // SecondaryTargetModal guard: handleConfirm refuses !selected —
+    // defense-in-depth twin of the landed EA fix.)
     const targetName = Array.isArray(result) ? result[0] : result
     if (!targetName) return
+
+    cfClearPending('wardingBond')
 
     addEntry(campaignName, {
       type: 'spell',

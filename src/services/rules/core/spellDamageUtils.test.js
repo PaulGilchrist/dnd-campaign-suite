@@ -2,7 +2,9 @@
 // Damage-formula resolution lane owner (cited by spellCalc2024-circle-of-land.test.js and
 // useSpellUpcastFlow.cla050-fixed-level.test.js): this file is the ONLY unmocked coverage of
 // spellDamageUtils.js — CharActions/CharReactions/CharBonusActions and the spellCastService
-// execution suites all vi.mock this module, so the four exported resolvers must be pinned here.
+// execution suites all vi.mock this module, so the five exported resolvers/predicates must be
+// pinned here (isHealOnlySpell joined the family with fixpass#300 #22 — the heal-vs-damage
+// row rule).
 // Damage canon: dice are never rolled — formula STRINGS are pinned byte-exact. Spell rows are
 // read from disk (public/data/spells.json + 2024/spells.json) and deep-cloned before any
 // mutation; synthetic rows are labeled as such (no disk spell carries both damage ladders, and
@@ -15,6 +17,7 @@ import { cloneDeep } from 'lodash';
 import {
   resolveSpellDamageAtLevel,
   isAutoHitSpell,
+  isHealOnlySpell,
   resolveSpellDamageWithTypes,
   resolveHealExpression,
 } from './spellDamageUtils.js';
@@ -117,6 +120,49 @@ describe('spellDamageUtils', () => {
       expect(isAutoHitSpell({ name: 'Healing Word', damage: { damage_at_slot_level: {} } })).toBe(false);
       expect(isAutoHitSpell({ name: 'Cure Wounds', heal_at_slot_level: null })).toBe(false);
     });
+
+    // fixpass#300 (#22 warMagic trio — ruling A): a damage+heal row is NOT
+    // auto-hit. Disk Vampiric Touch (the only damage+heal row on either disk)
+    // authors attack_type 'melee' — it makes its spell-attack roll; its
+    // 'half_damage' heal is a post-damage capability (rules/combat/dynamicHeal.js).
+    it('does not auto-hit a damage+heal row (Vampiric Touch rolls its melee spell attack)', () => {
+      const vt = disk2024('Vampiric Touch');
+      expect(vt.heal_at_slot_level).toBeTruthy(); // disk-drift alarm: the row still carries the heal ladder
+      expect(vt.damage).toBeTruthy();
+      expect(isAutoHitSpell(vt)).toBe(false);
+    });
+  });
+
+  // fixpass#300 (#22): the ONE canonical heal-vs-damage row rule — a
+  // heal_at_slot_level row WITHOUT a damage row is a heal spell (auto-hit,
+  // heal-expression chip); a row that ALSO carries damage displays/rolls its
+  // damage face. Every consumer + the War Magic lane read this predicate.
+  describe('isHealOnlySpell', () => {
+    it('is true for heal-only disk rows and false for everything else', () => {
+      expect(isHealOnlySpell(disk5e('Cure Wounds'))).toBe(true);
+      expect(isHealOnlySpell(disk5e('Healing Word'))).toBe(true);
+      expect(isHealOnlySpell(disk2024('False Life'))).toBe(true);
+      expect(isHealOnlySpell(disk5e('Fire Bolt'))).toBe(false);
+      expect(isHealOnlySpell(disk5e('Magic Missile'))).toBe(false);
+    });
+
+    it('is false for the damage+heal row (Vampiric Touch) — the damage row wins the display/roll face', () => {
+      expect(isHealOnlySpell(disk2024('Vampiric Touch'))).toBe(false);
+    });
+
+    it.each([
+      ['a null spell', null],
+      ['undefined', undefined],
+      ['a row with no heal ladder', { name: 'Shield' }],
+      ['a row with a falsy heal ladder', { name: 'Cure Wounds', heal_at_slot_level: null }],
+    ])('is false for %s', (_label, spell) => {
+      expect(isHealOnlySpell(spell)).toBe(false);
+    });
+
+    it('treats the truthy-shape heal shorthand rows the consumers use (heal_at_slot_level: true, no damage)', () => {
+      expect(isHealOnlySpell({ name: 'Healing Word', heal_at_slot_level: true })).toBe(true);
+      expect(isHealOnlySpell({ name: 'Vampiric Touch', heal_at_slot_level: true, damage: { damage_at_slot_level: { 3: '3d6' } } })).toBe(false);
+    });
   });
 
   describe('resolveSpellDamageWithTypes', () => {
@@ -203,6 +249,7 @@ describe('spellDamageUtils', () => {
     const family = [
       ['resolveSpellDamageAtLevel', resolveSpellDamageAtLevel, ''],
       ['isAutoHitSpell', isAutoHitSpell, false],
+      ['isHealOnlySpell', isHealOnlySpell, false],
       ['resolveSpellDamageWithTypes', resolveSpellDamageWithTypes, null],
       ['resolveHealExpression', resolveHealExpression, ''],
     ];

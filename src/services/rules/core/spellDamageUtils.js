@@ -60,14 +60,34 @@ export function deriveMagicMissileDarts(spell, slotLevel) {
 }
 
 /**
+ * A row's sheet semantics follow its DAMAGE row (fixpass#300 #22 alignment):
+ * a heal_at_slot_level row WITHOUT damage is a heal spell (auto-hit, heal-
+ * expression chip); a row that ALSO carries damage — Vampiric Touch, whose
+ * 'half_damage' heal is a post-damage dynamic capability (rules/combat/
+ * dynamicHeal.js), not the row's display face — rolls damage and attacks
+ * normally (attack_type 'melee' ⇒ a melee spell-attack roll). ONE canonical
+ * rule, one source: every consumer (CharActions / CharBonusActions /
+ * CharReactions) and the War Magic lane read this predicate.
+ * @param {Object} spell - The spell object
+ * @returns {boolean} True when the row is a heal-only row (heal ladder, no damage)
+ */
+export function isHealOnlySpell(spell) {
+    if (!spell) return false;
+    return Boolean(spell.heal_at_slot_level) && !spell.damage;
+}
+
+/**
  * Determines if a spell auto-hits (no attack roll needed).
- * Healing spells and Magic Missile always hit.
+ * Heal-only spells (heal ladder, no damage row) and Magic Missile always hit.
+ * A damage+heal row (Vampiric Touch) is NOT auto-hit — it makes its authored
+ * attack roll (fixpass#300 #22: VT resolved as auto-hit damage through War
+ * Magic despite attack_type 'melee').
  * @param {Object} spell - The spell object
  * @returns {boolean} True if the spell auto-hits
  */
 export function isAutoHitSpell(spell) {
     if (!spell) return false;
-    if (spell.heal_at_slot_level) return true;
+    if (isHealOnlySpell(spell)) return true;
     if (spell.name && spell.name.toLowerCase() === 'magic missile') return true;
     return false;
 }

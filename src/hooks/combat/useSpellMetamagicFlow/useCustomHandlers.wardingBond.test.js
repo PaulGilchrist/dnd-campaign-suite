@@ -8,7 +8,10 @@
 // and 600-round clocks are pinned in the heavily-maintained wardingBondHandler
 // lane — here we only verify the CHOSEN target survives the hook→handler→store
 // round trip. Pins: one executeHandler dispatch, one lv2 slot burned, refusal-free
-// dispatch, cast logged once, popup handoff, and skip-lane inertness.
+// dispatch, cast logged once, popup handoff, skip-lane inertness, and the
+// nullish-confirm zero-write EA park (guard BEFORE the clear — pending parked
+// recoverable, never silently dismissed; landed EA idiom,
+// useTwoStageHandlers.enhanceAbility.test.js no-target pin).
 import { readFileSync } from 'fs'
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -203,6 +206,46 @@ describe('handleWardingBondConfirm — chosen target beats the pending candidate
     expect(altBuff).toBeDefined()
     const casterBuff = (store[keyOf(CASTER, 'activeBuffs')] || []).find(b => b.effect === 'warding_bond')
     expect(casterBuff.bondTarget).toBe(ALT_TARGET)
+  })
+})
+
+describe('handleWardingBondConfirm — nullish confirm parks recoverable (EA park idiom)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(store)) delete store[k]
+    store[keyOf(CASTER, 'spell_slots_level_2')] = 3
+    executeHandler.mockImplementation((action, ps, cn) => realWardingBondHandle(action, ps, cn))
+  })
+
+  it('zero-write park BEFORE the clear — pending never silently dismissed, a real pick still completes once', async () => {
+    const { result, cfClearPending, setPopupHtml } = renderWardingBond()
+
+    // undefined is the EA pin's no-target payload; [] / null / '' hit the
+    // identical `!targetName` branch. Production reachability: none — the
+    // SecondaryTargetModal confirm CTA is disabled until a row is picked and
+    // handleConfirm guards !selected — defense-in-depth twin of the landed EA guard.
+    for (const nullish of [undefined, null]) {
+      await act(async () => {
+        await result.current.handleWardingBondConfirm(nullish)
+      })
+
+      // Zero writes: no slot payment, no dispatch, no cast log, no popup.
+      expect(store[keyOf(CASTER, 'spell_slots_level_2')]).toBe(3)
+      expect(setRuntimeValue).not.toHaveBeenCalled()
+      expect(executeHandler).not.toHaveBeenCalled()
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(setPopupHtml).not.toHaveBeenCalled()
+      // Parked, not dismissed: the guard runs BEFORE cfClearPending — the old
+      // ordering silently dismissed the pending here instead of parking it.
+      expect(cfClearPending).not.toHaveBeenCalled()
+    }
+
+    // Recoverable: a real pick still completes once.
+    await act(async () => {
+      await result.current.handleWardingBondConfirm(TARGET)
+    })
+    expect(executeHandler).toHaveBeenCalledTimes(1)
+    expect(store[keyOf(CASTER, 'spell_slots_level_2')]).toBe(2)
   })
 })
 

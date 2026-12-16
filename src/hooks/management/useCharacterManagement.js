@@ -5,6 +5,7 @@ import cloneDeep from 'lodash/cloneDeep';
 import { saveAs } from 'file-saver';
 import * as campaignService from '../../services/campaign/campaignService.js';
 import { characterFileName, normalizeCharacterName } from '../../services/campaign/characterFileName.js';
+import { normalizeCharacterSpellList } from '../../services/character/spellNameNormalization.js';
 import utils from '../../services/ui/utils.js';
 import DeleteConfirmModal from '../../components/common/DeleteConfirmModal.jsx';
 
@@ -179,7 +180,10 @@ function useCharacterManagement(campaignName) {
       for (const character of uploads) {
         // Mirror the server's display-name normalization (wizard law): the
         // PUT URL, the stored name, and local state all agree on one spelling.
-        const payload = { ...character, name: normalizeCharacterName(character.name) };
+        // PP23/#25 boundary hygiene rides the same seam: entered spell names
+        // normalize to canonical spellings against the character's own ruleset
+        // master list (unknown/homebrew names pass through byte-identical).
+        const payload = await normalizeCharacterSpellList({ ...character, name: normalizeCharacterName(character.name) });
         const existing = characters.find(char => char.name === payload.name);
         if (existing) {
           // Concurrent-save echo (campaigns-character.js PUT guard, 4956e44b6):

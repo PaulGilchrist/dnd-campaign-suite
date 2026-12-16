@@ -33,7 +33,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -107,7 +107,7 @@ const baseArgs = {
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains', '3,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],
@@ -132,12 +132,12 @@ const snapshot = (overrides = {}) => ({
 
 // The LIVE store trip (survives the reload through change-data): the shorter
 // re-plan, destination (18,9) on a 4-hex path.
-const STORE_DEST = { q: 18, r: 9 };
-const STORE_PATH = [{ q: 20, r: 10 }, { q: 19, r: 10 }, { q: 18, r: 9 }, { q: 17, r: 9 }];
+const STORE_DEST = { col: 18, row: 9 };
+const STORE_PATH = [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 9 }, { col: 17, row: 9 }];
 // The STALE file trip (the PREVIOUS 180px plan whose debounced PUT was
 // lost to the reload): destination (17,9) on a 5-hex path.
-const FILE_DEST = { q: 17, r: 9 };
-const FILE_PATH = [{ q: 20, r: 10 }, { q: 19, r: 10 }, { q: 18, r: 10 }, { q: 17, r: 10 }, FILE_DEST];
+const FILE_DEST = { col: 17, row: 9 };
+const FILE_PATH = [{ col: 20, row: 10 }, { col: 19, row: 10 }, { col: 18, row: 10 }, { col: 17, row: 10 }, FILE_DEST];
 
 const seedStoreTrip = (t) => {
   const store = getStore('campaign');
@@ -222,7 +222,7 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
   it('a file-less mount (fresh map) defers the resume publish but still publishes real mutations', () => {
     seedStoreTrip(snapshot({
       travelMode: 'traveling',
-      path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }],
+      path: [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }],
       pathIndex: 1,
       accruedCost: 1,
       dailyBudget: 6,

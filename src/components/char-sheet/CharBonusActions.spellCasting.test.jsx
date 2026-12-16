@@ -299,4 +299,21 @@ describe('CharBonusActions - pending popup display', () => {
     expect(screen.getByText(spell.name)).toBeInTheDocument();
     expect(screen.getByText(label)).toBeInTheDocument();
   });
+
+  // fixpass#300 (#22 warMagic trio — ruling A): consumer alignment. The
+  // damage+heal row (disk Vampiric Touch shape) is NOT an auto-hit heal on
+  // the bonus lane either: the DAMAGE face wins the chip and the Type column
+  // (the 'half_damage' heal is a post-damage capability, not the display).
+  it('damage+heal row (Vampiric Touch) shows its damage formula and damage type — never the raw token or Healing', () => {
+    renderWithSpells([bonusSpell({
+      name: 'Vampiric Touch', level: 3, range: 'Self', attack_type: 'melee',
+      damage: { damage_at_slot_level: { 3: '3d6' }, damage_type: 'Necrotic' },
+      heal_at_slot_level: { 3: 'half_damage' },
+    })]);
+
+    expect(screen.getByLabelText('Vampiric Touch bonus action damage roll')).toHaveTextContent('3d6');
+    expect(screen.getByText('Necrotic')).toBeInTheDocument();
+    expect(screen.queryByText('half_damage')).not.toBeInTheDocument();
+    expect(screen.queryByText('Healing')).not.toBeInTheDocument();
+  });
 });

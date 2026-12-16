@@ -2,6 +2,7 @@ import { rollExpression, rollExpressionDoubled, parseConstant, formatDamageFormu
 import { addEntry } from '../../../services/ui/logService.js';
 import utils from '../../../services/ui/utils.js';
 import { applyDamageToTarget, clearReTriggeredSequence } from '../../../services/rules/combat/applyDamage.js';
+import { applyDynamicHealAfterDamage } from '../../../services/rules/combat/dynamicHeal.js';
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
 import { hasIgnoreResistance, playerIsImmuneToCondition } from '../../../services/combat/automation/automationService.js';
 import { resolveCreatureType } from '../../../services/combat/creatureTypeResolver.js';
@@ -1332,6 +1333,22 @@ export function createPlainDamageHandler(deps) {
         const damageBreakdown = buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage, reducedTotal);
 
         writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp, sourceName: attackerName || characterName });
+
+        // fixpass#300 (#22 warMagic trio — ruling A): the dynamic spell heal.
+        // AFTER the hit's damage has applied, a 'half_damage' row (Vampiric
+        // Touch) heals its caster floor(finalDamage/2) through the canonical
+        // chokepoint. The token rides the attack context (noSavePath → popup
+        // transport → normalizeAutoDamage); null/undefined on every non-heal
+        // row = byte-inert no-op. The caster identity mirrors this lane's own
+        // hp-write source law (attackerName || characterName).
+        applyDynamicHealAfterDamage({
+            spellName: name,
+            token: context?.dynamicHealToken,
+            finalDamage: appliedDamage,
+            casterName: attackerName || characterName,
+            combatSummary,
+            campaignName,
+        });
 
         applyResult = await resolveDeathStrike({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, setPopupHtml, logEntry });
 

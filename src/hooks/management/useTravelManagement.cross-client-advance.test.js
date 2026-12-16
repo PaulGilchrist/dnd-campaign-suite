@@ -33,7 +33,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -126,8 +126,8 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
 const { calculatePath } = await import('../../services/campaign/travelService.js');
 
-const PATH = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }];
-const DEST = { q: 3, r: 0 };
+const PATH = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }];
+const DEST = { col: 3, row: 0 };
 
 const baseArgs = (partyPosition) => ({
   hexCols: 10,
@@ -158,7 +158,7 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
   });
 
   it('external progress echo is adopted: following presses walk the remaining hexes once each — no replay — and arrive with the trip cleared', () => {
-    const args = baseArgs({ q: 0, r: 0 });
+    const args = baseArgs({ col: 0, row: 0 });
     const { result } = renderHook(() => useTravelManagement(args));
 
     // Tab A plans the full 4-point route (refs seeded locally).
@@ -180,7 +180,7 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
     expect(res.moved).toBe(true);
     expect(res.arrived).toBeUndefined();
     expect(args.onPartyMove).toHaveBeenCalledTimes(1);
-    expect(args.onPartyMove).toHaveBeenCalledWith({ q: 2, r: 0 });
+    expect(args.onPartyMove).toHaveBeenCalledWith({ col: 2, row: 0 });
     // …exactly one budget charge on top of the visitor's…
     expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
     // …and the shared index advances 1→2 (stuck-at-1 was the fingerprint).
@@ -194,7 +194,7 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
 
     expect(res2).toEqual({ moved: true, arrived: true });
     expect(args.onPartyMove).toHaveBeenCalledTimes(2);
-    expect(args.onPartyMove).toHaveBeenLastCalledWith({ q: 3, r: 0 });
+    expect(args.onPartyMove).toHaveBeenLastCalledWith({ col: 3, row: 0 });
     // The whole trip cost exactly 3 advances (the visitor's + these two) —
     // not 4 (the phantom replay was the fourth charge).
     expect(getStore('campaign').get('travel-accruedCost')).toBe(3);
@@ -205,22 +205,22 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
   });
 
   it('external path replacement is adopted (advance walks the NEW route)', () => {
-    const args = baseArgs({ q: 0, r: 0 });
+    const args = baseArgs({ col: 0, row: 0 });
     const { result } = renderHook(() => useTravelManagement(args));
     act(() => { result.current.setDestinationAndPath(DEST); });
 
     // The other client re-plans mid-open (e.g. cancels + re-arms a route).
-    externalWrite('travel-path', [{ q: 0, r: 0 }, { q: 0, r: 1 }, { q: 0, r: 2 }, { q: 0, r: 3 }]);
+    externalWrite('travel-path', [{ col: 0, row: 0 }, { col: 0, row: 1 }, { col: 0, row: 2 }, { col: 0, row: 3 }]);
     externalWrite('travel-pathIndex', 1);
 
     let res;
     act(() => { res = result.current.advanceOneHex(); });
 
     expect(res.moved).toBe(true);
-    // Pre-fix this replayed the OLD path[1] ({q:1,r:0}); post-fix it walks
+    // Pre-fix this replayed the OLD path[1] ({col:1,row:0}); post-fix it walks
     // the echoed route's next hex — exactly once, one charge.
     expect(args.onPartyMove).toHaveBeenCalledTimes(1);
-    expect(args.onPartyMove).toHaveBeenCalledWith({ q: 0, r: 2 });
+    expect(args.onPartyMove).toHaveBeenCalledWith({ col: 0, row: 2 });
     expect(getStore('campaign').get('travel-accruedCost')).toBe(1);
     expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
   });

@@ -40,7 +40,7 @@ import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSessio
 // Real anchors: cost 1 per hex, budget 6 (same shape as the null-echo
 // harness) so the 1-hex trip advances cleanly to arrival.
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -108,7 +108,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 
 const { getStore, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
 
-const DEST = { q: 1, r: 0 };
+const DEST = { col: 1, row: 0 };
 const OWNER_NULL_WRITE = (calls) => calls.some(
   ([key, prop, value]) => key === 'campaign' && prop === TRIP_OWNER_KEY && value === null
 );
@@ -117,7 +117,7 @@ const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],
@@ -135,7 +135,7 @@ const seedOwnedTrip = () => {
   const store = getStore('campaign');
   store.set('travel-mode', 'traveling');
   store.set('travel-destination', DEST);
-  store.set('travel-path', [{ q: 0, r: 0 }, { q: 1, r: 0 }]);
+  store.set('travel-path', [{ col: 0, row: 0 }, { col: 1, row: 0 }]);
   store.set('travel-pathIndex', 0);
   store.set('travel-accruedCost', 0);
   store.set('travel-dailyBudget', 6);

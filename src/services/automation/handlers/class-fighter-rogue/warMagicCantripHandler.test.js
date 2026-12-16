@@ -440,6 +440,57 @@ describe('warMagicCantripHandler', () => {
             expect(m.endInvisibilityOnHostileAction.mock.calls).toEqual([])
         })
 
+        // fixpass⚠#310 canonical pin pair (PP39 tri-state + PP48 legal-0): the
+        // retired `(targetCreature && targetCreature.ac) || 10` fabrication face.
+        // A player row carries NO ac on the combat summary (the character record
+        // is the player-AC source — targetAcComputation.js), so the nullish face
+        // is reachable when a card arms an ally; a legal ac: 0 must keep computing.
+        it('resolves no verdict against a target with no AC — unconfirmed face, zero damage', async () => {
+            await setupConfirmMocks({ target: { name: 'Ally1' } })
+            const m = await mods()
+            m.getCombatSummary.mockReturnValue({
+                round: 1,
+                creatures: [
+                    { name: 'TestFighter', type: 'player', targetName: 'Ally1' },
+                    { name: 'Ally1', type: 'player', targetName: null },
+                ],
+            })
+
+            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats(), mockCampaignName, 'Fire Bolt')
+
+            // d20(15)+10=25 vs AC unknown → verdict null: no damage, honest faces.
+            expect(m.applyDamageToTarget.mock.calls).toEqual([])
+            expect(m.endInvisibilityOnHostileAction.mock.calls).toEqual([])
+            const attackLog = logEntries(m.addEntry).find(e => e.rollType === 'attack')
+            expect(attackLog.targetAc).toBeNull()
+            expect(attackLog.hit).toBeNull()
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Fire Bolt</b> at <b>Ally1</b>. 15 + 10 = 25 vs AC — — N/A. No damage dealt.<br/>No spell slot consumed (cantrip).')
+        })
+
+        it('computes against a legal AC-0 target instead of falling it through to 10', async () => {
+            await setupConfirmMocks()
+            const m = await mods()
+            const acZeroSummary = {
+                round: 1,
+                creatures: [
+                    { name: 'TestFighter', type: 'player', targetName: 'Wight 1' },
+                    { name: 'Wight 1', type: 'npc', ac: 0, currentHp: 32 },
+                ],
+            }
+            m.getCombatSummary.mockReturnValue(acZeroSummary)
+
+            // toHit -8 puts the total (15 - 8 = 7) BELOW the fabricated 10: under
+            // the retired `|| 10` this read as a MISS; the legal AC-0 verdict is
+            // 7 >= 0 → HIT (PP48 law — `||` fell a legal 0 through to 10).
+            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats({ spellAbilities: { toHit: -8 } }), mockCampaignName, 'Fire Bolt')
+
+            expect(m.applyDamageToTarget).toHaveBeenCalledWith(acZeroSummary, 'Wight 1', 22, ['Fire'], { campaignName: mockCampaignName, characters: [], ignoreResistance: false, attackerName: 'TestFighter' })
+            const attackLog = logEntries(m.addEntry).find(e => e.rollType === 'attack')
+            expect(attackLog.targetAc).toBe(0)
+            expect(attackLog.hit).toBe(true)
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Fire Bolt</b> at <b>Wight 1</b>. 15 + -8 = 7 vs AC 0 — HIT. Dealt <b>22</b> Fire damage.<br/>No spell slot consumed (cantrip).')
+        })
+
         it('commits the latch before resolution and logs ability_use with no slot spend', async () => {
             await setupConfirmMocks()
             const m = await mods()

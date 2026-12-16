@@ -30,7 +30,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -103,8 +103,8 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
 
-const PATH = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }];
-const DEST = { q: 3, r: 0 };
+const PATH = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }];
+const DEST = { col: 3, row: 0 };
 
 const baseArgs = (partyPosition) => ({
   hexCols: 10,
@@ -144,7 +144,7 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
 
   it('restores the FULL trip after navigating away and back, with zero writes on the excursion and restore', () => {
     // ── Leg 1: plan + advance on the map view ──
-    const first = renderHook(() => useTravelManagement(baseArgs({ q: 0, r: 0 })));
+    const first = renderHook(() => useTravelManagement(baseArgs({ col: 0, row: 0 })));
     act(() => { first.result.current.setDestinationAndPath(DEST); });
     let res;
     act(() => { res = first.result.current.advanceOneHex(); });
@@ -181,7 +181,7 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     setRuntimeValue.mockClear();
     const onTravelStateChange = vi.fn();
     const second = renderHook(() =>
-      useTravelManagement({ ...baseArgs({ q: 1, r: 0 }), onTravelStateChange })
+      useTravelManagement({ ...baseArgs({ col: 1, row: 0 }), onTravelStateChange })
     );
 
     // Panel state re-adopts EXACTLY: identical to pre-navigation values.
@@ -209,7 +209,7 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     // travelInit) — change-data stays the authority; nothing re-adopts. ──
     setRuntimeValue.mockClear();
     const late = renderHook(({ t }) =>
-      useTravelManagement({ ...baseArgs({ q: 1, r: 0 }), initialTravelState: t }),
+      useTravelManagement({ ...baseArgs({ col: 1, row: 0 }), initialTravelState: t }),
       { initialProps: { t: null } },
     );
     act(() => { late.rerender({ t: fileTripSnapshot() }); });
@@ -221,12 +221,12 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
     late.unmount();
 
     // ── Leg 5: Advance works from the restored state and moves the party. ──
-    const moveArgs = baseArgs({ q: 1, r: 0 });
+    const moveArgs = baseArgs({ col: 1, row: 0 });
     const mover = renderHook(() => useTravelManagement(moveArgs));
     let res2;
     act(() => { res2 = mover.result.current.advanceOneHex(); });
     expect(res2.moved).toBe(true);
-    expect(moveArgs.onPartyMove).toHaveBeenCalledWith({ q: 2, r: 0 });
+    expect(moveArgs.onPartyMove).toHaveBeenCalledWith({ col: 2, row: 0 });
     expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
     expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
     mover.unmount();

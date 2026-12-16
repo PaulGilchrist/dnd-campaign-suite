@@ -211,6 +211,58 @@ describe('concentrationBonusAttackHandler — CLA-356', () => {
         expect(result.payload.description).toMatch(/MISS/);
     });
 
+    // fixpass⚠#312 (PP39 tri-state + PP48 legal-0, the #310 family template):
+    // player rows on the combat summary carry NO ac (setupCreatures stamps none —
+    // the character record is the player-AC source, and this lane has no
+    // fallback), so the armed target row's nullish ac is legitimately reachable.
+    // The handler must render the honest unconfirmed face — never fabricate AC 10.
+    it('renders an unconfirmed face when the target row carries no ac — no verdict, no damage, no fabricated AC', async () => {
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'AllyMage', type: 'player', currentHp: 20, maxHp: 20 });
+        rollD20.mockReturnValue(15);
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+        // Unconfirmed hit ⇒ no damage rolls and no damage applied (null-exact gate).
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(rollExpressionDoubled).not.toHaveBeenCalled();
+        // lastAttack transports the honest nulls — never a fabricated AC 10.
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({
+            hit: null,
+            targetAc: null,
+        }), campaignName);
+        // The attack-roll log carries the nulls too (logService renders no AC
+        // clause and no verdict for a null targetAc/hit).
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'roll',
+            rollType: 'attack',
+            hit: null,
+            targetAc: null,
+        }));
+        // Display: the repo's null faces ('N/A' + '—'), never a verdict claim.
+        expect(result.payload.description).toMatch(/N\/A/);
+        expect(result.payload.description).toMatch(/vs AC —/);
+        expect(result.payload.description).not.toMatch(/vs AC 10/);
+        // The bonus action was still spent — the once-per-turn latch stamps.
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Telekinetic_Master_attack_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, campaignName);
+    });
+
+    // fixpass#312 (PP48 legal-0 guard against over-correction): a legal ac: 0
+    // stays 0 — a confirmed HIT against AC 0, never an '—' unconfirmed face.
+    it('preserves a legal ac: 0 as a confirmed hit', async () => {
+        getCombatContext.mockResolvedValue(csWithConcentration('Telekinesis'));
+        getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', ac: 0, currentHp: 32, maxHp: 32 });
+        rollD20.mockReturnValue(15); // 15+9=24 >= 0
+        applyDamageToTarget.mockResolvedValue({ finalDamage: 8 });
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+        expect(applyDamageToTarget).toHaveBeenCalled();
+        expect(result.payload.description).toMatch(/HIT/);
+        expect(result.payload.description).toMatch(/vs AC 0/);
+    });
+
     it('returns a no-combat popup when combat context is missing', async () => {
         getCombatContext.mockResolvedValue(null);
 

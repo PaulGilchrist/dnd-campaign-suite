@@ -128,9 +128,17 @@ describe('BendFateModal - chooser rendering', () => {
         expect(bodyText(container)).toContain(`Original roll: ${expected}`);
     });
 
+    // The AC face mirrors the verdict lane (fixpass#305 census): hitStatus
+    // (describeBendFateEvent) is a targetAc-ONLY tri-state, so the display is
+    // targetAc-only with an honest em-dash unknown — never effectiveAc, never a
+    // || fall-through (PP48 legal-0 discipline). In the nullish cases the 'Hit'
+    // hitStatus is a synthetic prop (the real producer sends null and omits the
+    // line); the pin is the component's face contract: an unknown AC never
+    // borrows effectiveAc.
     it.each([
         ['targetAc', { targetAc: 18, effectiveAc: null }, 'vs AC 18 → Hit'],
-        ['effectiveAc fallback', { targetAc: null, effectiveAc: 19 }, 'vs AC 19 → Hit'],
+        ['legal targetAc: 0 renders 0 — never falls through', { targetAc: 0, effectiveAc: 15 }, 'vs AC 0 → Hit'],
+        ['nullish targetAc never borrows effectiveAc', { targetAc: null, effectiveAc: 19 }, 'vs AC — → Hit'],
         ['no AC at all renders an em dash', { targetAc: null, effectiveAc: null }, 'vs AC — → Hit'],
     ])('resolves the AC line from %s', (_case, acFields, expected) => {
         renderModal({ lastAttack: { ...baseLastAttack, ...acFields } });

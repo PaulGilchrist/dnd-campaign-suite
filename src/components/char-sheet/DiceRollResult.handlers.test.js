@@ -333,6 +333,48 @@ describe('createDiceRollHandlers - handleBardicInspirationDefense', () => {
         expect(state.setBardicInspirationDefenseUsed).toHaveBeenCalledWith(true);
         expect(props.onBardicInspirationDefense).toHaveBeenCalledWith(8, 8, 20, willMiss);
     });
+
+    // fixpass#306 (PP48 follow-on): the old `(props.targetAc || 0) + dieValue`
+    // fabricated a base AC of 0 from a nullish targetAc and computed the
+    // willMiss verdict from it. No-fallback doctrine: never fabricate.
+    it.each([
+        ['an undefined targetAc', undefined],
+        ['a null targetAc', null],
+    ])('refuses on %s — inert refusal, never a fabricated base AC of 0', async (_label, targetAc) => {
+        randomSpy = vi.spyOn(Math, 'random');
+        props.targetAc = targetAc;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleBardicInspirationDefense();
+
+        expect(errSpy).toHaveBeenCalledWith('[BI Defense] targetAc is nullish — refusing to fabricate a base AC of 0.');
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationDefenseResult).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationDefenseUsed).not.toHaveBeenCalled();
+        expect(props.onBardicInspirationDefense).not.toHaveBeenCalled();
+        errSpy.mockRestore();
+    });
+
+    it('computes a legal targetAc:0 exactly as before — 0 + die, never a refusal', async () => {
+        randomSpy = rollMax();
+        props.targetAc = 0;
+        state.finalTotal = 5;
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleBardicInspirationDefense();
+
+        // d8 max face → 8; newAc = 0 + 8 = 8; attack total 5 < 8 → will miss.
+        expect(state.setBardicInspirationDefenseResult).toHaveBeenCalledWith({
+            dieValue: 8,
+            dieSize: 8,
+            newAc: 8,
+            willMiss: true,
+            attackTotal: 5,
+        });
+        expect(state.setBardicInspirationDefenseUsed).toHaveBeenCalledWith(true);
+        expect(props.onBardicInspirationDefense).toHaveBeenCalledWith(8, 8, 8, true);
+    });
 });
 
 describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {

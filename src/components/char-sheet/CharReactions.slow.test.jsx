@@ -104,7 +104,11 @@ vi.mock('../../hooks/combat/useSpellPositionResolver.js', () => ({
 }));
 // useSpellCastExecutor mock purged (#1931): castAction is unreachable here —
 // the damage chip's single entry point is the gateMetamagic spy.
-vi.mock('../../services/rules/core/spellDamageUtils.js', () => ({
+// importOriginal: the REAL isHealOnlySpell (fixpass#300 #22 — the heal-vs-
+// damage row rule the component now imports); the stubs below keep their
+// exact per-test behavior.
+vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) => ({
+    ...(await importOriginal()),
     resolveSpellDamageAtLevel: vi.fn(),
     isAutoHitSpell: vi.fn(() => false),
     resolveHealExpression: vi.fn(),

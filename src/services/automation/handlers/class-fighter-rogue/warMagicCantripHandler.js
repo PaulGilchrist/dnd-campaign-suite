@@ -136,7 +136,10 @@ async function resolveSpellAttackOutcome({ campaignName, playerStats, playerName
     const toHit = playerStats.spellAbilities?.toHit ?? 0;
     const d20 = rollD20();
     const totalAttack = d20 + toHit;
-    const hit = d20 === 1 ? false : totalAttack >= targetAc;
+    // fixpass⚠#310 (PP39 tri-state): a nullish AC makes the verdict null — the
+    // damage gate below is null-exact (no damage rolls on an unconfirmed hit).
+    // A natural 1 stays a definitive MISS (rules auto-miss, AC-independent).
+    const hit = d20 === 1 ? false : (targetAc != null ? totalAttack >= targetAc : null);
     let spellDamage = 0;
     let spellRolls = [];
     if (hit) {
@@ -160,7 +163,11 @@ async function resolveSpellAttackOutcome({ campaignName, playerStats, playerName
         hit,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[warMagicCantripHandler:attack-roll-log-error]", e); });
-    const outcomeLine = `${d20} + ${toHit} = ${totalAttack} vs AC ${targetAc} — ${hit ? 'HIT' : 'MISS'}.`;
+    // fixpass⚠#310 (PP75): the line shows exactly what the verdict used — a
+    // null verdict (AC unknown) renders the repo's null faces ('—' + 'N/A';
+    // autoRerollHandler/shadowyDodgeHandler/gloriousDefenseHandler idiom),
+    // never a fabricated AC or a MISS claim.
+    const outcomeLine = `${d20} + ${toHit} = ${totalAttack} vs AC ${targetAc != null ? targetAc : '—'} — ${hit == null ? 'N/A' : hit ? 'HIT' : 'MISS'}.`;
     return { spellDamage, spellRolls, outcomeLine };
 }
 
@@ -221,7 +228,13 @@ function resolveCantripDamageContext(cs, spell, playerStats, targetName, campaig
     const formula = resolveSpellDamageAtLevel(spell, playerStats.level || 1);
     const creatures = cs && cs.creatures ? cs.creatures : [];
     const targetCreature = creatures.find(c => c.name === targetName);
-    const targetAc = (targetCreature && targetCreature.ac) || 10;
+    // fixpass⚠#310 (PP39 tri-state + PP48 legal-0): the `|| 10` FABRICATED an
+    // AC of 10 — not a rules default for any creature — and swallowed a legal
+    // ac: 0. Player rows carry no ac on the combat summary (the character
+    // record is the player-AC source — targetAcComputation.js), so the nullish
+    // face is reachable when a card arms an ally; resolveSpellAttackOutcome's
+    // verdict tri-states on it.
+    const targetAc = targetCreature?.ac ?? null;
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     return { spellDamageType, formula, targetAc, characters };
 }

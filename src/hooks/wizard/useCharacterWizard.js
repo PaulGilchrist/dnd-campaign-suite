@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect, createElement } from 'react';
 import cloneDeep from 'lodash/cloneDeep';
 import * as campaignService from '../../services/campaign/campaignService.js';
 import { characterFileName, normalizeCharacterName } from '../../services/campaign/characterFileName.js';
+import { normalizeCharacterSpellList } from '../../services/character/spellNameNormalization.js';
 import { stampElfishLineageRuntime } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
 import { stampFiendishLegacyRuntime } from '../../services/automation/handlers/class-other/fiendishLegacyHandler.js';
 import { endMageArmorOnDonning } from '../../services/rules/features/mageArmorService.js';
@@ -149,8 +150,11 @@ export function useCharacterWizard(campaignName) {
       if (!campaignName) throw new Error('No campaign selected');
       // Normalize the display name client-side too (server mirror) so the
       // local roster/sidebar shows exactly what the server stores — no
-      // leading/trailing spaces, collapsed internal runs.
-      const payload = { ...characterData, name: normalizeCharacterName(characterData.name) };
+      // leading/trailing spaces, collapsed internal runs. PP23/#25 boundary
+      // hygiene rides the same seam: entered spell names normalize against the
+      // character's own ruleset master list — the picker stores canonical
+      // names, so this is a byte-identical no-op on the create lane.
+      const payload = await normalizeCharacterSpellList({ ...characterData, name: normalizeCharacterName(characterData.name) });
       const result = await campaignService.createCharacter(campaignName, payload);
       callbacksRef.current.setActiveCharacter(cloneDeep(result.character));
       setShowCharacterWizard(false);
@@ -200,7 +204,11 @@ export function useCharacterWizard(campaignName) {
       // open.
       // Mirror the server's display-name normalization so the PUT URL, the
       // stored name, and local roster state all agree on the clean spelling.
-      const savedData = { ...characterData, name: normalizeCharacterName(characterData.name) };
+      // PP23/#25 boundary hygiene rides the same seam: entered spell names
+      // normalize against the character's own ruleset master list (canonical
+      // picker names pass through byte-identical; drift an earlier upload
+      // stored repairs on this re-save — the level-up handoff rides this lane).
+      const savedData = await normalizeCharacterSpellList({ ...characterData, name: normalizeCharacterName(characterData.name) });
       // Concurrent-save echo (server guard: campaigns-character.js PUT): send
       // the exact updatedAt stamp this client loaded with the character so
       // the server can refuse a blind overwrite of an edit made elsewhere.

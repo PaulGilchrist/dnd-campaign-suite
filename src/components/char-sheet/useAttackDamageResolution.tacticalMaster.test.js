@@ -194,6 +194,8 @@ describe('useAttackDamageResolution — Tactical Mastery choice→resume complet
         tavernBrawlerRerolls: null,
         // fix#OA-parity: else-branch minimalCtx now carries the FT-101 OA marker (false default here).
         isOpportunityAttack: false,
+        // fixpass#300 (#22): dynamicHealToken joined the minimalCtx contract — null = byte-inert no-heal row.
+        dynamicHealToken: null,
       },
     });
 

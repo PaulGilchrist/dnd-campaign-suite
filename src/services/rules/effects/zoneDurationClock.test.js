@@ -6,9 +6,9 @@
 // addEntry log payloads (benign logging category), never in maturity math.
 // OWNERSHIP SPLIT (2026-12-12 trim):
 //  • THIS file owns the module's own contract — parser policy, arm ARGS,
-//    the initiative-20 round-wrap drain (gate / dirty-store rewrite / log /
-//    anchored-entry survival), and the T4 sweep wrappers' gates, delegation
-//    ARGS, log copy and count passthrough.
+//    the initiative-20 round-wrap drain (gate / dirty-store rewrite / NB-1
+//    late-arrival survival / log / anchored-entry survival), and the T4 sweep
+//    wrappers' gates, delegation ARGS, log copy and count passthrough.
 //  • expirationQueue.js INTERNALS are owned elsewhere and therefore mocked
 //    here: addExpiration's until-stamped payload (addExpiration.ba001-
 //    single-write.test.js), maturity truth table + SWEEP_CLASS_SEAMS class
@@ -53,6 +53,16 @@ vi.mock('./expirationQueue.js', async () => {
             }
             return { processed, expiredCount, changed: expiredCount > 0 };
         }),
+        // Minimal mirror of the real reload-merge (identity Set + serialized-
+        // byte fallback); the exhaustive consumer proof lives in this folder's
+        // queue write-race lanes (mergeAfterDispatch is expirationQueue-owned).
+        // Zero nested writes ⇒ byte-parity with the fallback survivor list.
+        mergeAfterDispatch: vi.fn((list, fallback, expired) => {
+            if (!Array.isArray(list) || !list.length) return fallback;
+            const doomed = new Set(expired);
+            const doomedBytes = expired.map(e => JSON.stringify(e));
+            return list.filter(e => !doomed.has(e) && !doomedBytes.includes(JSON.stringify(e)));
+        }),
         // The class-filtered sweep itself is queue-owned (real-queue proofs:
         // per-creature-seam lane + drain matrices). The wrappers under test
         // owe only delegation ARGS + log copy + count passthrough, so the
@@ -66,7 +76,7 @@ vi.mock('../../ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve
 
 import { clauseDurationRounds, clauseDurationClock, durationArmNote, zonesClockEnforcementLive, armDurationClockIfEnforced, drainRoundWrapClocks, sweepNewCombatClocks, sweepRestClocks } from './zoneDurationClock.js';
 import { getRuntimeValue, setRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
-import { addExpiration, sweepCombatScopedExpirations } from './expirationQueue.js';
+import { addExpiration, processExpirationList, sweepCombatScopedExpirations } from './expirationQueue.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
 import { addEntry } from '../../ui/logService.js';
 
@@ -271,6 +281,53 @@ describe('drainRoundWrapClocks — initiative-20 cadence seam (rank 3)', () => {
         getAllStoreKeys.mockReturnValue(['Dragon']);
         expect(drainRoundWrapClocks({ campaignName: 'test-campaign' })).toBe(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [], 'test-campaign');
+    });
+
+    // TERMINAL processExpirationList override (vi.clearAllMocks keeps mock
+    // implementations): the sweep-wrapper lanes below never consume it, so
+    // the override stays contained to this pin.
+    it('NB-1 reload-merge: a clock armed mid-dispatch on the SAME store by a dispatch leg (the FP immunity-grant producer — its nested addExpiration replaces the store before the caller rewrites) SURVIVES the wrap rewrite; the pre-fix blind processed write squashed it', () => {
+        // Identity-preserving store (the real store keeps entry references
+        // across get/set — mergeAfterDispatch's identity arm). The store starts
+        // with one matured FP ladder clock whose frightful_presence_immunity_grant
+        // leg fires grantFrightfulPresenceImmunity's nested addExpiration DURING
+        // processing — the real emitter replaces the store with [..old,
+        // lateArrival] before its first await, so the caller's pre-dispatch
+        // `list` reference stays the OLD array while the reload sees the new.
+        const fpClock = {
+            target: 'Hero',
+            effects: [{ type: 'frightful_presence_immunity_grant' }],
+            appliedRound: 1,
+            expiryRounds: 1,
+            expireOnCreatureName: null,
+        };
+        const immunityClock = {
+            target: 'Hero',
+            effects: [{ type: 'remove_target_effect', effectKey: 'frightful_presence_immunity', source: 'Dracolich', target: 'Hero' }],
+            appliedRound: 2,
+            expiryRounds: 14400,
+            expireOnCreatureName: null,
+            until: 'longRest',
+        };
+        let store = [fpClock];
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
+            if (name === 'Dracolich' && key === 'pendingExpirations') return store;
+            return null;
+        });
+        getAllStoreKeys.mockReturnValue(['campaign', 'Dracolich']);
+        processExpirationList.mockImplementation(() => {
+            // The dispatch leg's nested arm lands on THIS store mid-processing.
+            store = [...store, immunityClock];
+            return { processed: [], expiredCount: 1, changed: true };
+        });
+        expect(drainRoundWrapClocks({ campaignName: 'test-campaign', roundToSet: 2 })).toBe(1);
+        // Strongest form: the write carries the late arrival's bytes — the FP
+        // clock was the store's ONLY entry, so the pre-fix blind `processed`
+        // write here would be [] and silently squash the 14400-round day-scale
+        // clock (immunity te immortal until manual GM clear — an AGENTS.md
+        // Duration-policy violation for an authored ≥24h duration).
+        expect(setRuntimeValue).toHaveBeenCalledWith('Dracolich', 'pendingExpirations', [immunityClock], 'test-campaign');
     });
 });
 

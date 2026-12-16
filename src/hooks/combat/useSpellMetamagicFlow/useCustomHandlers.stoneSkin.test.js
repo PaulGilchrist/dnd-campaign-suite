@@ -12,7 +12,10 @@
 // pays the upcast key only (CLA-086); zero-slot caster = ZERO slot bytes with
 // the precedent's no-invented-refusal answer; pre-confirm Skip stays the
 // zero-write unpaid dismiss (73bc0c5e7 law survives — no dust, no slot, no row);
-// skip AFTER confirm nets exactly one spend (no refund of a paid slot).
+// skip AFTER confirm nets exactly one spend (no refund of a paid slot); a
+// nullish confirm is the zero-write EA park — no dust, no slot, no row, no
+// apply, pending stays armed and recoverable (landed EA idiom,
+// useTwoStageHandlers.enhanceAbility.test.js no-target pin).
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useCustomHandlers } from './useCustomHandlers.js'
@@ -209,6 +212,40 @@ describe('handleStoneSkinConfirm — slot AND dust pay-at-confirm (2026-11-15 sl
       .map(c => c[1])
       .find(e => e && e.type === 'ability_use')
     expect(spendLog).toBeUndefined()
+  })
+
+  it('confirm with a nullish target is guarded zero-write (EA park idiom) — no dust, no slot, no row, no apply; pending parked armed and recoverable', async () => {
+    const { result, pending, cfClearPending } = renderSS()
+
+    // undefined is the EA pin's no-target payload; null/'' hit the identical
+    // `!targetName` branch. Production reachability: none — the SecondaryTargetModal
+    // confirm CTA is disabled until a row is picked and handleConfirm guards
+    // !selected — defense-in-depth twin of the landed EA guard.
+    for (const nullish of [undefined, null]) {
+      await act(async () => {
+        await result.current.handleStoneSkinConfirm(nullish)
+      })
+
+      // Zero writes: no Diamond Dust, no lv4 slot, no phantom cast row, no apply.
+      expect(consumeMaterial).not.toHaveBeenCalled()
+      expect(slotWrites()).toHaveLength(0)
+      expect(store.spell_slots_level_4).toBe(3)
+      expect(addEntry).not.toHaveBeenCalled()
+      expect(applyStoneSkinHandler).not.toHaveBeenCalled()
+      // Parked, not dismissed: the guard returns BEFORE the clear — zero writes,
+      // pending stays armed and unstamped.
+      expect(cfClearPending).not.toHaveBeenCalled()
+      expect(pending.slotConsumed).toBeUndefined()
+    }
+
+    // Recoverable: a real pick still completes once.
+    await act(async () => {
+      await result.current.handleStoneSkinConfirm(TARGET)
+    })
+    expect(consumeMaterial).toHaveBeenCalledTimes(1)
+    expect(slotWrites()).toEqual([[CASTER, 'spell_slots_level_4', 2, CAMPAIGN]])
+    expect(applyStoneSkinHandler).toHaveBeenCalledTimes(1)
+    expect(pending.slotConsumed).toBe(true)
   })
 
   it('confirm on an unarmed lane (no pending) is a pure no-op — no dust, no slot, no row (criterion 4)', async () => {

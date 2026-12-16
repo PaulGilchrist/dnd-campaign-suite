@@ -148,6 +148,24 @@ const cureWounds = {
     dc: null,
 }
 
+// Disk Vampiric Touch shape (public/data/2024/spells.json — the ONLY
+// damage+heal row on either disk): level 3 melee spell attack, Necrotic
+// ladder + the 'half_damage' dynamic heal ("you regain Hit Points equal to
+// half the amount of Necrotic damage dealt"). fixpass#300 #22 ruling A: a
+// damage+heal row does BOTH — the spell-attack damage lane runs and its
+// post-damage seam dispatches the dynamic-heal capability onto the CASTER.
+const vampiricTouch = {
+    name: 'Vampiric Touch',
+    level: 3,
+    casting_time: 'Action',
+    range: 'Self',
+    description: 'The touch of your shadow-wreathed hand siphons life force.',
+    attack_type: 'melee',
+    damage: { damage_type: 'Necrotic', damage_at_slot_level: { 3: '3d6' } },
+    heal_at_slot_level: { 3: 'half_damage' },
+    dc: null,
+}
+
 const combatSummary = {
     creatures: [
         { name: 'TestFighter', targetName: 'Wight 1' },
@@ -639,6 +657,55 @@ describe('warMagicSpellHandler', () => {
             expect(result.payload.description).toContain('Spell dealt <b>5</b> Fire damage.')
         })
 
+        // fixpass⚠#310 canonical pin pair (PP39 tri-state + PP48 legal-0): the
+        // retired `?.ac || 10` fabrication faces (the spell-attack verdict and
+        // the weapon rider). A player row carries NO ac on the combat summary
+        // (the character record is the player-AC source — targetAcComputation.js);
+        // a legal ac: 0 must keep computing.
+        it('resolves no verdict against a target with no AC — spell and weapon both unconfirmed, zero damage', async () => {
+            const noAcSummary = {
+                creatures: [
+                    { name: 'TestFighter', targetName: 'Ally1' },
+                    { name: 'Ally1', type: 'player', targetName: null },
+                ],
+            }
+            setupConfirm({ spells: [scorchingRay], target: { name: 'Ally1' } })
+            getCombatSummary.mockReturnValue(noAcSummary)
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ spellAbilities: { toHit: 7 }, attacks }), mockCampaignName, 'Scorching Ray')
+
+            // d20(15)+7=22 vs AC unknown → spell verdict null; weapon d20(15)+5=20
+            // vs AC unknown → null. No damage rolls on either face.
+            expect(applyDamageToTarget.mock.calls).toEqual([])
+            expect(createSaveListener.mock.calls).toEqual([])
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Scorching Ray</b> (level 2 spell slot expended) at <b>Ally1</b>. Spell dealt no damage.<br/>Weapon attack: N/A — d20(15) + 5 = 20 vs AC —')
+        })
+
+        it('computes against a legal AC-0 target instead of falling it through to 10', async () => {
+            const acZeroSummary = {
+                creatures: [
+                    { name: 'TestFighter', targetName: 'Wight 1' },
+                    { name: 'Wight 1', ac: 0, currentHp: 50, maxHp: 58 },
+                ],
+            }
+            setupConfirm({ spells: [scorchingRay], target: { name: 'Wight 1' } })
+            getCombatSummary.mockReturnValue(acZeroSummary)
+
+            // Spell d20(2)+7=9 and weapon d20(2)+5=7 both land BELOW the
+            // fabricated 10: under the retired `|| 10` both read as MISSes; the
+            // legal AC-0 verdicts are 9 >= 0 and 7 >= 0 → HITs (PP48 law — `||`
+            // fell a legal 0 through to 10).
+            rollD20.mockReturnValue(2)
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ spellAbilities: { toHit: 7 }, attacks }), mockCampaignName, 'Scorching Ray')
+
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [acZeroSummary, 'Wight 1', 5, ['Fire'], applyOpts],
+                [acZeroSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+            ])
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Scorching Ray</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt <b>5</b> Fire damage.<br/>Weapon attack: Hit — d20(2) + 5 = 7 vs AC 0, 5 Piercing damage')
+        })
+
         it('pays the slot and fires only the weapon rider for a damage-less spell — no spell resolution, no spell-damage log', async () => {
             setupConfirm({ spells: [detectMagic] })
 
@@ -759,6 +826,94 @@ describe('warMagicSpellHandler', () => {
             await confirmWarMagicSpell(makeAction(), playerStats, mockCampaignName, 'Cure Wounds')
 
             expect(rollExpression.mock.calls).toEqual([['1d8+4'], ['1d4+0']])
+        })
+
+        // fixpass#300 (#22 warMagic trio — ruling A): the damage+heal row does
+        // BOTH. Before the fix the exclusive `if (spell.damage) … else if
+        // (heal_at_slot_level)` branch dropped the heal half entirely (and
+        // isAutoHitSpell blanked the melee spell attack into auto-hit damage).
+        it('resolves a damage+heal row end-to-end: the spell attack lands damage AND the dynamic heal lands floor(finalDamage/2) on the caster', async () => {
+            setupConfirm({ spells: [vampiricTouch], slots: 3 })
+            applyHealingToTarget.mockReturnValue({ actualHeal: 2, oldHp: 20, newHp: 22, maxHp: 30 })
+            const action = makeAction()
+            const playerStats = makePlayerStats({ attacks, spellAbilities: { toHit: 7 } })
+
+            const result = await confirmWarMagicSpell(action, playerStats, mockCampaignName, 'Vampiric Touch')
+
+            // Slot paid at the spell's own level (3) before any resolution.
+            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_3', 2, mockCampaignName]])
+            // NOT auto-hit (damage+heal row): the authored melee spell attack
+            // rolls against the card target AC — d20(15) + 7 = 22 vs 12 → hit.
+            expect(rollD20.mock.calls).toEqual([[], []])
+            expect(createSaveListener.mock.calls).toEqual([])
+            expect(rollExpression.mock.calls).toEqual([['3d6'], ['1d6+2']])
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [combatSummary, 'Wight 1', 5, ['Necrotic'], applyOpts],
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+            ])
+            // The dynamic heal: floor(5/2) = 2 to the CASTER (not the damage
+            // target) through the canonical chokepoint, AFTER the damage.
+            expect(applyHealingToTarget.mock.calls).toEqual([[combatSummary, 'TestFighter', 2, mockCampaignName]])
+            // Healing is not a hostile action — the two hostile hits (spell +
+            // weapon) end invisibility; the heal never does.
+            expect(endInvisibilityOnHostileAction.mock.calls).toEqual([
+                ['TestFighter', mockCampaignName],
+                ['TestFighter', mockCampaignName],
+            ])
+            // Ordered commit census: ability_use → spell damage → hp_change
+            // (dynamic heal) → attack → weapon damage.
+            const entries = logEntries()
+            expect(entries[0]).toMatchObject({
+                type: 'ability_use',
+                description: 'War Magic: Expended a level 3 spell slot to cast "Vampiric Touch" at Wight 1.',
+            })
+            expect(entries[1]).toMatchObject({
+                rollType: 'damage',
+                name: 'Vampiric Touch (Wight 1)',
+                formula: '3d6 (spell attack hit)',
+                total: 5,
+                damageType: 'Necrotic',
+                finalDamage: 5,
+                isAutoHit: false,
+            })
+            expect(entries[2]).toEqual({
+                type: 'hp_change',
+                targetName: 'TestFighter',
+                delta: 2,
+                currentHp: 22,
+                maxHp: 30,
+                isHealing: true,
+                sourceName: 'TestFighter',
+                note: 'Vampiric Touch',
+                formula: 'half_damage',
+                timestamp: expect.any(Number),
+            })
+            // Both halves compose in the popup sentence.
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'War Magic',
+                    automationType: 'war_magic_spell',
+                    description: '<b>War Magic</b>: Cast <b>Vampiric Touch</b> (level 3 spell slot expended) at <b>Wight 1</b>. Spell dealt <b>5</b> Necrotic damage. Spell healed <b>2</b> hit points.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage',
+                    automation: action.automation,
+                },
+            })
+        })
+
+        it('dispatches NO dynamic heal on a missed spell attack — half of nothing is nothing', async () => {
+            setupConfirm({ spells: [vampiricTouch], slots: 3 })
+            rollD20.mockReturnValueOnce(1) // spell attack natural 1 → auto-miss; the weapon rider rolls the default 15
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks, spellAbilities: { toHit: 7 } }), mockCampaignName, 'Vampiric Touch')
+
+            // Weapon only: no spell damage, no heal, no heal chokepoint call.
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+            ])
+            expect(applyHealingToTarget.mock.calls).toEqual([])
+            expect(logEntries().some(e => e.type === 'hp_change')).toBe(false)
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Vampiric Touch</b> (level 3 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
         })
 
         it('loud-skips a heal spell whose expression resolves to nothing — slot already spent, refusal row says so, weapon still fires', async () => {

@@ -322,6 +322,31 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 damageType: 'fire',
             }));
         });
+
+        // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal token
+        // rides the popup auto-damage transport (noSavePath producer → Done
+        // seam → normalizeAutoDamage) to the post-damage chokepoint.
+        it('carries dynamicHealToken on the popup autoDamage payload (and omits it when absent)', async () => {
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 10 });
+            await fn('Vampiric Touch', 0, 'attack', {
+                targetName: 'Goblin',
+                autoDamageFormula: '3d6',
+                autoDamageName: 'Vampiric Touch',
+                damageType: 'Necrotic',
+                dynamicHealToken: 'half_damage',
+            });
+            expect(popupOf().autoDamage).toEqual(expect.objectContaining({
+                formula: '3d6',
+                dynamicHealToken: 'half_damage',
+            }));
+
+            await fn('Fireball', 0, 'attack', {
+                targetName: 'Goblin',
+                autoDamageFormula: '8d6',
+                damageType: 'fire',
+            });
+            expect(popupOf(1).autoDamage.dynamicHealToken).toBeUndefined();
+        });
     });
 
     describe('initiative roll type', () => {

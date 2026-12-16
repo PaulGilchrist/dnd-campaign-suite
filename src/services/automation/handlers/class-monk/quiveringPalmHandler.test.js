@@ -4,8 +4,9 @@
 // cluster; the write runs through the REAL writeTargetEffectsBucket, deliberately
 // unmocked per cluster convention — see release.test.js), the existingTarget modal
 // path (stored vibration target beats current selection), the lastAttack precondition
-// matrix (three refusal branches + two hit-acceptance branches of didLastAttackHit;
-// the saveResult:'success' arm is the happy-path fixture's), applyShockwave
+// matrix (four refusal branches + three hit-acceptance branches of didLastAttackHit —
+// including fixpass⚠#304's AC-unknown honest refusal and legal-AC-0 no-fallthrough
+// acceptance; the saveResult:'success' arm is the happy-path fixture's), applyShockwave
 // failed-save popup copy + vibration-clear write, half-damage-on-success math
 // (owned here per saveDc.test.js header), and the applyRelease harmless-release
 // popup (cleanup filter table → release.test.js).
@@ -171,10 +172,14 @@ describe('quiveringPalmHandler.handle', () => {
   });
 
   // didLastAttackHit refusal branches — each refusal must be inert (nothing written).
+  // The AC-unknown row is the fixpass⚠#304 face: the retired `targetAc || 10`
+  // fabrication ACCEPTED this record (15 >= fabricated 10); an unknown AC cannot
+  // confirm a hit, so the gate refuses and nothing is fabricated.
   it.each([
     ['made by a different attacker', { attackerName: 'Goblin', attackName: 'Longsword' }, 'Last attack was not made by you'],
     ['not an Unarmed Strike', { attackerName: 'TestMonk', attackName: 'Longsword', total: 15, targetAc: 12 }, 'not an Unarmed Strike'],
     ['an Unarmed Strike that missed', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 8, targetAc: 15 }, 'did not hit'],
+    ['an Unarmed Strike with no targetAc on record (AC unknown)', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 15 }, 'did not hit'],
   ])('refuses to set vibrations when the last attack was %s', async (_label, lastAttack, expectedPopup) => {
     getRuntimeValue.mockImplementation(okRuntime({ lastAttack }));
 
@@ -187,9 +192,13 @@ describe('quiveringPalmHandler.handle', () => {
 
   // didLastAttackHit acceptance branches beyond the happy path's saveResult:'success'
   // fixture: the explicit hit flag (beats AC math) and the total>=AC comparison.
+  // The AC-0 row is the fixpass⚠#304 legal-0 face (PP48 law): the retired
+  // `targetAc || 10` fell a LEGAL 0 through to 10 and REFUSED this hit (5 >= 10);
+  // AC 0 is an authoritative AC and 5 >= 0 accepts.
   it.each([
     ['carries an explicit hit:true flag below the AC', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', hit: true, total: 5, targetAc: 15 }],
     ['meets the AC on the attack total with no hit flag', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 15, targetAc: 15 }],
+    ['meets a legal AC-0 target on the attack total with no hit flag', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 5, targetAc: 0 }],
   ])('sets vibrations when the last attack %s', async (_label, lastAttack) => {
     getRuntimeValue.mockImplementation(okRuntime({ lastAttack }));
 

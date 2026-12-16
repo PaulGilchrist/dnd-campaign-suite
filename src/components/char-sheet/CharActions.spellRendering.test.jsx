@@ -335,6 +335,34 @@ describe('CharActions spell rendering', () => {
     }
   });
 
+  // fixpass#300 (#22 warMagic trio — ruling A): consumer alignment. The
+  // damage+heal row (disk Vampiric Touch shape) is NOT an auto-hit heal: it
+  // rolls its authored melee spell attack and displays its DAMAGE face — the
+  // 'half_damage' heal is a post-damage capability, not the row's chip.
+  it('renders a damage+heal row (Vampiric Touch) as a spell attack with its damage face, never as an auto-hit heal', async () => {
+    const handleSpellAttackClick = vi.fn();
+    useActionSpellMetamagic.mockReturnValue({ ...metamagicDefaults(), handleSpellAttackClick });
+    const vt = spell('Vampiric Touch', {
+      level: 3,
+      attack_type: 'melee',
+      damage: { amount: '3d6', damage_type: 'Necrotic' },
+      heal_at_slot_level: { 3: 'half_damage' },
+    });
+
+    await renderActions(statsWithSpells([vt]));
+
+    // Hit cell: the melee spell-attack chip (toHit 5) — NOT the auto-hit blank.
+    const hitCell = screen.getByLabelText('Vampiric Touch attack roll');
+    expect(hitCell).toHaveClass('clickable');
+    expect(hitCell).toHaveTextContent('+5');
+    // Damage chip: the damage formula — never the raw 'half_damage' token.
+    expect(screen.getByLabelText('Vampiric Touch damage roll')).toHaveTextContent('3d6');
+    expect(screen.queryByText('half_damage')).not.toBeInTheDocument();
+    // Type cell: the damage type wins (never 'Healing' for a damage row).
+    expect(screen.getByText('Necrotic')).toBeInTheDocument();
+    expect(screen.queryByText('Healing')).not.toBeInTheDocument();
+  });
+
   it.each([
     {
       label: 'save-DC spell routes the damage click to resolveSpellDamage with the composed attack item',

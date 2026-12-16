@@ -85,6 +85,48 @@ describe('healingHandlers.healing', () => {
     })
 })
 
+// ── kit_stabilize ─────────────────────────────────────────────────────
+
+describe('healingHandlers.kit_stabilize', () => {
+    // item-7 surface wiring (PP67 option (a)) — mirrors the spare_the_dying
+    // pin contract (core-handlers.test.js): poison inputs (automation.type/
+    // name) prove the builder hardcodes type and reads name from feature.name;
+    // the custom casting_time discriminates vs the '1 action' default so a
+    // hardcoded field fails; the disk row's handler-side keys
+    // (healExpression/requiresHealersKit/action) are pinned as DROPPED via
+    // toEqual — the kit gate + heal logic live in kitStabilizeHandler.
+    it('reads casting_time from automation, hardcodes type, reads name from the feature, and drops the handler-side disk keys', () => {
+        const feature = makeFeature({
+            type: 'poison_type',
+            name: 'poison_name',
+            healExpression: '1',
+            requiresHealersKit: true,
+            action: 'action',
+            casting_time: '1 bonus action'
+        }, 'Real Name')
+        const result = healingHandlers.kit_stabilize(feature, BASE_STATS)
+
+        expect(result).toEqual({
+            type: 'kit_stabilize',
+            name: 'Real Name',
+            casting_time: '1 bonus action',
+            hasAutomation: true
+        })
+    })
+
+    it('returns the exact default envelope when automation is empty', () => {
+        const feature = makeFeature({ type: 'kit_stabilize' })
+        const result = healingHandlers.kit_stabilize(feature, BASE_STATS)
+
+        expect(result).toEqual({
+            type: 'kit_stabilize',
+            name: 'Test Feature',
+            casting_time: '1 action',
+            hasAutomation: true
+        })
+    })
+})
+
 // ── healing_pool ─────────────────────────────────────────────────────
 
 describe('healingHandlers.healing_pool', () => {

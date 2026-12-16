@@ -33,7 +33,7 @@ import { tripOwnerStamp, TRIP_OWNER_KEY } from '../../services/maps/travelSessio
 
 // Real budget anchors (travelService.js): slow 2, normal 4, fast 5.
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -103,7 +103,7 @@ const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],

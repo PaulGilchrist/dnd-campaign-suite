@@ -104,7 +104,11 @@ vi.mock('../../hooks/combat/useSpellUpcastFlow.js', () => ({
 vi.mock('../../hooks/combat/useSpellPositionResolver.js', () => ({
     useSpellPositionResolver: vi.fn(),
 }));
-vi.mock('../../services/rules/core/spellDamageUtils.js', () => ({
+// importOriginal: the REAL isHealOnlySpell (fixpass#300 #22 — the heal-vs-
+// damage row rule the component now imports); the stubs below keep their
+// exact per-test behavior.
+vi.mock('../../services/rules/core/spellDamageUtils.js', async (importOriginal) => ({
+    ...(await importOriginal()),
     resolveSpellDamageAtLevel: vi.fn(),
     isAutoHitSpell: vi.fn(() => false),
     resolveHealExpression: vi.fn(),
@@ -160,6 +164,20 @@ const HEALING_SPELL = {
     prepared: 'Always',
     damage: null,
     heal_at_slot_level: true,
+};
+
+// fixpass#300 (#22): the damage+heal row shape (disk Vampiric Touch) — the
+// reaction lane must roll its authored attack and show its DAMAGE face, never
+// treat it as an auto-hit heal.
+const DAMAGE_HEAL_SPELL = {
+    name: 'Vampiric Touch',
+    casting_time: '1 reaction',
+    level: 3,
+    range: 'Self',
+    prepared: 'Always',
+    attack_type: 'melee',
+    damage: { expression: '3d6', damage_type: 'Necrotic' },
+    heal_at_slot_level: { 3: 'half_damage' },
 };
 
 // Distinctive toHit 5 (fixture default is 6) so a hardcoded-bonus mutant is visible.
@@ -335,6 +353,26 @@ describe('CharReactions - reaction-spell chips', () => {
         expect(gateMetamagic).toHaveBeenCalledWith(HEALING_SPELL, {});
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    // fixpass#300 (#22 warMagic trio — ruling A): consumer alignment. The
+    // damage+heal row is NOT an auto-hit heal in the reaction lane either: it
+    // rolls its authored attack and displays its DAMAGE face — the
+    // 'half_damage' heal is a post-damage capability, not the row's chip.
+    it('damage+heal row (Vampiric Touch) rolls its attack chip and shows its damage face — never the auto-hit blank', () => {
+        getReactionSpellNames.mockReturnValue(new Set([DAMAGE_HEAL_SPELL.name]));
+        resolveSpellDamageAtLevel.mockReturnValue('3d6');
+        render(<CharReactions {...propsWithSpell(DAMAGE_HEAL_SPELL)} />);
+
+        const hitChip = screen.getByLabelText('Vampiric Touch reaction attack roll');
+        expect(hitChip).toHaveClass('clickable');
+        expect(hitChip).toHaveTextContent('+6');
+        const damageChip = screen.getByLabelText('Vampiric Touch reaction damage roll');
+        expect(damageChip).toHaveTextContent('3d6');
+        expect(screen.queryByText('half_damage')).not.toBeInTheDocument();
+        // The damage type wins the Type column (never 'Healing' for a damage row).
+        expect(screen.getByText('Necrotic')).toBeInTheDocument();
+        expect(screen.queryByText('Healing')).not.toBeInTheDocument();
     });
 
     // RB-1115: both cannotAct chip sites (fix#344(a) shared the gate) deny loudly

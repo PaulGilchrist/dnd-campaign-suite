@@ -136,6 +136,26 @@ describe('normalizeAutoDamage', () => {
     expect(normalizeAutoDamage(autoDamage, false, stats()).attack.weaponType).toBe('unarmed');
   });
 
+  // fixpass#300 (#22 warMagic trio — ruling A): the dynamic-heal token
+  // passthrough. The popup payload's token (produced by noSavePath, transported
+  // by buildAutoDamage) must reach the pipeline ctx verbatim — the
+  // post-damage chokepoint (handlePlainDamage) reads it off this ctx. Bare
+  // passthrough: absent token stays undefined (the two exact-shape pins above
+  // drop undefined keys and stay byte-identical).
+  it('forwards a dynamicHealToken payload into the pipeline ctx verbatim', () => {
+    const autoDamage = { name: 'Vampiric Touch', formula: '3d6', damageType: 'Necrotic', dynamicHealToken: 'half_damage' };
+
+    const { ctx } = normalizeAutoDamage(autoDamage, false, makePlayerStats());
+
+    expect(ctx.dynamicHealToken).toBe('half_damage');
+  });
+
+  it('leaves dynamicHealToken undefined on a payload without one (byte-inert)', () => {
+    const { ctx } = normalizeAutoDamage({ name: 'Fire Bolt', formula: '1d10' }, false, makePlayerStats());
+
+    expect(ctx.dynamicHealToken).toBeUndefined();
+  });
+
   it.each([
     { isCrit: false, isAutoCrit: false, critFlags: { isCrit: false, isAutoCrit: false, isNatural20: false } },
     // isNatural20 tracks the raw isCrit arg ONLY — isAutoCrit alone must not

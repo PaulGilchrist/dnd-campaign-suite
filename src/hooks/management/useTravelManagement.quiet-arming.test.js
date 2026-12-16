@@ -41,7 +41,7 @@ import useTravelManagement from './useTravelManagement.js';
 import { tripOwnerStamp, TRIP_OWNER_KEY, TRIP_ARRIVAL_MESSAGE } from '../../services/maps/travelSession.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -118,7 +118,7 @@ const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],
@@ -192,7 +192,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(store.get('travel-lastMessage')).toBe(TRIP_ARRIVAL_MESSAGE);
     // …the stale byte is retired at the plan commit instead.
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
     const planProps = setRuntimeObject.mock.calls[1][1];
     expect(planProps['travel-lastMessage']).toBeNull();
     expect(store.get('travel-lastMessage')).toBeNull();
@@ -204,7 +204,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     act(() => { result.current.startPlanning(); });
     setRuntimeObject.mockClear();
 
-    const to = { q: 1, r: 0 };
+    const to = { col: 1, row: 0 };
     act(() => { result.current.setDestinationAndPath(to); });
 
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
@@ -212,13 +212,13 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     expect(who).toBe('campaign');
     expect(properties).toEqual({
       'travel-destination': to,
-      'travel-path': [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+      'travel-path': [{ col: 0, row: 0 }, { col: 1, row: 0 }],
       'travel-pathIndex': 0,
       'travel-lastMessage': null,
       'travel-mode': 'planning',
     });
     expect(result.current.destination).toEqual(to);
-    expect(result.current.path).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
+    expect(result.current.path).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }]);
     expect(result.current.pathIndex).toBe(0);
     // No stray per-key writes alongside the batch.
     expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -227,7 +227,7 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
   it('cancel still fully retires the armed+planned state', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
 
     act(() => { result.current.cancelTravel(); });
 

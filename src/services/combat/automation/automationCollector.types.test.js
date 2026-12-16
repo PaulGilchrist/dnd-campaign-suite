@@ -419,3 +419,55 @@ describe('collectAutomationFromFeatures – Contact Patron (CLA-061)', () => {
         })
     })
 })
+
+// ── Healer feat kit-stabilize row (item-7 surface wiring) regression ──
+
+describe('collectAutomationFromFeatures – Healer feat two-row array (item-7)', () => {
+    it('surfaces BOTH Healer automation rows: the tend row routes to actions (routeSaveStyle, unchanged) and the kit_stabilize row — previously DROPPED (no DISPATCH builder) — lands in specialActions via the ROUTES default fallback, nowhere else', () => {
+        // Healer-feat-shaped rows; the verbatim disk bytes are censused by
+        // kitStabilizeHandler.diskRows.test.js (fenced) — this pin owns the
+        // DISPATCH + routing claim only (this file's synthetic-shape law).
+        // The kit row's builder envelope is pinned in
+        // automationInfoBuilder/healing.test.js; here the claim is the
+        // collector lane: buildAttackInfo non-null → routeAutomation → the
+        // specialActions default (the bonus_healing/Replenishing Meal lane,
+        // mergeAutomationSpecialActions → CharSpecialActions).
+        const healerFeature = {
+            name: 'Healer',
+            automation: [
+                {
+                    type: 'healing',
+                    healExpression: '1d6 + 4 + healer_kit',
+                    action: 'action',
+                    uses: null,
+                    recharge: 'short_rest',
+                    casting_time: '1 action',
+                },
+                {
+                    type: 'kit_stabilize',
+                    healExpression: '1',
+                    requiresHealersKit: true,
+                    action: 'action',
+                    casting_time: '1 action',
+                },
+            ],
+        }
+
+        // Full-envelope fingerprint (CLA-061 idiom): both rows placed in their
+        // exact buckets, every other routed bucket empty — the pre-fix face
+        // (kit row dropped, specialActions empty) and any double-push both fail.
+        const result = collectAutomationFromFeatures([healerFeature], ps)
+        const fingerprint = Object.fromEntries(ROUTED_BUCKETS.map(b => [b, result[b].map(({ type, name }) => ({ type, name }))]))
+        expect(fingerprint).toEqual({
+            actions: [{ type: 'healing', name: 'Healer' }],
+            bonusActions: [],
+            reactions: [],
+            specialActions: [{ type: 'kit_stabilize', name: 'Healer' }],
+            passives: [],
+            autoEffects: [],
+            saveModifiers: [],
+            primalKnowledge: [],
+            ritualSpells: [],
+        })
+    })
+})

@@ -30,7 +30,7 @@ import useTravelManagement from './useTravelManagement.js';
 // Real anchors: cost 1 per hex, budget 6 (same shape as the
 // navigation-restore harness) so the 1-hex trip advances cleanly.
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -98,14 +98,14 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 
 const { getStore, listeners } = await import('../runtime/useRuntimeState.js');
 
-const PATH = [{ q: 0, r: 0 }, { q: 1, r: 0 }];
-const DEST = { q: 1, r: 0 };
+const PATH = [{ col: 0, row: 0 }, { col: 1, row: 0 }];
+const DEST = { col: 1, row: 0 };
 
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],

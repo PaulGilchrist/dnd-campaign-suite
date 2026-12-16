@@ -6,7 +6,7 @@ import { getCategories } from '../../services/character/featureCategories.js'
 import { getActionSpellNames, applyPotentSpellcasting } from '../../services/ui/spellSectionUtils.js'
 import { castableRowTestId } from '../../services/shared/castableRowTestId.js'
 import { formatRange, formatWeaponRange, signFormatter, getAttackSpellLevel } from '../../services/ui/formatUtils.js'
-import { resolveSpellDamageAtLevel, isAutoHitSpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js';
+import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js';
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js'
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js'
@@ -55,7 +55,11 @@ import './CharActions.css'
 
 function resolveActionSpellRow(spell, playerStats) {
     const damageType = typeof spell.damage === 'string' ? '' : (spell.damage?.damage_type || '');
-    const resolvedDamage = spell.heal_at_slot_level
+    // fixpass#300 (#22): heal-ONLY rows display the heal expression; a
+    // damage+heal row (Vampiric Touch) displays its DAMAGE formula and rolls
+    // its authored attack — the 'half_damage' heal is a post-damage
+    // capability, not the row's display face.
+    const resolvedDamage = isHealOnlySpell(spell)
         ? resolveHealExpression(spell, playerStats.level, playerStats.spellAbilities?.modifier || 0)
         : resolveSpellDamageAtLevel(spell, playerStats.level);
     const autoHit = isAutoHitSpell(spell);
@@ -76,7 +80,7 @@ function renderActionSpellHitCell({ autoHit, isSpellAtk, hasAttackType, cannotAc
 }
 
 function renderActionSpellTypeCell(spell, damageType) {
-    return <div className='left'>{damageType || (spell.heal_at_slot_level ? 'Healing' : 'Utility')}</div>;
+    return <div className='left'>{damageType || (isHealOnlySpell(spell) ? 'Healing' : 'Utility')}</div>;
 }
 
 function renderAutomationBadges(action, badgeSaveDc) {
@@ -261,7 +265,7 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
     const { popupHtml, setPopupHtml } = useDiceRollPopup();
 
     const getSpellDamageDisplay = React.useCallback((spell) => {
-        if (spell.heal_at_slot_level) {
+        if (isHealOnlySpell(spell)) {
             const spellCastingMod = playerStats.spellAbilities?.modifier || 0;
             return resolveHealExpression(spell, playerStats.level, spellCastingMod);
         }

@@ -161,7 +161,16 @@ function refusal({ action, auto, playerName, campaignName, logDescription, popup
 }
 
 function didLastAttackHit(lastAttack) {
-    return lastAttack?.saveResult === 'success' || lastAttack?.hit === true || lastAttack?.total >= (lastAttack?.targetAc || 10);
+    // fixpass⚠#304 (PP39 tri-state + PP48 legal-0): the numeric disjunct's
+    // `targetAc || 10` FABRICATED an AC of 10 — not a rules default for any
+    // creature — and a legal targetAc: 0 fell through to 10. An unknown AC (or a
+    // missing total) makes the disjunct null, and the caller's truthy gate
+    // (`!didLastAttackHit` → refusal) then refuses an UNCONFIRMED hit instead of
+    // fabricating one — useCombatSuperiorityModal.js:101 guards both legs of this
+    // record shape the same way.
+    const targetAc = lastAttack?.targetAc;
+    const numericHit = targetAc != null && lastAttack?.total != null ? lastAttack.total >= targetAc : null;
+    return lastAttack?.saveResult === 'success' || lastAttack?.hit === true || numericHit;
 }
 
 function monkFocusPointMax(playerStats) {

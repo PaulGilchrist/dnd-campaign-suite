@@ -15,7 +15,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 6 : 4)),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -92,7 +92,7 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
     hexCols: 10,
     hexRows: 10,
     terrain: { '1,0': 'plains', '2,0': 'plains' },
-    partyPosition: { q: 0, r: 0 },
+    partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: { label: 'Cloudy', moveCostMod: 1.0, budgetMod: 1.0 },
     monsters: [],

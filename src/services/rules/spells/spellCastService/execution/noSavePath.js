@@ -3,6 +3,7 @@ import { isInnateSorceryActive } from '../../../../combat/buffs/buffService.js';
 import { isMagicMissile, executeMagicMissile } from './helpers.js';
 import { resolveSpellDamageAtLevel } from '../../../core/spellDamageUtils.js';
 import { activateSpiritualWeaponForce } from '../../../features/spiritualWeaponService.js';
+import { resolveDynamicHealToken } from '../../../combat/dynamicHeal.js';
 
 function innateSorceryRollContext(playerStats, metaCtx, campaignName) {
     if (!isInnateSorceryActive(playerStats.name, campaignName) || metaCtx?.forcedMode) return metaCtx;
@@ -33,6 +34,12 @@ function buildNoSaveAttackContext({ spell, metaCtx, playerStats, target, damageT
         overchannelUseCount: formulas.overchannelUseCount,
         overchannelSpellLevel: metaCtx?.slotLevel || spell.level,
         autoDamageRollResult: damageRollResult,
+        // fixpass#300 (#22): the row's dynamic-heal token at the CAST slot
+        // level rides the attack context to the post-damage chokepoint
+        // (handlePlainDamage) — Vampiric Touch 'half_damage' heals the caster
+        // floor(finalDamage/2) AFTER the damage lands. null = no heal ladder
+        // (the byte-inert face for every non-heal row).
+        dynamicHealToken: resolveDynamicHealToken(spell, metaCtx?.slotLevel || spell.level),
         ...rollCtx,
         isCantrip: spell.baseLevel === 0 || spell.level === 0,
         playerStats,

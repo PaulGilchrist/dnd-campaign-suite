@@ -21,7 +21,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -124,7 +124,7 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     hexCols: 10,
     hexRows: 10,
     terrain: { '1,0': 'plains', '2,0': 'plains' },
-    partyPosition: { q: 0, r: 0 },
+    partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: null,
     monsters: [],
@@ -148,7 +148,7 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     // repro order: Accept → auto phase write → tool-sync cancelTravel).
     phaseIs('encounter');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
     // async act flushes the setSessionPhase microtasks so the zero-write
     // assertion measures the settled state, not just the synchronous half.
@@ -167,13 +167,13 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     // The SECOND exit lane that pays the phase law: arrival rides the
     // per-key setter wrapper, cancelTravel the quiet seam call — both must
     // honor the same ownership gate (syncSessionPhaseForMode call sites).
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }]);
     phaseIs('encounter');
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
       initialTravelState: { travelMode: 'traveling' },
     }));
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
 
     let res;
     await act(async () => { res = result.current.advanceOneHex(); });
@@ -190,7 +190,7 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     // naming the phase travel actually held.
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 

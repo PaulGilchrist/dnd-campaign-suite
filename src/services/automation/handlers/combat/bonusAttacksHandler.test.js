@@ -457,7 +457,11 @@ describe('bonusAttacksHandler', () => {
       expect(hpEntries.length).toBe(0);
     });
 
-    it('handles creatures with missing ac/defaulting to 10', async () => {
+    // fixpass⚠#310 (PP39 tri-state + PP75): the retired `ac || 10` fabrication
+    // face flipped to the honest one — a creature with no ac on the combat
+    // summary renders 'N/A' + 'AC —', the verdict stays null, and no damage
+    // rolls (the hit gate is null-exact). A legal ac: 0 keeps computing (PP48).
+    it('renders a creature with no AC honestly — no verdict, no damage', async () => {
       getCombatSummary.mockReturnValue(makeCombatSummary([
         makeCreature('TestMonk', 20, 12),
         { name: 'Mystery', currentHp: 5, maxHp: 5 },
@@ -467,7 +471,32 @@ describe('bonusAttacksHandler', () => {
       const result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Mystery: 1 }, numAttacks: 1 });
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('AC 10');
+      expect(result.payload.description).toContain('AC —');
+      expect(result.payload.description).toContain('N/A');
+      expect(result.payload.description).not.toContain('AC 10');
+      const attackEntry = addEntry.mock.calls.find(call => call[1].rollType === 'attack');
+      expect(attackEntry[1].targetAc).toBeNull();
+      expect(attackEntry[1].hit).toBeNull();
+      expect(applyDamageToTarget.mock.calls).toEqual([]);
+    });
+
+    it('computes against a legal AC-0 target instead of falling it through to 10', async () => {
+      getCombatSummary.mockReturnValue(makeCombatSummary([
+        makeCreature('TestMonk', 20, 12),
+        makeCreature('GlassGolem', 5, 0),
+      ]));
+      // d20(2) + 6 = 8 lands BELOW the fabricated 10: under the retired
+      // `|| 10` this read as a MISS; the legal AC-0 verdict is 8 >= 0 → HIT.
+      vi.mocked(rollD20).mockReturnValue(2);
+
+      const result = await applyFlurryOfBlows({ action: action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { GlassGolem: 1 }, numAttacks: 1 });
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('AC 0');
+      const attackEntry = addEntry.mock.calls.find(call => call[1].rollType === 'attack');
+      expect(attackEntry[1].targetAc).toBe(0);
+      expect(attackEntry[1].hit).toBe(true);
+      expect(applyDamageToTarget).toHaveBeenCalled();
     });
 
     it('handles null/undefined applyDamageToTarget or rollExpression results gracefully', async () => {

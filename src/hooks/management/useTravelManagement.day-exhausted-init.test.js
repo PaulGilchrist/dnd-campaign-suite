@@ -39,7 +39,7 @@ import useTravelManagement from './useTravelManagement.js';
 // normal-pace budget 4. Cost mock keys off terrain so the adjacency scan is
 // exercised with genuinely mixed neighbors.
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn((paceId) => (paceId === 'slow' ? 2 : paceId === 'fast' ? 5 : 4)),
   getHexMoveCostWithRoad: vi.fn((terrainType) => (
     terrainType === 'plains' ? 0.75 : terrainType === 'hills' ? 1.5 : null

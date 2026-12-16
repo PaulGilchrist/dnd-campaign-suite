@@ -65,8 +65,14 @@ function BendFateModal({ action, playerStats, campaignName, d4Roll, lastAttack, 
                     <p>
                         Original roll: d20({lastAttack.d20}) + {bonusValue} = <b>{originalTotal}</b>
                     </p>
+                    {/* ?? not || (PP48 discipline mirrored to this modal's verdict lane):
+                        hitStatus is describeBendFateEvent's TARGETAC-ONLY tri-state, so the
+                        face shows exactly the verdict's AC — a legal targetAc: 0 renders 0
+                        (never a || fall-through to effectiveAc/'—'), and a nullish targetAc
+                        renders the honest unknown face. effectiveAc is never the verdict's
+                        AC in this lane, so it is never displayed here. */}
                     {isAttack && hitStatus && (
-                        <p>vs AC {lastAttack.targetAc || lastAttack.effectiveAc || '—'} → <b>{hitStatus}</b></p>
+                        <p>vs AC {lastAttack.targetAc ?? '—'} → <b>{hitStatus}</b></p>
                     )}
                     {isSave && saveStatus && (
                         <p>vs DC {lastAttack.saveDc || '—'} → <b>{saveStatus}</b></p>

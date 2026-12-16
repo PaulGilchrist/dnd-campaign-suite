@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 function toggleSelectionKey(prev, key, maxSelections) {
@@ -29,7 +30,14 @@ function ChoiceResultView({ icon, title, result, onClose }) {
         <div className="sp-header">
           <i className={`fa-solid ${icon}`}></i> {title}
         </div>
-        <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload?.description || '' }}>
+        {/* sanitizeHtml wrap (fixpass⚠#10 shape; fixpass#303 census — injection
+            Wave E #44, owner ruling SESSION 10 2026-12-15): result.payload.description
+            is an arbitrary-string markup-capable face (any onConfirm result may carry
+            markup). Census at current bytes: zero production callers, but test-LIVE
+            (#139-shape — ChoiceListModal.test.jsx directly pins it) → KEEP + wrap.
+            The allowlist (sanitize.js) keeps the intentional tags, strips hostile
+            ones. Never return to a raw dangerouslySetInnerHTML here. */}
+        <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload?.description || '') }}>
         </div>
         <div className="sp-actions">
           <button className="sp-roll-btn" onClick={onClose}>Done</button>

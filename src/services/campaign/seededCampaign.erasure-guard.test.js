@@ -127,7 +127,7 @@ const createdOutdoorDoc = (mapName, gridSize) => ({
   miPerHex: DEFAULT_MI_PER_HEX,
   terrain: {},
   pois: [],
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
 });
 
 // Assert one PUT body passes BOTH server guards against its stored doc.

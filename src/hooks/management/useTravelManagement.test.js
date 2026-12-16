@@ -13,7 +13,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -144,14 +144,14 @@ const { hasSelfRestoration } = await import('../../services/combat/automation/au
 // constant instead of a locally duplicated string.
 const { TRIP_ARRIVAL_MESSAGE } = await import('../../services/maps/travelSession.js');
 
-const defaultPath = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+const defaultPath = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
 
 describe('useTravelManagement', () => {
   const baseArgs = {
     hexCols: 10,
     hexRows: 10,
     terrain: { '1,0': 'plains', '2,0': 'plains' },
-    partyPosition: { q: 0, r: 0 },
+    partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: null,
     monsters: [],
@@ -189,7 +189,7 @@ describe('useTravelManagement', () => {
   // Shared setup for event tests: plan a route, arm the event trigger, advance once.
   // Returns the advanceOneHex result so callers can assert the return contract too.
   function advanceIntoEvent(result) {
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     shouldTriggerEvent.mockReturnValue(true);
     let res;
     act(() => { res = result.current.advanceOneHex(); });
@@ -230,8 +230,8 @@ describe('useTravelManagement', () => {
           initialTravelState: {
             travelMode: 'planning',
             travelPace: 'fast',
-            destination: { q: 5, r: 5 },
-            path: [{ q: 0, r: 0 }, { q: 1, r: 1 }],
+            destination: { col: 5, row: 5 },
+            path: [{ col: 0, row: 0 }, { col: 1, row: 1 }],
             pathIndex: 2,
             accruedCost: 3,
             dayExhausted: true,
@@ -242,8 +242,8 @@ describe('useTravelManagement', () => {
 
       expect(result.current.travelMode).toBe('planning');
       expect(result.current.travelPace).toBe('fast');
-      expect(result.current.destination).toEqual({ q: 5, r: 5 });
-      expect(result.current.path).toEqual([{ q: 0, r: 0 }, { q: 1, r: 1 }]);
+      expect(result.current.destination).toEqual({ col: 5, row: 5 });
+      expect(result.current.path).toEqual([{ col: 0, row: 0 }, { col: 1, row: 1 }]);
       expect(result.current.pathIndex).toBe(2);
       expect(result.current.accruedCost).toBe(3);
       expect(result.current.dayExhausted).toBe(true);
@@ -253,7 +253,7 @@ describe('useTravelManagement', () => {
 
   describe('setDestinationAndPath', () => {
     it('sets destination and path when path is non-empty', () => {
-      const to = { q: 2, r: 0 };
+      const to = { col: 2, row: 0 };
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => {
         result.current.setDestinationAndPath(to);
@@ -272,7 +272,7 @@ describe('useTravelManagement', () => {
     it('does nothing when partyPosition is null', () => {
       const { result } = renderHook(() => useTravelManagement({ ...baseArgs, partyPosition: null }));
       act(() => {
-        result.current.setDestinationAndPath({ q: 2, r: 0 });
+        result.current.setDestinationAndPath({ col: 2, row: 0 });
       });
 
       expect(result.current.destination).toBeNull();
@@ -283,7 +283,7 @@ describe('useTravelManagement', () => {
       calculatePath.mockReturnValue([]);
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => {
-        result.current.setDestinationAndPath({ q: 2, r: 0 });
+        result.current.setDestinationAndPath({ col: 2, row: 0 });
       });
 
       expect(result.current.destination).toBeNull();
@@ -320,7 +320,7 @@ describe('useTravelManagement', () => {
       // toggle's both-ways flip along the way.
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       expect(result.current.horseback).toBe(false);
-      act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+      act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
       act(() => { result.current.toggleHorseback(); });
       expect(result.current.horseback).toBe(true);
@@ -347,7 +347,7 @@ describe('useTravelManagement', () => {
     });
 
     it('advances one hex and calls onPartyMove with the next hex', () => {
-      const to = { q: 2, r: 0 };
+      const to = { col: 2, row: 0 };
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => { result.current.setDestinationAndPath(to); });
 
@@ -357,7 +357,7 @@ describe('useTravelManagement', () => {
       expect(res).toEqual({ moved: true });
       expect(result.current.pathIndex).toBe(1);
       expect(result.current.accruedCost).toBe(1);
-      expect(baseArgs.onPartyMove).toHaveBeenCalledWith({ q: 1, r: 0 });
+      expect(baseArgs.onPartyMove).toHaveBeenCalledWith({ col: 1, row: 0 });
     });
 
     it('arrival deactivates the trip, echoes the shared prose, and clears the route from hook state', async () => {
@@ -366,9 +366,9 @@ describe('useTravelManagement', () => {
       // travel-route.test.js; THIS pin is the behavioral arrival contract: the
       // return shape, the mode, the shared prose constant, and the trip keys
       // leaving the hook's own render state.
-      calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
+      calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }]);
       const { result } = renderHook(() => useTravelManagement(baseArgs));
-      act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+      act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
 
       let res;
       await act(async () => { res = result.current.advanceOneHex(); });
@@ -388,7 +388,7 @@ describe('useTravelManagement', () => {
         ...baseArgs,
         initialTravelState: { dailyBudget: 0 },
       }));
-      act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+      act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
 
       let res;
       act(() => { res = result.current.advanceOneHex(); });
@@ -592,7 +592,7 @@ describe('useTravelManagement', () => {
       }));
       const res = advanceIntoEvent(result);
 
-      // Seam contract: plains terrain at { q: 1, r: 0 } maps to
+      // Seam contract: plains terrain at { col: 1, row: 0 } maps to
       // grassland/desert environments for the generator.
       expect(generateEncounterSuggestions).toHaveBeenCalledWith(expect.objectContaining({
         monsters: [{ name: 'Goblin' }],
@@ -614,14 +614,14 @@ describe('useTravelManagement', () => {
       expect(result.current.remainingSteps).toEqual([]);
       expect(result.current.hexesRemaining).toBe(0);
 
-      act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-      expect(result.current.currentPosition).toEqual({ q: 0, r: 0 });
-      expect(result.current.remainingSteps).toEqual([{ q: 1, r: 0 }, { q: 2, r: 0 }]);
+      act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
+      expect(result.current.currentPosition).toEqual({ col: 0, row: 0 });
+      expect(result.current.remainingSteps).toEqual([{ col: 1, row: 0 }, { col: 2, row: 0 }]);
       expect(result.current.hexesRemaining).toBe(2);
 
       act(() => { result.current.advanceOneHex(); });
-      expect(result.current.currentPosition).toEqual({ q: 1, r: 0 });
-      expect(result.current.remainingSteps).toEqual([{ q: 2, r: 0 }]);
+      expect(result.current.currentPosition).toEqual({ col: 1, row: 0 });
+      expect(result.current.remainingSteps).toEqual([{ col: 2, row: 0 }]);
       expect(result.current.hexesRemaining).toBe(1);
 
       let res;

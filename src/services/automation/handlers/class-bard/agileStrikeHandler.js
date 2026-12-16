@@ -5,6 +5,10 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 function resolveAttackText(hit, damageTotal) {
+    // fixpass⚠#310 (PP39/PP75): a null verdict (target AC unknown) renders the
+    // repo's null faces — 'N/A' + the existing 'no damage' fact — never a MISS
+    // claim. The 'missed' wording stays reserved for a confirmed miss.
+    if (hit == null) return { hitText: 'N/A', damageText: ' no damage' };
     const hitText = hit ? 'HIT' : 'MISS';
     const damageText = hit ? ` dealt ${damageTotal} Bludgeoning damage` : ' missed — no damage';
     return { hitText, damageText };
@@ -54,8 +58,17 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
 
     const d20 = rollD20();
     const total = d20 + hitBonus;
-    const targetAc = target.ac || 15;
-    const hit = total >= targetAc;
+    // fixpass⚠#310 (PP39 tri-state + PP48 legal-0): the `|| 15` variant default
+    // FABRICATED an AC of 15 — not a rules default for any creature — and
+    // swallowed a legal ac: 0. Player rows carry no ac on the combat summary
+    // (the character record is the player-AC source — targetAcComputation.js);
+    // a nullish AC makes the verdict null (the damage gate below is null-exact),
+    // never a fabricated one.
+    const targetAc = target.ac ?? null;
+    const hit = targetAc != null ? total >= targetAc : null;
+    // fixpass⚠#310 (PP75): the display shows exactly what the verdict used —
+    // a nullish AC renders the repo's null face ('—').
+    const acLabel = targetAc != null ? targetAc : '—';
 
     const damageRoll = rollExpression(dieStr);
     const damageTotal = (damageRoll?.total || 0) + dexMod;
@@ -71,7 +84,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: action.name,
-        description: `${playerStats.name} used ${action.name} on ${targetName}: d20(${d20}) + ${hitBonus} = ${total} vs AC ${targetAc} → ${hitText}. BI die (${dieStr}) + ${dexMod} = ${damageTotal}.${damageText}`,
+        description: `${playerStats.name} used ${action.name} on ${targetName}: d20(${d20}) + ${hitBonus} = ${total} vs AC ${acLabel} → ${hitText}. BI die (${dieStr}) + ${dexMod} = ${damageTotal}.${damageText}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[agileStrikeHandler:log-error]", e); });
 
@@ -80,7 +93,7 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${playerStats.name} made an Unarmed Strike against ${targetName}: d20(${d20}) + ${hitBonus} = ${total} vs AC ${targetAc} → ${hitText}. BI die (${dieStr}) + ${dexMod} = ${damageTotal}.${damageText}`,
+            description: `${playerStats.name} made an Unarmed Strike against ${targetName}: d20(${d20}) + ${hitBonus} = ${total} vs AC ${acLabel} → ${hitText}. BI die (${dieStr}) + ${dexMod} = ${damageTotal}.${damageText}`,
             automation: auto,
         },
     };

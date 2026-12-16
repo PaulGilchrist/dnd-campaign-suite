@@ -26,7 +26,7 @@ import { getCurrentCombatRound } from '../../services/encounters/combatData.js'
 import { getInnateSorceryBonus } from '../../services/combat/buffs/buffService.js';
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
 import { formatRange, signFormatter, getAttackSpellLevel } from '../../services/ui/formatUtils.js';
-import { resolveSpellDamageAtLevel, isAutoHitSpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js';
+import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js';
 import { useSimpleDamageRoll } from '../../hooks/combat/useSimpleDamageRoll.js';
 import { useSpellPositionResolver } from '../../hooks/combat/useSpellPositionResolver.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
@@ -295,7 +295,7 @@ function bonusSpellDamageType(spell) {
 
 function bonusSpellTypeLabel(spell, isUtilityConc, damageType) {
     if (isUtilityConc) return 'Utility';
-    return damageType || (spell.heal_at_slot_level ? 'Healing' : 'Utility');
+    return damageType || (isHealOnlySpell(spell) ? 'Healing' : 'Utility');
 }
 
 function BonusSpellHitCell({ isUtilityConc, autoHit, isSpellAtk, hasAttackType, spell, attackItem, playerStats, exhaustionPenalty, conditionAttackMode, cannotAct, displaySaveDcBonus, onAttackClick }) {
@@ -325,7 +325,11 @@ function buildBonusSpellAttackItem(spell, playerStats, resolvedDamage, damageTyp
 
 function BonusSpellRow({ spell, playerStats, campaignName, exhaustionPenalty, conditionAttackMode, cannotAct, is2024Rules, hasWeaponMastery, displaySaveDcBonus, onAttackClick, onResolveSpellDamage, gateMetamagic, getBonusSpellDamageDisplay, onSpellNameClick, setPopupHtml }) {
     const damageType = bonusSpellDamageType(spell);
-    const resolvedDamage = spell.heal_at_slot_level
+    // fixpass#300 (#22): heal-ONLY rows display the heal expression; a
+    // damage+heal row (Vampiric Touch) displays its DAMAGE formula and rolls
+    // its authored attack — the 'half_damage' heal is a post-damage
+    // capability, not the row's display face.
+    const resolvedDamage = isHealOnlySpell(spell)
         ? resolveHealExpression(spell, playerStats.level, playerStats.spellAbilities?.modifier || 0)
         : resolveSpellDamageAtLevel(spell, playerStats.level);
     const autoHit = isAutoHitSpell(spell);
@@ -905,7 +909,7 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
     }, [cannotAct, hasChefBolsteringTreats, playerStats, campaignName, setPopupHtml]);
 
     const getBonusSpellDamageDisplay = React.useCallback((spell) => {
-        if (spell.heal_at_slot_level) {
+        if (isHealOnlySpell(spell)) {
             const spellCastingMod = playerStats.spellAbilities?.modifier || 0;
             return resolveHealExpression(spell, playerStats.level, spellCastingMod);
         }

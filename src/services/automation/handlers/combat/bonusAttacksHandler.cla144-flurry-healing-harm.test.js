@@ -23,10 +23,12 @@
 //   this lane owns the in-flurry DECREMENT writes.
 // Note: the source's per-strike 'could not be resolved' refusal branch
 // (registerHandOfHarmSave) is DEAD CODE — isHandOfHarmStrike already requires
-// a truthy handOfHarmAuto — and stays BYTE-IDENTICAL as the PP58 fix template.
-// The LIVE unresolvable-automation face (resolveFlurryHealingHarm's
-// console-only error) now logs its W13=A refusal row (PP58 reclassification)
-// and is pinned below, alongside the live 0-damage refusal.
+// a truthy handOfHarmAuto — and stays BYTE-IDENTICAL as the in-file template.
+// The LIVE unresolvable-automation face now REFUSES CLEANLY per SESSION 10
+// ruling #7 (A) (2026-12-15): zero application (no strikes/damage/saves/
+// writes/riders) + the PP58 W13=A refusal row (byte-identical) + the
+// automation_info refusal popup. Pinned below, alongside the live 0-damage
+// refusal.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -82,6 +84,7 @@ import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { applyHealingDirectly } from '../../common/healingRoll.js';
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
+import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 
 const campaignName = 'test-campaign';
 const mapName = 'test-map';
@@ -353,16 +356,20 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
     expect(result.handOfHarmSavePromises).toHaveLength(1);
   });
 
-  // PP58/W13=A (owner ruling 2026-11-30): the fourth lookup outcome — the
-  // feature-holder whose Hand of Harm automation misses ALL THREE homes — was
-  // console-only (the resolveFlurryHealingHarm error face; console ≠ campaign
-  // log). It now leaves exactly one hand_of_harm_refused row (dead-branch
-  // template shape: the automationType + the "could not be resolved — no CON
-  // save" clause) BEFORE any flurry damage write, while the damage/CON-save
-  // behavior stays EXACTLY as before (the 🗑 carve-out): full flurry damage,
-  // no save armed. Data-gated reachability (Cat-2 latent): both disk rows
-  // exist in 2024 classes.json (Flurry lv11 passive / Hand of Harm lv3).
-  it('unresolvable Hand of Harm automation: full flurry damage, no save armed, W13=A refusal row logged once', async () => {
+  // SESSION 10 ruling #7 (A) REFUSE CLEANLY (2026-12-15): the fourth lookup
+  // outcome — the feature-holder whose Hand of Harm automation misses ALL
+  // THREE homes — used to apply FULL flurry damage with NO CON save armed
+  // (PP58/W13=A 2026-11-30 landed the row half; the 🗑 behavior carve-out is
+  // now closed). The no-fallback doctrine forbids the degraded effect: the
+  // whole Flurry of Healing and Harm usage refuses — zero application (no
+  // rolls, no damage, no heal, no save, no runtime writes, no riders),
+  // exactly one hand_of_harm_refused row (the PP58 row reused byte-
+  // identically: token + reason) and the automation_info refusal popup per
+  // the file's handle() idiom + armorOfAgathys MA-1215. Data-gated
+  // reachability (Cat-2 latent): both disk rows exist in 2024 classes.json
+  // (Flurry lv11 passive / Hand of Harm lv3) — the face is reachable via
+  // legacy/edited character JSON missing the Hand of Harm row.
+  it('unresolvable Hand of Harm automation: refuses cleanly — zero application, one W13=A refusal row, refusal popup', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     strikeAndHarmRolls();
     applyDamageToTarget.mockResolvedValue({ finalDamage: 14, newHp: 66 });
@@ -377,13 +384,21 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
 
     // The loud console face survives alongside the row (MA-1215 idiom).
     expect(errSpy).toHaveBeenCalled();
-    // Behavior unchanged (the 🗑 carve-out): the strike still deals full
-    // damage and arms NO Constitution save.
-    expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+    // ZERO-application census: nothing rolls, nothing applies, nothing writes.
+    expect(rollD20).not.toHaveBeenCalled();
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(applyHealingDirectly).not.toHaveBeenCalled();
     expect(createSaveListener).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
     expect(result.handOfHarmSavePromises).toBeUndefined();
-    // Exactly one hand_of_harm_refused row — full census; the row fires in
-    // setup, BEFORE the flurry damage writes.
+    // The ONLY campaign-log row is the refusal — no attack/damage/hp/
+    // ability_use rows.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    // Exactly one hand_of_harm_refused row — full census; the PP58 row is
+    // reused byte-identically (token + reason), fired in setup BEFORE any
+    // (here: zero) application.
     const refusals = addEntry.mock.calls.filter(c => c[1].automationType === 'hand_of_harm_refused');
     expect(refusals).toHaveLength(1);
     expect(refusals[0]).toEqual([campaignName, {
@@ -395,6 +410,16 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
       description: 'Hand of Harm refused: the automation could not be resolved — no Constitution save will be armed for this Flurry of Healing and Harm. Nothing spent.',
       timestamp: expect.any(Number),
     }]);
+    // The refusal popup — the file's automation_info idiom, the
+    // user-visible face of the refusal.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Heightened Flurry of Blows',
+        description: 'Hand of Harm refused: the automation could not be resolved — Flurry of Healing and Harm is refused cleanly (no strikes, no damage, no Constitution save). Nothing spent.',
+      },
+    });
     errSpy.mockRestore();
   });
 

@@ -45,7 +45,7 @@ import useTravelManagement from './useTravelManagement.js';
 import { TRIP_OWNER_KEY } from '../../services/maps/travelSession.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -137,7 +137,7 @@ const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains', '2,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: null,
   monsters: [],
@@ -173,7 +173,7 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
   it('Cancel is a quiet exit: one batched write, zero per-key POSTs, exactly the DELETE trio', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 1, row: 0 }); });
     setRuntimeObject.mockClear();
     setRuntimeValue.mockClear();
     global.fetch.mockClear();
@@ -237,7 +237,7 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     // Exit 1: plan then Cancel.
     const cancelled = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { cancelled.result.current.startPlanning(); });
-    act(() => { cancelled.result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { cancelled.result.current.setDestinationAndPath({ col: 1, row: 0 }); });
     global.fetch.mockClear();
     act(() => { cancelled.result.current.cancelTravel(); });
     const cancelDeletes = fetchCensus();
@@ -248,7 +248,7 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     _stores.clear();
     const arriving = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { arriving.result.current.startPlanning(); });
-    act(() => { arriving.result.current.setDestinationAndPath({ q: 1, r: 0 }); });
+    act(() => { arriving.result.current.setDestinationAndPath({ col: 1, row: 0 }); });
     global.fetch.mockClear();
     let res;
     act(() => { res = arriving.result.current.advanceOneHex(); });

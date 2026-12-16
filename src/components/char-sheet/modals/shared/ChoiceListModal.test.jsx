@@ -279,3 +279,45 @@ describe('ChoiceListModal', () => {
     });
   });
 });
+
+// ── Cat-1 injection face (fixpass⚠#11 Wave E #44, disposition fixpass#303):
+// the result view is an INTENTIONAL dangerouslySetInnerHTML surface — the
+// onConfirm result payload's description is an arbitrary string, so the sink
+// routes it through the real sanitizeHtml (src/services/ui/sanitize.js).
+// sanitize.js runs UNMOCKED here, so the allowlist contract is exercised live:
+// the intentional tags survive, hostile tags strip with their content.
+describe('ChoiceListModal - hostile result description sanitization', () => {
+  async function confirmAndReturnBody(description) {
+    const onConfirm = vi.fn().mockResolvedValue({ payload: { description } });
+    const { container } = render(<ChoiceListModal {...makeProps({ resultView: true, onConfirm })} />);
+    fireEvent.click(screen.getByText('Option A'));
+    clickConfirm();
+    await screen.findByRole('button', { name: 'Done' });
+    return container.querySelector('.sp-body');
+  }
+
+  it.each([
+    { label: '<script>', description: '<script>alert(1)</script>', tag: 'script' },
+    { label: '<img src=x onerror=...>', description: '<img src=x onerror=alert(1)>', tag: 'img' },
+  ])('a hostile result description carrying $label injects zero elements', async ({ description, tag }) => {
+    const body = await confirmAndReturnBody(`Chosen: <strong>Option A</strong><br/>Result: ${description}`);
+    expect(body).not.toBeNull();
+    // Census: the hostile tag never becomes an element, and its raw bytes
+    // never survive. Mutant-discriminating against the raw sink: under the
+    // unsanitized wrap both bite.
+    expect(body.querySelector(tag)).toBeNull();
+    expect(body.innerHTML).not.toContain(`<${tag}`);
+    // The intentional wrappers still surround the inert copy.
+    expect(body.querySelector('strong')).not.toBeNull();
+    expect(body).toHaveTextContent('Chosen: Option A');
+  });
+
+  it('keeps the intentional <strong>/<br/> as markup after sanitization, not escaped to literal text', async () => {
+    const body = await confirmAndReturnBody('Chosen: <strong>Option A</strong><br/>Saved.');
+    // Mutant-discriminating against a whole-body plain-escape "fix": the
+    // wrapper must remain an element (BoonFateModal.test idiom).
+    expect(body.querySelector('strong')).toHaveTextContent('Option A');
+    expect(body.querySelector('br')).not.toBeNull();
+    expect(body.innerHTML).not.toContain('&lt;strong&gt;');
+  });
+});

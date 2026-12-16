@@ -9,6 +9,7 @@ import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts, resolveHealExpression } from '../../../rules/core/spellDamageUtils.js';
+import { applyDynamicHealAfterDamage, resolveDynamicHealToken } from '../../../rules/combat/dynamicHeal.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
@@ -190,7 +191,10 @@ async function rollWeaponAttack(action, playerStats, campaignName, targetName, t
     const d20Roll = rollD20();
     const totalAttack = d20Roll + attackBonus;
     const isCrit = DEBUG_FORCE_CRIT || d20Roll === 20;
-    const hit = d20Roll === 1 ? false : totalAttack >= targetAc;
+    // fixpass⚠#310 (PP39 tri-state): a nullish targetAc makes the verdict null
+    // (the damage gate below is null-exact). A natural 1 stays a definitive
+    // MISS (rules auto-miss, AC-independent).
+    const hit = d20Roll === 1 ? false : (targetAc != null ? totalAttack >= targetAc : null);
 
     let finalDamage = 0;
     let rollResult = null;
@@ -263,7 +267,8 @@ async function resolveWarMagicSpellDamage({ action, spell, selectedSpellName, pl
     );
 
     if (spellDamage <= 0) {
-        return { spellDamage, spellFormula, spellRolls };
+        // No damage applied — nothing to siphon: the dynamic heal never dispatches.
+        return { spellDamage, spellFormula, spellRolls, healAmount: null };
     }
 
     const applyResult = await applyDamageToTarget(cs, targetName, spellDamage, [spell.damage?.damage_type || 'Force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
@@ -286,7 +291,21 @@ async function resolveWarMagicSpellDamage({ action, spell, selectedSpellName, pl
         }).catch((e) => { console.error('[warMagicSpellHandler:spell-damage-log-error]', e); });
     }
 
-    return { spellDamage: finalDamage, spellFormula, spellRolls };
+    // fixpass#300 (#22 warMagic trio — ruling A): AFTER the damage has applied,
+    // a 'half_damage' row (Vampiric Touch) heals its caster floor(finalDamage/2)
+    // through the canonical dynamic-heal capability. The capability is a no-op
+    // on every non-'half_damage' token — Magic Missile and the other damage
+    // lanes stay byte-identical (healAmount null, no heal sentence).
+    const { healAmount } = applyDynamicHealAfterDamage({
+        spellName: selectedSpellName,
+        token: resolveDynamicHealToken(spell, spell.level),
+        finalDamage,
+        casterName: playerName,
+        combatSummary: cs,
+        campaignName,
+    });
+
+    return { spellDamage: finalDamage, spellFormula, spellRolls, healAmount };
 }
 
 // Fleet heal MOD law (massHealUtils.js getSpellCastingMod :10-:22 twin): the
@@ -391,7 +410,15 @@ function resolveSpellAttackDamage(spell, playerName, playerStats, cs, targetName
     const formula = resolveSpellDamageAtLevel(spell, spell.level);
     const toHit = playerStats.spellAbilities?.toHit ?? 0;
     const d20 = rollD20();
-    const hit = d20 === 1 ? false : (d20 + toHit) >= (cs?.creatures?.find(c => c.name === targetName)?.ac || 10);
+    // fixpass⚠#310 (PP39 tri-state + PP48 legal-0): the `|| 10` in the `>=`
+    // verdict FABRICATED an AC of 10 — not a rules default for any creature —
+    // and swallowed a legal ac: 0. Player rows carry no ac on the combat
+    // summary (the character record is the player-AC source —
+    // targetAcComputation.js); a nullish AC makes the verdict null (the damage
+    // gate below is null-exact — no damage rolls on an unconfirmed hit), never
+    // a fabricated one. A natural 1 stays a definitive MISS (rules auto-miss).
+    const targetAc = cs?.creatures?.find(c => c.name === targetName)?.ac ?? null;
+    const hit = d20 === 1 ? false : (targetAc != null ? (d20 + toHit) >= targetAc : null);
 
     let spellRolls = [];
     let spellDamage = 0;
@@ -405,9 +432,13 @@ function resolveSpellAttackDamage(spell, playerName, playerStats, cs, targetName
 }
 
 function buildWeaponLine(weapon) {
-    const outcome = weapon.hit ? (weapon.isCrit ? 'CRITICAL HIT' : 'Hit') : 'Miss';
+    // fixpass⚠#310 (PP75): the display shows exactly what the verdict used — a
+    // null verdict (AC unknown) renders the repo's null faces ('N/A' + '—';
+    // autoRerollHandler/shadowyDodgeHandler/gloriousDefenseHandler idiom),
+    // never a fabricated AC or a MISS claim.
+    const outcome = weapon.hit == null ? 'N/A' : weapon.hit ? (weapon.isCrit ? 'CRITICAL HIT' : 'Hit') : 'Miss';
     const damagePart = weapon.hit ? `, ${weapon.finalDamage} ${weapon.damageType} damage` : '';
-    return `${outcome} — d20(${weapon.d20Roll}) + ${weapon.totalAttack - weapon.d20Roll} = ${weapon.totalAttack} vs AC ${weapon.ac}${damagePart}`;
+    return `${outcome} — d20(${weapon.d20Roll}) + ${weapon.totalAttack - weapon.d20Roll} = ${weapon.totalAttack} vs AC ${weapon.ac != null ? weapon.ac : '—'}${damagePart}`;
 }
 
 function resolveWarMagicTargetName(cs, playerName) {
@@ -416,13 +447,21 @@ function resolveWarMagicTargetName(cs, playerName) {
 }
 
 function buildWarMagicPopupDescription({ action, selectedSpellName, spell, targetName, spellDamage, spellDamageType, healAmount, weaponLine }) {
-    const spellPart = spellDamage > 0
-        ? ` Spell dealt <b>${spellDamage}</b> ${spellDamageType} damage.`
-        : healAmount != null
-            ? (healAmount > 0 ? ` Spell healed <b>${healAmount}</b> hit points.` : ' Spell healed no hit points.')
-            : (spell.damage ? ' Spell dealt no damage.' : '');
+    // fixpass#300 (#22): a damage+heal row ('half_damage') reports BOTH halves
+    // — the damage sentence and the heal sentence compose. Heal-only and
+    // damage-only rows keep their exact previous single sentence (the parts
+    // are mutually exclusive per row face).
+    const spellParts = [];
+    if (spellDamage > 0) {
+        spellParts.push(` Spell dealt <b>${spellDamage}</b> ${spellDamageType} damage.`);
+    } else if (spell.damage) {
+        spellParts.push(' Spell dealt no damage.');
+    }
+    if (healAmount != null) {
+        spellParts.push(healAmount > 0 ? ` Spell healed <b>${healAmount}</b> hit points.` : ' Spell healed no hit points.');
+    }
     return `<b>${action.name}</b>: Cast <b>${selectedSpellName}</b> (level ${spell.level} spell slot expended) at <b>${targetName}</b>.` +
-        spellPart +
+        spellParts.join('') +
         `<br/>Weapon attack: ${weaponLine}`;
 }
 
@@ -499,11 +538,14 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
     }).catch((e) => { console.error('[warMagicSpellHandler:slot-log-error]', e); });
 
     // Resolve the spell against the card target: damage lanes roll/save/
-    // attack; a heal spell (heal_at_slot_level — every level 1-2 action-
-    // casting Wizard spell is eligible per both disks' War Magic law, so the
-    // rider never required spell damage) HEALS through the canonical
-    // chokepoint. A damage-less utility spell (no damage, no heal row)
-    // resolves nothing — slot paid, rider fires.
+    // attack; a heal-only spell (heal_at_slot_level, NO damage row — every
+    // level 1-2 action-casting Wizard spell is eligible per both disks' War
+    // Magic law, so the rider never required spell damage) HEALS through the
+    // canonical static chokepoint. A damage+heal row (Vampiric Touch —
+    // 'half_damage') does BOTH (fixpass#300 #22 ruling A): the damage lane
+    // runs and its post-damage seam dispatches the dynamic heal capability.
+    // A damage-less utility spell (no damage, no heal row) resolves nothing —
+    // slot paid, rider fires.
     const spellDamageType = spell.damage?.damage_type || 'Force';
     let spellDamage = 0;
     let healAmount = null;
@@ -511,6 +553,7 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
     if (spell.damage) {
         const resolved = await resolveWarMagicSpellDamage({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
         spellDamage = resolved.spellDamage;
+        healAmount = resolved.healAmount;
     } else if (spell.heal_at_slot_level) {
         const resolved = await resolveWarMagicSpellHealing({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
         healAmount = resolved.healAmount;
@@ -518,7 +561,10 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
 
     // Grant and roll one weapon attack against the same target.
     const targetCreature = cs?.creatures?.find(c => c.name === targetName);
-    const weapon = await rollWeaponAttack(action, playerStats, campaignName, targetName, targetCreature?.ac || 10);
+    // fixpass⚠#310 (PP39/PP48): pass the row's AC through as-is — nullish stays
+    // nullish (never a fabricated 10), a legal 0 stays 0. rollWeaponAttack's
+    // verdict tri-states on it and buildWeaponLine renders the null faces.
+    const weapon = await rollWeaponAttack(action, playerStats, campaignName, targetName, targetCreature?.ac ?? null);
 
     const weaponLine = buildWeaponLine(weapon);
 

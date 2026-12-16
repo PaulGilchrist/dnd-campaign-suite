@@ -381,6 +381,7 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
       overchannelUseCount: 0,
       overchannelSpellLevel: 0,
       autoDamageRollResult: { total: 10, rolls: [1, 2, 3, 4], modifier: 0 },
+      dynamicHealToken: null, // fixpass#300 (#22): no heal ladder on Fire Bolt — byte-inert
       slotLevel: 0,
       metamagicHeighten: false,
       finalFormula: '2d10 + 5 [Empowered Evocation]',

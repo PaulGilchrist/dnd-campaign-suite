@@ -29,7 +29,7 @@
  */
 import { getRuntimeValue, setRuntimeValue, getAllStoreKeys } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
-import { addExpiration, processExpirationList, sweepCombatScopedExpirations, sweepClassForRounds } from './expirationQueue.js';
+import { addExpiration, mergeAfterDispatch, processExpirationList, sweepCombatScopedExpirations, sweepClassForRounds } from './expirationQueue.js';
 import { KEY } from './turnStartEffects.js';
 import { addEntry } from '../../ui/logService.js';
 
@@ -241,7 +241,15 @@ export function drainRoundWrapClocks({ campaignName, roundToSet }) {
         if (!Array.isArray(list) || !list.length) continue;
         const { processed, expiredCount, changed } = processExpirationList(list, currentRound, key, campaignName, null);
         if (changed) {
-            setRuntimeValue(key, KEY, processed, campaignName);
+            // NB-1 reload-merge: a dispatch leg may arm a fresh clock on this
+            // same store mid-dispatch (the FP immunity grant — the producer
+            // mergeAfterDispatch names), and the wrap drain is the FIRST seam
+            // to see a count-matured clock (runRoundWrapHousekeeping drains
+            // before any turn-boundary sweep), so nothing pre-empts it. Re-read
+            // and drop the fired entries by identity; byte-parity with
+            // `processed` when nothing armed mid-dispatch.
+            const expired = list.filter(e => !processed.includes(e));
+            setRuntimeValue(key, KEY, mergeAfterDispatch(getRuntimeValue(key, KEY), processed, expired), campaignName);
             drained += expiredCount;
         }
     }

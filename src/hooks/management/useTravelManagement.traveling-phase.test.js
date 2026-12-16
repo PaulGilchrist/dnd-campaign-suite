@@ -16,7 +16,7 @@ import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
 vi.mock('../../services/campaign/travelService.js', () => ({
-  calculatePath: vi.fn(() => [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]),
+  calculatePath: vi.fn(() => [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]),
   getDailyHexBudget: vi.fn(() => 6),
   getHexMoveCostWithRoad: vi.fn(() => 1),
   HORSEBACK_SPEED_MULTIPLIER: 2,
@@ -136,7 +136,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     hexCols: 10,
     hexRows: 10,
     terrain: { '1,0': 'plains', '2,0': 'plains', '3,0': 'plains' },
-    partyPosition: { q: 0, r: 0 },
+    partyPosition: { col: 0, row: 0 },
     onPartyMove: vi.fn(),
     weather: null,
     monsters: [],
@@ -151,7 +151,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     _stores.clear();
     _listeners.clear();
     phaseIs(null);
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     // clearAllMocks KEEPS implementations — reset the event trigger here so
     // no test leaks its armed state into the next one.
     shouldTriggerEvent.mockReturnValue(false);
@@ -160,9 +160,9 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
   });
 
   it('mid-route advance arms travel-mode traveling + session phase travel with audit; repeated advances churn nothing', async () => {
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }]);
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 3, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 3, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
@@ -196,7 +196,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
   it('arrival from traveling restores exploration with its own session_phase entry', async () => {
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
@@ -222,7 +222,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     shouldTriggerEvent.mockReturnValue(true);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 2, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
@@ -254,10 +254,10 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
   // the pause interrupted (TRAVELING) with zero session_phase churn (the phase
   // is already 'travel'; the mode guard skips the redundant arm).
   it('mid-route event → skip restores traveling with zero session_phase churn, next advance moves on', async () => {
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }, { col: 4, row: 0 }]);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 4, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 4, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
@@ -294,10 +294,10 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
   });
 
   it('accept leg keeps its PLANNING restore (skip-only mode resume)', async () => {
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }]);
+    calculatePath.mockReturnValue([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 3, row: 0 }, { col: 4, row: 0 }]);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 4, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ col: 4, row: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
