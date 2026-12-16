@@ -26,6 +26,8 @@ function SettlementMapToolbar({
     setRoadSurface,
     paletteOpen,
     onTogglePalette,
+    tokensOpen,
+    onToggleTokens,
     rulerMode,
     onToggleRuler,
     zoomIn,
@@ -108,6 +110,16 @@ function SettlementMapToolbar({
                         data-testid="tool-buildings"
                     >
                         <i className="fa-solid fa-house" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        type="button"
+                        className={tokensOpen ? 'tool-active' : undefined}
+                        onClick={onToggleTokens}
+                        title="Token panel (characters, NPCs)"
+                        aria-pressed={tokensOpen}
+                        data-testid="tool-tokens"
+                    >
+                        <i className="fa-solid fa-chess-pawn" aria-hidden="true"></i>
                     </button>
                     <button
                         type="button"

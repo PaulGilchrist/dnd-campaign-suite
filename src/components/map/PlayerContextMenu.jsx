@@ -59,7 +59,9 @@ function SwatchOption({ className, ariaLabel, title, onActivate, children }) {
  * press keeps the menu open (Light-row idiom: the row re-reads live truth
  * and the label/active ring update in place).
  */
-function TokenCosmeticsControls({ playerName, campaignName, menuX, cosmeticsTop }) {
+// Named export: the settlement board's token menu (SettlementTokenContextMenu)
+// reuses this exact cosmetics block — one palette, one write lane, two boards.
+export function TokenCosmeticsControls({ playerName, campaignName, menuX, cosmeticsTop }) {
     const [stored, setStored] = useSyncedState(playerName, TOKEN_COSMETICS_KEY, null, campaignName);
     const cosmetics = normalizeTokenCosmetics(stored);
 

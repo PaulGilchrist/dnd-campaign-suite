@@ -25,6 +25,7 @@ import {
   DEFAULT_ROAD_SURFACE,
   DEFAULT_ROAD_WIDTH,
 } from '../../config/settlementConfig.js';
+import { isEqual } from 'lodash';
 import {
   smoothRoads,
   autoFacingRotation,
@@ -32,7 +33,10 @@ import {
   anchorForFacing,
   normalizeRotation,
   buildingCenter,
+  occupiedCells,
+  cellKey,
 } from './settlementGeometry.js';
+import { findNearestValid } from './reachability.js';
 import utils from '../ui/utils.js';
 
 export const newBuildingId = () => `b-${utils.safeUuid()}`;
@@ -266,3 +270,81 @@ export function eraseCellFromRoads(roads, cell, idFactory = newRoadId) {
 export function deleteRoad(doc, id) {
   return { ...doc, roads: (doc.roads || []).filter((r) => r.id !== id) };
 }
+
+// ── Players[] tokens (the all-tab lane, ruling 8) ────────────────────────────
+
+// The unflushed-players law — the settlement twin of the shipped indoor merge
+// (useMapLoader.mergeUnflushedPlayers, bdbdb850d): an SSE snapshot adopted on
+// the map-data echo must not stomp a token THIS tab moved but has not yet
+// flushed (the whole-doc PUT is last-write-wins by design; the merge protects
+// the ADOPTION side only). Tokens whose live row differs from the last-saved
+// baseline win over the snapshot's row; locally-deleted tokens are never
+// resurrected; untouched tokens adopt the snapshot version; local additions
+// the snapshot never saw land on top. A clean board (live === baseline) is a
+// pure snapshot replace — the zero-PUT echo-suppression path.
+//
+// Pure three-argument form (baseline passed in, not closed over) so the law
+// is unit-testable without React; the loader supplies its baseline ref.
+export function mergePlayerTokens(snapshotPlayers, localPlayers, baselinePlayers) {
+  if (!Array.isArray(snapshotPlayers) || !Array.isArray(localPlayers)
+      || !Array.isArray(baselinePlayers)) {
+    return snapshotPlayers;
+  }
+  if (isEqual(localPlayers, baselinePlayers)) return snapshotPlayers;
+  const localById = new Map(localPlayers.map((p) => [p.id, p]));
+  const baselineById = new Map(baselinePlayers.map((p) => [p.id, p]));
+  const merged = [];
+  for (const token of snapshotPlayers) {
+    const local = localById.get(token.id);
+    if (local === undefined) {
+      // Absent locally: a local DELETE (row was in the baseline) must not be
+      // resurrected by the snapshot; a foreign add lands.
+      if (!baselineById.has(token.id)) merged.push(token);
+      continue;
+    }
+    const base = baselineById.get(token.id);
+    merged.push(base && isEqual(local, base) ? token : local);
+  }
+  const snapshotIds = new Set(snapshotPlayers.map((t) => t.id));
+  for (const [id, local] of localById) {
+    if (!snapshotIds.has(id) && !baselineById.has(id)) merged.push(local);
+  }
+  return merged;
+}
+
+// ── Token placement (the Phase 3 chip-drop lane) ─────────────────────────────
+
+// The character chip drop: dedupe by NAME (the ItemsPanel law), snap off
+// building-occupied cells to the nearest free cell (findNearestValid — the
+// map-type-agnostic reachability helper), id = kebab name (the indoor
+// useMapDrops law; the server's normalizePlayerIds is the second gate). Null
+// on a blank name or an already-on-map name — the drop is then a no-op.
+export function placeCharacterToken(doc, charName, gx, gy, gridSize) {
+  if (!charName.trim()) return null;
+  const players = doc.players || [];
+  if (players.some((p) => p.name === charName)) return null;
+  const obstacles = new Set((doc.buildings || []).flatMap((b) => [...occupiedCells(b)]));
+  const target = findNearestValid(gx, gy, (x, y) => !obstacles.has(cellKey(x, y)), gridSize)
+    || { x: gx, y: gy };
+  return {
+    id: charName.toLowerCase().replace(/\s+/g, '-'),
+    name: charName,
+    gridX: target.x,
+    gridY: target.y,
+  };
+}
+
+// The NPC/monster chip drop: the placedItems row shape the indoor drop lane
+// author (type + default name — the GM renames via MonsterNameAutocomplete,
+// the bestiary image resolving by name through useNpcImageCache).
+export function createCreatureTokenRow(type, gx, gy, { idFactory } = {}) {
+  return {
+    id: idFactory ? idFactory() : `t-${utils.safeUuid()}`,
+    type,
+    gridX: gx,
+    gridY: gy,
+    visible: true,
+    name: 'NPC',
+  };
+}
+

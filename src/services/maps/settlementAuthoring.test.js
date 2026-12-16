@@ -9,6 +9,9 @@ import {
     createBuildingRow,
     placementAnchorFor,
     resizeFromHandle,
+    mergePlayerTokens,
+    placeCharacterToken,
+    createCreatureTokenRow,
     refaceBuilding,
     refaceRotationOnly,
     rederiveAutoFacing,
@@ -286,5 +289,79 @@ describe('the geometry contract the transforms ride', () => {
         const smoothed = smoothRoads([ROAD]);
         expect(smoothed[0].id).toBe('r-main');
         expect(smoothed[0].points.length).toBeGreaterThan(11); // sampled, not just cells
+    });
+});
+
+describe('mergePlayerTokens — the unflushed-players law (indoor bdbdb850d twin)', () => {
+    const tok = (id, gridX, extra = {}) => ({ id, name: id, gridX, gridY: 4, ...extra });
+
+    it('a clean board (live === baseline) is a pure snapshot replace', () => {
+        const base = [tok('a', 1)];
+        expect(mergePlayerTokens([tok('a', 9)], base, base)).toEqual([tok('a', 9)]);
+    });
+
+    it('a locally-moved token wins over the snapshot row', () => {
+        const base = [tok('a', 1), tok('b', 2)];
+        const local = [tok('a', 7), tok('b', 2)];
+        const snap = [tok('a', 5), tok('b', 2)];
+        expect(mergePlayerTokens(snap, local, base)).toEqual([tok('a', 7), tok('b', 2)]);
+    });
+
+    it('an untouched token adopts the SNAPSHOT version (server truth)', () => {
+        const base = [tok('a', 1), tok('b', 2)];
+        const local = [tok('a', 7), tok('b', 2)];
+        const snap = [tok('a', 5), tok('b', 2, { name: 'Bee' })];
+        expect(mergePlayerTokens(snap, local, base)).toEqual([tok('a', 7), tok('b', 2, { name: 'Bee' })]);
+    });
+
+    it('a locally-deleted token is never resurrected', () => {
+        const base = [tok('a', 1), tok('b', 2)];
+        const local = [tok('a', 1)];
+        const snap = [tok('a', 1), tok('b', 2)];
+        expect(mergePlayerTokens(snap, local, base)).toEqual([tok('a', 1)]);
+    });
+
+    it('a foreign add lands; a local add lands on top', () => {
+        const base = [tok('a', 1)];
+        const local = [tok('a', 1), tok('c', 3)];
+        const snap = [tok('a', 1), tok('b', 2)];
+        expect(mergePlayerTokens(snap, local, base)).toEqual([
+            tok('a', 1), tok('b', 2), tok('c', 3),
+        ]);
+    });
+
+    it('non-array inputs pass the snapshot through', () => {
+        expect(mergePlayerTokens(null, [], [])).toBe(null);
+        expect(mergePlayerTokens([{ id: 'a' }], null, [])).toEqual([{ id: 'a' }]);
+    });
+});
+
+describe('placeCharacterToken / createCreatureTokenRow — the chip-drop lane', () => {
+    const DOC = {
+        players: [{ id: 'thorin', name: 'Thorin', gridX: 15, gridY: 35 }],
+        buildings: [{ id: 'b1', x: 20, y: 20, w: 4, h: 4, rotation: 0 }],
+    };
+
+    it('places the kebab-id row at the drop cell when clear', () => {
+        expect(placeCharacterToken(DOC, 'Boromir Of Gondor', 30, 30, 60)).toEqual({
+            id: 'boromir-of-gondor', name: 'Boromir Of Gondor', gridX: 30, gridY: 30,
+        });
+    });
+
+    it('snaps OFF a building-occupied cell to the nearest free one', () => {
+        // b1 occupies (20..23, 20..23); the drop inside it moves outward.
+        const row = placeCharacterToken(DOC, 'Gimli', 21, 21, 60);
+        const distance = Math.abs(row.gridX - 21) + Math.abs(row.gridY - 21);
+        expect(distance).toBeGreaterThan(0);
+    });
+
+    it('dedupes by name and refuses blank names', () => {
+        expect(placeCharacterToken(DOC, 'Thorin', 5, 5, 60)).toBeNull();
+        expect(placeCharacterToken(DOC, '   ', 5, 5, 60)).toBeNull();
+    });
+
+    it('createCreatureTokenRow stamps the indoor drop-lane shape', () => {
+        const row = createCreatureTokenRow('npc', 12, 34, { idFactory: () => 't-1' });
+        expect(row).toEqual({ id: 't-1', type: 'npc', gridX: 12, gridY: 34, visible: true, name: 'NPC' });
     });
 });

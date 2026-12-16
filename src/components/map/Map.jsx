@@ -200,6 +200,12 @@ function DelegatedBoard({
             onBack={onBack}
             backMapTarget={backMapTarget}
             isLocalhost={isLocalhost}
+            // Phase 3 token lane (plan §9.2 #1): the campaign roster feeds the
+            // token panel's "not yet on the map" chips + the portrait join, and
+            // the sidebar-selected character is the ownership identity (the
+            // visitor drags ONLY their own token — ruling 8's client convention).
+            characters={characters}
+            localCharacterName={localCharacterName}
         />
     );
 }

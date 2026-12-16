@@ -10,15 +10,22 @@
 //   • adopt — the `map-data-<campaign>-<map>` SSE frame replaces the document
 //     behind an equality guard (the one-connection Subscriber lane), and the
 //     adopted bytes become the new baseline so an adopting tab never re-PUTs
-//     the server's own truth. While a local edit is queued the local bytes win
-//     (the flush publishes; the echo then converges) — Phase 1's editor lanes
-//     keep this exact contract.
-//   • save  — GM (localhost) only, 1s debounce, dirty-compared against the
-//     baseline; a refused/failed PUT keeps the document queued and lights the
-//     shared MapSaveStatus strip with its Retry chokepoint (the
-//     bug-map-autosave-silent-write-loss law — a failure is never silent).
-//     Visitors never write from this lane (the server 403s every editor delta;
-//     the all-tab players[] token lane arrives in Phase 2 with its own writer).
+//     the server's own truth. While a local save is queued the local bytes win
+//     (the flush publishes; the echo then converges). Players ride the shipped
+//     indoor unflushed-merge law (mergePlayerTokens): a snapshot must not stomp
+//     a token this tab moved but has not yet flushed;
+//   • save  — GM (localhost) whole-doc lane: 1s debounce, dirty-compared
+//     against the baseline; a refused/failed PUT keeps the document queued and
+//     lights the shared MapSaveStatus strip with its Retry chokepoint (the
+//     bug-map-autosave-silent-write-loss law — a failure is never silent);
+//   • players[] — the ALL-TAB token lane (ruling 8, plan §9.2 #5): ONE entry
+//     point, `updatePlayers`. GM token edits dirty the document and ride the
+//     whole-doc lane above; visitors get a NARROW players-only flush whose body
+//     is {...baseline, players} — the baseline supplies the editor bytes, so
+//     the PUT delta is players-only by construction and settlementEditorDelta
+//     passes. A refused narrow flush (the server's editor bytes moved while it
+//     was queued — a GM save landed behind the adoption skip) REBASES onto the
+//     stashed newest frame and replays; no stash means the honest strip.
 //
 // Authored timers = the permitted network/save-debounce category (AGENTS.md
 // "No Game Timers") — they move no game state.
@@ -26,6 +33,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { isEqual } from 'lodash';
 import useSSEEqualityGuard from '../../../hooks/runtime/useSSEEqualityGuard.js';
 import * as mapsService from '../../../services/maps/mapsService.js';
+import { mergePlayerTokens } from '../../../services/maps/settlementAuthoring.js';
 
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
@@ -43,8 +51,29 @@ export default function useSettlementMapLoader({ campaignName, mapName, isLocalh
     const saveTimerRef = useRef(null);
     const inFlightRef = useRef(false);
     const unmountedRef = useRef(false);
+    // Live document mirror for the seams that read current state outside a
+    // render (the adoption merge's prev-players read). Idempotent writes —
+    // safe under updater re-invocation.
+    const mapDataRef = useRef(null);
+    // The narrow players[] lane (visitors): the queued players array, its
+    // debounce timer, and its in-flight flag — held apart from the whole-doc
+    // refs so the two lanes never share a queue.
+    const playerQueueRef = useRef(null);
+    const playersTimerRef = useRef(null);
+    const playersInFlightRef = useRef(false);
+    // The newest map-data frame that landed WHILE a save was queued (adoption
+    // skipped): the stale-copy rebase law needs the server's newest truth on
+    // hand when a queued flush comes back refused.
+    const latestFrameRef = useRef(null);
 
-    const setMapData = useSSEEqualityGuard(setMapDataRaw);
+    const setMapDataGuarded = useSSEEqualityGuard(setMapDataRaw);
+    const setMapData = useCallback((next) => {
+        setMapDataGuarded((prev) => {
+            const value = typeof next === 'function' ? next(prev) : next;
+            mapDataRef.current = value;
+            return value;
+        });
+    }, [setMapDataGuarded]);
 
     // The persistence chokepoint: PUT the queued (or given) document, claim
     // the baseline on success, keep it queued + light the strip on failure.
@@ -68,6 +97,80 @@ export default function useSettlementMapLoader({ campaignName, mapName, isLocalh
             inFlightRef.current = false;
         }
     }, [campaignName, mapName]);
+
+    // ── The narrow players[] lane ────────────────────────────────────────────
+
+    const flushPlayersRef = useRef(null);
+
+    const armPlayersFlush = useCallback((players) => {
+        playerQueueRef.current = players;
+        if (playersTimerRef.current) clearTimeout(playersTimerRef.current);
+        playersTimerRef.current = setTimeout(() => {
+            playersTimerRef.current = null;
+            flushPlayersRef.current();
+        }, AUTOSAVE_DEBOUNCE_MS);
+    }, []);
+
+    // Adopt one server frame: players ride the unflushed-merge law (a token
+    // this tab moved but has not flushed survives the snapshot), the frame's
+    // bytes become the baseline. On a visitor tab a merge that keeps local
+    // tokens AHEAD of the frame arms the narrow lane — the owed PUT's delta
+    // is players-only by construction (baseline + live players).
+    const adoptFrame = useCallback((frame) => {
+        const merged = {
+            ...frame,
+            players: mergePlayerTokens(
+                frame.players, mapDataRef.current?.players, lastSavedRef.current?.players,
+            ),
+        };
+        lastSavedRef.current = frame;
+        setMapData(merged);
+        if (!isLocalhost && !isEqual(merged.players, frame.players)) {
+            armPlayersFlush(merged.players);
+        }
+    }, [isLocalhost, setMapData, armPlayersFlush]);
+
+    const flushPlayers = useCallback(async () => {
+        const players = playerQueueRef.current;
+        if (!players || playersInFlightRef.current || !lastSavedRef.current) return;
+        playersInFlightRef.current = true;
+        const body = { ...lastSavedRef.current, players };
+        try {
+            await mapsService.saveMapData(campaignName, mapName, body);
+            if (unmountedRef.current) return;
+            lastSavedRef.current = body;
+            playerQueueRef.current = null;
+            setSaveFailed(false);
+        } catch (_err) {
+            if (unmountedRef.current) return;
+            // Stale-copy law: the server's editor bytes moved while this flush
+            // was queued or in flight (a GM save landed; its frame was stashed,
+            // adoption skipped behind the pending lane). Rebase onto the
+            // stashed frame — a visitor owns no editor edits, so adopting its
+            // bytes is lossless — and the merge law replays the live players
+            // one debounce later. No stash: honest strip; Retry re-runs THIS
+            // chokepoint (the merge law keeps re-arming while tokens stay ahead).
+            const frame = latestFrameRef.current;
+            if (frame) {
+                latestFrameRef.current = null;
+                adoptFrame(frame);
+            } else {
+                setSaveFailed(true);
+            }
+        } finally {
+            playersInFlightRef.current = false;
+        }
+    }, [campaignName, mapName, adoptFrame]);
+    flushPlayersRef.current = flushPlayers;
+
+    // The players[] write seam (plan §9.2 #5): ONE entry point every origin
+    // calls; the loader picks the lane. GM edits ride the whole-doc debounce
+    // (the dirty compare below sees the players delta); visitors arm the narrow
+    // flush — the document update renders the move immediately either way.
+    const updatePlayers = useCallback((nextPlayers) => {
+        setMapData((prev) => (prev ? { ...prev, players: nextPlayers } : prev));
+        if (!isLocalhost) armPlayersFlush(nextPlayers);
+    }, [isLocalhost, setMapData, armPlayersFlush]);
 
     // Load effect — a (campaign, map) flip fully resets (the #798 remount law
     // rides Map.jsx's key={mapName}, this is the hook-level twin). The stored
@@ -94,7 +197,8 @@ export default function useSettlementMapLoader({ campaignName, mapName, isLocalh
 
     // Persistence effect — every mapData change schedules ONE debounced GM
     // write; the dirty compare against the baseline keeps zero-edit opens and
-    // SSE adoptions at zero PUTs.
+    // SSE adoptions at zero PUTs. Visitors never write from this lane (the
+    // narrow players lane above is theirs).
     useEffect(() => {
         if (!mapData || !isLocalhost) return;
         if (isEqual(mapData, lastSavedRef.current)) return;
@@ -110,28 +214,57 @@ export default function useSettlementMapLoader({ campaignName, mapName, isLocalh
         };
     }, [mapData, isLocalhost, flushSave]);
 
-    useEffect(() => () => { unmountedRef.current = true; }, []);
+    useEffect(() => () => {
+        unmountedRef.current = true;
+        if (playersTimerRef.current) clearTimeout(playersTimerRef.current);
+    }, []);
 
-    // SSE adoption (the Subscriber lane SettlementMap mounts): the frame's
-    // document becomes state AND baseline — unless a local edit is queued, in
-    // which case the local bytes win and this frame is skipped (its flush
-    // publishes; the next echo converges).
+    // Unload laws (the hex QE twin, bug-hex-map-unload-drops-pending-autosave):
+    // the narrow lane's queued bytes must survive SPA navigation and tab close
+    // — a player who moves a token and immediately leaves keeps the move. The
+    // GM whole-doc lane keeps its Phase 0 lean law (the 1s debounce only).
+    const unloadFlushRef = useRef(null);
+    unloadFlushRef.current = () => {
+        if (isLocalhost || !playerQueueRef.current || !lastSavedRef.current) return;
+        void mapsService.saveMapData(campaignName, mapName,
+            { ...lastSavedRef.current, players: playerQueueRef.current });
+    };
+    useEffect(() => () => { unloadFlushRef.current(); }, []);
+
+    const pageHideFlushRef = useRef(null);
+    pageHideFlushRef.current = () => {
+        if (isLocalhost || !playerQueueRef.current || !lastSavedRef.current) return;
+        mapsService.saveMapDataKeepalive(campaignName, mapName,
+            { ...lastSavedRef.current, players: playerQueueRef.current });
+    };
+    useEffect(() => {
+        const onPageHide = () => pageHideFlushRef.current();
+        window.addEventListener('pagehide', onPageHide);
+        return () => window.removeEventListener('pagehide', onPageHide);
+    }, []);
+
+    // SSE adoption (the Subscriber lane SettlementMap mounts): every frame is
+    // STASHED first (the rebase law needs the newest server truth), then — if
+    // no save is queued on either lane — adopted with the players merge law.
     const handleSSEEvent = useCallback((event) => {
         if (!event || !event.data) return;
         const expectedKey = `map-data-${campaignName}-${mapName}`;
         if (event.key !== expectedKey) return;
-        if (pendingSaveRef.current) return;
-        lastSavedRef.current = event.data;
-        setMapData(event.data);
-    }, [campaignName, mapName, setMapData]);
+        latestFrameRef.current = event.data;
+        if (pendingSaveRef.current || playerQueueRef.current) return;
+        latestFrameRef.current = null;
+        adoptFrame(event.data);
+    }, [campaignName, mapName, adoptFrame]);
 
     return {
         mapData,
         setMapData,
+        updatePlayers,
         loading,
         loadError,
         saveFailed,
         flushSave,
+        flushPlayers,
         handleSSEEvent,
     };
 }

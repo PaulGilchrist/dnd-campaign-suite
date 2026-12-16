@@ -12,6 +12,7 @@ import useSettlementMapLoader from './useSettlementMapLoader.js';
 vi.mock('../../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(),
     saveMapData: vi.fn(),
+    saveMapDataKeepalive: vi.fn(),
 }));
 
 const TOWN = {
@@ -159,5 +160,106 @@ describe('useSettlementMapLoader — SSE adoption', () => {
         });
 
         expect(result.current.mapData).toEqual(TOWN);
+    });
+});
+
+describe('useSettlementMapLoader — players[] all-tab lane (ruling 8)', () => {
+    const tok = (id, gridX) => ({ id, name: id, gridX, gridY: 4 });
+
+    it('a visitor move rides ONE debounced narrow PUT {...baseline, players}', async () => {
+        const { result } = setup({ isLocalhost: false });
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        act(() => { vi.advanceTimersByTime(999); });
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+        act(() => { vi.advanceTimersByTime(1); });
+        await flush();
+
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
+        // The claimed baseline keeps the settled lane quiet.
+        act(() => { vi.advanceTimersByTime(5000); });
+        await flush();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+    });
+
+    it('a GM move rides the whole-doc lane (players delta included)', async () => {
+        const { result } = setup();
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        act(() => { vi.advanceTimersByTime(1000); });
+        await flush();
+
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
+    });
+
+    it('a refused narrow flush rebases onto the stashed frame and replays the live players', async () => {
+        mapsService.saveMapData.mockRejectedValueOnce(new Error('403'));
+        const { result } = setup({ isLocalhost: false });
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        // The GM's edit lands while the flush is queued: the frame is STASHED,
+        // adoption skipped behind the pending lane (editor bytes stay stale).
+        const gmFrame = { ...TOWN, roads: [{ id: 'r1', surface: 'cobble', width: 2, points: [[1, 1], [2, 1]] }] };
+        act(() => {
+            result.current.handleSSEEvent({ key: `map-data-${CAMPAIGN}-${MAP}`, data: gmFrame });
+        });
+        act(() => { vi.advanceTimersByTime(1000); });
+        await flush();
+
+        // PUT #1 carried the STALE baseline bytes and was refused...
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenNthCalledWith(1, CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
+        // ...the rebase adopted the stash, the merge replayed the live token,
+        // and the re-arm lands PUT #2 with the GM's roads + the live players.
+        act(() => { vi.advanceTimersByTime(1000); });
+        await flush();
+
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
+        expect(mapsService.saveMapData).toHaveBeenLastCalledWith(CAMPAIGN, MAP, {
+            ...gmFrame, players: [tok('a', 3)],
+        });
+    });
+
+    it('a refused narrow flush with no stash lights the strip; Retry re-runs it', async () => {
+        mapsService.saveMapData.mockRejectedValueOnce(new Error('network down'));
+        const { result } = setup({ isLocalhost: false });
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        act(() => { vi.advanceTimersByTime(1000); });
+        await flush();
+
+        expect(result.current.saveFailed).toBe(true);
+
+        mapsService.saveMapData.mockResolvedValue({ message: 'ok' });
+        await act(async () => { await result.current.flushPlayers(); });
+
+        expect(result.current.saveFailed).toBe(false);
+        expect(mapsService.saveMapData).toHaveBeenLastCalledWith(CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
+    });
+
+    it('pagehide with a queued narrow flush keepalives the owed PUT', async () => {
+        const { result } = setup({ isLocalhost: false });
+        await flush();
+
+        act(() => { result.current.updatePlayers([tok('a', 3)]); });
+        act(() => { window.dispatchEvent(new Event('pagehide')); });
+
+        expect(mapsService.saveMapDataKeepalive).toHaveBeenCalledWith(CAMPAIGN, MAP, {
+            ...TOWN, players: [tok('a', 3)],
+        });
     });
 });

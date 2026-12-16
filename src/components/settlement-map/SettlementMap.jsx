@@ -13,9 +13,10 @@
 // "View only" chip — every mutating control is gated at the handler seams
 // (the controls/editing/painting hooks) AND at the server (settlementEditorDelta).
 // Phase 3 adds the token layer.
-import { useRef, useState } from 'react';
+import { useRef, useState, useMemo } from 'react';
 import Subscriber from '../common/Subscriber.jsx';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
+import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
 import {
     SETTLEMENT_CELL_SIZE,
@@ -27,15 +28,22 @@ import {
 import { parseCellKey } from '../../services/maps/settlementGeometry.js';
 import { settlementSpriteHref } from '../../services/maps/settlementSprites.js';
 import { placementAnchorFor } from '../../services/maps/settlementAuthoring.js';
+import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
 import useZoomPan from '../map/hooks/useZoomPan.js';
 import useRuler from '../map/hooks/useRuler.js';
+import useNpcImageCache from '../map/hooks/useNpcImageCache.js';
 import useSettlementMapLoader from './hooks/useSettlementMapLoader.js';
 import useSettlementRoadPainting from './hooks/useSettlementRoadPainting.js';
 import useSettlementBuildingEditing from './hooks/useSettlementBuildingEditing.js';
 import useSettlementBoardControls from './hooks/useSettlementBoardControls.js';
+import useSettlementTokenDragging from './hooks/useSettlementTokenDragging.js';
+import useSettlementTokenActions from './hooks/useSettlementTokenActions.js';
 import SettlementGridLayer from './SettlementGridLayer.jsx';
 import SettlementRoadLayer from './SettlementRoadLayer.jsx';
 import SettlementBuildingLayer from './SettlementBuildingLayer.jsx';
+import SettlementTokenLayer from './SettlementTokenLayer.jsx';
+import SettlementTokenPanel from './SettlementTokenPanel.jsx';
+import SettlementTokenContextMenu from './SettlementTokenContextMenu.jsx';
 import SettlementMapToolbar from './SettlementMapToolbar.jsx';
 import SettlementBuildingPalette from './SettlementBuildingPalette.jsx';
 import SettlementBuildingInspector from './SettlementBuildingInspector.jsx';
@@ -75,11 +83,75 @@ function SettlementPlacementGhost({ isLocalhost, tool, rulerMode, armedType, hov
     );
 }
 
-function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backMapTarget, isLocalhost = true }) {
+// Pre-load stand-in: the token hooks run BEFORE the loading early-return
+// (hook order is law), so they read a frozen empty doc instead of ternary-
+// guarding the live one at every call site (the complexity ceiling counts
+// each ternary). Post-load, `mapData || EMPTY_TOKEN_DOC` IS mapData.
+const EMPTY_TOKEN_DOC = Object.freeze({
+    gridSize: 0, players: [], placedItems: [], buildings: [],
+});
+
+// The board title law (displayName → parent display name → slug), hoisted so
+// the ||-chain rides ONE place instead of the component's complexity budget.
+const boardTitle = (doc, parentDisplayName, mapName) => doc.displayName || parentDisplayName || mapName;
+
+// The error face (hoisted for the same ceiling): back button + title + the
+// honest alert. Only rendered when the load failed or returned nothing.
+function SettlementBoardError({ backLabel, onBack, parentDisplayName, mapName, loadError }) {
+    return (
+        <div className="settlement-map" data-testid="map-editor">
+            <div className="settlement-map-toolbar">
+                <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
+                    <i className="fa-solid fa-arrow-left"></i>
+                </button>
+                <span className="settlement-map-title">{parentDisplayName || mapName}</span>
+            </div>
+            <div className="settlement-map-error" role="alert">
+                <i className="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                {' '}{loadError || 'Map could not be loaded.'}
+            </div>
+        </div>
+    );
+}
+
+// The DOM token chrome (hoisted for the complexity ceiling): the GM token
+// panel + the rename autocomplete popover, both anchored in the board
+// container (the SVG menu lives INSIDE the svg — it cannot ride this dock).
+function SettlementTokenDock({
+    tokensOpen, characters, players, campaignName, onCloseTokens, renamePopover, onRenameCommit,
+}) {
+    return (
+        <>
+            {tokensOpen && (
+                <SettlementTokenPanel
+                    characters={characters}
+                    players={players}
+                    campaignName={campaignName}
+                    onClose={onCloseTokens}
+                />
+            )}
+            {renamePopover && (
+                <MonsterNameAutocomplete
+                    key={renamePopover.id}
+                    value={renamePopover.name}
+                    position={{ x: renamePopover.x, y: renamePopover.y }}
+                    initialFocus
+                    onCommit={onRenameCommit}
+                />
+            )}
+        </>
+    );
+}
+
+function SettlementMap({
+    campaignName, mapName, parentDisplayName, onBack, backMapTarget, isLocalhost = true,
+    characters = [], localCharacterName = null,
+}) {
     const {
-        mapData, setMapData, loading, loadError, saveFailed, flushSave, handleSSEEvent,
+        mapData, setMapData, updatePlayers, loading, loadError, saveFailed, flushSave, flushPlayers, handleSSEEvent,
     } = useSettlementMapLoader({ campaignName, mapName, isLocalhost });
     const svgRef = useRef(null);
+    const doc = mapData || EMPTY_TOKEN_DOC;
 
     // The shared camera (the indoor useZoomPan, adopted unchanged — the
     // settlement cell size equals the indoor CELL_SIZE, and the doc's stored
@@ -151,6 +223,37 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
         setPaletteOpen,
     });
 
+    // ── Phase 3 token lane ──────────────────────────────────────────────────
+    const [tokensOpen, setTokensOpen] = useState(false);
+
+    const tokenDrag = useSettlementTokenDragging({
+        svgRef,
+        mapData: doc,
+        gridSize: doc.gridSize,
+        updatePlayers,
+        setMapData,
+        isLocalhost,
+        localCharacterName,
+        rulerMode,
+        tool,
+        getGridFromEvent,
+    });
+
+    // The shared-square fan rides the indoor builder UNCHANGED (the cell size
+    // matches, so the offsets are pixel-identical across the two boards).
+    const tokenStackOffsets = useMemo(() => buildTokenStackOffsets({
+        mapData: doc,
+        placedItems: doc.placedItems,
+        dragging: tokenDrag.dragging,
+        itemDragging: tokenDrag.itemDragging,
+    }), [doc, tokenDrag.dragging, tokenDrag.itemDragging]);
+
+    const { npcImages, setNpcImages } = useNpcImageCache(doc.placedItems, campaignName);
+
+    const tokenActions = useSettlementTokenActions({
+        mapData, setMapData, updatePlayers, getGridFromEvent, isLocalhost, setNpcImages,
+    });
+
     const backLabel = backToMapLabel(backMapTarget);
 
     if (loading) {
@@ -163,24 +266,19 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
 
     if (loadError || !mapData) {
         return (
-            <div className="settlement-map" data-testid="map-editor">
-                <div className="settlement-map-toolbar">
-                    <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
-                        <i className="fa-solid fa-arrow-left"></i>
-                    </button>
-                    <span className="settlement-map-title">{parentDisplayName || mapName}</span>
-                </div>
-                <div className="settlement-map-error" role="alert">
-                    <i className="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-                    {' '}{loadError || 'Map could not be loaded.'}
-                </div>
-            </div>
+            <SettlementBoardError
+                backLabel={backLabel}
+                onBack={onBack}
+                parentDisplayName={parentDisplayName}
+                mapName={mapName}
+                loadError={loadError}
+            />
         );
     }
 
     const gridSize = mapData.gridSize;
     const svgSize = gridSize * SETTLEMENT_CELL_SIZE;
-    const title = mapData.displayName || parentDisplayName || mapName;
+    const title = boardTitle(mapData, parentDisplayName, mapName);
 
     return (
         // data-testid parity with the indoor/hex boards: "map-editor" exists
@@ -203,6 +301,8 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
                     setRoadSurface={setRoadSurface}
                     paletteOpen={paletteOpen}
                     onTogglePalette={() => setPaletteOpen((open) => !open)}
+                    tokensOpen={tokensOpen}
+                    onToggleTokens={() => setTokensOpen((open) => !open)}
                     rulerMode={rulerMode}
                     onToggleRuler={() => setRulerMode(!rulerMode)}
                     zoomIn={zoomIn}
@@ -236,8 +336,16 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
                         handleRulerPointerDown(e, { rulerMode, rulerStart, rulerEnd, getGridFromEvent, svgRef });
                         handleBoardPointerDown(e);
                     }}
-                    onPointerMove={handleBoardPointerMove}
-                    onPointerUp={handleBoardPointerUp}
+                    onPointerMove={(e) => {
+                        tokenDrag.handleTokenPointerMove(e);
+                        handleBoardPointerMove(e);
+                    }}
+                    onPointerUp={(e) => {
+                        tokenDrag.handleTokenPointerUp(e);
+                        handleBoardPointerUp(e);
+                    }}
+                    onDragOver={tokenActions.handleDragOver}
+                    onDrop={tokenActions.handleDrop}
                     onContextMenu={(e) => e.preventDefault()}
                 >
                     <SettlementGridLayer gridSize={gridSize} />
@@ -253,6 +361,18 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
                         onResizePointerDown={handleResizePress}
                         selectedId={editing.selectedBuilding ? editing.selectedBuilding.id : null}
                         dragPreview={editing.dragPreview}
+                    />
+                    <SettlementTokenLayer
+                        mapData={mapData}
+                        characters={characters}
+                        campaignName={campaignName}
+                        isLocalhost={isLocalhost}
+                        localCharacterName={localCharacterName}
+                        npcImages={npcImages}
+                        tokenOffsets={tokenStackOffsets}
+                        tokenPreview={tokenDrag.tokenPreview}
+                        onTokenPointerDown={tokenDrag.handleTokenPointerDown}
+                        onTokenContextMenu={tokenActions.setSelectedToken}
                     />
                     {painting.strokePreview.map((key) => {
                         const p = parseCellKey(key);
@@ -283,6 +403,18 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
                         rulerPreview={rulerPreview}
                         feetPerCell={mapData.feetPerCell}
                     />
+                    {tokenActions.selectedToken && (
+                        <SettlementTokenContextMenu
+                            selectedToken={tokenActions.selectedToken}
+                            campaignName={campaignName}
+                            isLocalhost={isLocalhost}
+                            localCharacterName={localCharacterName}
+                            onRemovePlayer={tokenActions.removePlayerToken}
+                            onRemoveItem={tokenActions.removeItemToken}
+                            onRenameItem={tokenActions.openRename}
+                            setSelectedToken={tokenActions.setSelectedToken}
+                        />
+                    )}
                 </svg>
                 {paletteOpen && (
                     <SettlementBuildingPalette
@@ -303,8 +435,17 @@ function SettlementMap({ campaignName, mapName, parentDisplayName, onBack, backM
                         onClose={() => editing.setSelection(null)}
                     />
                 )}
+                <SettlementTokenDock
+                    tokensOpen={tokensOpen}
+                    characters={characters}
+                    players={mapData.players}
+                    campaignName={campaignName}
+                    onCloseTokens={() => setTokensOpen(false)}
+                    renamePopover={tokenActions.renamePopover}
+                    onRenameCommit={tokenActions.commitRename}
+                />
             </div>
-            <MapSaveStatus saveFailed={saveFailed} onRetry={() => flushSave()} />
+            <MapSaveStatus saveFailed={saveFailed} onRetry={() => { flushSave(); flushPlayers(); }} />
         </div>
     );
 }

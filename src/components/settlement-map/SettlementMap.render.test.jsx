@@ -21,10 +21,25 @@ const mocks = vi.hoisted(() => ({ handleEvent: null }));
 vi.mock('../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(),
     saveMapData: vi.fn(),
+    saveMapDataKeepalive: vi.fn(),
 }));
 
 vi.mock('../common/Subscriber.jsx', () => ({
     default: ({ handleEvent }) => { mocks.handleEvent = handleEvent; return null; },
+}));
+
+// The rename popover's real component loads the bestiary and renders a fixed
+// DOM input; the token tests only need the COMMIT seam, so the stub exposes it.
+vi.mock('../common/MonsterNameAutocomplete.jsx', () => ({
+    default: ({ value, onCommit }) => (
+        <button
+            type="button"
+            data-testid="rename-autocomplete-stub"
+            onClick={() => onCommit('Goblin Chief')}
+        >
+            {value}
+        </button>
+    ),
 }));
 
 const TOWN = {
@@ -432,5 +447,243 @@ describe('SettlementMap — Phase-2 palette placement', () => {
         expect(placed).toBeTruthy();
         expect(placed.querySelector('.settlement-building-label').textContent).toBe('Bakery');
         expect(screen.getByTestId('settlement-inspector')).toBeTruthy();
+    });
+});
+
+// ── Phase 3 token face (settlement-maps plan §4) ────────────────────────────
+// TOKEN_TOWN stacks FOUR tokens in cell (15,35) — the gate's shared-cell
+// scenario — plus a lone Boromir (28,35), a Maylor NPC on the stack, and a
+// Worg monster apart. The roster join, the fan, the drop lane, the drag laws
+// and both menus ride the same CTM-stub idiom as the Phase-2 blocks.
+
+const TOKEN_TOWN = {
+    ...TOWN,
+    players: [
+        { id: 'thorin', name: 'Thorin', gridX: 15, gridY: 35 },
+        { id: 'gimli', name: 'Gimli', gridX: 15, gridY: 35 },
+        { id: 'strider', name: 'Strider', gridX: 15, gridY: 35 },
+        { id: 'boromir', name: 'Boromir', gridX: 28, gridY: 35 },
+    ],
+    placedItems: [
+        { id: 'n1', type: 'npc', name: 'Maylor', gridX: 15, gridY: 35, visible: true },
+        { id: 'm1', type: 'monster', name: 'Worg', gridX: 40, gridY: 10, visible: true },
+        { id: 'n2', type: 'npc', name: 'Sneak', gridX: 5, gridY: 45, visible: false },
+    ],
+};
+
+const renderTokenTown = async (props = {}) => {
+    mapsService.loadMapData.mockResolvedValue(TOKEN_TOWN);
+    render(
+        <SettlementMap
+            campaignName="test-campaign"
+            mapName="phandalin"
+            parentDisplayName="Phandalin"
+            onBack={vi.fn()}
+            isLocalhost
+            characters={[{ name: 'Thorin' }, { name: 'Gimli' }, { name: 'Strider' }, { name: 'Boromir' }, { name: 'Bilbo' }]}
+            {...props}
+        />
+    );
+    await waitFor(() => expect(screen.getByTestId('settlement-map-board')).toBeTruthy());
+    return screen.getByTestId('settlement-map-board');
+};
+
+const tokenGroup = (id) => document.querySelector(`g.settlement-token[data-token-id="${id}"]`);
+
+describe('SettlementMap — Phase-3 token render', () => {
+    it('renders player + NPC/monster tokens at TOKEN_SCALE with names and initials', async () => {
+        await renderTokenTown();
+
+        // 4 players + 3 placedItems (the hidden Sneak is GM-visible dimmed).
+        expect(screen.getAllByTestId('settlement-token')).toHaveLength(7);
+        const disc = tokenGroup('thorin').querySelector('.settlement-token-disc');
+        expect(disc.getAttribute('r')).toBe('12'); // 40px cell × TOKEN_SCALE 0.6 / 2
+        expect(screen.getByText('Maylor')).toBeTruthy();
+        expect(screen.getByText('Worg')).toBeTruthy();
+        // No roster portrait (inert fetch, no bestiary) → initial-letter faces.
+        expect(tokenGroup('thorin').querySelector('.settlement-token-initial').textContent).toBe('T');
+        expect(tokenGroup('m1').querySelector('.settlement-token-initial').textContent).toBe('☠');
+    });
+
+    it('fans the 4-token shared cell diagonally — every disc stays a hit target', async () => {
+        const svg = await renderTokenTown();
+        stubBoardPointer(svg);
+
+        const stack = ['thorin', 'gimli', 'strider', 'n1'].map(tokenGroup);
+        expect(stack.every(Boolean)).toBe(true);
+        const transforms = stack.map((g) => g.getAttribute('transform'));
+        // The top token rides {0,0} (attribute absent); buried fans carry the
+        // -10/-20px diagonal steps (the shared tokenStackOffsets fan).
+        expect(transforms.some((t) => t === null)).toBe(true);
+        expect(transforms.some((t) => t && t.includes('translate(-10'))).toBe(true);
+        // Individually grabbable: each disc arms its own drag on press.
+        fireEvent.pointerDown(stack[1], { pointerId: 7 });
+        expect(tokenGroup('gimli').className.baseVal).toContain('dragging');
+        fireEvent.pointerUp(svg, { pointerId: 7 });
+    });
+
+    it('the hidden NPC row is GM-dimmed and keeps its name secret', async () => {
+        await renderTokenTown();
+        const sneak = tokenGroup('n2');
+        expect(sneak.getAttribute('opacity')).toBe('0.4');
+        // The GM sees the dimmed disc but NOT the name (the secret holds).
+        expect(screen.queryByText('Sneak')).toBeNull();
+    });
+
+    it('players never see a hidden token row at all', async () => {
+        mapsService.loadMapData.mockResolvedValue(TOKEN_TOWN);
+        render(
+            <SettlementMap campaignName="test-campaign" mapName="phandalin" parentDisplayName="Phandalin" onBack={vi.fn()} isLocalhost={false} />
+        );
+        await waitFor(() => expect(screen.getByTestId('settlement-map-board')).toBeTruthy());
+        expect(tokenGroup('n2')).toBeNull();
+        expect(screen.queryByText('Sneak')).toBeNull();
+    });
+});
+
+describe('SettlementMap — Phase-3 token panel + drop lane', () => {
+    it('the token panel lists only characters NOT yet on the map + the creature chips', async () => {
+        await renderTokenTown();
+
+        fireEvent.click(screen.getByTestId('tool-tokens'));
+        const panel = screen.getByTestId('settlement-token-panel');
+        expect(panel).toBeTruthy();
+        expect(panel.querySelector('[data-testid="settlement-char-chip-Bilbo"]')).toBeTruthy();
+        // Thorin/Gimli/Strider/Boromir are already tokens — dedupe by NAME.
+        expect(panel.querySelector('[data-testid="settlement-char-chip-Thorin"]')).toBeNull();
+        expect(screen.getByTestId('settlement-npc-chip')).toBeTruthy();
+        expect(screen.getByTestId('settlement-monster-chip')).toBeTruthy();
+    });
+
+    it('dropping a character chip places the token; a second drop dedupes by name', async () => {
+        const svg = await renderTokenTown();
+        const state = stubBoardPointer(svg);
+
+        fireEvent.click(screen.getByTestId('tool-tokens'));
+        state.x = 2020;
+        state.y = 2020; // cell (50,50) — clear of every building
+        fireEvent.drop(svg, { dataTransfer: { getData: () => 'character:Bilbo' } });
+
+        const bilbo = tokenGroup('bilbo');
+        expect(bilbo).toBeTruthy();
+        expect(bilbo.querySelector('.settlement-token-disc').getAttribute('cx')).toBe('2020');
+
+        fireEvent.drop(svg, { dataTransfer: { getData: () => 'character:Bilbo' } });
+        expect(document.querySelectorAll('g.settlement-token[data-token-id="bilbo"]')).toHaveLength(1);
+    });
+
+    it('dropping an NPC chip lands the default-name row the GM renames via autocomplete', async () => {
+        const svg = await renderTokenTown();
+        const state = stubBoardPointer(svg);
+        state.x = 2020;
+        state.y = 2020;
+        fireEvent.drop(svg, { dataTransfer: { getData: () => 'npc' } });
+
+        const fresh = [...document.querySelectorAll('g.settlement-token')]
+            .find((g) => g.textContent.includes('NPC'));
+        expect(fresh).toBeTruthy();
+
+        // Rename lane: context menu → Rename → the autocomplete stub commits.
+        fireEvent.contextMenu(fresh, { pointerId: 1 });
+        expect(screen.getByTestId('settlement-token-context-menu')).toBeTruthy();
+        fireEvent.click(screen.getByText('Rename'));
+        const stub = screen.getByTestId('rename-autocomplete-stub');
+        fireEvent.click(stub);
+
+        await waitFor(() => expect(screen.getByText('Goblin Chief')).toBeTruthy());
+        expect(screen.queryByText('NPC')).toBeNull();
+    });
+});
+
+describe('SettlementMap — Phase-3 token drag laws', () => {
+    it('the GM drags any player token; the drop commits the snapped cell', async () => {
+        const svg = await renderTokenTown();
+        const state = stubBoardPointer(svg);
+
+        // Boromir at (28,35) → center svg (1140,1420). Drag to cell (30,35).
+        state.x = 1140;
+        state.y = 1420;
+        fireEvent.pointerDown(tokenGroup('boromir'), { pointerId: 1 });
+        state.x = 1220;
+        state.y = 1420;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        await waitFor(() =>
+            expect(tokenGroup('boromir').querySelector('.settlement-token-disc').getAttribute('cx')).toBe('1220'));
+    });
+
+    it('a drop on a building cell refuses the move (the occupancy obstacle law)', async () => {
+        const svg = await renderTokenTown();
+        const state = stubBoardPointer(svg);
+
+        // Market Square b2 occupies cells (20..25, 20..25). Drag Boromir from
+        // (28,35) into the footprint — the preview goes invalid, the drop
+        // leaves him home.
+        state.x = 1140;
+        state.y = 1420;
+        fireEvent.pointerDown(tokenGroup('boromir'), { pointerId: 1 });
+        state.x = 900;
+        state.y = 900; // cell (22,22)
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        expect(tokenGroup('boromir').className.baseVal).toContain('drag-invalid');
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        expect(tokenGroup('boromir').querySelector('.settlement-token-disc').getAttribute('cx')).toBe('1140');
+    });
+
+    it('a visitor drags ONLY their own token (ruling 8 convention)', async () => {
+        const svg = await renderTokenTown({ isLocalhost: false, localCharacterName: 'Thorin' });
+        const state = stubBoardPointer(svg);
+
+        // Someone else's token: the press is refused (it bubbles to the pan
+        // lane) — Gimli never moves.
+        state.x = 620;
+        state.y = 1420;
+        fireEvent.pointerDown(tokenGroup('gimli'), { pointerId: 1 });
+        state.x = 700;
+        state.y = 1420;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+        expect(tokenGroup('gimli').querySelector('.settlement-token-disc').getAttribute('cx')).toBe('620');
+
+        // Their own token: drags to cell (17,35) → cx 700.
+        state.x = 620;
+        state.y = 1420;
+        fireEvent.pointerDown(tokenGroup('thorin'), { pointerId: 2 });
+        state.x = 700;
+        state.y = 1420;
+        fireEvent.pointerMove(svg, { pointerId: 2 });
+        fireEvent.pointerUp(svg, { pointerId: 2 });
+        await waitFor(() =>
+            expect(tokenGroup('thorin').querySelector('.settlement-token-disc').getAttribute('cx')).toBe('700'));
+    });
+});
+
+describe('SettlementMap — Phase-3 token menus', () => {
+    it('the GM removes a player token from its menu (the updatePlayers seam)', async () => {
+        await renderTokenTown();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+
+        fireEvent.contextMenu(tokenGroup('thorin'), { pointerId: 1 });
+        expect(screen.getByTestId('settlement-token-context-menu')).toBeTruthy();
+        fireEvent.click(screen.getByText('Remove from Map'));
+
+        await waitFor(() => expect(tokenGroup('thorin')).toBeNull());
+    });
+
+    it('a visitor gets NO menu on a stranger token, and a cosmetics-only face on their own', async () => {
+        await renderTokenTown({ isLocalhost: false, localCharacterName: 'Thorin' });
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+
+        fireEvent.contextMenu(tokenGroup('gimli'), { pointerId: 1 });
+        expect(screen.queryByTestId('settlement-token-context-menu')).toBeNull();
+
+        fireEvent.contextMenu(tokenGroup('thorin'), { pointerId: 1 });
+        const menu = screen.getByTestId('settlement-token-context-menu');
+        expect(menu).toBeTruthy();
+        // The cosmetics block is the visitor's whole face — no authoring rows.
+        expect(menu.querySelector('.token-ring-swatches')).toBeTruthy();
+        expect(screen.queryByText('Remove from Map')).toBeNull();
     });
 });
