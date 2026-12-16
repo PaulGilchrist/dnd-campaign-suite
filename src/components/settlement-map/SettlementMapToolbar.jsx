@@ -1,0 +1,159 @@
+// @maintained-by-ai 2026-12-16
+// SettlementMapToolbar (settlement-maps plan §9.4): the authoring chrome —
+// select / road-paint / erase tools, the road width + surface picks, the
+// buildings palette toggle, the ruler toggle, zoom controls and the hover
+// coords chip. Visitors get the read-only face: camera controls only plus an
+// honest "View only" chip — every mutating control is GM-gated HERE and again
+// at the server seam (settlementEditorDelta), the belt-and-braces law the
+// outdoor board ships with.
+import {
+    TOOL_SELECT,
+    TOOL_ROAD,
+    TOOL_ERASE,
+    ROAD_WIDTHS,
+    ROAD_SURFACES,
+} from '../../config/settlementConfig.js';
+
+const surfaceLabel = { dirt: 'Dirt', cobble: 'Cobble' };
+
+function SettlementMapToolbar({
+    isLocalhost,
+    tool,
+    setTool,
+    roadWidth,
+    setRoadWidth,
+    roadSurface,
+    setRoadSurface,
+    paletteOpen,
+    onTogglePalette,
+    rulerMode,
+    onToggleRuler,
+    zoomIn,
+    zoomOut,
+    resetView,
+    hoverCell,
+    selection,
+    onDeleteSelection,
+}) {
+    const roadOptionsActive = tool === TOOL_ROAD;
+    return (
+        // The right-hand control cluster — SettlementMap nests this inside its
+        // chrome row (back button, title, …, scale readout); the cluster
+        // carries the auto-margin that pushes it right.
+        <div className="settlement-toolbar-right" data-testid="settlement-map-toolbar">
+            {isLocalhost && (
+                <div className="settlement-tool-group" role="toolbar" aria-label="Settlement tools">
+                    <button
+                        type="button"
+                        className={tool === TOOL_SELECT ? 'tool-active' : undefined}
+                        onClick={() => setTool(TOOL_SELECT)}
+                        title="Select / move buildings"
+                        aria-pressed={tool === TOOL_SELECT}
+                        data-testid="tool-select"
+                    >
+                        <i className="fa-solid fa-arrow-pointer" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        type="button"
+                        className={tool === TOOL_ROAD ? 'tool-active' : undefined}
+                        onClick={() => setTool(TOOL_ROAD)}
+                        title="Paint roads (drag across the board)"
+                        aria-pressed={tool === TOOL_ROAD}
+                        data-testid="tool-road"
+                    >
+                        <i className="fa-solid fa-road" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        type="button"
+                        className={tool === TOOL_ERASE ? 'tool-active' : undefined}
+                        onClick={() => setTool(TOOL_ERASE)}
+                        title="Erase road cells"
+                        aria-pressed={tool === TOOL_ERASE}
+                        data-testid="tool-erase"
+                    >
+                        <i className="fa-solid fa-eraser" aria-hidden="true"></i>
+                    </button>
+                    {roadOptionsActive && (
+                        <span className="settlement-road-options">
+                            <select
+                                value={roadWidth}
+                                onChange={(e) => setRoadWidth(Number(e.target.value))}
+                                title="Road width (cells)"
+                                aria-label="Road width"
+                                data-testid="road-width"
+                            >
+                                {ROAD_WIDTHS.map((w) => (
+                                    <option key={w} value={w}>{w} cell{w > 1 ? 's' : ''}</option>
+                                ))}
+                            </select>
+                            <select
+                                value={roadSurface}
+                                onChange={(e) => setRoadSurface(e.target.value)}
+                                title="Road surface"
+                                aria-label="Road surface"
+                                data-testid="road-surface"
+                            >
+                                {ROAD_SURFACES.map((s) => (
+                                    <option key={s} value={s}>{surfaceLabel[s]}</option>
+                                ))}
+                            </select>
+                        </span>
+                    )}
+                    <button
+                        type="button"
+                        className={paletteOpen ? 'tool-active' : undefined}
+                        onClick={onTogglePalette}
+                        title="Building palette"
+                        aria-pressed={paletteOpen}
+                        data-testid="tool-buildings"
+                    >
+                        <i className="fa-solid fa-house" aria-hidden="true"></i>
+                    </button>
+                    <button
+                        type="button"
+                        className={rulerMode ? 'tool-active' : undefined}
+                        onClick={onToggleRuler}
+                        title="Measure distances (feet)"
+                        aria-pressed={rulerMode}
+                        data-testid="tool-ruler"
+                    >
+                        <i className="fa-solid fa-ruler" aria-hidden="true"></i>
+                    </button>
+                    {selection && (
+                        <button
+                            type="button"
+                            className="settlement-delete-selection"
+                            onClick={onDeleteSelection}
+                            title={selection.kind === 'road' ? 'Delete selected road' : 'Delete selected building'}
+                            data-testid="delete-selection"
+                        >
+                            <i className="fa-solid fa-trash" aria-hidden="true"></i>
+                            {' '}Delete {selection.kind === 'road' ? 'road' : 'building'}
+                        </button>
+                    )}
+                </div>
+            )}
+            {!isLocalhost && (
+                <span className="settlement-view-only" data-testid="settlement-view-only">
+                    <i className="fa-solid fa-eye" aria-hidden="true"></i> View only
+                </span>
+            )}
+            <div className="settlement-tool-group settlement-zoom-group">
+                <button type="button" onClick={zoomIn} title="Zoom in" aria-label="Zoom in" data-testid="zoom-in">
+                    <i className="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i>
+                </button>
+                <button type="button" onClick={zoomOut} title="Zoom out" aria-label="Zoom out" data-testid="zoom-out">
+                    <i className="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i>
+                </button>
+                <button type="button" onClick={resetView} title="Reset view" aria-label="Reset view" data-testid="zoom-reset">
+                    <i className="fa-solid fa-expand" aria-hidden="true"></i>
+                </button>
+            </div>
+            <span className="settlement-coords" data-testid="settlement-coords">
+                {hoverCell ? `${hoverCell.gx}, ${hoverCell.gy}` : '—'}
+            </span>
+        </div>
+    );
+}
+
+export default SettlementMapToolbar;

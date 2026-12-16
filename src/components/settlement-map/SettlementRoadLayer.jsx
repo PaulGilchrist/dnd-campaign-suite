@@ -14,10 +14,21 @@ import {
     DEFAULT_ROAD_WIDTH,
 } from '../../config/settlementConfig.js';
 
+// The geometry law returns CELL-space center points (gx+0.5); the board's
+// viewBox is in PIXELS — the render layer owns that one conversion (the
+// Phase-2 authoring gate caught the layer shipping raw cell coords: the whole
+// network collapsed into a corner blob at 40:1).
 const pathFromPoints = (points) =>
-    points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(' ');
+    points.map((p, i) => {
+        const x = p.x * SETTLEMENT_CELL_SIZE;
+        const y = p.y * SETTLEMENT_CELL_SIZE;
+        return `${i === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+    }).join(' ');
 
-function SettlementRoadLayer({ roads }) {
+// Phase 2 authoring props (plan §9.4): `onRoadPointerDown` selects the road
+// in the select lane (GM only — visitors get no handler); `selectedRoadId`
+// brightens the edge pass so the selection reads on dirt AND cobble.
+function SettlementRoadLayer({ roads, onRoadPointerDown, selectedRoadId }) {
     return (
         <g className="settlement-road-layer" data-testid="settlement-road-layer">
             {(roads || []).map((road) => {
@@ -28,13 +39,19 @@ function SettlementRoadLayer({ roads }) {
                 const d = pathFromPoints(points);
                 const colors = ROAD_SURFACE_COLORS[road.surface] || ROAD_SURFACE_COLORS[DEFAULT_ROAD_SURFACE];
                 const width = (road.width || DEFAULT_ROAD_WIDTH) * SETTLEMENT_CELL_SIZE;
+                const selected = selectedRoadId === road.id;
                 return (
-                    <g key={road.id} className="settlement-road">
+                    <g
+                        key={road.id}
+                        className={`settlement-road${selected ? ' settlement-road-selected' : ''}`}
+                        data-road-id={road.id}
+                        onPointerDown={onRoadPointerDown ? (e) => onRoadPointerDown(e, road) : undefined}
+                    >
                         <path
                             d={d}
                             fill="none"
-                            stroke={colors.edge}
-                            strokeWidth={width + 4}
+                            stroke={selected ? '#f0d78c' : colors.edge}
+                            strokeWidth={width + (selected ? 7 : 4)}
                             strokeLinecap="round"
                             strokeLinejoin="round"
                         />

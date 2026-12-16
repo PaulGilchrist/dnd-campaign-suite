@@ -5,6 +5,12 @@
 // map-editor testid, the back-button chrome and the scale readout. The hidden-
 // building law is the shared HIDDEN_MARKER one: players never see the row,
 // the GM sees it dimmed. Unknown types ride the generic shell, never a crash.
+//
+// Phase 2 (plan §9.4) adds the authoring-face laws: the GM toolbar (tools,
+// palette, ruler, zoom), the visitor read-only face, building select→
+// inspector (rename/rotate/delete), road select→delete, palette arm→place,
+// and the road paint stroke→commit lane (the CTM-stub idiom the indoor hook
+// tests ship with drives the pointer math in jsdom).
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as mapsService from '../../services/maps/mapsService.js';
@@ -94,6 +100,16 @@ describe('SettlementMap — board render', () => {
         expect(roads).toHaveLength(1);
         expect(screen.getByText('The Prancing Pony')).toBeTruthy();
         expect(screen.getByText('Market Square')).toBeTruthy();
+    });
+
+    it('draws road ribbons in PIXEL space (cell coords × cell size — the Phase-2 gate catch)', async () => {
+        await renderMap();
+
+        // r1's first cell center is (10.5, 30.5) cells → (420, 1220) px. The
+        // Phase-0 layer shipped raw cell coords into the px viewBox (the whole
+        // network collapsed into a corner blob); this pin owns the conversion.
+        const ribbon = screen.getByTestId('settlement-road-layer').querySelector('g.settlement-road path');
+        expect(ribbon.getAttribute('d')).toMatch(/^M 420\.00 1220\.00/);
     });
 
     it('draws each building at its FREE-ANGLE rotation about its footprint center', async () => {
@@ -203,5 +219,218 @@ describe('SettlementMap — Phase-1 sprite faces', () => {
         const unknown = screen.getByText('Unknown Shell').closest('g.settlement-building');
         expect(unknown.querySelector('image')).toBeNull();
         expect(unknown.querySelector('rect')).toBeTruthy();
+    });
+});
+
+// ── Phase 2 authoring face (settlement-maps plan §9.4) ─────────────────────
+// jsdom ships no SVG geometry API, so every pointer-driven lane stubs the
+// board's createSVGPoint/getScreenCTM (the indoor hook tests' idiom) and
+// drives clientToSVG through a mutable {x, y} holder.
+
+const stubBoardPointer = (svg) => {
+    const state = { x: 0, y: 0 };
+    svg.createSVGPoint = () => ({ matrixTransform: () => ({ x: state.x, y: state.y }) });
+    svg.getScreenCTM = () => ({ inverse: () => ({}) });
+    svg.setPointerCapture = () => {};
+    svg.releasePointerCapture = () => {};
+    return state;
+};
+
+describe('SettlementMap — Phase-2 toolbar + visitor gate', () => {
+    it('the GM toolbar carries the tools, palette, ruler and zoom controls', async () => {
+        await renderMap();
+
+        expect(screen.getByTestId('tool-select')).toBeTruthy();
+        expect(screen.getByTestId('tool-road')).toBeTruthy();
+        expect(screen.getByTestId('tool-erase')).toBeTruthy();
+        expect(screen.getByTestId('tool-buildings')).toBeTruthy();
+        expect(screen.getByTestId('tool-ruler')).toBeTruthy();
+        expect(screen.getByTestId('zoom-in')).toBeTruthy();
+        expect(screen.queryByTestId('settlement-view-only')).toBeNull();
+    });
+
+    it('a visitor sees the read-only face: camera only, honest chip, no tools', async () => {
+        await renderMap({ isLocalhost: false });
+
+        expect(screen.getByTestId('settlement-view-only').textContent).toContain('View only');
+        expect(screen.queryByTestId('tool-select')).toBeNull();
+        expect(screen.queryByTestId('tool-road')).toBeNull();
+        expect(screen.queryByTestId('tool-buildings')).toBeNull();
+        // the camera stays — viewing is allowed, authoring is not
+        expect(screen.getByTestId('zoom-in')).toBeTruthy();
+    });
+
+    it('a visitor cannot select a building (no inspector, no document change)', async () => {
+        await renderMap({ isLocalhost: false });
+        const svg = screen.getByTestId('settlement-map-board');
+        stubBoardPointer(svg);
+
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        expect(screen.queryByTestId('settlement-inspector')).toBeNull();
+        expect(screen.getByText('The Prancing Pony')).toBeTruthy();
+    });
+});
+
+describe('SettlementMap — Phase-2 building select + inspector', () => {
+    it('selecting a building opens the inspector with its name', async () => {
+        await renderMap();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        const inspector = screen.getByTestId('settlement-inspector');
+        expect(inspector).toBeTruthy();
+        expect(screen.getByTestId('inspector-name').value).toBe('The Prancing Pony');
+        expect(screen.getByTestId('inspector-type').value).toBe('inn');
+    });
+
+    it('renaming in the inspector updates the board label', async () => {
+        await renderMap();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        fireEvent.change(screen.getByTestId('inspector-name'), { target: { value: 'The Gilded Lion' } });
+
+        expect(screen.getByText('The Gilded Lion')).toBeTruthy();
+        expect(screen.queryByText('The Prancing Pony')).toBeNull();
+    });
+
+    it('the 45° rotate step turns the footprint and disarms autoFacing', async () => {
+        await renderMap();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        fireEvent.click(screen.getByTestId('rotate-cw'));
+
+        const inn = screen.getByText('The Prancing Pony').closest('g.settlement-building');
+        // 32° + 45° = 77° on the rotated group
+        expect(inn.getAttribute('transform')).toContain('rotate(77)');
+        // the manual word wins: the Auto-face checkbox reads off
+        expect(screen.getByTestId('inspector-autofacing').checked).toBe(false);
+    });
+
+    it('drag-moving a building commits the cell-snapped anchor', async () => {
+        await renderMap();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+
+        // Press on the inn (center cell (12, 27.5) → svg 480/1100 at rest).
+        state.x = 480;
+        state.y = 1100;
+        const inn = screen.getByText('The Prancing Pony').closest('g.settlement-building');
+        fireEvent.pointerDown(inn, { pointerId: 1 });
+        // Drag four cells east/south; the preview follows, the commit lands.
+        state.x = 640;
+        state.y = 1260;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        await waitFor(() => {
+            const moved = screen.getByText('The Prancing Pony').closest('g.settlement-building');
+            // autoFacing re-derives the ROTATION on move (the MOVE law) — the
+            // anchor moved by the drag delta; assert the translate changed.
+            expect(moved.getAttribute('transform')).not.toContain('translate(480.00, 1100.00)');
+        });
+    });
+
+    it('the SE resize handle drags the footprint cell-by-cell (document is the preview)', async () => {
+        await renderMap();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        const handle = screen.getByTestId('building-resize-handle');
+        expect(handle).toBeTruthy();
+        // Arm the handle, then drag: pointer to svg (640,1200) = cell (16,30).
+        // The inn anchors (10,26), center (12,27.5), rotation 32° — the
+        // handle's inverse-rotation law (resizeFromHandle) lands the pointer
+        // at 6.72×1.50 local cells from the anchor → cell-stepped to 7×2.
+        fireEvent.pointerDown(handle, { pointerId: 1 });
+        state.x = 640;
+        state.y = 1200;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+
+        await waitFor(() =>
+            expect(screen.getByText(/Footprint —/).textContent).toContain('7×2 cells'));
+    });
+
+    it('Delete removes the selected building (keyboard lane)', async () => {
+        await renderMap();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+
+        fireEvent.keyDown(window, { key: 'Delete' });
+
+        await waitFor(() => expect(screen.queryByText('The Prancing Pony')).toBeNull());
+        expect(screen.queryByTestId('settlement-inspector')).toBeNull();
+    });
+});
+
+describe('SettlementMap — Phase-2 road paint + select', () => {
+    it('painting a stroke previews live and commits ONE road row on release', async () => {
+        await renderMap();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+
+        fireEvent.click(screen.getByTestId('tool-road'));
+        // Cell (10,10) → cell (11,10): two cells, one stroke.
+        state.x = 420;
+        state.y = 420;
+        fireEvent.pointerDown(svg, { pointerId: 1 });
+        expect(svg.querySelector('.settlement-stroke-preview')).toBeTruthy();
+        state.x = 460;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        // r1's ribbon + the new stroke's ribbon (the stub renders none).
+        const ribbons = svg.querySelectorAll('g.settlement-road');
+        expect(ribbons).toHaveLength(2);
+        // The stroke preview is gone after the commit.
+        expect(svg.querySelector('.settlement-stroke-preview')).toBeNull();
+    });
+
+    it('selecting a road lights the delete control and removes the road', async () => {
+        await renderMap();
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+
+        fireEvent.pointerDown(document.querySelector('g.settlement-road'), { pointerId: 1 });
+
+        const deleteButton = screen.getByTestId('delete-selection');
+        expect(deleteButton.textContent).toContain('road');
+        fireEvent.click(deleteButton);
+
+        await waitFor(() =>
+            expect(document.querySelectorAll('g.settlement-road')).toHaveLength(0));
+    });
+});
+
+describe('SettlementMap — Phase-2 palette placement', () => {
+    it('arming a palette type and clicking the board places the building', async () => {
+        await renderMap();
+
+        fireEvent.click(screen.getByTestId('tool-buildings'));
+        const palette = screen.getByTestId('settlement-palette');
+        // every registry type has a row, Title Case names (the §9.7 copy law)
+        expect(palette.querySelectorAll('[data-building-type]').length).toBe(23);
+        expect(palette.textContent).toContain('General Store');
+        expect(palette.textContent).toContain("Thieves' Hideout");
+        fireEvent.click(screen.getByTestId('palette-bakery'));
+        expect(screen.queryByTestId('settlement-palette')).toBeNull();
+
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        state.x = 1700; // cell (42, 42) — far from any road
+        state.y = 1700;
+        fireEvent.pointerDown(svg, { pointerId: 1 });
+
+        // The place law: name = the registry label, autoFacing → the row
+        // snaps to face the nearest road (TOWN's r1), so the assertion is
+        // IDENTITY, not the click cell. Scoped to the building row — the
+        // inspector's type header also reads "Bakery".
+        const placed = svg.querySelector('g.settlement-building[data-building-type="bakery"]');
+        expect(placed).toBeTruthy();
+        expect(placed.querySelector('.settlement-building-label').textContent).toBe('Bakery');
+        expect(screen.getByTestId('settlement-inspector')).toBeTruthy();
     });
 });

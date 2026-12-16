@@ -37,6 +37,14 @@ export const DEFAULT_SETTLEMENT_GRID_SIZE = 60;
 // fan (services/maps/tokenStackOffsets.js) stays unchanged on top.
 export const TOKEN_SCALE = 0.6;
 
+// ── Authoring tools (settlement-maps plan §9.4) ───────────────────────────
+// The settlement board's tool enum — the outdoorConfig TOOL_* precedent. The
+// building palette is NOT a tool: arming a palette type is a placement mode
+// the select lane reads (armedType), so the tool count stays three.
+export const TOOL_SELECT = 'select';
+export const TOOL_ROAD = 'road';
+export const TOOL_ERASE = 'erase';
+
 // ── Road law (owner ruling 2026-12-16: painted strokes, smoothed) ─────────
 // Roads store painted CELL runs raw (`cells: ['x,y', …]`) and render as
 // Catmull-Rom-smoothed ribbons (services/maps/settlementGeometry.js owns the

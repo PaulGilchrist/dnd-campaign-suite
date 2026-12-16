@@ -83,7 +83,16 @@ function SettlementBuildingFace({ building, def, isArea, cell }) {
     );
 }
 
-function SettlementBuildingLayer({ buildings, isLocalhost }) {
+// Phase 2 authoring props (plan §9.4): `onBuildingPointerDown` arms the
+// select-lane drag/selection (the GM only — visitors get no handler, the
+// read-only face); `selectedId` draws the selection outline; `dragPreview`
+// ({ id, x, y } — the live anchor mid-drag) overrides ONE building's anchor
+// so the drag follows the cursor without touching the document;
+// `onResizePointerDown` arms the SE corner handle (plan §4 "cell-step
+// handles") — the anchor corner is the resize's fixed point.
+function SettlementBuildingLayer({
+    buildings, isLocalhost, onBuildingPointerDown, onResizePointerDown, selectedId, dragPreview,
+}) {
     return (
         <g className="settlement-building-layer" data-testid="settlement-building-layer">
             {(buildings || []).map((building) => {
@@ -92,17 +101,42 @@ function SettlementBuildingLayer({ buildings, isLocalhost }) {
                 const isArea = AREA_ARCHETYPES.has(def.archetype);
                 const hidden = building.visible === false;
                 const cell = SETTLEMENT_CELL_SIZE;
-                const center = buildingCenter(building);
+                const preview = dragPreview && dragPreview.id === building.id ? dragPreview : null;
+                const center = buildingCenter(preview ? { ...building, x: preview.x, y: preview.y } : building);
                 const rotation = Number.isFinite(building.rotation) ? building.rotation : 0;
+                const selected = selectedId === building.id;
                 return (
                     <g
                         key={building.id}
-                        className="settlement-building"
+                        className={`settlement-building${selected ? ' settlement-building-selected' : ''}`}
                         data-building-type={building.type}
+                        data-building-id={building.id}
                         transform={`translate(${(center.x * cell).toFixed(2)}, ${(center.y * cell).toFixed(2)}) rotate(${rotation})`}
                         opacity={hidden ? HIDDEN_MARKER_OPACITY : undefined}
+                        onPointerDown={onBuildingPointerDown ? (e) => onBuildingPointerDown(e, building) : undefined}
                     >
                         <SettlementBuildingFace building={building} def={def} isArea={isArea} cell={cell} />
+                        {selected && (
+                            <rect
+                                className="settlement-selection-outline"
+                                x={-building.w * cell / 2}
+                                y={-building.h * cell / 2}
+                                width={building.w * cell}
+                                height={building.h * cell}
+                                rx={3}
+                            />
+                        )}
+                        {selected && onResizePointerDown && (
+                            <rect
+                                className="settlement-resize-handle"
+                                data-testid="building-resize-handle"
+                                x={building.w * cell / 2 - 6}
+                                y={building.h * cell / 2 - 6}
+                                width={12}
+                                height={12}
+                                onPointerDown={(e) => onResizePointerDown(e, building)}
+                            />
+                        )}
                         {/* The name counter-rotates about the center — legible
                             at every building angle. */}
                         <text

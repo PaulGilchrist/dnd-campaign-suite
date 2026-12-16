@@ -53,6 +53,301 @@
     white-space: nowrap;
 }
 
+/* ── Phase 2 authoring chrome (settlement-maps plan §9.4) ─────────────── */
+
+/* The right-hand control cluster (tools · zoom · coords) — pushed right of
+   the title by the auto margin; the scale readout follows it. */
+.settlement-toolbar-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.settlement-tool-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.settlement-map-toolbar button.tool-active {
+    background: #6b5e3f;
+    border-color: #b9945a;
+    color: #f2ead8;
+}
+
+.settlement-map-toolbar select {
+    background: #444;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 12px;
+}
+
+.settlement-road-options {
+    display: flex;
+    gap: 4px;
+}
+
+.settlement-delete-selection {
+    color: #ffb3ae;
+}
+
+.settlement-view-only {
+    color: #9a9da3;
+    font-size: 12px;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.settlement-coords {
+    color: #999;
+    font-size: 12px;
+    min-width: 52px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The SE resize handle (plan §4 cell-step handles): lives in the rotated
+   group's local space at the footprint's SE corner, so it rides the
+   building's angle; the drag math inverse-rotates the pointer (the
+   resizeFromHandle law). Gold like the selection ring — one affordance
+   family. */
+.settlement-resize-handle {
+    fill: #f0d78c;
+    stroke: #26221c;
+    stroke-width: 1.5;
+    cursor: nwse-resize;
+}
+
+/* Selection outline (the rotated group's local space — it turns with the
+   building, so the ring hugs the footprint at every angle). */
+.settlement-selection-outline {
+    fill: none;
+    stroke: #f0d78c;
+    stroke-width: 2.5;
+    stroke-dasharray: 8 5;
+    pointer-events: none;
+}
+
+/* In-progress road stroke preview (uncommitted cells). */
+.settlement-stroke-preview {
+    fill: rgba(240, 215, 140, 0.35);
+    stroke: #f0d78c;
+    stroke-width: 1;
+}
+
+.settlement-ruler-label {
+    fill: #f0d78c;
+    font-size: 12px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: rgba(20, 16, 10, 0.8);
+    stroke-width: 3px;
+}
+
+/* ── Building palette (left panel) ─────────────────────────────────────── */
+
+.settlement-palette {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: 240px;
+    display: flex;
+    flex-direction: column;
+    background: #2a2a2a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    z-index: 20;
+    overflow: hidden;
+}
+
+.settlement-palette-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-bottom: 1px solid #444;
+    color: #e0e0e0;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.settlement-palette-header button,
+.settlement-inspector-header button {
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    padding: 2px 6px;
+}
+
+.settlement-palette-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.settlement-palette-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid #333;
+    color: #ccc;
+    cursor: pointer;
+    font-size: 12px;
+    text-align: left;
+}
+
+.settlement-palette-item:hover {
+    background: #333;
+}
+
+.settlement-palette-item.palette-item-armed {
+    background: #4a4030;
+    color: #f2ead8;
+    box-shadow: inset 3px 0 0 #b9945a;
+}
+
+.settlement-palette-item i {
+    width: 18px;
+    text-align: center;
+    color: #b9945a;
+}
+
+.settlement-palette-name {
+    flex: 1;
+}
+
+.settlement-palette-footprint {
+    color: #888;
+    font-size: 11px;
+}
+
+.settlement-palette-hint {
+    padding: 6px 10px;
+    border-top: 1px solid #444;
+    color: #888;
+    font-size: 11px;
+}
+
+/* ── Building inspector (right panel) ──────────────────────────────────── */
+
+.settlement-inspector {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 250px;
+    background: #2a2a2a;
+    border: 1px solid #555;
+    border-radius: 6px;
+    z-index: 20;
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: #ccc;
+    font-size: 12px;
+}
+
+.settlement-inspector-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #f2ead8;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+.settlement-inspector-header span {
+    flex: 1;
+}
+
+.settlement-inspector-header i {
+    color: #b9945a;
+}
+
+.settlement-inspector-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.settlement-inspector-field > span {
+    color: #999;
+    font-size: 11px;
+}
+
+.settlement-inspector-field input[type="text"],
+.settlement-inspector-field select {
+    background: #3a3a3a;
+    border: 1px solid #555;
+    border-radius: 4px;
+    color: #e0e0e0;
+    padding: 5px 7px;
+    font-size: 12px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.settlement-rotation-row,
+.settlement-resize-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.settlement-rotation-row input[type="range"] {
+    flex: 1;
+}
+
+.settlement-inspector button {
+    background: #444;
+    color: #e0e0e0;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.settlement-inspector button:hover {
+    background: #555;
+}
+
+.settlement-inspector button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.settlement-inspector-toggles {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.settlement-inspector-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.settlement-inspector-actions button {
+    flex: 1;
+}
+
+.settlement-inspector-delete {
+    color: #ffb3ae;
+}
+
 /* Board canvas — the Phase-0 face is a static FIT: the viewBox scales the
    whole board into the canvas (preserveAspectRatio keeps it square); Phase 1
    swaps in the zoom/pan lane. */
@@ -69,6 +364,29 @@
     display: block;
     user-select: none;
     -webkit-user-select: none;
+}
+
+/* Camera-discoverability hint — the .map-keyboard-hint / hex twin idiom,
+   scoped here. Absolute + pointer-events:none so it never eats canvas
+   pointer events (the indoor lane's law) and never disturbs the svg flow. */
+.settlement-map .settlement-keyboard-hint {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #99a;
+    font-size: 11px;
+    font-style: italic;
+    pointer-events: none;
+    z-index: 10;
+    white-space: nowrap;
+}
+
+[data-theme="light"] .settlement-map .settlement-keyboard-hint {
+    color: #667;
 }
 
 .settlement-building-label {
