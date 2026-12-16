@@ -482,16 +482,16 @@ export class Settlement3DScene {
             group.add(placeholder);
         }
 
-        // The hidden law: players NEVER see a hidden row; the GM sees it dimmed
-        // with no label (the name is the secret — the 2D token law verbatim).
-        if (row.visible === false) {
-            if (!isLocalhost) return;
-            this._setDimmed(group);
-        } else {
-            const label = this._makeLabel(row.name || (def ? def.name : 'Building'));
-            label.position.y = height + 0.5;
-            group.add(label);
-        }
+        // Ruling 13 (owner, 2026-12-16): names are SIGNAGE — a player who can
+        // see a building sees its name (the store sign), and a hidden row's
+        // EXISTENCE is the only secret. The GM therefore sees hidden rows
+        // dimmed WITH their label — the 2D building law verbatim (the
+        // SettlementMap hidden-building describe); players never see the row.
+        if (row.visible === false && !isLocalhost) return;
+        if (row.visible === false) this._setDimmed(group);
+        const label = this._makeLabel(row.name || (def ? def.name : 'Building'));
+        label.position.y = height + 0.5;
+        group.add(label);
         this.mapGroup.add(group);
     }
 

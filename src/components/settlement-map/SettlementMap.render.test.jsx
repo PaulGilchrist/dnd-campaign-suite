@@ -318,6 +318,18 @@ describe('SettlementMap — Phase-2 toolbar + visitor gate', () => {
         expect(screen.queryByTestId('settlement-inspector')).toBeNull();
         expect(screen.getByText('The Prancing Pony')).toBeTruthy();
     });
+
+    it('ruling 13 (2026-12-16): names are signage — a visitor sees the visible building names, and clicks never reach GM details', async () => {
+        await renderMap({ isLocalhost: false });
+        // The store sign is public: every visible row's name renders.
+        expect(screen.getByText('The Prancing Pony')).toBeTruthy();
+        // The click lane stays dead for visitors — no popover, no inspector.
+        const svg = screen.getByTestId('settlement-map-board');
+        stubBoardPointer(svg);
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
+        expect(screen.queryByTestId('settlement-inspector')).toBeNull();
+    });
 });
 
 describe('SettlementMap — Phase-2 building select + inspector', () => {

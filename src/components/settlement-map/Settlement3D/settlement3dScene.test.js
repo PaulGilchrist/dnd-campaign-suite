@@ -8,8 +8,9 @@
 //   • the pure laws — buildingRotationY (the glTF/export orientation law),
 //     ribbonVertexXZ (the road ribbon math), itemAvatarUrl (the 2D art
 //     precedence mirror);
-//   • the hidden-building law on BOTH faces (players cull, GM dims + no
-//     label);
+//   • the hidden-building law on BOTH faces (players cull; GM dims the row
+//     WITH its label — ruling 13, 2026-12-16: the name is signage, the row's
+//     existence is the secret);
 //   • the road junction laws carried into 3D — merge order becomes the Y
 //     lift, so a merger's ribbon always sits UNDER its target's;
 //   • the token patch lane — counts change without touching the town, and
@@ -158,7 +159,7 @@ describe('Settlement3DScene.buildMap (headless)', () => {
         expect(lion.rotation.y).toBeCloseTo(Math.PI, 10); // rotation 0 → π
     });
 
-    it('the hidden law — GM: dimmed row, no label; visitor: row never added', async () => {
+    it('the hidden law — GM: dimmed row WITH its label (ruling 13); visitor: row never added', async () => {
         const gm = await builtScene({}, true);
         const gmCellar = censusOf(gm, 'buildings').find((o) => Math.abs(o.position.x - 17) < 0.01);
         expect(gmCellar).toBeTruthy();
@@ -169,7 +170,9 @@ describe('Settlement3DScene.buildMap (headless)', () => {
             if (o.isSprite) labels += 1;
         });
         expect(opacity).toBe(HIDDEN_MARKER_OPACITY);
-        expect(labels).toBe(0); // the name is the secret
+        // Ruling 13: the row's EXISTENCE is the secret, not the name — the GM
+        // sees the dimmed cellar labeled, mirroring the 2D building law.
+        expect(labels).toBe(1);
 
         const visitor = await builtScene({}, false);
         const visitorCensus = visitor.getCensus();
