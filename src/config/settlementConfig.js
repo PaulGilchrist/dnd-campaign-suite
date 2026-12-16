@@ -1,5 +1,5 @@
-// Settlement map rendering + authoring constants (settlement-maps plan,
-// .opencode/plans/settlement-maps.md — owner rulings 2026-12-16).
+// Settlement map rendering + authoring constants (owner rulings 2026-12-16,
+// settlement-maps — the plan file retired to git history on code-complete).
 //
 // Settlement maps are the THIRD map type (doc `type: 'settlement'`): town-scale
 // boards between the outdoor hex maps (6 mi/hex) and the indoor tactical maps
@@ -37,7 +37,7 @@ export const DEFAULT_SETTLEMENT_GRID_SIZE = 60;
 // fan (services/maps/tokenStackOffsets.js) stays unchanged on top.
 export const TOKEN_SCALE = 0.6;
 
-// ── Authoring tools (settlement-maps plan §9.4) ───────────────────────────
+// ── Authoring tools (settlement-maps authoring pass) ──────────────────────
 // The settlement board's tool enum — the outdoorConfig TOOL_* precedent. The
 // building palette is NOT a tool: arming a palette type is a placement mode
 // the select lane reads (armedType), so the tool count stays three.
@@ -63,7 +63,7 @@ export const ROAD_SURFACE_COLORS = {
 // distance). Geometry consumes this; the slider override never does.
 export const ROAD_SETBACK_CELLS = 0.5;
 
-// Footprint sanity cap (settlement-maps plan §3.4): a building row's w·h may
+// Footprint sanity cap: a building row's w·h may
 // not exceed this many cells — the server's buildings guard refuses above it
 // (a 120×120 board's worth of "building" is a flatten bug, not architecture).
 export const SETTLEMENT_MAX_BUILDING_CELLS = 400;
@@ -82,7 +82,7 @@ export const BUILDING_OVERLAP_STROKE = '#e05252';
 // (-sin r, cos r) — see settlementGeometry.js.
 export const ROTATION_STEP_DEGREES = 45;
 
-// ── Settlement size classes (settlement-maps plan Phase 6) ────────────────
+// ── Settlement size classes (settlement-maps Phase 6) ─────────────────────
 // The ONE vocabulary shared by the Settlements planner's size field, the
 // generator modal's size-class select, and the map generator's type-distribution
 // profiles. The planner's display icons stay local to Settlements.jsx; the
