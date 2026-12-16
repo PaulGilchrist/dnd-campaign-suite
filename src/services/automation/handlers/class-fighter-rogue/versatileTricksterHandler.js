@@ -37,9 +37,17 @@ async function evictSavedTripDescriptor(newEffect, secondaryTargetName, campaign
 
 export async function applyVersatileTrickster(action, playerStats, campaignName, secondaryTargetName) {
     const auto = action.automation || {};
+    // fixpass⚠#326 coexistence family (#323 law): the popup (:12) and effect
+    // source already honor action.name — hoist the file's own idiom once so
+    // the log lane mirrors it too (buildTricksterPopup keeps its own copy).
+    // fixpass#328: the same const now feeds the popup DESCRIPTION prefixes at
+    // the call sites below — the name field already honored a custom name, so
+    // the hardcoded 'Versatile Trickster:' copy was the gap. The size-guard
+    // popup carries no prefix and is untouched.
+    const tricksterName = action.name || 'Versatile Trickster';
 
     if (!secondaryTargetName) {
-        return buildTricksterPopup(action, auto, 'Versatile Trickster: No secondary target selected.');
+        return buildTricksterPopup(action, auto, `${tricksterName}: No secondary target selected.`);
     }
 
     // Validate size limit for Trip on secondary target
@@ -58,7 +66,7 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffect = {
         target: secondaryTargetName,
-        source: action.name || 'Versatile Trickster',
+        source: tricksterName,
         option: 'Trip',
         effect: 'prone',
         value: null,
@@ -109,17 +117,17 @@ export async function applyVersatileTrickster(action, playerStats, campaignName,
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
-        abilityName: 'Versatile Trickster',
+        abilityName: tricksterName,
         // Success face says "attempted on" (same branch as the popup copy
         // below, 8d818b3bc) — the descriptor row was evicted, nothing landed
         // (bug-attack-rider-log-claims-applied-on-declined-or-saved).
-        description: `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via Versatile Trickster) — ${secondaryTargetName} rolled ${saveResult.roll} on DEX save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`,
+        description: `Trip ${saveResult.success ? 'attempted on' : 'applied to'} ${secondaryTargetName} (secondary target via ${tricksterName}) — ${secondaryTargetName} rolled ${saveResult.roll} on DEX save (DC ${saveDc}), ${saveResult.success ? 'succeeded — no effect' : 'failed — prone condition applied'}`,
     }).catch((e) => { console.error("[versatileTricksterHandler:log-error]", e); });
 
     return buildTricksterPopup(action, auto, saveFailed
-        ? `Versatile Trickster: Trip also applied to ${secondaryTargetName} — failed its Dexterity save (DC ${saveDc}) and gained the Prone condition.`
+        ? `${tricksterName}: Trip also applied to ${secondaryTargetName} — failed its Dexterity save (DC ${saveDc}) and gained the Prone condition.`
         // DG 2026-11-06 improve: honest success copy — the old "Trip also
         // applied … no effect" contradicted itself in one sentence. A saved
         // trip attempts nothing that lands (see evictSavedTripDescriptor).
-        : `Versatile Trickster: Trip attempted on ${secondaryTargetName} but ${secondaryTargetName} succeeded its Dexterity save (DC ${saveDc}) — no trip.`);
+        : `${tricksterName}: Trip attempted on ${secondaryTargetName} but ${secondaryTargetName} succeeded its Dexterity save (DC ${saveDc}) — no trip.`);
 }

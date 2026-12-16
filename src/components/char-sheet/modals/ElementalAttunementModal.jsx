@@ -473,8 +473,13 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     useEffect(() => {
         if (phase === 'targets') {
             if (activeOverlay) {
+                // fixpass⚠#354 (family face 1): NO null-summary bail here — the enumeration
+                // authority's own guard IS the declared null-cs contract: getAffectedCreatures
+                // (aoeService.js:19 — !combatSummary?.creatures ⇒ []) returns the zero-hit
+                // shape, which lands on the fixpass#352-adjudicated dead-end face (Cancel).
+                // The bail used to strand phase 'targets' (renders null, onClose never fires,
+                // the parent's modal state stuck open — a blank-modal stranding face).
                 const cs = getCombatSummary(campaignName);
-                if (!cs) return;
 
                 let players = [];
                 let placedItems = [];
@@ -514,10 +519,15 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                     setPhase('processing');
                 }
             } else {
+                // fixpass⚠#354 (family face 1): fleet null-safe degradation — a null summary
+                // enumerates to an EMPTY roster (SleepModal:23 / MistyWandererModal:15
+                // idiom), which the picker's OWN zero-target face already renders ("No
+                // targets available." + inert Activate + Skip/Escape exit — byte-identical
+                // to the existing empty-board behavior). The bail used to strand phase
+                // 'targets' (renders null, onClose never fires — a blank-modal face).
                 const cs = getCombatSummary(campaignName);
-                if (!cs) return;
 
-                const targetList = cs.creatures
+                const targetList = (cs?.creatures ?? [])
                     .map(c => ({
                         name: c.name,
                         type: c.type,
@@ -828,6 +838,20 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                             <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
                         )}
                     </div>
+                    {/* fixpass#352: the resolve effect gates on selectedTargets.size > 0 — a
+                        zero-hit overlay (empty manifestation area, or tokens with no map
+                        position that getAffectedCreatures skips) enters 'processing' with
+                        nothing ever to resolve, and the results-gated summary/Close never
+                        raise: the button-less face stranded with no dismissal path (was the
+                        phase-flow FLAG pin). Surface this file's OWN dismissal idiom — the
+                        element phase's Cancel (handleSkip → onClose) — on exactly that
+                        dead-end condition; the mid-resolution click-guard and the phase
+                        machine stay untouched. */}
+                    {selectedTargets.size === 0 && (
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={handleSkip}>Cancel</button>
+                        </div>
+                    )}
                 </div>
             </div>
         );

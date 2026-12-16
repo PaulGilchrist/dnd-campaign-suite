@@ -13,6 +13,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './combatSuperiorityHandler.js';
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import * as dataLoader from '../../../../services/ui/dataLoader.js';
 import * as queries from './combatSuperiorityQueries.js';
 
@@ -173,6 +174,100 @@ describe('combatSuperiorityHandler.handle', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.name).toBe('Combat Superiority');
+            expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+        });
+
+        // fixpass#338: normalization pins — the gate decision must be IDENTICAL to
+        // the executors' canonical CLA-286 latch (checkSuperiorityDice) across the
+        // three drift classes the hand-rolled copy carried: === vs >= (future /
+        // stale stamps), missing Number casts (string stamps), and the campaign
+        // scope (getCurrentCombatRound() without campaign read the constant 1).
+        // All three FAIL pre-fix (the old copy opened the modal / never re-armed).
+        it('reads the round campaign-scoped and blocks a same-round stamp at round >= 2 (executor parity)', async () => {
+            dataLoader.loadManeuvers.mockResolvedValue([
+                { name: 'Trip Attack', effect: 'knock_prone' },
+            ]);
+            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+                if (key === 'superiorityDice') return 0;
+                if (key === SELECTION_KEY) return [];
+                if (key === 'relentlessUsedRound') return 3;
+                return undefined;
+            });
+            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({
+                    automation: {
+                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
+                    },
+                }),
+                'test-campaign',
+                null
+            );
+
+            // Old copy: 3 === 1 → "unused" → modal → executor refuses (confusing).
+            // Canonical: 3 >= 3 → used → the gate itself refuses, up front.
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+            expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
+        });
+
+        it('re-arms a stale round-1 stamp at a later round (canonical >= — the gate opens the modal)', async () => {
+            dataLoader.loadManeuvers.mockResolvedValue([
+                { name: 'Trip Attack', effect: 'knock_prone' },
+            ]);
+            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+                if (key === 'superiorityDice') return 0;
+                if (key === SELECTION_KEY) return [];
+                if (key === 'relentlessUsedRound') return 1;
+                return undefined;
+            });
+            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({
+                    automation: {
+                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
+                    },
+                }),
+                'test-campaign',
+                null
+            );
+
+            // Old copy: 1 === 1 → "used" → popup denies a re-armed free roll.
+            // Canonical: 1 < 3 → re-armed → the modal opens, as the executor sees it.
+            expect(result.type).toBe('modal');
+            expect(result.modalName).toBe('combatSuperiority');
+        });
+
+        it('normalizes a string round stamp through the canonical Number casts', async () => {
+            dataLoader.loadManeuvers.mockResolvedValue([
+                { name: 'Trip Attack', effect: 'knock_prone' },
+            ]);
+            getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+                if (key === 'superiorityDice') return 0;
+                if (key === SELECTION_KEY) return [];
+                if (key === 'relentlessUsedRound') return '2';
+                return undefined;
+            });
+            vi.mocked(getCurrentCombatRound).mockReturnValueOnce(2);
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({
+                    automation: {
+                        passives: [{ type: 'passive_rule', effect: 'relentless', name: 'Relentless' }],
+                    },
+                }),
+                'test-campaign',
+                null
+            );
+
+            // Old copy: '2' === 1 → "unused" → modal. Canonical: Number('2') >=
+            // Number(2) → used → popup (the latch tolerates string stamps).
+            expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
         });
     });

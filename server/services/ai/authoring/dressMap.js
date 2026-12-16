@@ -61,7 +61,7 @@ function compactRows(rows, mapFn, limit = 140) {
  */
 export function buildMapDigest(doc) {
     const outdoor = doc.type === 'outdoor';
-    const at = (e) => (outdoor ? `${e.q},${e.r}` : `${e.gridX},${e.gridY}`);
+    const at = (e) => (outdoor ? `${e.col},${e.row}` : `${e.gridX},${e.gridY}`);
     const digest = {
         name: doc.name,
         displayName: doc.displayName,
@@ -194,7 +194,13 @@ function addPoi(rows, op, at, ctx) {
         description: op.poi.description || '',
         visible: true,
         ...(op.poi.targetMap ? { linkedMap: op.poi.targetMap } : {}),
-        ...(ctx.place.outdoor ? { q: op.gridX, r: op.gridY } : { gridX: op.gridX, gridY: op.gridY }),
+        // Outdoor POIs land as {col,row} — the canonical hex-POI shape every
+        // renderer reads (POILayer/usePoiWeave/hex3dScene/POIContextMenu;
+        // HexMap.jsx's POI drop creates the same) and the sibling applyMaps.js
+        // dressPois emits. op.gridX/gridY address the hex cell (the prompt's
+        // "q/r" label is model-facing copy); {q,r} rows drew at undefined
+        // coordinates in every face (fixpass#316).
+        ...(ctx.place.outdoor ? { col: op.gridX, row: op.gridY } : { gridX: op.gridX, gridY: op.gridY }),
     });
     // GMs approve previews in plain English: a portal op must NAME its
     // destination on the card, never hide behind the generic landmark copy.
@@ -218,7 +224,7 @@ function moveRow(row, op, at, ctx) {
         ctx.errors.push(`${at} destination (${op.gridX},${op.gridY}) is outside the map (${ctx.place.extent})`);
         return;
     }
-    if (Number.isInteger(row.q)) { row.q = op.gridX; row.r = op.gridY; }
+    if (Number.isInteger(row.col)) { row.col = op.gridX; row.row = op.gridY; }
     else { row.gridX = op.gridX; row.gridY = op.gridY; }
     ctx.preview.push(`move ${row.name || row.label || row.id} → ${op.gridX},${op.gridY}`);
 }
@@ -262,8 +268,8 @@ function applyOne(doc, op, i, ctx) {
         // renamed prop) reads by name — the client preview overlay labels it
         // the same way, so both surfaces agree.
         const label = gone.name || gone.type || gone.label || 'row';
-        const x = Number.isInteger(gone.q) ? gone.q : gone.gridX;
-        const y = Number.isInteger(gone.q) ? gone.r : gone.gridY;
+        const x = Number.isInteger(gone.col) ? gone.col : gone.gridX;
+        const y = Number.isInteger(gone.col) ? gone.row : gone.gridY;
         ctx.preview.push(Number.isInteger(x) && Number.isInteger(y)
             ? `remove ${label} at ${x},${y}`
             : `remove ${label}`);

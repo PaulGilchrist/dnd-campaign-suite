@@ -406,6 +406,53 @@ describe('reactionDamageHandler', () => {
             });
         });
 
+        // #344 saveType-family pin: the redirect row's saveType is data (the
+        // disk row is DEX; the listener has always honored auto.saveType ||
+        // 'DEX'), so ALL copy surfaces must follow the row's value. Synthetic
+        // non-DEX row proves the contract on every surface with exact bytes;
+        // the stock DEX pins above remain the default-row contract.
+        it('honors a non-default saveType row across every copy surface', async () => {
+            armEnergy();
+            getCombatContext.mockResolvedValue(heroAndGoblin());
+            createSaveListener.mockReturnValue({
+                promptId: 'test-prompt-id',
+                promise: Promise.resolve({ success: false }),
+            });
+
+            const result = await handle(
+                energyAction({ damageExpression: '2d12 + CON modifier', saveType: 'CON' }),
+                makePlayerStats(),
+                'test-campaign',
+            );
+
+            expect(result.payload.featureDescription).toBe('Target must make a CON saving throw (DC 10) or take 2d12 + +2 Fire damage.');
+
+            const response = await result.payload.onTargetSelected('Goblin');
+
+            expect(createSaveListener.mock.calls).toEqual([[
+                'test-campaign', { targetName: 'Goblin', saveType: 'CON', saveDc: 10 },
+            ]]);
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Reaction Strike',
+                    description: 'TestHero redirects Fire energy to Goblin. Goblin failed their CON save (DC 10) and took 5 Fire damage.',
+                    targetName: 'Goblin',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
+            expect(response).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Reaction Strike',
+                    targetName: 'Goblin',
+                    description: 'Goblin failed their CON save (DC 10) and took 5 Fire damage.',
+                },
+            });
+        });
+
         it('onTargetSelected applies zero damage on save success but still logs the outcome', async () => {
             armEnergy();
             getCombatContext.mockResolvedValue(heroAndGoblin());

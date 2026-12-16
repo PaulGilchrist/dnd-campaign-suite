@@ -277,12 +277,16 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     expect(payload.spell_slots_level_2).toBe(t.expected);
     expect(payload.activeBuffs).toEqual([exactBuff]);
 
-    // Exactly two log entries, in order: pact expenditure first, prompt log last.
+    // Exactly two log entries, in order: pact expenditure first, prompt log
+    // last. The spend row names the slot as the activation cost ("to use", the
+    // healingHandler spend idiom): the pact arm never writes the uses key (the
+    // key-set pin below proves it), so the old "restore a use" claim was false
+    // — flipped with the fix (fixpass#324, #322/PP92 twin), exact log bytes.
     const pactEntry = {
       type: 'ability_use',
       characterName: PLAYER,
       abilityName: FEATURE,
-      description: `${PLAYER} expended a Pact Magic spell slot (level 2) to restore a use of ${FEATURE}.`,
+      description: `${PLAYER} expended a Pact Magic spell slot (level 2) to use ${FEATURE}.`,
       timestamp: expect.any(Number),
     };
     expect(addEntry.mock.calls).toEqual([

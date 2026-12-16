@@ -68,7 +68,7 @@ describe('applyDressOps — zero-cell terrain gets the generate-terrain hint', (
     });
 
     it('token add and poi move are refused with the same hint (every placement op)', () => {
-        const res = applyDressOps(emptyHexDoc({ pois: [{ id: 'poi-1', label: 'Well', q: 2, r: 2 }] }), [
+        const res = applyDressOps(emptyHexDoc({ pois: [{ id: 'poi-1', label: 'Well', col: 2, row: 2 }] }), [
             { op: 'add', target: 'token', token: { name: 'Goblin', kind: 'monster' }, gridX: 1, gridY: 1 },
             { op: 'move', target: 'poi', id: 'poi-1', gridX: 3, gridY: 3 },
         ]);
@@ -91,7 +91,7 @@ describe('applyDressOps — zero-cell terrain gets the generate-terrain hint', (
     });
 
     it('id-addressed removes need no ground and still resolve on a terrain-less map', () => {
-        const res = applyDressOps(emptyHexDoc({ pois: [{ id: 'poi-1', label: 'Well', q: 2, r: 2 }] }), [
+        const res = applyDressOps(emptyHexDoc({ pois: [{ id: 'poi-1', label: 'Well', col: 2, row: 2 }] }), [
             { op: 'remove', target: 'poi', id: 'poi-1' },
         ]);
         expect(res.errors).toBeUndefined();
@@ -113,7 +113,17 @@ describe('applyDressOps — regression: maps WITH terrain keep the original refu
             { op: 'add', target: 'poi', poi: { name: 'Gate' }, gridX: 1, gridY: 0 },
         ]);
         expect(res.errors).toBeUndefined();
-        expect(res.updated.pois[0]).toMatchObject({ label: 'Gate', q: 1, r: 0 });
+        // Exact row: the canonical outdoor POI shape is {col,row} (every hex
+        // renderer reads it) — no {q,r} keys may survive on the row.
+        expect(res.updated.pois[0]).toEqual({
+            id: 'ai-dress-poi-1-0-0',
+            type: 'landmark',
+            label: 'Gate',
+            description: '',
+            visible: true,
+            col: 1,
+            row: 0,
+        });
     });
 
     it('token ops on a hex map WITH terrain keep the indoor-only refusal', () => {

@@ -1129,14 +1129,25 @@ async function maybeApplyHitClause({ context, target, applyResult, secondaryFina
     if (!isLargeOrSmallerTarget(target.size)) return;
     const { effectiveClause, riderChoice } = rollHitClauseRiderChoice({ hitClause, target, logEntry, characterName });
     const hasConditions = Array.isArray(effectiveClause.conditions) && effectiveClause.conditions.length > 0;
-    if (!hasConditions && !hitClause.targetEffect) return;
     if (hasConditions) {
         applyHitClauseConditions({ hitClause: effectiveClause, target, campaignName, logEntry, attackerName: characterName, characters, combatSummary });
     }
     // MA-1842: the ongoing grapple-damage rider rides AFTER the condition
     // leg (guard hoisted into the consumer — byte-inert for every row
     // without the structured grapple_ongoing_damage key) and arms only while
-    // Grappled stands on the victim.
+    // Grappled stands on the victim. fixpass#320: this dispatch is gated by
+    // the rider's OWN guard alone — the composite clause-shape early-return
+    // that used to sit above (`!hasConditions && !hitClause.targetEffect`)
+    // silently skipped an authored grapple_ongoing_damage row carrying no
+    // hit_conditions/targetEffect. That gate was dead defense (every leg
+    // below is self-guarded: the condition leg on hasConditions, this rider
+    // on its key + the Grappled-standing check, the riderChoice clock on
+    // riderChoice, the te leg on hitClause.targetEffect) and off the
+    // sibling-rider idiom (abilityDrain/pull/hpMaxReduce/attackerRecover
+    // each dispatch on their own key). No disk row reaches the skipped shape
+    // today (Apep/Ladon Constrict pair the key with hit_conditions); the
+    // rider-only shape is pinned synthetically in
+    // handlePlainDamage.constrict-grapple.test.js.
     applyGrappleOngoingDamageClause({ hitClause: effectiveClause, target, attackerName: characterName, campaignName, logEntry });
     if (riderChoice) {
         addExpiration({

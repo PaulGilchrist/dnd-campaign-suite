@@ -1,13 +1,10 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { loadManeuvers } from '../../../ui/dataLoader.js';
-import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import { getAvailableAttackRiderManeuvers, getAvailableAttackRiderManeuversByTrigger } from './combatSuperiorityQueries.js';
 import * as combatSuperiorityQueries from './combatSuperiorityQueries.js';
 import {
-    hasRelentless,
-    getRelentlessUsedRound,
+    checkSuperiorityDice,
     getKnownManeuvers,
-    getSuperiorityDice,
     computeMaxOptions,
     executeSweepingAttack,
 } from './combatSuperiorityUtils.js';
@@ -73,13 +70,15 @@ async function showCombatSuperioritySelection(action, auto, playerStats, campaig
         };
     }
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    const relentless = hasRelentless(playerStats);
-    const storedRound = getRelentlessUsedRound(playerStats, campaignName);
-    const currentRound = getCurrentCombatRound();
-    const relentlessUsed = relentless && storedRound === currentRound;
+    // fixpass#338: mirror the executors' checkSuperiorityDice (PP104/PP105 idiom) —
+    // the gate previously hand-rolled the Relentless latch (storedRound ===
+    // currentRound, no Number casts, getCurrentCombatRound() WITHOUT campaign →
+    // constant 1), diverging from the canonical CLA-286 latch the executors gate
+    // on: a same-round stamp at round ≥ 2 opened the modal for the executor to
+    // refuse, and a stale stamp never re-armed. One predicate, one decision.
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
-    if (superiorityDice <= 0 && !(relentless && !relentlessUsed)) {
+    if (!hasDiceRemaining) {
         return {
             type: 'popup',
             payload: {

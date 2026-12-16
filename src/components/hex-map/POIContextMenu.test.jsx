@@ -14,7 +14,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import POIContextMenu from './POIContextMenu.jsx';
 
-const BASE_POI = { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null };
+const BASE_POI = { id: 'poi-1', type: 'city', col: 0, row: 0, label: 'City A', visible: true, linkedMap: null };
 
 // Accessible option names in DOM order (options + the ✕ close row are all
 // role="menuitem"; the rename input is a separate role=textbox).
@@ -33,7 +33,7 @@ describe('POIContextMenu', () => {
     beforeEach(() => {
         confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         defaultProps = {
-            selectedPoi: { id: 'poi-1', q: 0, r: 0 },
+            selectedPoi: { id: 'poi-1', col: 0, row: 0 },
             pois: [BASE_POI],
             onToggleVisibility: vi.fn(),
             onDelete: vi.fn(),
@@ -59,7 +59,7 @@ describe('POIContextMenu', () => {
 
     it.each([
         { name: 'no selected POI', selectedPoi: null },
-        { name: 'selected POI not found in pois list', pois: [{ id: 'other-poi', q: 1, r: 1 }] },
+        { name: 'selected POI not found in pois list', pois: [{ id: 'other-poi', col: 1, row: 1 }] },
     ])('renders nothing when %s', ({ selectedPoi, pois }) => {
         renderMenu({ selectedPoi, pois });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();

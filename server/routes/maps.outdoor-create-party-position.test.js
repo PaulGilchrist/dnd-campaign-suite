@@ -175,7 +175,7 @@ describe('maps — outdoor create stamps centre partyPosition (JT 2026-11-11)', 
         const app = createTestApp();
         const res = await request(app)
             .post('/api/campaigns/test-campaign/maps')
-            .send({ name: 'jt-indoor-pp', type: 'indoor', partyPosition: { q: 1, r: 2 } });
+            .send({ name: 'jt-indoor-pp', type: 'indoor', partyPosition: { col: 1, row: 2 } });
 
         expect(res.status).toBe(201);
         expect(storedDoc('jt-indoor-pp.json')).not.toHaveProperty('partyPosition');

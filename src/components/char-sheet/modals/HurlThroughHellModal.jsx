@@ -40,11 +40,20 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             const slotKey = `spell_slots_level_${pactSlotLevel}`;
             const currentSlots = Number(getRuntimeValue(playerName, slotKey, campaignName) ?? playerStats.spellAbilities?.[slotKey] ?? 0);
             await setRuntimeValue(playerName, slotKey, currentSlots - 1, campaignName);
+            // The slot PAYS for this activation (fixpass#324; #322/PP92 twin):
+            // this arm fires only at an exhausted counter (hasUse is false) and
+            // never writes hurlThroughHellUses — only the hasUse arm does — so
+            // no use is ever restored and the former "restore a use" claim
+            // described a counter movement that never occurs. Copy follows the
+            // healingHandler "expended … to use" spend idiom; the honest
+            // "restore" twins (beguilingDefenses/illusorySelf handlers) WRITE
+            // the uses key in the same arm — this one does not. Log-copy
+            // honesty only; the uses-economy shape is untouched.
             await addEntry(campaignName, {
                 type: 'ability_use',
                 characterName: playerName,
                 abilityName: featureName,
-                description: `${playerName} expended a Pact Magic spell slot (level ${pactSlotLevel}) to restore a use of ${featureName}.`,
+                description: `${playerName} expended a Pact Magic spell slot (level ${pactSlotLevel}) to use ${featureName}.`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[hurlThroughHell] Error:", e); });
         }

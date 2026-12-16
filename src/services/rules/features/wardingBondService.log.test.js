@@ -125,8 +125,8 @@ describe('wardingBondService log lane — settled hp_change payload bytes', () =
         // never the struck creature — the full-set toEqual below IS the kill-census
         // (distinct fixture names make coincidence impossible).
         getDistanceFeet.mockReturnValue(42); // 42 <= 60: in-range; distance face is .test.js
-        const casterPos = { q: 1, r: 2 };
-        const targetPos = { q: 3, r: 4 };
+        const casterPos = { gridX: 1, gridY: 2 };
+        const targetPos = { gridX: 3, gridY: 4 };
         const seraphine = { name: 'Seraphine', currentHp: 18, maxHp: 24, position: casterPos };
         const grix = { name: 'Grix', position: targetPos };
         const bystander = { name: 'Harsk', currentHp: 22, maxHp: 22 }; // in summary, never logged

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-10-18: 2026-12-16
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
@@ -38,6 +38,7 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
 }));
 
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
+import { addEntry } from '../../services/ui/logService.js';
 import { executeAttackRiderManeuver, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 
 const mockPlayerStats = { name: 'GoliathFireGiant', level: 5, proficiency: 3, automation: {} };
@@ -61,6 +62,27 @@ const riderPopup = (dieValue, description, name = 'Maneuvering Attack') => ({
     dieValue,
     payload: { type: 'automation_info', name, description },
 });
+
+// fixpass#331: producer-mirroring refusal shapes. All three return from
+// executeAttackRider.js BEFORE rollManeuverDie (not-found / no-dice /
+// size-gate), so NONE carries dieValue; the size-gate row carries the
+// MN-015 refused marker + its refusal log entry, and the description bytes
+// mirror validateSizeLimit's format.
+const SIZE_GATE_DESC = 'Maneuvering Attack: Target is Huge (too large — only Large or smaller affected).';
+const NO_DICE_POPUP = {
+    type: 'popup',
+    payload: { type: 'automation_info', name: 'Maneuvering Attack', description: 'Maneuvering Attack: No Superiority Dice remaining. Recharges on a Short or Long Rest.' },
+};
+const SIZE_GATE_POPUP = {
+    type: 'popup',
+    refused: true,
+    payload: { type: 'automation_info', name: 'Maneuvering Attack', description: SIZE_GATE_DESC },
+    logEntries: [{ type: 'ability_use', characterName: 'GoliathFireGiant', abilityName: 'Maneuvering Attack', description: SIZE_GATE_DESC }],
+};
+const NOT_FOUND_POPUP = {
+    type: 'popup',
+    payload: { type: 'automation_info', name: 'Maneuvering Attack', description: 'Maneuver "Maneuvering Attack" not found.' },
+};
 
 function UseAttackDamageResolution() {
     const setPopupHtml = vi.fn();
@@ -112,6 +134,8 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
             { weaponType: 'melee', isUnarmedStrike: false, targetName: ENEMY },
         );
         const picker = modalState.secondaryTargetModal;
+        // fixpass#330: the title now derives from the payload name — the stock
+        // fixture renders the identical stock bytes, so the pin stands.
         expect(picker.title).toBe('Maneuvering Attack — Choose Ally');
         expect(picker.confirmLabel).toBe('Grant Movement');
         expect(picker.description).toBe(PICKER_DESC);
@@ -127,10 +151,33 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         await api.handleAttackRiderManeuverUse(maneuvering, attack, hitContext());
         await modalState.secondaryTargetModal.onTargetSelected('HeroesFeastBard');
 
-        expect(applyManeuveringAllyGrant).toHaveBeenCalledWith('HeroesFeastBard', 'GoliathFireGiant', ENEMY, mockCampaignName);
+        // fixpass#327: the 5th arg carries the rider payload's maneuver name
+        // (result.payload.name = maneuver.name) into the grant service.
+        // fixpass#329: the popup title derives from the same payload name — the
+        // stock fixture renders the identical stock bytes, so the pin stands.
+        expect(applyManeuveringAllyGrant).toHaveBeenCalledWith('HeroesFeastBard', 'GoliathFireGiant', ENEMY, mockCampaignName, 'Maneuvering Attack');
         expect(modalState.secondaryTargetModal).toBeNull();
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith({ type: 'automation_info', name: 'Maneuvering Attack', description: GRANT_DESC });
+    });
+
+    // fixpass#327: a custom-named maneuver's name must reach the grant service
+    // verbatim (the caller seam of the PP96 deferral's end-to-end lane).
+    // fixpass#329: the grant-confirm popup TITLE was the last stock-name
+    // surface in the flow — it must carry the custom name too (exact bytes).
+    // fixpass#330: the ALLY-PICKER title was the remaining stock surface —
+    // pinned exact below.
+    it('carries a custom-named maneuver name verbatim to the grant service and the grant popup', async () => {
+        executeAttackRiderManeuver.mockResolvedValue(riderPopup(6, 'Rolled d8 for 6.', 'Custom Maneuvering'));
+        const { api, modalState, setPopupHtml } = UseAttackDamageResolution();
+
+        await api.handleAttackRiderManeuverUse({ ...maneuvering, name: 'Custom Maneuvering' }, attack, hitContext());
+        // fixpass#330: the picker title carries the custom maneuver name (exact bytes).
+        expect(modalState.secondaryTargetModal.title).toBe('Custom Maneuvering — Choose Ally');
+        await modalState.secondaryTargetModal.onTargetSelected('HeroesFeastBard');
+
+        expect(applyManeuveringAllyGrant).toHaveBeenCalledWith('HeroesFeastBard', 'GoliathFireGiant', ENEMY, mockCampaignName, 'Custom Maneuvering');
+        expect(setPopupHtml).toHaveBeenCalledWith({ type: 'automation_info', name: 'Custom Maneuvering', description: GRANT_DESC });
     });
 
     it('skipping the picker closes it, never writes the grant, and pops an honest no-grant tail', async () => {
@@ -189,5 +236,47 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         } else {
             expect(getCombatContext).not.toHaveBeenCalled();
         }
+    });
+
+    // fixpass#331: refusals never open the picker. The picker is the FIRED
+    // maneuver's grant lane — a no-dice / size-gate / not-found refusal
+    // (none stamps dieValue; the maneuver never spent a die) must route to
+    // the plain-popup branch instead: the refusal payload is the terminal
+    // face, no grant is ever offered, base damage is never stranded.
+    it.each([
+        {
+            branch: 'no-dice refusal',
+            payload: NO_DICE_POPUP,
+            expectedLogEntries: [],
+        },
+        {
+            branch: 'size-gate refusal',
+            payload: SIZE_GATE_POPUP,
+            expectedLogEntries: SIZE_GATE_POPUP.logEntries,
+        },
+        {
+            branch: 'not-found refusal',
+            payload: NOT_FOUND_POPUP,
+            expectedLogEntries: [],
+        },
+    ])('$branch never opens the ally picker — the refusal popup is the terminal face', async ({ payload, expectedLogEntries }) => {
+        executeAttackRiderManeuver.mockResolvedValue(payload);
+        addEntry.mockResolvedValue(undefined);
+        const { api, modalState, setPopupHtml, resume, stashCtx, resumeRef } = UseAttackDamageResolution();
+
+        await api.handleAttackRiderManeuverUse(maneuvering, attack, hitContext());
+
+        // Picker lane never ran: combat context unconsulted, no grant offered
+        // or writable for a maneuver that never fired.
+        expect(getCombatContext).not.toHaveBeenCalled();
+        expect(applyManeuveringAllyGrant).not.toHaveBeenCalled();
+        expect(modalState.secondaryTargetModal).toBeFalsy();
+        // The refusal payload itself is the terminal face (exact bytes).
+        expect(setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(setPopupHtml).toHaveBeenCalledWith(payload.payload);
+        // Ledger flush is producer-driven: only the size-gate refusal logs.
+        expect(addEntry.mock.calls.map(c => c[1])).toEqual(expectedLogEntries);
+        // Base damage is never stranded by a refusal.
+        expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
     });
 });

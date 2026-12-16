@@ -100,6 +100,23 @@ function mountMergeMustWaitForRoster(initialSummary, characters) {
     )
 }
 
+// Module scope (eslint statement ceiling — the isActiveEconomyRowGmDriven /
+// mountMergeMustWaitForRoster precedents above): the plain once-per-turn null-
+// latch batch of clearPlayerRoundFlags, moved VERBATIM — the helper is invoked
+// at the exact point the inlined statements occupied, so the lane's write
+// sequence is byte-identical. fixpass#340's two collision keys ride the
+// headroom this extraction creates at the function tail.
+function clearPlayerLatchBatch(creatureName, campaignName) {
+    setRuntimeValue(creatureName, 'surgeUsedRound', null, campaignName)
+    setRuntimeValue(creatureName, 'illusoryRealityUsedRound', null, campaignName)
+    setRuntimeValue(creatureName, 'portentUsedThisTurn', null, campaignName)
+    setRuntimeValue(creatureName, 'psionicStrikeUsedThisTurn', null, campaignName)
+    setRuntimeValue(creatureName, '_BrutalStrike_usedRound', null, campaignName)
+    setRuntimeValue(creatureName, '_fortifiedHealth_usedRound', null, campaignName)
+    setRuntimeValue(creatureName, '_Shield_Bash_usedRound', null, campaignName)
+    setRuntimeValue(creatureName, 'piercerPunctureUsedThisTurn', null, campaignName)
+}
+
 function clearPlayerRoundFlags(creatureName, campaignName) {
     setRuntimeValue(creatureName, 'activeBuffs', [], campaignName)
     setRuntimeValue(creatureName, 'invokeDuplicityAdvantageTargets', [], campaignName)
@@ -182,14 +199,9 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     setRuntimeValue(creatureName, '_Commanders_Strike_usedRound', null, campaignName)
     // MN-004: Commanding Presence reaction round latch re-arms at round wrap.
     setRuntimeValue(creatureName, '_Commanding_Presence_usedRound', null, campaignName)
-    setRuntimeValue(creatureName, 'surgeUsedRound', null, campaignName)
-    setRuntimeValue(creatureName, 'illusoryRealityUsedRound', null, campaignName)
-    setRuntimeValue(creatureName, 'portentUsedThisTurn', null, campaignName)
-    setRuntimeValue(creatureName, 'psionicStrikeUsedThisTurn', null, campaignName)
-    setRuntimeValue(creatureName, '_BrutalStrike_usedRound', null, campaignName)
-    setRuntimeValue(creatureName, '_fortifiedHealth_usedRound', null, campaignName)
-    setRuntimeValue(creatureName, '_Shield_Bash_usedRound', null, campaignName)
-    setRuntimeValue(creatureName, 'piercerPunctureUsedThisTurn', null, campaignName)
+    // The plain once-per-turn null-latch batch lives at module scope (eslint
+    // ceiling) — invoked here at the exact point the inlined statements occupied.
+    clearPlayerLatchBatch(creatureName, campaignName)
     // FT-036: Grappler "Punch and Grab" once-per-turn grapple latch + Bonus-Action
     // press stamp re-arm on initiative roll / combat reset.
     setRuntimeValue(creatureName, '_Grappler_usedRound', null, campaignName)
@@ -198,6 +210,13 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     // initiative (new combat) — covers joins/rolls by any creature (no-detail
     // initiative-rolled dispatches never reach the per-character batch).
     setRuntimeValue(creatureName, 'dreadAmbushSpeedActive', null, campaignName)
+    // fixpass#340: cross-combat same-round collision backstop (belt-and-suspenders
+    // with the navigationHandlers PLAYER_ROUND_LATCH_KEYS wrap lane): a surviving
+    // {round:1} stamp from combat A — the Interception reaction spend marker or
+    // the Extra Attack once-per-turn grant — would alias the new combat's round 1
+    // and read as SPENT; re-arm both on initiative roll.
+    setRuntimeValue(creatureName, 'interceptionUsedRound', null, campaignName)
+    setRuntimeValue(creatureName, '_extraAttackGrantedTurn', null, campaignName)
 }
 
 function clearDominatedExpirations(creature, campaignName) {

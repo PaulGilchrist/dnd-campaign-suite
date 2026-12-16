@@ -332,7 +332,11 @@ async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, pla
         .map(c => ({ name: c.name, currentHp: c.currentHp, maxHp: c.maxHp, type: c.type }));
     if (allies.length > 0) {
         setModalState({ secondaryTargetModal: {
-            title: 'Maneuvering Attack — Choose Ally',
+            // fixpass#330: the title honors the maneuver's own name — the picker was
+            // the last stock-name surface in the flow (PP97/PP99 landed the
+            // grant-confirm + log lanes), via the same unguarded payload-name
+            // idiom as the grant call below.
+            title: `${result.payload.name} — Choose Ally`,
             icon: 'fa-person-walking',
             targets: allies,
             confirmLabel: 'Grant Movement',
@@ -340,8 +344,9 @@ async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, pla
             description: `Choose a willing creature within 30 feet who can see or hear you. That creature can use its Reaction to move up to half its Speed without provoking Opportunity Attacks from ${grantTargetName || 'the target'}.`,
             onTargetSelected: async (allyName) => {
                 setModalState({ secondaryTargetModal: null });
-                const grant = await applyManeuveringAllyGrant(allyName, playerStats.name, grantTargetName, campaignName);
-                setPopupHtml({ type: 'automation_info', name: 'Maneuvering Attack', description: grant.description });
+                const grant = await applyManeuveringAllyGrant(allyName, playerStats.name, grantTargetName, campaignName, result.payload.name);
+                // fixpass#329: the title carries the maneuver's own name — the description lane has honored it since PP97.
+                setPopupHtml({ type: 'automation_info', name: result.payload.name, description: grant.description });
             },
             onSkip: () => {
                 setModalState({ secondaryTargetModal: null });
@@ -354,11 +359,32 @@ async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, pla
 }
 
 // MN-015: a size-gate refusal must NOT ride the maneuver die onto damage.
+// fixpass#332: the other two refusal faces (not-found, no-dice) carry NEITHER
+// the MN-015 `refused` marker NOR a dieValue — all three refusal producers
+// return BEFORE rollManeuverDie — so the type+!refused+damageBonus gate let
+// them through and the value chain (Number(undefined) →
+// rollExpression('superiority_die') → null → evaluateAutoExpression) wrote
+// the UNEVALUATED die face onto damage with zero dice spent. A fired result
+// always stamps a finite dieValue (PP101 census), so the die-state
+// conjunction — the picker-gate sibling idiom in dispatchRiderManeuverPopup
+// below — admits only fired folds.
 async function applyRiderDieBonusToFormula({ result, maneuver, attack, playerStats, campaignName, updatedFormula, updatedTotal, updatedRolls }) {
-    if (!(result?.type === 'popup' && !result.refused && maneuver?.damageBonus)) {
+    if (!(result?.type === 'popup' && !result.refused && maneuver?.damageBonus && Number.isFinite(result.dieValue))) {
         return { updatedFormula, updatedTotal, updatedRolls };
     }
-    const dieValue = Number(result.dieValue) || rollExpression(maneuver.dieExpression || 'superiority_die')?.total || evaluateAutoExpression(maneuver.dieExpression || 'superiority_die', playerStats);
+    // fixpass#341 (adjudicates #332's deferral — dead-fallback removal): the
+    // PP102 gate above admits only a FINITE dieValue, and the producer
+    // invariant — every fired result stamps a finite die ≥1 (rollManeuverDie's
+    // roll totals ≥1 with a face fallback ≥1; all three refusals return before
+    // the roll carrying no dieValue) — makes Number(result.dieValue)
+    // short-circuit, so the old rollExpression/evaluateAutoExpression legs
+    // were unreachable. They were no future-row defense either: the GATE is
+    // the contract — a future producer change stamping a non-finite die is
+    // refused above before any expression runs — and a hypothetical 0 stamp
+    // would have the fallback FABRICATE a fresh unspent roll (the #332
+    // fabrication family), where the dieValue > 0 guard below honestly folds
+    // nothing.
+    const dieValue = Number(result.dieValue);
     if (dieValue > 0) {
         await setRuntimeValue(playerStats.name, 'attackRiderDieValue', dieValue, campaignName);
         if (updatedFormula != null) {
@@ -377,8 +403,21 @@ async function flushRiderManeuverLogEntries(result, campaignName) {
     }
 }
 
+// fixpass#331: the ally picker is the FIRED maneuver's grant lane. The
+// executor stamps dieValue only AFTER rollManeuverDie (a fired result always
+// carries a finite die — getSuperiorityDieSize always resolves), and the
+// size-gate refusal carries the MN-015 `refused: true` marker (the same
+// idiom as the die-fold gate in applyRiderDieBonusToFormula). All three
+// refusal producers return BEFORE the die roll — not-found, no-dice,
+// size-gate — so none stamps a die; the old type+effect-only gate routed a
+// NO-DICE refusal (two maneuver riders on one attack: the first spends the
+// last die) into openManeuveringAllyModal, offering "Choose a willing
+// creature…" for a maneuver that never fired, where a confirm wrote a FREE
+// grant (applyManeuveringAllyGrant) + a bogus ledger entry. Refusals now
+// fall through to the plain-popup branch — the refusal payload is the
+// terminal face, and base damage resumes unchanged.
 async function dispatchRiderManeuverPopup({ result, maneuver, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml }) {
-    if (result?.type === 'popup' && maneuver?.effect === 'ally_movement') {
+    if (result?.type === 'popup' && !result.refused && maneuver?.effect === 'ally_movement' && Number.isFinite(result.dieValue)) {
         await openManeuveringAllyModal({ result, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml });
     } else if (result?.type === 'popup') {
         setPopupHtml(result.payload);

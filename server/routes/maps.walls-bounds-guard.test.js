@@ -252,7 +252,7 @@ describe('maps indoor walls-bounds guard', () => {
             const outdoor = {
                 displayName: 'Wilds', name: 'wilds', type: 'outdoor', gridSize: 40,
                 terrain: { '0,0': 'plains' }, rivers: [], roads: [], pois: [],
-                zoom: 1, panX: 0, panY: 0, partyPosition: { q: 40, r: 20 },
+                zoom: 1, panX: 0, panY: 0, partyPosition: { col: 40, row: 20 },
             };
             mockFsState.files.set(`${MAPS_DIR}/wilds.json`, JSON.stringify(outdoor));
 
@@ -343,7 +343,7 @@ describe('maps indoor walls-bounds guard', () => {
             const outdoor = {
                 displayName: 'Wilds', name: 'wilds', type: 'outdoor', gridSize: 40,
                 terrain: { '0,0': 'plains' }, rivers: [], roads: [], pois: [],
-                zoom: 1, panX: 0, panY: 0, partyPosition: { q: 40, r: 20 },
+                zoom: 1, panX: 0, panY: 0, partyPosition: { col: 40, row: 20 },
                 walls: ['50,50'],
             };
             mockFsState.files.set(`${MAPS_DIR}/wilds.json`, JSON.stringify(outdoor));

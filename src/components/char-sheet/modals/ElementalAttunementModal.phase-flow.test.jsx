@@ -19,7 +19,9 @@
  * checks at every seam; the overlay auto-advance seam (no-mapName skip + commit + terminal-done
  * UI in one test); the exact processing-phase line (save type + DC, which is DC MATH —
  * owned here); the map-overlay loading seam (with mapName); the overlay click-to-close guard;
- * the stuck-phase pins (no-combat-summary, zero-target overlay); and the pending→summary gate.
+ * the no-combat-summary un-stranding pins (fixpass⚠#354 — were stranding pins), the
+ * zero-target overlay Cancel-surface pin
+ * (fixpass#352 — was a stranding FLAG); and the pending→summary gate.
  *
  * TRIMMED (subsumed by .elemental-data.test.jsx, per its header :41-42): "passes correct save
  * type to CreatureSelectionModal per element" and the two "element-specific notes" toContain
@@ -63,9 +65,17 @@
  * matched 'done' and flipped 'done' back to 'summary', so the results face + Close button
  * SURVIVED onClose). 'done' is terminal; the commit-seam test below pins the terminal state
  * and the exactly-once double-tap payload contract lives in the deactivation lane.
- * FLAG (this lane): zero-target overlay resolve strands the modal in 'processing' forever —
- * the resolve effect requires selectedTargets.size > 0, so no Close and no summary ever appear.
- * Pinned below; product fix: auto-advance (or surface a Cancel) when the overlay hits nothing.
+ * FIXED (fixpass#352, 2026-12-16; was a FLAG in this lane): the zero-target overlay no longer
+ * strands — the resolve effect still requires selectedTargets.size > 0 (so still no results,
+ * no note, no summary, no Close), but the processing face now surfaces the file's OWN dismissal
+ * idiom on exactly that dead-end condition: the element phase's Cancel (handleSkip → onClose).
+ * The mid-resolution overlay click-guard is unchanged. Pinned below.
+ * FIXED (fixpass⚠#354, 2026-12-16; family face 1 — were stranding pins in this lane): a NULL
+ * combat summary no longer strands the targets phase — the fleet null-safe degradation (the
+ * SleepModal/MistyWandererModal empty-roster idiom) applies on BOTH arms: no-overlay degrades
+ * to the picker's OWN zero-target face (Skip/Escape exit), overlay flows the null to
+ * getAffectedCreatures' own guard (aoeService.js:19 — zero-hit shape) landing on the
+ * fixpass#352 Cancel face. Pinned below (both arms).
  *
  * Anti-vacuity: live runtime store (commit lands on cells, inspected directly); ONE frozen
  * fixture per scenario handed back by identity; exact full-line phase text; role-scoped
@@ -394,21 +404,35 @@ describe('ElementalAttunementModal phase flow', () => {
             expect(screen.getByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
         });
 
-        it('FLAG: an overlay that affects nobody strands the modal in processing — no results, no note, no Close, zero logs', async () => {
+        it('FIXED (was FLAG): a zero-hit overlay no longer strands — the dead-end processing face surfaces Cancel (onClose once, zero writes); no results, no note, no Close', async () => {
             aoeService.getAffectedCreatures.mockReturnValue([]);
             const props = makeProps({ activeOverlay: OVERLAY });
             render(<ElementalAttunementModal {...props} />);
             fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
 
-            // Targets empty → resolve effect never fires (needs selectedTargets.size > 0).
+            // Targets empty → resolve effect never fires (needs selectedTargets.size > 0):
+            // the face is STILL the unchanged processing face with nothing resolving.
             expect(await screen.findByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
             expect(screen.queryByText('All targets resolved.')).not.toBeInTheDocument();
             expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+            // The processing face's OWN list renders zero rows (the old pin queried the
+            // summary's .abjure-results container, which never exists on this face — the
+            // migration pins the list that actually renders here).
+            expect(document.querySelectorAll('.abjure-results-list > div')).toHaveLength(0);
+            // The un-stranding (fixpass#352): the file's OWN dismissal idiom — the element
+            // phase's Cancel (handleSkip → onClose) — renders on exactly the dead-end
+            // condition, and the mid-resolution overlay click-guard STILL holds: the
+            // explicit Cancel is the only exit from the dead-end face.
             expect(props.onClose).not.toHaveBeenCalled();
-            expect(document.querySelectorAll('.abjure-results > div')).toHaveLength(0);
-            // Nothing actually happened under the hood — anti-echo: zero logs, zero persists.
+            fireEvent.click(document.querySelector('.sp-overlay'));
+            expect(props.onClose).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            // Nothing actually happened under the hood — anti-echo: zero logs, zero store
+            // writes (Cancel is a pure dismissal — the picker-Cancel contract in .test.jsx).
             expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 
@@ -460,20 +484,65 @@ describe('ElementalAttunementModal phase flow', () => {
     });
 
     describe('targets phase without a combat summary', () => {
-        it('choosing an element with no combat summary strands the modal — picker gone, nothing renders, onClose never fires', async () => {
+        it('FIXED (was stranding pin): the no-overlay arm degrades to the picker\'s OWN empty-roster face — Skip (onClose once, zero writes) is the exit', async () => {
             combatData.getCombatSummary.mockReturnValue(null);
             const props = makeProps();
-            const { container } = render(<ElementalAttunementModal {...props} />);
+            render(<ElementalAttunementModal {...props} />);
 
             expect(screen.getByText('Choose the element for your manifestation:')).toBeInTheDocument();
             fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
 
-            // 'targets' effect bails on the null summary; the fallback render is null.
+            // The picker is still gone (element→targets→creatureSelection transitioned) and
+            // nothing resolving renders — the stranding pin's face assertions survive; the
+            // null fallback render is gone with them.
             expect(screen.queryByText('Choose the element for your manifestation:')).not.toBeInTheDocument();
-            expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
             expect(screen.queryByText('Resolving DEX saving throws (DC 12)...')).not.toBeInTheDocument();
-            expect(container.textContent).toBe('');
+            // FIXED (fixpass⚠#354, family face 1 — was: phase 'targets' stranded, the
+            // fallback rendered null, onClose never fired, and the parent's modal state
+            // stayed stuck open): the fleet null-safe degradation (SleepModal:23 /
+            // MistyWandererModal:15 idiom) enumerates an EMPTY roster — the picker's OWN
+            // zero-target face renders with the exits it already ships ("No targets
+            // available." copy + inert Activate + Skip/Escape), byte-identical to the
+            // existing empty-board behavior.
+            expect(await screen.findByTestId('creature-selection-modal')).toBeInTheDocument();
+            expect(screen.getByTestId('cs-modal-target-count').textContent).toBe('0');
+            expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
+            // The un-stranding contract: the picker's Skip — the file's dismissal idiom
+            // (handleCreatureSelectionSkip → onClose) — is the exit, exactly once, with
+            // zero writes (pure dismissal — the picker-Cancel contract in .test.jsx).
             expect(props.onClose).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('FIXED (was stranding pin): the overlay arm flows the null summary to getAffectedCreatures — its own zero-hit contract lands on the fixpass#352 Cancel face', async () => {
+            combatData.getCombatSummary.mockReturnValue(null);
+            aoeService.getAffectedCreatures.mockReturnValue([]);
+            const props = makeProps({ activeOverlay: OVERLAY });
+            render(<ElementalAttunementModal {...props} />);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+
+            // FIXED (family face 1, overlay arm): the redundant bail is gone — the
+            // enumeration authority is consulted WITH the null summary and its own guard
+            // (aoeService.js:19 — !combatSummary?.creatures ⇒ []) is the declared
+            // null-cs contract, returning the zero-hit shape.
+            expect(await screen.findByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
+            expect(aoeService.getAffectedCreatures).toHaveBeenCalledWith(OVERLAY, [], [], null);
+            // The zero-hit dead-end is EXACTLY fixpass#352's adjudicated condition: nothing
+            // resolves (the resolve effect stays gated on selectedTargets.size > 0), no
+            // results, no note, no Close — and the Cancel is the exit, once, zero writes.
+            expect(screen.queryByText('All targets resolved.')).not.toBeInTheDocument();
+            expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+            expect(props.onClose).not.toHaveBeenCalled();
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         });
     });
 });

@@ -133,4 +133,33 @@ describe('executeSweepingAttack — MN-018 original-roll vs AC + real damage', (
 
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'pendingSweepingAttack', null, CAMPAIGN);
     });
+
+    // Regression pin (fixpass#325): all three Sweeping Attack log lanes
+    // interpolate the maneuver's own name — the stock-row pins above pass with
+    // or without the interpolation (their actions carry no maneuverName, so the
+    // 'Sweeping Attack' fallback renders identical bytes), so these rows
+    // exercise a CUSTOM name reaching BOTH the abilityName field and the
+    // description in every lane.
+    it.each([
+        ['5 ft gate', false, pending, 'Custom Sweep: Thug 2 is not within 5 feet of Thug 1 — no damage.'],
+        ['miss', true, { ...pending, originalTotal: 0, originalD20Roll: 1 }, 'Custom Sweep: original attack roll 8 vs AC 11 misses Thug 2 — no damage.'],
+        ['hit', true, pending, 'Custom Sweep: original attack roll 14 vs AC 11 hits Thug 2 — 9 slashing damage (same type as the attack on Thug 1).'],
+    ])('logs the custom maneuver name in the %s log lane, not a hardcoded one', async (_label, rangeOk, pendingData, expectedDescription) => {
+        armPending(pendingData);
+        isWithinRange.mockResolvedValue(rangeOk);
+
+        await executeSweepingAttack(
+            { maneuverName: 'Custom Sweep', automation: { secondaryTargetName: 'Thug 2' } },
+            stats(),
+            CAMPAIGN,
+            'Thug 2'
+        );
+
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+            type: 'ability_use',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Custom Sweep',
+            description: expectedDescription,
+        });
+    });
 });

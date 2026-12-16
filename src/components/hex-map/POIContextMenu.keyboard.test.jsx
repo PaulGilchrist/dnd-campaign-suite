@@ -22,8 +22,8 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import POIContextMenu from './POIContextMenu.jsx';
 
-const BASE_POI = { id: 'poi-1', type: 'city', q: 0, r: 0, label: 'City A', visible: true, linkedMap: null };
-const SELECTED = { id: 'poi-1', q: 0, r: 0 };
+const BASE_POI = { id: 'poi-1', type: 'city', col: 0, row: 0, label: 'City A', visible: true, linkedMap: null };
+const SELECTED = { id: 'poi-1', col: 0, row: 0 };
 
 describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
     let defaultProps;

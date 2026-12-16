@@ -138,9 +138,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const saveDc = buildSaveDc(auto, playerStats);
 
+    // Backlog fix-then-pin (run2#1749): the prompt/success/failure descriptions below
+    // hardcoded 'INT save' regardless of automation.saveType — mirror this file's own
+    // roll-log idiom (logThiefSave: auto.saveType || 'INT') so every surface renders
+    // the automation's save ability. The stock row (2024 classes.json Spell Thief,
+    // saveType INT) renders byte-identically.
+    const saveType = auto.saveType || 'INT';
+
     const { promise } = createSaveListener(campaignName, {
         targetName: casterName,
-        saveType: auto.saveType || 'INT',
+        saveType,
         saveDc,
     });
 
@@ -148,7 +155,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} — ${casterName} must make INT save (DC ${saveDc}) or lose the spell.`,
+        description: `${playerName} used ${featureName} — ${casterName} must make ${saveType} save (DC ${saveDc}) or lose the spell.`,
     }).catch((e) => { console.error("[spellThief] Error:", e); });
 
     const saveResult = await promise;
@@ -159,7 +166,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     logThiefSave({ campaignName, featureName, playerName, casterName, saveDc, auto, saveResult, success });
 
     const resultDescription = await resolveThiefSaveOutcome({
-        success, attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, isMonsterCaster,
+        success, attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, saveType, isMonsterCaster,
     });
 
     return {
@@ -173,19 +180,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-async function resolveThiefSaveOutcome({ success, attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, isMonsterCaster }) {
+async function resolveThiefSaveOutcome({ success, attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, saveType, isMonsterCaster }) {
     if (success) {
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerName,
             abilityName: featureName,
-            description: `${casterName} succeeded on INT save (DC ${saveDc}). ${featureName} has no effect.`,
+            description: `${casterName} succeeded on ${saveType} save (DC ${saveDc}). ${featureName} has no effect.`,
         }).catch((e) => { console.error("[spellThief] Error:", e); });
-        return `${casterName} succeeded on INT save (DC ${saveDc}). ${featureName} has no effect.`;
+        return `${casterName} succeeded on ${saveType} save (DC ${saveDc}). ${featureName} has no effect.`;
     }
 
-    const negationNote = await stealSpell({ attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, isMonsterCaster });
-    return `${casterName} failed INT save (DC ${saveDc}). Spell negated.${negationNote} ${playerName} steals ${spellName} for 8 hours.`;
+    const negationNote = await stealSpell({ attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, saveType, isMonsterCaster });
+    return `${casterName} failed ${saveType} save (DC ${saveDc}). Spell negated.${negationNote} ${playerName} steals ${spellName} for 8 hours.`;
 }
 
 // Spell-origin: PC spell pipeline stamps rollType 'spell-save'; monster-card
@@ -223,7 +230,7 @@ function logThiefSave({ campaignName, featureName, playerName, casterName, saveD
 // conditions and target effects via the verified Counterspell consumer
 // (rollbackSpellEffects works off the monster-card / spell-save lastAttack
 // stamps, same retroactive-negation model as Shield / Illusory Self).
-async function stealSpell({ attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, isMonsterCaster }) {
+async function stealSpell({ attackEvent, cs, campaignName, featureName, playerName, casterName, spellName, saveDc, saveType, isMonsterCaster }) {
     const rolledBack = await rollbackSpellEffects(attackEvent, campaignName, featureName, cs);
 
     let negationNote = '';
@@ -252,7 +259,7 @@ async function stealSpell({ attackEvent, cs, campaignName, featureName, playerNa
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${casterName} failed INT save (DC ${saveDc}). Spell negated.${negationNote} ${playerName} steals ${spellName} for 8 hours.${blockNote}`,
+        description: `${casterName} failed ${saveType} save (DC ${saveDc}). Spell negated.${negationNote} ${playerName} steals ${spellName} for 8 hours.${blockNote}`,
     }).catch((e) => { console.error("[spellThief] Error:", e); });
 
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

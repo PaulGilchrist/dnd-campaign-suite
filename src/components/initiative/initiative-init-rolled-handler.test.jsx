@@ -1,5 +1,6 @@
 // @maintained-by-ai 2026-12-13
-// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:915-955) —
+// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:934-974 —
+// fixpass#340 refresh; was :915-955) —
 // the GM-side initiative seam. Owned contract (per-creature seam law, owner
 // ruling 2026-11-10 — a roll signals new combat ONLY for the creature that
 // rolled; detail-less join dispatches clear nobody):
@@ -44,6 +45,13 @@
 // Determinism: vi.clearAllMocks() does NOT undo mid-test mockImplementation /
 // mockReturnValue on getRuntimeValue/getCombatSummary — every test re-seeds
 // these cold in beforeEach and mountAndBaseline re-pins the event-time summary.
+// 2026-12-16 pass (fixpass#340): 7 → 8 — one cross-combat same-round collision
+// pin added (contract 3 extension): interceptionUsedRound (the Interception
+// reaction spend marker) and _extraAttackGrantedTurn (the Extra Attack
+// once-per-turn grant) joined clearPlayerRoundFlags — a combat-A survivor
+// stamp {round:1} EQUALS combat B's round 1 and read as SPENT pre-fix. The
+// wrap-lane twin of the belt-and-suspenders pair is pinned in
+// navigationHandlers.crosscombat-same-round-latch.test.js.
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -211,6 +219,38 @@ describe('Initiative - initiative-rolled seam', () => {
         expect(deleteAfter).toEqual([]);
         expect(storageAfter).toEqual([]);
         expect(expireAfter).toEqual([]);
+    });
+
+    // fixpass#340 cross-combat same-round collision pin (contract 3 extension):
+    // a reset-miss survivor whose round EQUALS the new combat's round — e.g.
+    // interceptionUsedRound {round:1} stamped in combat A — read as SPENT at
+    // round 1 of combat B (the === leg of isReactionSpent; the Extra Attack
+    // grant latch's (round, activeCreature) identity collides the same way).
+    // Both keys now ride clearPlayerRoundFlags: the initiative roll must null
+    // them for the ROLLER only, exact bytes (fails pre-fix: the filters see
+    // zero writes). The FRESH consumer reads of the post-reset null are pinned
+    // UNMODIFIED in interceptionHandler.consumption.test.js and
+    // useExtraAttackChain.test.jsx.
+    it('re-arms the Interception reaction + Extra Attack turn latches for the rolling player only (cross-combat same-round survivor)', async () => {
+        const { runtimeAfter } = await mountAndBaseline({
+            round: 1,
+            creatures: [
+                { name: 'Alice', type: 'player' },
+                { name: 'Bob', type: 'player' },
+                { name: 'Goblin', type: 'npc' },
+            ],
+        });
+
+        expect(runtimeAfter.filter(c => c[1] === 'interceptionUsedRound')).toEqual([
+            ['Alice', 'interceptionUsedRound', null, 'test-campaign'],
+        ]);
+        expect(runtimeAfter.filter(c => c[1] === '_extraAttackGrantedTurn')).toEqual([
+            ['Alice', '_extraAttackGrantedTurn', null, 'test-campaign'],
+        ]);
+        // Per-creature seam law (owner ruling 2026-11-10): the non-rolling
+        // player and the NPC never ride the two new keys.
+        expect(runtimeAfter.filter(c => c[0] === 'Bob')).toEqual([]);
+        expect(runtimeAfter.filter(c => c[0] === 'Goblin')).toEqual([]);
     });
 
     it('clears NO creature on a detail-less JOIN, an off-board roller, or an on-board NON-PLAYER roller (all three early-exit guards)', async () => {

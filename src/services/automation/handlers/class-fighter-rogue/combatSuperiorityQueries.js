@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { loadManeuvers } from '../../../ui/dataLoader.js';
-import { getKnownManeuvers, getSuperiorityDice } from './combatSuperiorityUtils.js';
+import { getKnownManeuvers, checkSuperiorityDice } from './combatSuperiorityUtils.js';
 
 const allManeuversCache = new Map();
 
@@ -35,8 +35,11 @@ export function getAvailableAttackRiderManeuvers(playerStats, campaignName, atta
     const knownNames = getKnownManeuvers(playerStats, campaignName);
     if (knownNames.length === 0) return [];
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    if (superiorityDice <= 0) return [];
+    // fixpass#335: mirror the executor's checkSuperiorityDice (executeAttackRider) —
+    // Relentless (BM lv15) rolls a FREE d8 at 0 dice, so an empty pool must not
+    // block an offer the executor would still roll. Non-Relentless 0-dice stays blocked.
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    if (!hasDiceRemaining) return [];
 
     return getManeuversByType(playerStats, campaignName, knownNames, 'attack_rider', attackInfo);
 }
@@ -66,8 +69,11 @@ export function getAvailableAttackRiderManeuversByTrigger(playerStats, campaignN
     const knownNames = getKnownManeuvers(playerStats, campaignName);
     if (knownNames.length === 0) return [];
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    if (superiorityDice <= 0) return [];
+    // fixpass#334: mirror the executor's checkSuperiorityDice (executeAttackRider) —
+    // Relentless (BM lv15) rolls a FREE d8 at 0 dice, so an empty pool must not
+    // block an offer the executor would still roll. Non-Relentless 0-dice stays blocked.
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    if (!hasDiceRemaining) return [];
 
     // MN-014: getManeuversByType now applies matchesManeuverTrigger itself —
     // one filter, both entry points identical.
@@ -78,8 +84,12 @@ export function getAvailableSkillCheckManeuvers(playerStats, campaignName, skill
     const knownNames = getKnownManeuvers(playerStats, campaignName);
     if (knownNames.length === 0) return [];
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    if (superiorityDice <= 0) return [];
+    // fixpass#335: mirror the executor's checkSuperiorityDice (executeSkillCheckManeuver)
+    // — same Relentless free-d8 window as the attack-rider gates above. This gate is
+    // STACKED inside handleSkillCheckPrompt, which mirrors it too: both must align or
+    // the prompt lane stays blocked.
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    if (!hasDiceRemaining) return [];
 
     const allManeuvers = allManeuversCache.get(`${playerStats.rules || '2024'}`) || [];
 
@@ -136,8 +146,10 @@ export async function handleAttackRiderPrompt(action, playerStats, campaignName,
         return null;
     }
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    if (superiorityDice <= 0) {
+    // fixpass#334: same executor mirror as getAvailableAttackRiderManeuversByTrigger
+    // above — a Relentless holder at 0 dice keeps the prompt (the free d8 is still rollable).
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    if (!hasDiceRemaining) {
         setRuntimeValue(playerStats.name, 'pendingCombatSuperiorityPrompt', null, campaignName);
         return null;
     }
@@ -182,8 +194,11 @@ export async function handleSkillCheckPrompt(action, playerStats, campaignName, 
     const knownNames = getKnownManeuvers(playerStats, campaignName);
     if (knownNames.length === 0) return null;
 
-    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-    if (superiorityDice <= 0) return null;
+    // fixpass#335: same executor mirror as handleAttackRiderPrompt — the free d8 is
+    // still rollable at 0 dice, so a Relentless holder keeps the modal. The stacked
+    // gate inside getAvailableSkillCheckManeuvers mirrors this one as well.
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    if (!hasDiceRemaining) return null;
 
     await getManeuversForRules(playerStats.rules || '2024');
 

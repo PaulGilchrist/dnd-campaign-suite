@@ -19,7 +19,12 @@ import {
 import { validateSizeLimit } from './executeManeuver.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
-export async function applyManeuveringAllyGrant(allyName, casterName, targetName, campaignName) {
+// fixpass#327 (PP96 deferral): the caller carries the maneuver's own name
+// (result.payload.name = maneuver.name) — mirrors the bait/commander/rally/
+// sweeping reader idiom (`maneuverName || '<stock name>'`); the fallback
+// preserves the stock bytes of the fixed-name row.
+export async function applyManeuveringAllyGrant(allyName, casterName, targetName, campaignName, maneuverName) {
+    const resolvedManeuverName = maneuverName || 'Maneuvering Attack';
     const cs = await getCombatContext(campaignName);
     const ally = cs?.creatures?.find(c => c.name === allyName);
     const halfSpeed = Math.floor((ally?.speed || 30) / 2);
@@ -31,11 +36,11 @@ export async function applyManeuveringAllyGrant(allyName, casterName, targetName
         { type: 'maneuvering_step_granted' }
     ], campaignName, rounds: undefined, expireOnCreatureName: casterName });
 
-    const description = `Maneuvering Attack: ${allyName} can move up to half their Speed (${halfSpeed} ft) using their Reaction without provoking Opportunity Attacks from ${targetName || 'the target'}.`;
+    const description = `${resolvedManeuverName}: ${allyName} can move up to half their Speed (${halfSpeed} ft) using their Reaction without provoking Opportunity Attacks from ${targetName || 'the target'}.`;
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: casterName,
-        abilityName: 'Maneuvering Attack',
+        abilityName: resolvedManeuverName,
         description,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[maneuveringAttack:grant-log-error]', e); });
@@ -149,6 +154,7 @@ async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, 
             playerStats,
             campaignName,
             dieValue,
+            maneuverName: maneuver.name,
             damageType,
             primaryTarget: targetName,
             targetName,

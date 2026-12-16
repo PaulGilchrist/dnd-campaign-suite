@@ -73,7 +73,7 @@ const storedOutdoor = (terrain = { '0,0': 'plains', '39,39': 'forest', '79,0': '
     zoom: 1,
     panX: 0,
     panY: 0,
-    partyPosition: { q: 40, r: 20 },
+    partyPosition: { col: 40, row: 20 },
     weather: null,
     travelState: null,
 });
@@ -236,7 +236,7 @@ describe('maps outdoor terrain-bounds guard', () => {
             const stale = storedOutdoor({ '0,0': 'plains', '39,79': 'forest' });
             seedHexDoc(stale);
 
-            const res = await putMap('wilds', { ...stale, panX: -40, partyPosition: { q: 9, r: 4 } }, true);
+            const res = await putMap('wilds', { ...stale, panX: -40, partyPosition: { col: 9, row: 4 } }, true);
 
             expect(res.status).toBe(200);
             expect(readStored().panX).toBe(-40);

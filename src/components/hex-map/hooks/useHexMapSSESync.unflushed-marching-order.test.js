@@ -59,7 +59,7 @@ const OUTDOOR_DOC = {
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
     marchingOrder: [...BASE_ORDER],
-    partyPosition: { q: 30, r: 15 },
+    partyPosition: { col: 30, row: 15 },
     weather: null,
     travelState: null,
 };

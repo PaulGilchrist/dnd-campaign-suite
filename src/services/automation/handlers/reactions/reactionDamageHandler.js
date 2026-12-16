@@ -885,6 +885,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
     const conBonus = getAbilityModifier(playerStats.abilities, 'CON');
     const prof = playerStats.proficiency || 0;
     const saveDc = 8 + conBonus + prof;
+    const saveType = auto.saveType || 'DEX';
 
     return {
         type: 'modal',
@@ -894,7 +895,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
             targets,
             confirmLabel: 'Redirect',
             confirmIcon: 'fa-bolt',
-            featureDescription: `Target must make a DEX saving throw (DC ${saveDc}) or take 2d12 + ${conBonus >= 0 ? '+' : ''}${conBonus} ${matchingTypes[0]} damage.`,
+            featureDescription: `Target must make a ${saveType} saving throw (DC ${saveDc}) or take 2d12 + ${conBonus >= 0 ? '+' : ''}${conBonus} ${matchingTypes[0]} damage.`,
             description: `You redirect damage of the ${matchingTypes[0]} type toward another creature you can see within 60 feet.`,
             onTargetSelected: async (targetName) => {
                 if (!targetName) return null;
@@ -905,7 +906,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
 
                 const { promise } = createSaveListener(campaignName, {
                     targetName,
-                    saveType: auto.saveType || 'DEX',
+                    saveType,
                     saveDc,
                 });
                 const saveResult = await promise;
@@ -920,7 +921,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
                     type: 'ability_use',
                     characterName: playerName,
                     abilityName: action.name,
-                    description: `${playerName} redirects ${matchingTypes[0]} energy to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} their DEX save (DC ${saveDc}) and took ${damageOnSave} ${matchingTypes[0]} damage.`,
+                    description: `${playerName} redirects ${matchingTypes[0]} energy to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} their ${saveType} save (DC ${saveDc}) and took ${damageOnSave} ${matchingTypes[0]} damage.`,
                     targetName,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[energyRedirection] Error:", e); });
@@ -931,7 +932,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
                         type: 'automation_info',
                         name: action.name,
                         targetName,
-                        description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} their DEX save (DC ${saveDc}) and took ${damageOnSave} ${matchingTypes[0]} damage.`,
+                        description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} their ${saveType} save (DC ${saveDc}) and took ${damageOnSave} ${matchingTypes[0]} damage.`,
                     },
                 };
             },

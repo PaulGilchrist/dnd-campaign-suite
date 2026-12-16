@@ -234,7 +234,16 @@ export function useActionSpellMetamagic({
     };
 
     const castSpellAttackWithoutMetamagic = async (attack, spell) => {
-        const spellLevel = attack.spellLevel || 0;
+        // fixpass#348: known-spell sizing mirrors this file's damage lanes
+        // (castKnownSpell / resolveSpellDamage) — the row's chosen slot level,
+        // else the spell's PRINTED level; cantrips print 0, so they still size
+        // to the slotless level-0 cast. The CharActions hit-chip rows spread
+        // the spellbook entry (`level`, never `spellLevel`), so the old
+        // `attack.spellLevel || 0` cast EVERY leveled known spell at level 0:
+        // prepareSpellCast's cantrip branch then skipped slot payment AND
+        // concentration tracking, and the damage resolver read the spell's
+        // slot-level ladder keyed by character level.
+        const spellLevel = attack.spellLevel || spell.level || 0;
         const freeCastAuthorized = isFreeCastAuthorized(playerStats.name, attack.name, spellLevel, playerStats, campaignName);
         const metaCtx = {};
         const result = await prepareSpellCast({ ...spell, name: attack.name, level: spellLevel }, metaCtx, {

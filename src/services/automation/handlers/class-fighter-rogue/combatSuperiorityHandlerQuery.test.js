@@ -19,6 +19,19 @@
 // secretly relied on a prior test populating the module cache were replaced with an
 // explicit arming step. Added the untested dice-gate branches and the prompt-clear /
 // no-write side-effect pins the early returns perform.
+//
+// fixpass#334 (2026-12-16): the dice-gate pins now cover the executor-mirrored
+// Relentless window — getAvailableAttackRiderManeuversByTrigger and handleAttackRiderPrompt
+// gate on checkSuperiorityDice().hasDiceRemaining, so a Relentless holder IS offered at
+// 0 dice (the free d8 the executor would roll) and the spent-round latch blocks. The
+// non-Relentless 0-dice pins below are the differential (same fixtures, no passive → []).
+//
+// fixpass#335 (2026-12-16): the remaining three dice-only offer gates align to the same
+// executor mirror — getAvailableAttackRiderManeuvers (the LIVE HIT picker leg via
+// getAttackRiderOptions), getAvailableSkillCheckManeuvers and handleSkillCheckPrompt
+// (the stacked skill-check pair) — with the same differential pin law per lane:
+// Relentless at 0 offered, non-Relentless at 0 (pre-existing pins, unmodified) blocked,
+// spent-round latch blocked. Zero behavior change outside the zero-dice-Relentless window.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -76,6 +89,13 @@ const makePlayerStats = (overrides = {}) => ({
     rules: '2024',
     size: 'Medium',
     ...overrides,
+});
+
+// fixpass#334: Battle Master lv15 Relentless holder — the passive row
+// automationCollector collects from classes.json into automation.passives
+// (same shape the executor-side Relentless pins use).
+const makeRelentlessPlayerStats = () => makePlayerStats({
+    automation: { passives: [{ type: 'passive_rule', effect: 'relentless' }] },
 });
 
 // ── Shared helpers ─────────────────────────────────────────────────────
@@ -143,6 +163,38 @@ describe('getAvailableAttackRiderManeuvers', () => {
         expect(result).toEqual([]);
     });
 
+    // fixpass#335: differential pins — the picker-leg gate mirrors the executor's
+    // checkSuperiorityDice (executeAttackRider): a Relentless holder at 0 dice is
+    // STILL offered (the free d8); the non-Relentless pin above is the differential.
+    it('still offers attack riders at 0 dice for a Relentless holder', () => {
+        getRuntimeValue.mockImplementation(makeNoDiceRuntime());
+
+        const result = getAvailableAttackRiderManeuvers(
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            { weaponType: 'melee', hit: true }
+        );
+
+        expect(result.map(m => m.name)).toEqual(['Trip Attack']);
+    });
+
+    it('blocks attack riders at 0 dice once the Relentless free use is spent this round', () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Trip Attack'];
+            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            return undefined;
+        });
+
+        const result = getAvailableAttackRiderManeuvers(
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            { weaponType: 'melee', hit: true }
+        );
+
+        expect(result).toEqual([]);
+    });
+
     it('filters known maneuvers to attack_rider types matching the attack trigger', async () => {
         // Rally (bonus_action) must fall to the actionType gate even when known.
         getRuntimeValue.mockImplementation(makeReadyRuntime(['Trip Attack', 'Maneuvering Attack', 'Rally']));
@@ -184,6 +236,40 @@ describe('getAvailableAttackRiderManeuversByTrigger', () => {
 
         const result = await getAvailableAttackRiderManeuversByTrigger(
             makePlayerStats(),
+            'test-campaign',
+            { weaponType: 'melee', hit: true }
+        );
+
+        expect(result).toEqual([]);
+    });
+
+    // fixpass#334: the dice gate mirrors the executor's checkSuperiorityDice —
+    // a Relentless holder at 0 dice is STILL offered (the executor rolls the free
+    // d8); the non-Relentless pin above is the differential (same fixture, no
+    // passive → []). The latch pin proves the gate mirrors the round-keyed latch,
+    // not a blanket unblock for every passive holder.
+    it('still offers trigger-matched riders at 0 dice for a Relentless holder', () => {
+        getRuntimeValue.mockImplementation(makeNoDiceRuntime());
+
+        const result = getAvailableAttackRiderManeuversByTrigger(
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            { weaponType: 'melee', hit: true }
+        );
+
+        expect(result.map(m => m.name)).toEqual(['Trip Attack']);
+    });
+
+    it('blocks at 0 dice once the Relentless free use is spent this round', () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Trip Attack'];
+            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            return undefined;
+        });
+
+        const result = getAvailableAttackRiderManeuversByTrigger(
+            makeRelentlessPlayerStats(),
             'test-campaign',
             { weaponType: 'melee', hit: true }
         );
@@ -234,6 +320,43 @@ describe('getAvailableSkillCheckManeuvers', () => {
 
         const result = getAvailableSkillCheckManeuvers(
             makePlayerStats(),
+            'test-campaign',
+            'Stealth',
+            false
+        );
+
+        expect(result).toEqual([]);
+    });
+
+    // fixpass#335: differential pins — the gate mirrors executeSkillCheckManeuver's
+    // checkSuperiorityDice: Relentless at 0 is offered, non-Relentless (pin above) blocked.
+    it('still offers skill check maneuvers at 0 dice for a Relentless holder', () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Ambush'];
+            return undefined;
+        });
+
+        const result = getAvailableSkillCheckManeuvers(
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            'Stealth',
+            false
+        );
+
+        expect(result.map(m => m.name)).toEqual(['Ambush']);
+    });
+
+    it('blocks skill check maneuvers at 0 dice once the Relentless free use is spent this round', () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Ambush'];
+            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            return undefined;
+        });
+
+        const result = getAvailableSkillCheckManeuvers(
+            makeRelentlessPlayerStats(),
             'test-campaign',
             'Stealth',
             false
@@ -343,6 +466,32 @@ describe('handleAttackRiderPrompt', () => {
         // A live prompt is NOT cleared — the modal still owns it.
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
+
+    // fixpass#334: the prompt's own stacked dice gate mirrors the executor too —
+    // a Relentless holder at 0 dice gets the MODAL, not the null+clear exhaustion
+    // branch (the executor would roll the free d8 for the selected maneuver).
+    it('returns modal at 0 dice for a Relentless holder instead of clearing the prompt', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'pendingCombatSuperiorityPrompt') return { attackContext: { hit: true, weaponType: 'melee' } };
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Trip Attack'];
+            return undefined;
+        });
+
+        const result = await handleAttackRiderPrompt(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            null
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('combatSuperiority');
+        expect(result.payload.knownManeuvers).toEqual(['Trip Attack']);
+        expect(result.payload.maxOptions).toBe(1);
+        // A live prompt is NOT cleared — the modal still owns it (positive-dice twin above).
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
 });
 
 // ── handleSkillCheckPrompt ─────────────────────────────────────────────
@@ -400,6 +549,50 @@ describe('handleSkillCheckPrompt', () => {
         const result = await handleSkillCheckPrompt(
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
+            'test-campaign',
+            null
+        );
+
+        expect(result).toBeNull();
+    });
+
+    // fixpass#335: BOTH stacked dice gates mirror the executor (the prompt's own gate
+    // and the one inside getAvailableSkillCheckManeuvers) — a Relentless holder at 0
+    // dice gets the MODAL, not the null exhaustion branch (the non-Relentless pin above
+    // is the differential; the latch pin proves the round-keyed mirror, not a blanket unblock).
+    it('returns modal at 0 dice for a Relentless holder instead of null', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'pendingCombatSuperiorityPrompt') return { skillContext: { skillName: 'Stealth', isInitiative: false } };
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Ambush'];
+            return undefined;
+        });
+
+        const result = await handleSkillCheckPrompt(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makeRelentlessPlayerStats(),
+            'test-campaign',
+            null
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('combatSuperiority');
+        expect(result.payload.knownManeuvers).toEqual(['Ambush']);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('returns null at 0 dice once the Relentless free use is spent this round', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'pendingCombatSuperiorityPrompt') return { skillContext: { skillName: 'Stealth' } };
+            if (key === 'superiorityDice') return 0;
+            if (key === SELECTION_KEY) return ['Ambush'];
+            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            return undefined;
+        });
+
+        const result = await handleSkillCheckPrompt(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makeRelentlessPlayerStats(),
             'test-campaign',
             null
         );

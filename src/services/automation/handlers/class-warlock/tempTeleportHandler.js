@@ -105,6 +105,19 @@ function consumeSpellSlot(playerName, playerStats, campaignName, consumedSlotLev
     }
 }
 
+// run2#1795 log-accuracy mirror of consumeSpellSlot's gate: the slot
+// machinery is read-only and returns no signal — it silently consumes
+// NOTHING when the pool is empty — so the prose gate re-derives the same
+// verdict (same key, same min/max fold, same falsy-level early-out).
+function isSpellSlotAvailable(playerName, playerStats, campaignName, slotLevel) {
+    if (!slotLevel) return false;
+    const slotKey = `spell_slots_level_${slotLevel}`;
+    const current = getRuntimeValue(playerName, slotKey, campaignName);
+    const max = playerStats.spellAbilities?.[slotKey] || 0;
+    const available = current != null ? Math.min(max, Number(current)) : max;
+    return available > 0;
+}
+
 // CLA-366: swap must persist a state mirror + campaign log like the
 // verified CLA-357 telekinetic_movement model — popup text alone was inert.
 // The illusion has no token/position entity, so the distance cap is
@@ -214,9 +227,12 @@ async function applySharedMoonlight(playerStats, playerName, campaignName) {
     return ` Shared Moonlight: ${targetName} also gains Advantage on their next attack roll.`;
 }
 
-function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, auto }) {
+function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto }) {
     let logDescription = `${playerName} used ${action.name} to teleport ${distance}. Gains Advantage on next attack roll.`;
-    if (consumedSlotLevel) {
+    // run2#1795: gated on ACTUAL consumption — consumeSpellSlot silently
+    // consumes nothing when the pool is empty, so the zero-slot face logs the
+    // teleport with no expenditure claim (the consumed face is byte-identical).
+    if (slotConsumed) {
         logDescription += ` Expend a level ${consumedSlotLevel} spell slot.`;
     }
     addEntry(campaignName, {
@@ -299,6 +315,11 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
     const auto = action?.automation || {};
     const playerName = playerStats.name;
 
+    // run2#1795: the cast row's expenditure claim must reflect the OUTCOME —
+    // mirror consumeSpellSlot's gate BEFORE the consume call (synchronous
+    // store read: same tick, same verdict) and carry the fact down.
+    const slotConsumed = isSpellSlotAvailable(playerName, playerStats, campaignName, consumedSlotLevel);
+
     consumeSpellSlot(playerName, playerStats, campaignName, consumedSlotLevel);
 
     const distance = useExtended
@@ -317,10 +338,10 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
     }
 
     if (auto.effect === 'shadow_step_teleport') {
-        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, auto });
+        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
         description += await applyImprovedShadowStep(action, playerStats, playerName, campaignName);
     } else if (auto.effect === 'moonlight_step_teleport') {
-        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, auto });
+        applyStepTeleportAdvantage({ action, playerStats, playerName, campaignName, distance, consumedSlotLevel, slotConsumed, auto });
         description += await applySharedMoonlight(playerStats, playerName, campaignName);
     }
 

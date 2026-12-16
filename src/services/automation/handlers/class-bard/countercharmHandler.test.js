@@ -185,15 +185,16 @@ function storedUsesStub(stored) {
 
 // Shared refusal census: full-shape popup + refusal-log toEqual pins and a
 // zero-write sweep of every side lane (no spend, no reroll, no save-seam,
-// no condition lift, no ability_use/roll/save_result logs).
-function expectRefusal(result, detail, message) {
+// no condition lift, no ability_use/roll/save_result logs). `automation`
+// overrides the echoed action row (custom-range faces).
+function expectRefusal(result, detail, message, automation = makeAction().automation) {
   expect(result).toEqual({
     type: 'popup',
     payload: {
       type: 'automation_info',
       name: 'Countercharm',
       description: message,
-      automation: makeAction().automation,
+      automation,
     },
   });
   expect(refusalLogs()).toEqual([{
@@ -296,16 +297,27 @@ describe('countercharmHandler.handle — trigger gate (CLA-064)', () => {
     expect(result.payload.description).toContain('turned a failure into a success');
   });
 
-  it('refuses when the roller is out of range, parsing the authored 30 ft', async () => {
+  it('refuses when the roller is out of range, naming the known roller at the authored 30 ft', async () => {
     qualifyingSave('AberrantSorcerer');
     isWithinRange.mockResolvedValue(false);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
     expect(isWithinRange).toHaveBeenCalledWith('TestHero', 'AberrantSorcerer', 30);
-    // Source drops the known roller name for gate refusals (handle passes
-    // targetName:null), so the message honestly reads "The roller".
-    expectRefusal(result, 'out_of_range', 'The roller is beyond 30 feet — Countercharm refused.');
+    // The gate refusal threads the known roller name (mirrors the
+    // uses_exhausted idiom), so the popup names it instead of the generic
+    // "The roller" fallback.
+    expectRefusal(result, 'out_of_range', 'AberrantSorcerer is beyond 30 feet — Countercharm refused.');
+  });
+
+  it('refuses out of range with the parsed custom range in the copy, not a hardcoded 30', async () => {
+    qualifyingSave('AberrantSorcerer');
+    isWithinRange.mockResolvedValue(false);
+
+    const result = await handle(makeAction({ range: '60 ft' }), makePlayerStats(), campaignName, mapName);
+
+    expect(isWithinRange).toHaveBeenCalledWith('TestHero', 'AberrantSorcerer', 60);
+    expectRefusal(result, 'out_of_range', 'AberrantSorcerer is beyond 60 feet — Countercharm refused.', makeAction({ range: '60 ft' }).automation);
   });
 });
 

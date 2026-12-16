@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-16
 // MN-011 lane — applyManeuveringAllyGrant() direct contracts ONLY (the sole
 // direct coverage of this function; every other suite mocks it at the caller):
 // exact-key runtime flag writes on the ally (maneuveringStepGranted /
 // maneuveringStepNoOA / maneuveringStepNoOASource — the server-first contract
 // consumed by ConditionEffectBadges and clearExpirationEffects'
 // maneuvering_step_granted handler), the caster-keyed expiration registration,
-// the ability_use grant log entry + half-speed math, the missing-ally speed
-// fallback, and the log-rejection resilience guard.
+// the ability_use grant log entry + half-speed math, the carried custom
+// maneuver name (fixpass#327 — stock 4-arg pins pass via the fallback), the
+// missing-ally speed fallback, and the log-rejection resilience guard.
 // Deliberately NOT duplicated here: the executeAttackRiderManeuver ally_movement
 // rider text (combatSuperiorityAttackRider), the size gate (mn015), save-DC
 // math (mn020), and caller wiring (useAttackDamageResolution.maneuveringAlly).
@@ -87,6 +88,23 @@ describe('applyManeuveringAllyGrant (MN-011)', () => {
             characterName: 'GoliathFireGiant',
             abilityName: 'Maneuvering Attack',
             description: expect.stringContaining('Maneuvering Attack: HeroesFeastBard can move up to half their Speed'),
+        }));
+    });
+
+    // fixpass#327 (PP96 deferral): the caller carries the maneuver's own name
+    // (result.payload.name = maneuver.name). The stock 4-arg pins above pass
+    // via the 'Maneuvering Attack' fallback — this row proves a CUSTOM name
+    // reaches BOTH the abilityName field and the description, per the pin law.
+    it('logs the carried custom maneuver name in the grant log', async () => {
+        const grant = await applyManeuveringAllyGrant('HeroesFeastBard', 'GoliathFireGiant', 'Animated Rug of Smothering 1', 'test-campaign', 'Custom Maneuvering');
+
+        expect(grant.halfSpeed).toBe(15);
+        expect(grant.description).toContain('Custom Maneuvering: HeroesFeastBard can move up to half their Speed (15 ft)');
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'GoliathFireGiant',
+            abilityName: 'Custom Maneuvering',
+            description: expect.stringContaining('Custom Maneuvering: HeroesFeastBard can move up to half their Speed'),
         }));
     });
 

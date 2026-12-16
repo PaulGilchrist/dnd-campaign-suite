@@ -115,6 +115,15 @@ const PLAYER_ROUND_LATCH_KEYS = [
     '_Telekinetic_Master_attack_usedRound',
     // CLA-368: Twinkling Constellations turn-start constellation switch press latch re-arms at round wrap.
     '_Twinkling_Constellations_usedRound',
+    // fixpass#340: cross-combat same-round collision backstop (belt-and-suspenders
+    // with the Initiative.jsx initiative-roll lane): the Interception reaction
+    // spend marker {round, activeCreature, lastAttackTimestamp} and the Extra
+    // Attack once-per-turn grant {round, activeCreature} re-arm at round wrap —
+    // a reset-miss survivor whose round EQUALS the new combat's round (e.g.
+    // {round:1} from combat A) would otherwise read as SPENT at round 1 of
+    // combat B (the === and >= readers alike).
+    'interceptionUsedRound',
+    '_extraAttackGrantedTurn',
 ]
 
 function clearPlayerRoundLatches(creatureName, campaignName) {

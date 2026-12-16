@@ -22,7 +22,7 @@ async function rollbackNegatedAttack(playerName, buffName, campaignName, attackR
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
-        abilityName: 'Shield',
+        abilityName: buffName,
         description: `${buffName} retroactively negates ${attackResult.attackerName}'s attack — ${playerName} is healed for ${healResult} HP.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[shield] Error:", e); });

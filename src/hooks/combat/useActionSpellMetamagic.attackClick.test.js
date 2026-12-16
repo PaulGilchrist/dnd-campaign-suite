@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-16
 // handleSpellAttackClick lane only. The shared showCastPopup routing, confirm
 // payment/metaCtx/pending-clearing semantics, skip lane, base API shape, and
 // the damage-lane psionic truth table are owned by the sibling lanes
 // (castClick / confirm / skip / modalRouting / aoeClick / base .test.js) —
 // this file owns the attack-click contract: cannotAct gate (with denial
-// popup), spell-not-found delegation, the non-sorcerer immediate cast, and
+// popup), spell-not-found delegation, the non-sorcerer immediate cast
+// (including the fixpass#348 known-spell sizing), and
 // the pendingActionMetamagic the sorcerer lane queues from the SPELL object
 // (spell.level / spell.casting_time — this lane ignores
 // attack.spellLevel/castingTime), plus CLA-230 forcedMode/advantageReason
@@ -48,7 +49,7 @@ vi.mock('../../services/rules/spells/spellCastService.js', () => ({
 }));
 
 const { executeSpellCast } = await import('../../services/rules/spells/spellCastService.js');
-const { prepareSpellCast } = await import('../../services/rules/spells/spellPreparationService.js');
+const { prepareSpellCast, isFreeCastAuthorized } = await import('../../services/rules/spells/spellPreparationService.js');
 const { isPsionicSpell, hasPsionicSorcery } = await import('../../services/rules/spells/metamagicRules.js');
 
 // ── Click harness ────────────────────────────────────────────────────────────
@@ -139,6 +140,47 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     const castMetaCtx = lastCast()[1];
     expect(castMetaCtx.forcedMode).toBe('disadvantage');
     expect(castMetaCtx.advantageReason).toBe('Corona of Light — sunlight aura of War_Cleric — proximity unmeasured (gridless) — GM-enforced');
+  });
+
+  // ── Non-sorcerer: known-spell cast sizing (fixpass#348) ──────────────────
+  // Row-first sizing with the spell's PRINTED level as the fallback — the
+  // same idiom as the damage lane's castKnownSpell/resolveSpellDamage. The
+  // CharActions hit-chip rows spread the spellbook entry (`level`, never
+  // `spellLevel`), so the old `attack.spellLevel || 0` cast every leveled
+  // known spell at level 0 — prepareSpellCast's cantrip branch then skipped
+  // slot payment AND concentration tracking.
+
+  it('sizes a spellLevel-less attack row at the spell printed level — never 0 for a leveled spell', async () => {
+    const { props, lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 3 })] } }) },
+      { spellLevel: undefined },
+    );
+
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(3);
+    expect(lastCast()[0].level).toBe(3);
+    // The free-cast authorization gate sees the true level too (the
+    // mastery/arcanum/ritual lanes key on it).
+    expect(isFreeCastAuthorized).toHaveBeenCalledWith('TestWizard', 'Fireball', 3, props.playerStats, 'test-campaign');
+  });
+
+  it('keeps the row-first leg: an explicit attack.spellLevel sizes the cast (chosen slot level)', async () => {
+    const { lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 3 })] } }) },
+      { spellLevel: 5 },
+    );
+
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(5);
+    expect(lastCast()[0].level).toBe(5);
+  });
+
+  it('sizes a cantrip at 0 (cantrips print level 0 — the slotless cast stays correct)', async () => {
+    const { lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell({ level: 0 })] } }) },
+      { spellLevel: undefined },
+    );
+
+    expect(prepareSpellCast.mock.calls[0][0].level).toBe(0);
+    expect(lastCast()[0].level).toBe(0);
   });
 
   // ── Sorcerer: queue pending metamagic from the SPELL, not the attack row ──

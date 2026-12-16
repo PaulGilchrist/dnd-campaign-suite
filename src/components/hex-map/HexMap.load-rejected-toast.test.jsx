@@ -95,7 +95,7 @@ function makeMapLoader(overrides = {}) {
         roads: [], setRoads: vi.fn(),
         pois: [], setPois: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
-        partyPosition: { q: 10, r: 5 }, setPartyPosition: vi.fn(),
+        partyPosition: { col: 10, row: 5 }, setPartyPosition: vi.fn(),
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),

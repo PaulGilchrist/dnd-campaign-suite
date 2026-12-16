@@ -184,6 +184,29 @@ describe('tranceOfOrderHandler', () => {
                 description: `${playerName} restored and activated Trance of Order by spending 5 Sorcery Points.`,
             });
         });
+
+        // Regression pin (run2#1748): the restore-path log interpolates the
+        // feature's own name — the disk-row name pinned above passes with or
+        // without the interpolation, so the pin exercises a CUSTOM name.
+        it('restore-path log frames a custom action name, not a hardcoded one', async () => {
+            mockStore({ active: false, uses: 0 });
+            metamagic.getCurrentSorceryPoints.mockReturnValue(5);
+            classFeatures.getClassFeatures.mockReturnValue({ maxSorceryPoints: 10 });
+
+            const result = await handle(makeAction('Custom Feature'), makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual(activationPopup(
+                'Custom Feature',
+                'Custom Feature activated (5 SP spent). Attack rolls against you can\'t benefit from Advantage. D20 tests treat 9 or lower as 10.',
+            ));
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'ability_use',
+                characterName: playerName,
+                abilityName: 'Custom Feature',
+                description: `${playerName} restored and activated Custom Feature by spending 5 Sorcery Points.`,
+            });
+        });
     });
 
     describe('handle() — refusals (logged, zero spend)', () => {

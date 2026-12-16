@@ -552,7 +552,7 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used Intervene Shield to heal for ${actualHeal} HP after a successful Dexterity save against ${lastAttack.attackerName}'s attack.`,
+        description: `${playerName} used ${featureName} to heal for ${actualHeal} HP after a successful Dexterity save against ${lastAttack.attackerName}'s attack.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[interveneShield] Error logging:", e); });
 

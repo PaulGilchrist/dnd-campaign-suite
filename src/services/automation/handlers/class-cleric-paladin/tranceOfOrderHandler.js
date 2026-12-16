@@ -56,7 +56,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'ability_use',
                 characterName: playerName,
                 abilityName: featureName,
-                description: `${playerName} restored and activated Trance of Order by spending 5 Sorcery Points.`,
+                description: `${playerName} restored and activated ${featureName} by spending 5 Sorcery Points.`,
             }).catch((e) => { console.error("[tranceOfOrder] Error:", e); });
 
             setRuntimeValue(playerName, usesKey, 0, campaignName);

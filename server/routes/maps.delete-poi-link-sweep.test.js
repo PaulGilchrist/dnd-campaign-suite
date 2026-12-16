@@ -115,10 +115,10 @@ const HEX_DOC = {
     type: 'outdoor',
     displayName: 'BB Hex Sbx',
     pois: [
-        { id: 'poi-doomed', q: 10, r: 5, type: 'dungeon', label: 'Doomed Door', visible: true, linkedMap: 'BB Indoor Sbx' },
-        { id: 'poi-survivor', q: 11, r: 5, type: 'dungeon', label: 'Survivor Gate', visible: true, linkedMap: 'bb-survivor' },
-        { id: 'poi-null', q: 12, r: 5, type: 'camp', label: 'Plain Camp', visible: true, linkedMap: null },
-        { id: 'poi-plain', q: 13, r: 5, type: 'ruins', label: 'Old Ruins', visible: false },
+        { id: 'poi-doomed', col: 10, row: 5, type: 'dungeon', label: 'Doomed Door', visible: true, linkedMap: 'BB Indoor Sbx' },
+        { id: 'poi-survivor', col: 11, row: 5, type: 'dungeon', label: 'Survivor Gate', visible: true, linkedMap: 'bb-survivor' },
+        { id: 'poi-null', col: 12, row: 5, type: 'camp', label: 'Plain Camp', visible: true, linkedMap: null },
+        { id: 'poi-plain', col: 13, row: 5, type: 'ruins', label: 'Old Ruins', visible: false },
     ],
 };
 
@@ -139,7 +139,7 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         setupFs(fileOf('battle-arena'), {
             type: 'indoor',
             displayName: 'Battle Arena',
-            pois: [{ id: 'poi-arena', q: 1, r: 1, label: 'Arena Gate', linkedMap: null }],
+            pois: [{ id: 'poi-arena', col: 1, row: 1, label: 'Arena Gate', linkedMap: null }],
         });
     }
 
@@ -153,7 +153,7 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         // canonical no-link shape: key PRESENT with value null (never removed)
         expect(swept.pois[0]).toHaveProperty('linkedMap', null);
         // untouched fields ride byte-for-byte (label/position/visibility kept)
-        expect(swept.pois[0]).toEqual({ id: 'poi-doomed', q: 10, r: 5, type: 'dungeon', label: 'Doomed Door', visible: true, linkedMap: null });
+        expect(swept.pois[0]).toEqual({ id: 'poi-doomed', col: 10, row: 5, type: 'dungeon', label: 'Doomed Door', visible: true, linkedMap: null });
     });
 
     it('keeps every still-valid link and unrelated POI field identical', async () => {
@@ -173,7 +173,7 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         expect(MOCK_FS.get(fileOf('battle-arena'))).toEqual({
             type: 'indoor',
             displayName: 'Battle Arena',
-            pois: [{ id: 'poi-arena', q: 1, r: 1, label: 'Arena Gate', linkedMap: null }],
+            pois: [{ id: 'poi-arena', col: 1, row: 1, label: 'Arena Gate', linkedMap: null }],
         });
         expect(MOCK_FS.get(fileOf('bb-survivor'))).toEqual({ type: 'indoor', displayName: 'BB Survivor' });
     });
@@ -200,9 +200,9 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         setupFs(fileOf('bb-hex-sbx'), {
             type: 'outdoor',
             pois: [
-                { id: 'poi-slug', q: 1, r: 1, label: 'Slug Door', linkedMap: 'bb-indoor-sbx' },
-                { id: 'poi-file', q: 2, r: 1, label: 'File Door', linkedMap: 'bb-indoor-sbx.json' },
-                { id: 'poi-lookalike', q: 3, r: 1, label: 'Neighbour', linkedMap: 'bb-indoor-sb' },
+                { id: 'poi-slug', col: 1, row: 1, label: 'Slug Door', linkedMap: 'bb-indoor-sbx' },
+                { id: 'poi-file', col: 2, row: 1, label: 'File Door', linkedMap: 'bb-indoor-sbx.json' },
+                { id: 'poi-lookalike', col: 3, row: 1, label: 'Neighbour', linkedMap: 'bb-indoor-sb' },
             ],
         });
 
@@ -212,13 +212,13 @@ describe('maps — DELETE sweeps dangling POI linkedMap refs across docs', () =>
         expect(swept.pois[0]).toHaveProperty('linkedMap', null);
         expect(swept.pois[1]).toHaveProperty('linkedMap', null);
         // a near-miss name that resolves to a different (or no) file survives
-        expect(swept.pois[2]).toEqual({ id: 'poi-lookalike', q: 3, r: 1, label: 'Neighbour', linkedMap: 'bb-indoor-sb' });
+        expect(swept.pois[2]).toEqual({ id: 'poi-lookalike', col: 3, row: 1, label: 'Neighbour', linkedMap: 'bb-indoor-sb' });
     });
 
     it('a delete that leaves no dangling refs rewrites nothing', async () => {
         seedDir(['bb-indoor-sbx', 'bb-hex-sbx']);
         setupFs(fileOf('bb-indoor-sbx'), { type: 'indoor', displayName: 'BB Indoor Sbx' });
-        const hexBefore = { type: 'outdoor', pois: [{ id: 'poi-survivor', q: 11, r: 5, label: 'Survivor Gate', linkedMap: 'bb-survivor' }] };
+        const hexBefore = { type: 'outdoor', pois: [{ id: 'poi-survivor', col: 11, row: 5, label: 'Survivor Gate', linkedMap: 'bb-survivor' }] };
         setupFs(fileOf('bb-hex-sbx'), hexBefore);
 
         const res = await deleteDoomedMap();

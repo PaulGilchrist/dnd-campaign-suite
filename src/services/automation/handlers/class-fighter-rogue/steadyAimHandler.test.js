@@ -27,7 +27,7 @@ beforeEach(() => {
 
 function makeAction(overrides = {}) {
     return {
-        name: 'Steady Aim',
+        name: overrides.name || 'Steady Aim',
         automation: { type: 'steady_aim', duration: 'until_end_of_turn', ...overrides.automation },
     };
 }
@@ -171,6 +171,30 @@ describe('steadyAimHandler', () => {
                     characterName: 'TestRogue',
                     abilityName: 'Steady Aim',
                     description: 'TestRogue used Steady Aim — Speed 0 until end of turn, Advantage on next attack roll.',
+                })
+            );
+        });
+
+        // Regression pin (fixpass#325): the activation log interpolates the
+        // action's own name — the disk-row name pinned above passes with or
+        // without the interpolation, so this pin exercises a CUSTOM name
+        // reaching both the abilityName field and the description.
+        it('logs a custom action name in the activation log, not a hardcoded one', async () => {
+            getRuntimeValue.mockImplementation(makeGetRuntime());
+
+            await handle(
+                makeAction({ name: 'Custom Aim' }),
+                makePlayerStats(),
+                'test-campaign'
+            );
+
+            expect(addEntry).toHaveBeenCalledWith(
+                'test-campaign',
+                expect.objectContaining({
+                    type: 'ability_use',
+                    characterName: 'TestRogue',
+                    abilityName: 'Custom Aim',
+                    description: 'TestRogue used Custom Aim — Speed 0 until end of turn, Advantage on next attack roll.',
                 })
             );
         });

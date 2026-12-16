@@ -59,12 +59,12 @@ const STORED_HEX = {
     terrain: { '0,0': 'plains', '1,0': 'forest' },
     rivers: [],
     roads: [],
-    pois: [{ id: 'poi-1', type: 'city', label: 'Village', q: 2, r: 2, visible: true }],
+    pois: [{ id: 'poi-1', type: 'city', label: 'Village', col: 2, row: 2, visible: true }],
     zoom: 1.4,
     panX: -120.5,
     panY: 30,
     marchingOrder: ['AasimarTest'],
-    partyPosition: { q: 8, r: 4 },
+    partyPosition: { col: 8, row: 4 },
     weather: { label: 'Clear', budgetMod: 1 },
     travelState: null,
     fitVersion: 1,
@@ -88,7 +88,7 @@ const STORED_INDOOR = {
     fog: [],
     revealed: ['5,5', '5,6'],
     rooms: [{ name: 'Entry', x: 0, y: 0, w: 5, h: 5 }],
-    parentHex: { q: 2, r: 3 },
+    parentHex: { col: 2, row: 3 },
     parentTerrain: 'forest',
     bgFill: '#222',
     description: 'A test dungeon.',
@@ -232,7 +232,7 @@ describe('maps whole-doc PUT — unknown top-level field guard', () => {
                 panX: -120.5,
                 panY: 30,
                 marchingOrder: STORED_HEX.marchingOrder,
-                partyPosition: { q: 9, r: 4 },
+                partyPosition: { col: 9, row: 4 },
                 weather: STORED_HEX.weather,
                 travelState: null,
                 seed: 1234,
@@ -240,7 +240,7 @@ describe('maps whole-doc PUT — unknown top-level field guard', () => {
                 fitVersion: 1,
             });
             expect(res.status).toBe(200);
-            expect(JSON.parse(mockFsState.files.get(HEX_FILE)).partyPosition).toEqual({ q: 9, r: 4 });
+            expect(JSON.parse(mockFsState.files.get(HEX_FILE)).partyPosition).toEqual({ col: 9, row: 4 });
         });
 
         it('the visitor party-travel lane (partyPosition/travelState/marchingOrder/zoom/pan/weather) stays 200', async () => {
@@ -248,7 +248,7 @@ describe('maps whole-doc PUT — unknown top-level field guard', () => {
                 {
                     ...STORED_HEX,
                     panX: -40,
-                    partyPosition: { q: 9, r: 4 },
+                    partyPosition: { col: 9, row: 4 },
                     marchingOrder: [],
                     travelState: { travelMode: 'planning', path: ['9,4'] },
                     weather: { label: 'Rain', budgetMod: 0.9 },

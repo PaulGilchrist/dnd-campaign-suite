@@ -87,7 +87,18 @@ describe('applyDressOps — poi portals are outdoor-only', () => {
 
     it('a valid hex portal applies AND names the destination in the preview', () => {
         const res = applyDressOps(hexDoc(), [portalAdd]);
-        expect(res.updated.pois[0]).toMatchObject({ q: 7, r: 2, label: 'QA AY Gate', linkedMap: 'battle-arena' });
+        // Exact row: the canonical outdoor POI shape is {col,row} (every hex
+        // renderer reads it) — no {q,r} keys may survive on the row.
+        expect(res.updated.pois[0]).toEqual({
+            id: 'ai-dress-poi-7-2-0',
+            type: 'landmark',
+            label: 'QA AY Gate',
+            description: 'A gate to the arena.',
+            visible: true,
+            linkedMap: 'battle-arena',
+            col: 7,
+            row: 2,
+        });
         expect(res.preview).toEqual(['add portal POI QA AY Gate → battle-arena at 7,2']);
     });
 

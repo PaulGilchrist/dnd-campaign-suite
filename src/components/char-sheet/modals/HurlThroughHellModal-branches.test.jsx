@@ -229,11 +229,11 @@ const triggerRow = (pid, target = TARGET) => ({
   promptId: pid,
   timestamp: FROZEN_TS,
 });
-const restoreRow = (cost) => ({
+const pactSpendRow = (cost) => ({
   type: 'ability_use',
   characterName: PLAYER,
   abilityName: FEATURE,
-  description: `${PLAYER} expended a Pact Magic spell slot (${cost}) to restore a use of ${FEATURE}.`,
+  description: `${PLAYER} expended a Pact Magic spell slot (${cost}) to use ${FEATURE}.`,
   timestamp: FROZEN_TS,
 });
 const saveFailRow = (desc = 'Goblin1 failed WIS save (rolled 8 + 2 = 10 vs DC 16) — hurled through the lower planes.', saveRoll = 8, saveTotal = 10) => ({
@@ -391,8 +391,12 @@ describe('HurlThroughHellModal — branch lane', () => {
   });
 
   // ── Pact slot consumption branch (:36-49) — no sibling ever confirms here ──
+  // The spend log names the slot as the activation cost ("to use", the
+  // healingHandler spend idiom): the pact arm never writes the uses key, so
+  // the old "restore a use" claim was false — flipped with the fix (fixpass
+  // #324, #322/PP92 twin), exact log bytes.
 
-  it('pact arm: confirm expends live spell_slots_level_2 "3" → 2 (Number coercion), logs the exact restore row, never touches hurlThroughHellUses', async () => {
+  it('pact arm: confirm expends live spell_slots_level_2 "3" → 2 (Number coercion), logs the exact pact-spend row, never touches hurlThroughHellUses', async () => {
     cells.set(`${PLAYER}|spell_slots_level_2`, '3');
     render(<HurlThroughHellModal {...makeProps({
       currentUses: 3,
@@ -413,7 +417,7 @@ describe('HurlThroughHellModal — branch lane', () => {
       [PLAYER, 'spell_slots_level_2', 2, CAMPAIGN],
     ]);
     expect(addEntry.mock.calls).toStrictEqual([
-      [CAMPAIGN, restoreRow('level 2')],
+      [CAMPAIGN, pactSpendRow('level 2')],
       [CAMPAIGN, triggerRow(pid)],
     ]);
   });

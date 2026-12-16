@@ -171,7 +171,12 @@ describe('shieldHandler', () => {
             expect(result.payload.type).toBe('automation_info');
         });
 
-        it('should use custom buff name, attacker name, and character name in the log description', async () => {
+        // Regression pin (fixpass⚠#326 coexistence family, #323/#325 law):
+        // the 'Shield' face pin above passes with or without the row-name
+        // interpolation (makeAction() defaults to the disk-row name), so this
+        // test exercises a CUSTOM name across the whole log row — abilityName
+        // mirrors the file's own buffName idiom (:26 description, buff key).
+        it('should use custom buff name, attacker name, and character name across the log row', async () => {
             buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
             damageUtils.getCombatContext.mockResolvedValue({});
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
@@ -186,6 +191,7 @@ describe('shieldHandler', () => {
 
             expect(logService.addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
                 characterName: 'CustomHero',
+                abilityName: 'Arcane Shield',
                 description: 'Arcane Shield retroactively negates Orc\'s attack — CustomHero is healed for 7 HP.',
             }));
         });

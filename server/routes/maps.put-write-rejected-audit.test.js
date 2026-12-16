@@ -68,7 +68,7 @@ const STORED_HEX = {
     panX: -120.5,
     panY: 30,
     marchingOrder: ['AasimarTest'],
-    partyPosition: { q: 8, r: 4 },
+    partyPosition: { col: 8, row: 4 },
     weather: { label: 'Clear', budgetMod: 1 },
     travelState: null,
     fitVersion: 1,
@@ -213,7 +213,7 @@ describe('maps whole-doc PUT — write_rejected audit rows', () => {
 
         it('the visitor party-travel narrow lane (200) writes no audit row', async () => {
             const res = await putHex(
-                { ...STORED_HEX, panX: -40, partyPosition: { q: 9, r: 4 } },
+                { ...STORED_HEX, panX: -40, partyPosition: { col: 9, row: 4 } },
                 FOREIGN_HOST
             );
 

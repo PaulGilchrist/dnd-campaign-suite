@@ -149,7 +149,7 @@ describe('useMapLoader - load existing map data', () => {
             panX: 100,
             panY: 200,
             marchingOrder: ['Alaric', 'Serena'],
-            partyPosition: { q: 7, r: 4 },
+            partyPosition: { col: 7, row: 4 },
             weather: 'stormy',
             travelState: {},
         });
@@ -170,7 +170,7 @@ describe('useMapLoader - load existing map data', () => {
             // hexCols (14), not a gridSize derivation.
             ...settledView(12, 14, 5, 100, 200),
             marchingOrder: ['Alaric', 'Serena'],
-            partyPosition: { q: 7, r: 4 },
+            partyPosition: { col: 7, row: 4 },
             weather: 'stormy',
         });
         expect(result.current.hexMapDisplayNameRef.current).toBe('Frostpeak Wilderness');

@@ -75,7 +75,7 @@ vi.mock('./hex3dScene.js', () => ({
 
 const terrain = { '0,0': 'forest', '1,1': 'water' };
 const roads = [{ id: 'r1', hexes: ['0,0', '1,0'] }];
-const pois = [{ id: 'p1', type: 'city', q: 2, r: 2, visible: true, label: 'Metropolis' }];
+const pois = [{ id: 'p1', type: 'city', col: 2, row: 2, visible: true, label: 'Metropolis' }];
 
 const hex3dProps = (overrides = {}) => ({
     displayName: 'North Reach',
@@ -85,7 +85,7 @@ const hex3dProps = (overrides = {}) => ({
     rivers: ['5,5', '6,5'],
     roads,
     pois,
-    partyPosition: { q: 3, r: 3 },
+    partyPosition: { col: 3, row: 3 },
     travelPath: [],
     travelPathIndex: 0,
     weather: null,
@@ -128,7 +128,7 @@ describe('HexMap3D', () => {
             return screen.getByText(/hex(es)? ·/).textContent;
         };
 
-        const hiddenPoi = { id: 'p0', type: 'town', q: 0, r: 0, visible: false, label: 'Secret' };
+        const hiddenPoi = { id: 'p0', type: 'town', col: 0, row: 0, visible: false, label: 'Secret' };
 
         it('pluralizes every slot: singular at exactly 1, plural at 0 and ≥2 (byte-stable)', () => {
             expect(renderCounts({
@@ -195,7 +195,7 @@ describe('HexMap3D', () => {
         });
 
         it('treats pois with visible undefined as visible on both faces (POILayer parity)', () => {
-            const unpinned = { id: 'p3', type: 'town', q: 1, r: 1, label: 'Old' };
+            const unpinned = { id: 'p3', type: 'town', col: 1, row: 1, label: 'Old' };
             expect(renderCounts({ pois: [unpinned], isLocalhost: true })).toBe(
                 '1800 hexes · 1 POI · 1 road · 2 river hexes'
             );
@@ -251,7 +251,7 @@ describe('HexMap3D', () => {
         });
         expect(setTogglesMock).toHaveBeenCalledWith({ showLabels: true, showWeather: true });
         // Patch lanes paint once ready.
-        expect(updatePartyMock).toHaveBeenCalledWith({ q: 3, r: 3 });
+        expect(updatePartyMock).toHaveBeenCalledWith({ col: 3, row: 3 });
         expect(updateTravelPathMock).toHaveBeenCalledWith([], 0);
         expect(setWeatherMock).toHaveBeenCalledWith(null);
     });
@@ -275,20 +275,20 @@ describe('HexMap3D', () => {
         buildMapMock.mockClear();
         setTogglesMock.mockClear();
 
-        const pathB = [{ q: 3, r: 3 }, { q: 4, r: 3 }];
+        const pathB = [{ col: 3, row: 3 }, { col: 4, row: 3 }];
         const weatherB = { label: 'Rain', icon: 'cloud-rain' };
         await act(async () => {
             rerender(
                 <HexMap3D
                     {...props}
-                    partyPosition={{ q: 4, r: 3 }}
+                    partyPosition={{ col: 4, row: 3 }}
                     travelPath={pathB}
                     travelPathIndex={1}
                     weather={weatherB}
                 />
             );
         });
-        expect(updatePartyMock).toHaveBeenLastCalledWith({ q: 4, r: 3 });
+        expect(updatePartyMock).toHaveBeenLastCalledWith({ col: 4, row: 3 });
         expect(updateTravelPathMock).toHaveBeenLastCalledWith(pathB, 1);
         expect(setWeatherMock).toHaveBeenLastCalledWith(weatherB);
         // The camera-reset bug class: patch lanes must NEVER full-rebuild.

@@ -94,7 +94,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: action.name,
-        description: `${playerName} used Steady Aim — Speed 0 until end of turn, Advantage on next attack roll.`,
+        description: `${playerName} used ${action.name} — Speed 0 until end of turn, Advantage on next attack roll.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[steadyAim] Error:", e); });
 

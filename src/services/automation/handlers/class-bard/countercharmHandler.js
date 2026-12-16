@@ -41,12 +41,12 @@ async function findQualifyingSaveRoll(playerStats, campaignName, rangeFt, wanted
     if (!onEffect && !onTarget) return { reason: 'not_charmed_or_frightened' };
 
     const inRange = await isWithinRange(playerStats.name, targetName, rangeFt);
-    if (!inRange) return { reason: 'out_of_range' };
+    if (!inRange) return { reason: 'out_of_range', targetName };
 
     return { targetName, event: attackEvent };
 }
 
-function refusalMessage(reason, featureName, targetName) {
+function refusalMessage(reason, featureName, targetName, rangeFt) {
     switch (reason) {
         case 'no_roll':
             return `No recent D20 test found. ${featureName} must be used as a Reaction after a failed saving throw against a Charmed or Frightened effect.`;
@@ -57,7 +57,7 @@ function refusalMessage(reason, featureName, targetName) {
         case 'not_charmed_or_frightened':
             return `The last failed save was not against a Charmed or Frightened effect — ${featureName} refused.`;
         case 'out_of_range':
-            return `${targetName || 'The roller'} is beyond 30 feet — ${featureName} refused.`;
+            return `${targetName || 'The roller'} is beyond ${rangeFt} feet — ${featureName} refused.`;
         case 'uses_exhausted':
             return `${featureName} has no uses remaining — it recharges after a Long Rest.`;
         default:
@@ -65,17 +65,17 @@ function refusalMessage(reason, featureName, targetName) {
     }
 }
 
-async function refuseCountercharm({ campaignName, playerName, featureName, auto, reason, targetName }) {
+async function refuseCountercharm({ campaignName, playerName, featureName, auto, reason, targetName, rangeFt }) {
     await addEntry(campaignName, {
         type: 'automation',
         characterName: playerName,
         automationType: 'countercharm_refused',
         automationDetail: reason,
         abilityName: featureName,
-        description: `${featureName} refused (${reason}): ${refusalMessage(reason, featureName, targetName)}`,
+        description: `${featureName} refused (${reason}): ${refusalMessage(reason, featureName, targetName, rangeFt)}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[countercharm:refusal-log-error]', e); });
-    return infoPopup(featureName, refusalMessage(reason, featureName, targetName), auto);
+    return infoPopup(featureName, refusalMessage(reason, featureName, targetName, rangeFt), auto);
 }
 
 // CLA-027 pool contract: numeric only; null/undefined = re-armed (full pool);
@@ -200,13 +200,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const qualifying = await findQualifyingSaveRoll(playerStats, campaignName, rangeFt, wanted);
     if (!qualifying.event) {
-        return refuseCountercharm({ campaignName, playerName, featureName, auto, reason: qualifying.reason, targetName: null });
+        return refuseCountercharm({ campaignName, playerName, featureName, auto, reason: qualifying.reason, targetName: qualifying.targetName, rangeFt });
     }
 
     const stored = await getRuntimeValue(playerName, USES_KEY, campaignName);
     const currentUses = resolveUses(stored, auto);
     if (currentUses <= 0) {
-        return refuseCountercharm({ campaignName, playerName, featureName, auto, reason: 'uses_exhausted', targetName: qualifying.targetName });
+        return refuseCountercharm({ campaignName, playerName, featureName, auto, reason: 'uses_exhausted', targetName: qualifying.targetName, rangeFt });
     }
 
     // Spend on confirm-fire, past all gates — the RAW reaction is paid once the

@@ -91,7 +91,7 @@ describe('useHexMapSSESync', () => {
         ${'panX'}           | ${'setPanX'}             | ${100}
         ${'panY'}           | ${'setPanY'}             | ${200}
         ${'marchingOrder'}  | ${'setMarchingOrder'}    | ${['unit1']}
-        ${'partyPosition'}  | ${'setPartyPosition'}    | ${{ q: 5, r: 10 }}
+        ${'partyPosition'}  | ${'setPartyPosition'}    | ${{ col: 5, row: 10 }}
         ${'weather'}        | ${'setWeather'}          | ${'rainy'}
         ${'travelState'}    | ${'onTravelStateChange'} | ${'marching'}
         ${'travelState'}    | ${'onTravelStateChange'} | ${null}
@@ -160,18 +160,18 @@ describe('useHexMapSSESync', () => {
     it('suppresses SSE echoes identical to current state but dispatches changed values', () => {
         const args = createArgs();
         const { result } = renderHook(() => useHexMapSSESync(args));
-        const echo = makeEvent({ gridSize: 20, partyPosition: { q: 3, r: 4 } });
+        const echo = makeEvent({ gridSize: 20, partyPosition: { col: 3, row: 4 } });
         act(() => { result.current.handleSSEEvent(echo); });
         act(() => { result.current.handleSSEEvent(echo); });
         expect(args.setGridSize).toHaveBeenCalledTimes(1);
         expect(args.setPartyPosition).toHaveBeenCalledTimes(1);
-        expect(args.setPartyPosition).toHaveBeenCalledWith({ q: 3, r: 4 });
+        expect(args.setPartyPosition).toHaveBeenCalledWith({ col: 3, row: 4 });
 
-        act(() => { result.current.handleSSEEvent(makeEvent({ gridSize: 30, partyPosition: { q: 3, r: 5 } })); });
+        act(() => { result.current.handleSSEEvent(makeEvent({ gridSize: 30, partyPosition: { col: 3, row: 5 } })); });
         expect(args.setGridSize).toHaveBeenCalledTimes(2);
         expect(args.setGridSize).toHaveBeenNthCalledWith(2, 30);
         expect(args.setPartyPosition).toHaveBeenCalledTimes(2);
-        expect(args.setPartyPosition).toHaveBeenNthCalledWith(2, { q: 3, r: 5 });
+        expect(args.setPartyPosition).toHaveBeenNthCalledWith(2, { col: 3, row: 5 });
     });
 
     it('retargets the expected key when campaignName changes', () => {

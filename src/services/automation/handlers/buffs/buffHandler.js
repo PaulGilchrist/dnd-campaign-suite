@@ -543,9 +543,15 @@ async function gateBuffUses({ action, auto, playerStats, campaignName, usesMax, 
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: action.name,
-            description: `${playerStats.name} expended 1 Psionic Energy Die to restore a use of ${action.name}. Psionic Energy: ${psionicCurrent - 1}.`,
+            // The die PAYS for this activation: the gate returns the exhausted
+            // usesRemaining and consumeBuffUse's max(0, -1) clamp keeps 0, so
+            // no use is ever banked — the former "restore a use" claim
+            // described a restore that never happened. Copy follows the
+            // healingHandler "expended 1 X to use Y" spend idiom (existing
+            // twin); the data's "expend a die to restore" nets to pay-per-use.
+            description: `${playerStats.name} expended 1 Psionic Energy Die to use ${action.name}. Psionic Energy: ${psionicCurrent - 1}.`,
             timestamp: Date.now(),
-        }).catch((e) => { console.error('[buffHandler] Psionic restore log error:', e); });
+        }).catch((e) => { console.error('[buffHandler] Psionic spend log error:', e); });
         return { popup: null, usesRemaining };
     }
 

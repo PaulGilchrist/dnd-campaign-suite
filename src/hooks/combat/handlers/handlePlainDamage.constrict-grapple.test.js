@@ -239,4 +239,56 @@ describe('MA-1842 ongoing grapple-damage producer', () => {
         expect(deps.logEntry).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'constrict_grapple_granted' }));
         expect(deps.logEntry).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'constrict_grapple_refused' }));
     });
+
+    // fixpass#320: rider-only clause — a row authoring grapple_ongoing_damage
+    // WITHOUT hit_conditions/targetEffect. No disk row carries this shape
+    // (Apep/Ladon Constrict pair the key with hit_conditions:["grappled"]),
+    // and authoring one is an owner data ruling — so the fixture is SYNTHETIC
+    // (the data model permits the shape: buildHitConditionClause's null-guard
+    // arms on grappleOngoingDamage alone, MonsterCardHelpers.js:988). The
+    // rider's OWN guard (Grappled-standing) is the only gate; the composite
+    // clause-shape early-return removed from maybeApplyHitClause used to skip
+    // this shape silently. Zero production behavior change today (unreachable
+    // from disk) — this pin locks the FIXED dispatch for any future authored
+    // row.
+    const RIDER_ONLY_ROW = {
+        name: 'Constrict',
+        escape_dc: 26,
+        grapple_ongoing_damage: { dice: '4d8', damage_type: 'Bludgeoning' },
+    };
+
+    it('rider-only clause (no hit_conditions/targetEffect): the rider still dispatches — exact te + ONE clock + grant log', async () => {
+        mockGrappledStanding(true);
+        const clause = buildHitConditionClause(RIDER_ONLY_ROW);
+        // parser arms the lane on the structured key alone — the exact shape
+        // the old clause-shape gate skipped (conditions:[] + targetEffect null)
+        expect(clause.conditions).toEqual([]);
+        expect(clause.targetEffect).toBeNull();
+        const fn = createLogDamageAndShow(deps);
+        await fn(constrictRoll({ targetName: 'ElderPaladin', damageType: 'Bludgeoning', attackerName: 'Apep 1', hitClause: clause }));
+
+        expect(registerTargetEffect).toHaveBeenCalledWith('test-campaign', 'ElderPaladin', 'constrict_grapple', 'Apep 1', {
+            duration: 'until_released',
+            die: '4d8',
+            damageType: 'Bludgeoning',
+            escapeDc: 26,
+            actionName: 'Constrict',
+        });
+        expect(registerTargetEffect).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+            attackerName: 'Apep 1',
+            targetName: 'ElderPaladin',
+            campaignName: 'test-campaign',
+            rounds: 100,
+            until: 'combat',
+            effects: [{ type: 'remove_target_effect', effectKey: 'constrict_grapple', source: 'Apep 1', target: 'ElderPaladin' }],
+        }));
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'automation',
+            automationType: 'constrict_grapple_granted',
+            characterName: 'ElderPaladin',
+            sourceName: 'Apep 1',
+        }));
+    });
 });

@@ -394,7 +394,9 @@ export async function executeSweepingAttack(action, playerStats, campaignName, s
 
     const dieValue = pendingData.dieValue;
     const targetName = pendingData.primaryTarget || pendingData.targetName;
+    const originalLabel = targetName || 'the original target';
     const damageType = pendingData.damageType || (console.error('[MN-018] Sweeping Attack: original attack damageType missing'), 'Slashing');
+    const maneuverName = action.maneuverName || 'Sweeping Attack';
 
     // MN-018: reuse the ORIGINAL attack roll vs the SECOND creature's AC.
     const attackTotal = Number(pendingData.originalTotal)
@@ -408,22 +410,22 @@ export async function executeSweepingAttack(action, playerStats, campaignName, s
     let description;
 
     if (!inRange) {
-        description = `${secondaryTargetName} is not within 5 feet of ${targetName || 'the original target'} — no creature is swept.`;
+        description = `${secondaryTargetName} is not within 5 feet of ${originalLabel} — no creature is swept.`;
         await addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,
-            abilityName: 'Sweeping Attack',
-            description: `Sweeping Attack: ${secondaryTargetName} is not within 5 feet of ${targetName || 'the original target'} — no damage.`,
+            abilityName: maneuverName,
+            description: `${maneuverName}: ${secondaryTargetName} is not within 5 feet of ${originalLabel} — no damage.`,
         }).catch((e) => { console.error('[MN-018:log-error]', e); });
     } else if (attackTotal >= secondAc) {
-        description = (await sweepSecondTarget({ playerStats, campaignName, secondaryTargetName, targetName, dieValue, damageType, attackTotal, secondAc })).description;
+        description = (await sweepSecondTarget({ playerStats, campaignName, secondaryTargetName, targetName, dieValue, damageType, attackTotal, secondAc, maneuverName })).description;
     } else {
         description = `Original attack roll ${attackTotal} vs AC ${secondAc} — misses ${secondaryTargetName}. No damage.`;
         await addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,
-            abilityName: 'Sweeping Attack',
-            description: `Sweeping Attack: original attack roll ${attackTotal} vs AC ${secondAc} misses ${secondaryTargetName} — no damage.`,
+            abilityName: maneuverName,
+            description: `${maneuverName}: original attack roll ${attackTotal} vs AC ${secondAc} misses ${secondaryTargetName} — no damage.`,
         }).catch((e) => { console.error('[MN-018:log-error]', e); });
     }
 
@@ -440,7 +442,7 @@ export async function executeSweepingAttack(action, playerStats, campaignName, s
 
 // MN-018: original attack roll hits the second creature — apply damage,
 // track the secondary_damage targetEffect, and log the hit.
-async function sweepSecondTarget({ playerStats, campaignName, secondaryTargetName, targetName, dieValue, damageType, attackTotal, secondAc }) {
+async function sweepSecondTarget({ playerStats, campaignName, secondaryTargetName, targetName, dieValue, damageType, attackTotal, secondAc, maneuverName }) {
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const applyResult = await applyDamageToTarget(cs, secondaryTargetName, dieValue, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
@@ -465,8 +467,8 @@ async function sweepSecondTarget({ playerStats, campaignName, secondaryTargetNam
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
-        abilityName: 'Sweeping Attack',
-        description: `Sweeping Attack: original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName} — ${actualDamage} ${damageType} damage (same type as the attack on ${targetName || 'the original target'}).`,
+        abilityName: maneuverName,
+        description: `${maneuverName}: original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName} — ${actualDamage} ${damageType} damage (same type as the attack on ${targetName || 'the original target'}).`,
     }).catch((e) => { console.error('[MN-018:log-error]', e); });
 
     return { description, actualDamage };

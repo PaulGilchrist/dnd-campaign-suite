@@ -71,7 +71,7 @@ const storedOutdoor = () => ({
     terrain: { '1,1': 'forest' },
     rivers: ['2,2', '3,2'],
     roads: [{ id: 'road-1', hexes: ['4,4', '5,4'] }],
-    pois: [{ id: 'poi-1', type: 'town', label: 'Village', q: 6, r: 6, visible: true }],
+    pois: [{ id: 'poi-1', type: 'town', label: 'Village', col: 6, row: 6, visible: true }],
     zoom: 1,
     panX: 0,
     panY: 0,
@@ -148,7 +148,7 @@ describe('maps - outdoor rivers/roads row-shape guard (PUT)', () => {
             terrain: { '1,1': 'forest', '2,3': 'hills' },
             rivers: ['2,2', '3,2', '-1,4'],
             roads: [{ id: 'road-1', hexes: ['4,4', '5,4', '6,4'] }, { hexes: ['0,0', '1,0'] }],
-            pois: [...storedOutdoor().pois, { id: 'poi-2', type: 'dungeon', label: 'Vault', q: 0, r: 9, visible: true }],
+            pois: [...storedOutdoor().pois, { id: 'poi-2', type: 'dungeon', label: 'Vault', col: 0, row: 9, visible: true }],
         };
         const res = await putWilds(edited);
 
@@ -163,10 +163,10 @@ describe('maps - outdoor rivers/roads row-shape guard (PUT)', () => {
         const body = storedOutdoor();
         delete body.rivers;
         delete body.roads;
-        const res = await putWilds({ ...body, partyPosition: { q: 2, r: 2 } });
+        const res = await putWilds({ ...body, partyPosition: { col: 2, row: 2 } });
 
         expect(res.status).toBe(200);
-        expect(readMockFile(file).partyPosition).toEqual({ q: 2, r: 2 });
+        expect(readMockFile(file).partyPosition).toEqual({ col: 2, row: 2 });
     });
 
     it('id-less legacy road rows and negative integer keys pass the guard', async () => {

@@ -215,9 +215,9 @@ describe('applyDressOps — remove previews read as plain English, never raw ids
         expect(res.preview[0]).not.toContain(UUID);
     });
 
-    it('speaks q,r on hex maps', () => {
+    it('speaks col/row on hex maps', () => {
         const res = applyDressOps(
-            doc({ type: 'outdoor', terrain: { '2,3': 'forest' }, pois: [{ id: 'poi-1', label: 'Gate', q: 2, r: 3 }] }),
+            doc({ type: 'outdoor', terrain: { '2,3': 'forest' }, pois: [{ id: 'poi-1', label: 'Gate', col: 2, row: 3 }] }),
             [{ op: 'remove', target: 'poi', id: 'poi-1' }],
         );
         expect(res.preview).toEqual(['remove Gate at 2,3']);
@@ -231,7 +231,7 @@ describe('applyDressOps — remove previews read as plain English, never raw ids
 });
 
 describe('dressMapProposal + applyDressOps — hex terrain cells', () => {
-    it('POI ops validate against the ACTUAL terrain cells and speak q/r', async () => {
+    it('POI ops validate against the ACTUAL terrain cells and speak col/row', async () => {
         const doc = hexFixture();
         MOCK_FS.set(`${MAPS}/north-reach.json`, doc);
         const cell = Object.keys(doc.terrain)[0].split(',').map(Number);
@@ -240,7 +240,18 @@ describe('dressMapProposal + applyDressOps — hex terrain cells', () => {
         ]);
         const res = await dressMapProposal({ campaign: 'unit', mapName: 'North Reach', instruction: 'mark the temple', aiConfig: AI, chatFn });
         expect(res.ok).toBe(true); // display name resolves via the kebab fallback
-        expect(res.updated.pois[0]).toMatchObject({ q: cell[0], r: cell[1], label: 'Temple Door', linkedMap: 'sunken-temple' });
+        // Exact row: the canonical outdoor POI shape is {col,row} (every hex
+        // renderer reads it) — no {q,r} keys may survive on the row.
+        expect(res.updated.pois[0]).toEqual({
+            id: `ai-dress-poi-${cell[0]}-${cell[1]}-0`,
+            type: 'landmark',
+            label: 'Temple Door',
+            description: '',
+            visible: true,
+            linkedMap: 'sunken-temple',
+            col: cell[0],
+            row: cell[1],
+        });
     });
 
     it('a POI on a non-existent hex cell, and item ops on a hex map, are refused', async () => {

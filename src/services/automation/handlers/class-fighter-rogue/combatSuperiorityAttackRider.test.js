@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-16
 // executeAttackRider.js lane — executeAttackRiderManeuver() direct contracts:
 // guard short-circuits (not-found / no-dice), die roll + expend, each save-outcome
 // effect branch (prone / push / goad / frightened / disarm / distracting /
 // ally_movement), the Brutal Strike attack_rider-options branch, the Sweeping
-// Attack chooser (modal + no-candidates popup), and the null-combatSummary guard.
+// Attack chooser (modal + payload-name + no-candidates popup), and the
+// null-combatSummary guard.
 // Deliberately NOT duplicated here: the size gate (executeAttackRider.mn015 +
 // validateSizeLimit.mn015), save-DC resolution and the MN-020 success-branch log
 // (executeAttackRider.mn020), the Maneuvering grant internals
@@ -30,6 +31,9 @@ vi.mock('../../../../services/ui/dataLoader.js', () => ({
         { name: 'Maneuvering Attack', effect: 'ally_movement', trigger: 'weapon_attack_hit', damageBonus: true, actionType: 'attack_rider' },
         { name: 'Precision Attack', effect: 'attack_roll_bonus', trigger: 'attack_roll_miss', actionType: 'attack_rider' },
         { name: 'Sweeping Attack', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
+        // fixpass#327: custom-named sibling row — proves the rider chooser
+        // payload carries the maneuver's OWN name end-to-end (PP95 reader contract).
+        { name: 'Custom Sweep', effect: 'secondary_damage', trigger: 'melee_weapon_attack_hit', damageBonus: false, actionType: 'attack_rider' },
         // MN-015 real-data shape carries sizeLimit ("large_or_smaller") — omitted here
         // so these lane's Trip/Push tests never hit the size gate (getMonsterData is
         // unmocked); the gate itself is pinned in executeAttackRider.mn015 /
@@ -312,6 +316,35 @@ describe('executeAttackRiderManeuver', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sweepingAttackTarget');
+    });
+
+    // fixpass#327: the rider chooser payload must carry the maneuver's OWN name
+    // (maneuverName) so handleSweepingAttackConfirm can forward it to
+    // executeSweepingAttack — the bait/commander/rally sibling idiom.
+    it('carries the maneuver name on the sweeping chooser payload (custom-name lane)', async () => {
+        getRuntimeValue.mockImplementation(withDice('Custom Sweep'));
+
+        const combatContext = {
+            creatures: [
+                { name: 'Goblin', position: { gridX: 1, gridY: 1 } },
+                { name: 'Skeleton', position: { gridX: 2, gridY: 1 } },
+            ],
+        };
+
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue(combatContext);
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Custom Sweep',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.maneuverName).toBe('Custom Sweep');
     });
 
     it('handles disarm effect description', async () => {

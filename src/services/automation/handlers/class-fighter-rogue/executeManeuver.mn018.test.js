@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-16
 // MN-018: executeManeuver (the LIVE pending-prompt executor for Sweeping Attack)
 // must open a secondary-target chooser, stash pendingSweepingAttack (RAW combatants),
 // and never claim phantom damage on the second creature.
 // Lane seam: this file owns the executeManeuver.js runSweepingAttack chooser/stash/
-// anti-phantom-damage pins. The no-candidates popup exact string contract lives in
+// payload-name/anti-phantom-damage pins. The no-candidates popup exact string contract lives in
 // combatSuperiorityHandlerManeuver-attack.test.js; the confirm-side hit/miss/gate
 // pins live in combatSuperiorityUtils.sweeping.test.js — do not absorb them here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -20,6 +20,9 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../../ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async () => [
         { name: 'Sweeping Attack', actionType: 'attack_rider', trigger: 'melee_weapon_attack_hit', effect: 'secondary_damage', damageBonus: false, dieExpression: 'superiority_die' },
+        // fixpass#327: custom-named sibling row — proves the chooser payload
+        // carries the maneuver's OWN name end-to-end (PP95 reader contract).
+        { name: 'Custom Sweep', actionType: 'attack_rider', trigger: 'melee_weapon_attack_hit', effect: 'secondary_damage', damageBonus: false, dieExpression: 'superiority_die' },
     ]),
     loadWildMagicSurgeTable: vi.fn(async () => []),
 }));
@@ -104,6 +107,20 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sweepingAttackTarget');
+    });
+
+    // fixpass#327: the chooser payload must carry the maneuver's OWN name
+    // (maneuverName) so handleSweepingAttackConfirm can forward it to
+    // executeSweepingAttack — the bait/commander/rally sibling idiom.
+    it('carries the maneuver name on the chooser payload (custom-name lane)', async () => {
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            stats(), CAMPAIGN, 'Custom Sweep'
+        );
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('sweepingAttackTarget');
+        expect(result.payload.maneuverName).toBe('Custom Sweep');
     });
 
     it('stashes pendingSweepingAttack with original roll + raw combatants + real damageType', async () => {

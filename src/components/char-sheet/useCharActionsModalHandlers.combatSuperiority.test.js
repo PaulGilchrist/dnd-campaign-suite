@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-11-28: 2026-12-16
 // Routing-seam lane: combat-superiority maneuver-choice modal confirms in useCharActionsModalHandlers.
 // Pins arg-gate refusals (both falsy clauses, all four handlers), byte-exact dispatch payloads +
 // arity to the combatSuperiorityHandler execute* services, popup surfacing on result.payload only,
@@ -85,9 +85,12 @@ const MANEUVERS = [
     target: 'Goblin',
     invoke: (h, target, data) => h.handleSweepingAttackConfirm(target, data),
     service: executeSweepingAttack,
-    data: () => ({ playerStats: stats(), campaignName: CAMPAIGN }),
+    // fixpass#327: the sweeping row mirrors the siblings — modalData.maneuverName
+    // is forwarded on the synthetic action so executeSweepingAttack's PP95
+    // `action.maneuverName` read carries custom names end-to-end.
+    data: () => ({ playerStats: stats(), campaignName: CAMPAIGN, maneuverName: 'Custom Sweep' }),
     expectedCall: (data, target) => [
-      { automation: { secondaryTargetName: target } },
+      { automation: { secondaryTargetName: target }, maneuverName: 'Custom Sweep' },
       data.playerStats,
       CAMPAIGN,
       target,

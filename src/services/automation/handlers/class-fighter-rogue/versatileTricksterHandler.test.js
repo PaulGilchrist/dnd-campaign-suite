@@ -158,12 +158,71 @@ describe('versatileTricksterHandler', () => {
                 type: 'custom_type',
                 extra: 'data',
             });
+            // fixpass#328: the success-face description prefix honors the
+            // same hoisted name the popup name field shows — exact bytes.
+            expect(result.payload.description).toBe(
+                'MyFeature: Trip attempted on Goblin but Goblin succeeded its Dexterity save (DC 16) — no trip.'
+            );
             // Source stamps the descriptor row (the log's characterName leg is
             // pinned by the full log lines in the success/fail-face tests).
             const teWrites = setRuntimeValue.mock.calls.filter(
                 (c) => c[1] === 'targetEffects'
             );
             expect(teWrites[0][2][0].source).toBe('MyFeature');
+        });
+
+        // fixpass#328 (coexistence family, #323 law): the no-target early
+        // return is the OTHER prefix-bearing call site — the custom name must
+        // reach the description there too (exact popup bytes). The stock
+        // no-target pin (makeAction() defaults to the row name) passes via
+        // the fallback and stays; the production writer is NAMELESS
+        // (attackRiderHandler stampVersatileTricksterTargets), so the
+        // fallback renders identical production bytes.
+        it('popup description prefix honors a custom action name on the no-target early return', async () => {
+            const result = await applyVersatileTrickster(
+                makeAction({ name: 'MyFeature' }),
+                makePlayerStats(),
+                'test-campaign',
+                null
+            );
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'MyFeature',
+                    automationType: 'versatile_trickster',
+                    description: 'MyFeature: No secondary target selected.',
+                    automation: { type: 'versatile_trickster' },
+                },
+            });
+        });
+
+        // Regression pin (fixpass⚠#326 coexistence family, #323/#325 law):
+        // the disk-row-name log pins in the face tests below pass with or
+        // without the interpolation (makeAction() defaults to the row name),
+        // so this pin exercises a CUSTOM name — the popup and effect source
+        // already honor action.name; the log lane now mirrors the file's own
+        // hoisted `action.name || 'Versatile Trickster'` idiom (tricksterName).
+        it('log lane frames a custom action name, not a hardcoded one', async () => {
+            getCombatContext.mockResolvedValue(
+                makeCombatMediumContext('Goblin')
+            );
+
+            await applyVersatileTrickster(
+                makeAction({ name: 'MyFeature' }),
+                makePlayerStats(),
+                'test-campaign',
+                'Goblin'
+            );
+
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'ability_use',
+                characterName: 'TestRogue',
+                abilityName: 'MyFeature',
+                description: 'Trip attempted on Goblin (secondary target via MyFeature) — Goblin rolled 20 on DEX save (DC 16), succeeded — no effect',
+            });
         });
 
         it('applies Trip at the inclusive Large boundary: append after existing effects, full descriptor/popup/log shape, then evicts the row on save success leaving no prone residue', async () => {

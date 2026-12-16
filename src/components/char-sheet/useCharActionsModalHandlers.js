@@ -30,7 +30,10 @@ export default function useCharActionsModalHandlers({
     async function handleSweepingAttackConfirm(targetName, modalData) {
         if (!targetName || !modalData) return;
         const result = await executeSweepingAttack(
-            { automation: { secondaryTargetName: targetName } },
+            {
+                automation: { secondaryTargetName: targetName },
+                maneuverName: modalData.maneuverName,
+            },
             modalData.playerStats,
             modalData.campaignName,
             targetName

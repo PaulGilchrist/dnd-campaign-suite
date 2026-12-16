@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-16
 // Spell Thief reaction handler (CLA-325). Fully mocked runtime/log/save-prompt/
 // combat-context — deterministic, no timers, Date.now frozen. Full-shape census pins:
 // refusal family (spend nothing, exactly one refusal log entry), success and failure
 // commit censuses (exact addEntry/setRuntimeValue mock.calls arrays in write ORDER).
+// saveType interpolation pins (backlog run2#1749): a synthetic non-INT automation row
+// drives the prompt/success/failure description bytes; stock INT rows stay unchanged.
 // Consumer key contract (isBlockedBySpellThief/hasStolenSpell) pinned here; long-rest
 // recharge lives in restRules-longRest tests, discovery in postCastRiderService tests,
 // stolen-spell injection in spellCalc tests.
@@ -101,14 +103,14 @@ const promptLog = (dc = 13) => [CAMPAIGN, {
     description: `FighterRogue used Spell Thief — Goblin must make INT save (DC ${dc}) or lose the spell.`,
 }];
 
-const rollLog = (dc, saveResult, save, formula) => [CAMPAIGN, {
+const rollLog = (dc, saveResult, save, formula, saveType = 'INT') => [CAMPAIGN, {
     type: 'roll',
     name: 'Spell Thief',
     characterName: THIEF,
     rollType: 'save-damage',
     targetName: 'Goblin',
     saveDc: dc,
-    saveType: 'INT',
+    saveType,
     saveResult,
     total: save.total,
     rolls: [save.roll],
@@ -309,6 +311,44 @@ describe('spellThiefHandler', () => {
 
             expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, { targetName: 'Goblin', saveType, saveDc: 15 });
             expect(addEntry.mock.calls[1][1]).toEqual(expect.objectContaining({ type: 'roll', rollType: 'save-damage', saveType }));
+        });
+    });
+
+    // Backlog fix-then-pin (run2#1749): the description strings used to hardcode
+    // 'INT save' regardless of automation.saveType while the roll-log field honored it.
+    // A synthetic non-INT row (the #320 pattern — the data model permits the shape;
+    // the only disk row, 2024 classes.json Spell Thief, is INT) drives every fixed
+    // surface; the stock INT census pins above stay byte-identical and unmodified.
+    describe('saveType interpolation in descriptions', () => {
+        it('renders the prompt and success descriptions with the automation saveType', async () => {
+            mockUses(1);
+            buildSaveDc.mockReturnValue(13);
+            mockSave(SUCCESS_SAVE);
+
+            const result = await handle(makeAction({ automation: { saveType: 'WIS' } }), makePlayerStats(), CAMPAIGN, null);
+
+            expect(result.payload.description).toBe('Goblin succeeded on WIS save (DC 13). Spell Thief has no effect.');
+            expect(addEntry.mock.calls).toEqual([
+                abilityLog('FighterRogue used Spell Thief — Goblin must make WIS save (DC 13) or lose the spell.'),
+                rollLog(13, 'success', SUCCESS_SAVE, '1d20+4', 'WIS'),
+                abilityLog('Goblin succeeded on WIS save (DC 13). Spell Thief has no effect.'),
+            ]);
+        });
+
+        it('renders the failure descriptions with the automation saveType', async () => {
+            mockUses(1);
+            buildSaveDc.mockReturnValue(13);
+            mockSave(FAILURE_SAVE);
+
+            const result = await handle(makeAction({ automation: { saveType: 'WIS' } }), makePlayerStats(), CAMPAIGN, null);
+
+            const failureDescription = 'Goblin failed WIS save (DC 13). Spell negated. FighterRogue steals Burning Hands for 8 hours.';
+            expect(result.payload.description).toBe(failureDescription);
+            expect(addEntry.mock.calls).toEqual([
+                abilityLog('FighterRogue used Spell Thief — Goblin must make WIS save (DC 13) or lose the spell.'),
+                rollLog(13, 'failure', FAILURE_SAVE, '1d20+4', 'WIS'),
+                abilityLog(`${failureDescription} Goblin is blocked from recasting Burning Hands for 8 hours (recorded; GM-enforced for monsters).`),
+            ]);
         });
     });
 

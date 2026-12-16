@@ -100,7 +100,7 @@ function makeMapLoader(overrides = {}) {
         roads: [], setRoads: vi.fn(),
         pois: [], setPois: vi.fn(),
         marchingOrder: [], setMarchingOrder: vi.fn(),
-        partyPosition: { q: 10, r: 5 }, setPartyPosition: vi.fn(),
+        partyPosition: { col: 10, row: 5 }, setPartyPosition: vi.fn(),
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
@@ -210,9 +210,9 @@ describe('HexMap panel chrome-click toast', () => {
     });
 
     it.each([
-        { label: 'traveling', mgmt: { travelMode: 'traveling', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 }, route: {} },
-        { label: 'paused', mgmt: { travelMode: 'paused', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 }, route: {} },
-        { label: 'planning with an armed destination', mgmt: { destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }] }, route: {} },
+        { label: 'traveling', mgmt: { travelMode: 'traveling', destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }], pathIndex: 1 }, route: {} },
+        { label: 'paused', mgmt: { travelMode: 'paused', destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }], pathIndex: 1 }, route: {} },
+        { label: 'planning with an armed destination', mgmt: { destination: { col: 12, row: 5 }, path: [{ col: 10, row: 5 }, { col: 12, row: 5 }] }, route: {} },
         // travel-route-choices plan §3: an OPEN route picker is not "awaiting a
         // destination" — the GM is choosing a road, not staring at a dead grid.
         { label: 'the route picker is open (GM is choosing a road)', mgmt: {}, route: { routeCandidates: [makeRouteCandidate('direct', 'Bleak Expanse'), makeRouteCandidate('wary', 'Open Verge')], isLocalhost: true } },

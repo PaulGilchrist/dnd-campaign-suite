@@ -20,7 +20,7 @@ import {
  * (which stays mounted across view navigation for the whole campaign session),
  * so presence rides the campaign for every tab, GM or visitor.
  *
- * Strictly event-driven — pref flips, shared-key echoes, pagehide/pageshow —
+ * Strictly event-driven — pref flips, shared-key echoes, pagehide —
  * zero wall-clock timers (No-Game-Timers law). The claim is never touched
  * here (no auto-revert, no origin gating); a non-TV tab writes NOTHING, so the
  * pref's historical zero-write face is unchanged.
@@ -49,8 +49,8 @@ export function useTvSoundPresence(campaignName) {
     }
   }, [campaignName, owner, present, tvPref]);
 
-  const latestRef = useRef({ campaignName, present });
-  latestRef.current = { campaignName, present };
+  const latestRef = useRef({ campaignName });
+  latestRef.current = { campaignName };
 
   useEffect(() => {
     // Reload/tab-close teardown twin of MusicPlayer's pagehide release:
@@ -64,20 +64,15 @@ export function useTvSoundPresence(campaignName) {
       if (!name) return;
       releaseTvPresenceKeepalive(name, getRuntimeValue('campaign', SOUND_OWNER_KEY));
     };
-    // bfcache resume: pagehide already fired (SSE closed, marker stripped)
-    // while the page itself survives — re-mark from the live mirror.
-    const reAnnounce = () => {
-      const { campaignName: name, present: isPresent } = latestRef.current;
-      if (!name || !isPresent) return;
-      const next = nextTvPresenceValue(
-        getRuntimeValue('campaign', SOUND_OWNER_KEY), true);
-      if (next) setRuntimeValue('campaign', SOUND_OWNER_KEY, next, name);
-    };
+    // No bfcache pageshow re-announce lane (adjudicated structurally dead,
+    // fixpass#319 / backlog run2#1602): the strip above is POST-only, so the
+    // live mirror still carries this page's marker at any resume and a
+    // re-mark's next-value is null; server-side convergence after a strip
+    // rides the announce effect's echo self-heal (and a live EventSource
+    // disqualifies bfcache outright — QA law, see useMapLoader).
     window.addEventListener('pagehide', release);
-    window.addEventListener('pageshow', reAnnounce);
     return () => {
       window.removeEventListener('pagehide', release);
-      window.removeEventListener('pageshow', reAnnounce);
     };
   }, []);
 }

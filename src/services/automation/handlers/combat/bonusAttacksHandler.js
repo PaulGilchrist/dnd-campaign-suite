@@ -468,7 +468,11 @@ function logFlurryStrikeRolls(attackResult, ctx) {
 // level-scaled damageExpression and the WIS-based saveDc).
 function resolveHandOfHarmAutomation(playerStats) {
     const specialActionRow = (playerStats.specialActions || []).find(a => a.name === 'Hand of Harm');
-    if (specialActionRow?.automation) return specialActionRow.automation;
+    if (specialActionRow?.automation) {
+        // fixpass#345: the same WIS stamp the reactions branch below applies —
+        // buildSaveDc's 'ability' path defaults to CON without it.
+        return { ...specialActionRow.automation, saveAbility: specialActionRow.automation.saveAbility || 'WIS' };
+    }
 
     const reactionRow = (playerStats.reactions || []).find(a => a.name === 'Hand of Harm');
     if (reactionRow?.automation) {

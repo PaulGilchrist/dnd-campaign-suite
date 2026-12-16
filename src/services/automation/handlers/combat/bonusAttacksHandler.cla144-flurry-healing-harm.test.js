@@ -305,7 +305,7 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
   // must arm the identical save.
   it.each([
     {
-      home: 'the specialActions row',
+      home: 'the specialActions row (saveAbility stamped WIS for the monk)',
       monk: () => makeMercyMonk({
         reactions: [],
         specialActions: [
@@ -313,11 +313,9 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
           { name: 'Hand of Harm', automation: handOfHarmAuto },
         ],
       }),
-      // This branch returns the raw row without the WIS stamp — pin the divergence.
-      checkDcArg: arg => {
-        expect(arg).toMatchObject({ saveDc: 'ability' });
-        expect(arg.saveAbility).toBeUndefined();
-      },
+      // fixpass#345: this branch now stamps WIS exactly like the reactions
+      // branch — an 'ability' DC from a specialActions home resolves Wisdom.
+      checkDcArg: arg => expect(arg).toMatchObject({ saveDc: 'ability', saveAbility: 'WIS' }),
     },
     {
       home: 'the reactions row (saveAbility stamped WIS for the monk)',

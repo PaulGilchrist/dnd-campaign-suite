@@ -111,8 +111,8 @@ describe('maps route — read-only (non-localhost) authority gate', () => {
   });
 
   it('PUT of an OUTDOOR hex map from a network client stays open (party-travel lane)', async () => {
-    setupFs(`${MAPS_DIR}/wilds.json`, { name: 'wilds', type: 'outdoor', gridSize: 20, partyPosition: { q: 3, r: 4 } });
-    const moved = { name: 'wilds', type: 'outdoor', gridSize: 20, partyPosition: { q: 6, r: 8 } };
+    setupFs(`${MAPS_DIR}/wilds.json`, { name: 'wilds', type: 'outdoor', gridSize: 20, partyPosition: { col: 3, row: 4 } });
+    const moved = { name: 'wilds', type: 'outdoor', gridSize: 20, partyPosition: { col: 6, row: 8 } };
 
     const res = await request(createTestApp())
       .put('/api/campaigns/test-campaign/maps/wilds')
@@ -120,7 +120,7 @@ describe('maps route — read-only (non-localhost) authority gate', () => {
       .send(moved);
 
     expect(res.status).toBe(200);
-    expect(MOCK_FS.get(`${MAPS_DIR}/wilds.json`).partyPosition).toEqual({ q: 6, r: 8 });
+    expect(MOCK_FS.get(`${MAPS_DIR}/wilds.json`).partyPosition).toEqual({ col: 6, row: 8 });
   });
 
   it.each([

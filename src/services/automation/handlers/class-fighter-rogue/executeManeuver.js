@@ -496,6 +496,7 @@ async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, tar
             playerStats,
             campaignName,
             dieValue,
+            maneuverName: maneuver.name,
             damageType,
             primaryTarget: targetName,
             targetName,

@@ -112,7 +112,7 @@ import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import { generateWeather } from '../../services/campaign/weatherService.js';
 import HexMap from './HexMap.jsx';
 
-const PARTY = { q: 10, r: 5 };
+const PARTY = { col: 10, row: 5 };
 
 function makeMapLoader(overrides = {}) {
     return {

@@ -190,10 +190,14 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
   // value, falling back to _trackedResources.psionicEnergy.max (getPsionicEnergy).
   // The exhausted psychicVeilUses is still rewritten as 0 (max(0, -1)): the
   // hatch is pay-per-activation, not a banked restore — pinned honestly.
+  // The spend log names the die as the activation cost ("to use", the
+  // healingHandler spend idiom): the gate returns the exhausted count and no
+  // use is ever banked, so the old "restore a use" claim was false — flipped
+  // with the fix, exact log bytes.
   it.each([
     ['stored runtime psionicEnergy 3', undefined, 3, 2],
     ['_trackedResources fallback max 10', 10, undefined, 9],
-  ])('restores activation by expending 1 Psionic Energy Die at 0 uses (%s)', async (_label, trackedMax, stored, expectedAfter) => {
+  ])('pays 1 Psionic Energy Die to activate at 0 uses (%s)', async (_label, trackedMax, stored, expectedAfter) => {
     const ps = makeSoulknife({
       _trackedResources: { psionicEnergy: { current: stored ?? 0, max: trackedMax ?? 0 } },
     });
@@ -235,7 +239,7 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
         type: 'ability_use',
         characterName: ps.name,
         abilityName: 'Psychic Veil',
-        description: expect.stringContaining(`restore a use of Psychic Veil. Psionic Energy: ${expectedAfter}.`),
+        description: `${ps.name} expended 1 Psionic Energy Die to use Psychic Veil. Psionic Energy: ${expectedAfter}.`,
       }),
     );
   });

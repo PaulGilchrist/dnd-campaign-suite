@@ -218,7 +218,12 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
         expect.objectContaining({
           characterName: 'TestHero',
           abilityName: 'Defensive Reaction',
-          description: "TestHero used Intervene Shield to heal for 10 HP after a successful Dexterity save against Goblin's attack.",
+          // fixpass#325: the heal log interpolates the action's own name — this
+          // fixture carries a CUSTOM name (stock row: 'Intervene Shield'), so
+          // the pin proves the custom name reaches BOTH the abilityName field
+          // and the description (the pre-fix hardcoded byte pinned the stock
+          // name beside the custom abilityName — the coexistence defect).
+          description: "TestHero used Defensive Reaction to heal for 10 HP after a successful Dexterity save against Goblin's attack.",
         }),
       ]);
       expect(loggedEntries('hp_change')).toEqual([

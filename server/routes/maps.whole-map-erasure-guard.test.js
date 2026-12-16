@@ -98,11 +98,11 @@ const storedOutdoor = () => ({
     terrain: { '1,1': 'forest' },
     rivers: ['2,2', '3,2'],
     roads: [{ id: 'road-1', hexes: ['4,4', '5,4'] }],
-    pois: [{ id: 'poi-1', type: 'town', label: 'Village', q: 6, r: 6, visible: true }],
+    pois: [{ id: 'poi-1', type: 'town', label: 'Village', col: 6, row: 6, visible: true }],
     zoom: 1,
     panX: 0,
     panY: 0,
-    partyPosition: { q: 20, r: 10 },
+    partyPosition: { col: 20, row: 10 },
     weather: null,
     travelState: null,
 });

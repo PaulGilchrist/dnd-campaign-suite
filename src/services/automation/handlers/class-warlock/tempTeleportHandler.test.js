@@ -455,18 +455,23 @@ describe('tempTeleportHandler', () => {
         // exact-one-call pin here ALSO guards the moved:false no-double-row
         // exemption: these three effects log their own cast row and must NOT
         // additionally write the plain leg's teleport_no_token_move row.
+        // The moonlight row's fixture must ACTUALLY pay (run2#1795): the old
+        // makePlayerStats() carried no spellAbilities, so consumeSpellSlot's
+        // fold was min(0, 2) = 0 — it consumed nothing while the pin claimed
+        // an expenditure. The row now carries the max and pins the economy
+        // write alongside the log claim.
         it.each([
-            ['shadow_step', { effect: 'shadow_step_teleport' }, undefined,
+            ['shadow_step', { effect: 'shadow_step_teleport' }, undefined, undefined,
                 `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft. Gains Advantage on next attack roll.`],
-            ['bonus_teleport', { effect: 'bonus_teleport' }, undefined,
+            ['bonus_teleport', { effect: 'bonus_teleport' }, undefined, undefined,
                 `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft.`],
-            ['moonlight_step spending a level 3 slot', { effect: 'moonlight_step_teleport' }, 3,
+            ['moonlight_step spending a level 3 slot', { effect: 'moonlight_step_teleport' }, 3, { spellAbilities: { spell_slots_level_3: 3 } },
                 `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft. Gains Advantage on next attack roll. Expend a level 3 spell slot.`],
-        ])('logs one full-shape ability_use row for %s', async (_label, auto, slotLevel, description) => {
+        ])('logs one full-shape ability_use row for %s', async (_label, auto, slotLevel, statsOverrides, description) => {
             setupMoonlightStepMocks(0);
             await confirmTeleport(
                 makeAction({ automation: auto }),
-                makePlayerStats(),
+                makePlayerStats(statsOverrides),
                 CAMPAIGN_NAME,
                 false,
                 slotLevel
@@ -478,6 +483,44 @@ describe('tempTeleportHandler', () => {
                 characterName: PLAYER_NAME,
                 abilityName: 'Shadow of Moil',
                 description,
+                timestamp: FROZEN_NOW,
+            });
+            if (slotLevel) {
+                // The claim stands on a real write: runtime 2 of max 3 pays to 1.
+                expect(writesFor('spell_slots_level_3')).toEqual([
+                    [PLAYER_NAME, 'spell_slots_level_3', 1, CAMPAIGN_NAME],
+                ]);
+            }
+        });
+
+        // run2#1795 zero-slot face: consumeSpellSlot finds an empty pool and
+        // consumes NOTHING — the cast row must make no expenditure claim
+        // (exact bytes) and the slot economy must stay untouched.
+        it('moonlight_step with an exhausted level 3 pool logs no expenditure claim and writes no slot', async () => {
+            setupMoonlightStepMocks(0);
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'moonlightStepUses') return 0;
+                if (key === 'targetEffects') return [];
+                if (key === 'spell_slots_level_3') return 0;
+                return null;
+            });
+            const stats = makePlayerStats({ spellAbilities: { spell_slots_level_3: 3 } });
+
+            await confirmTeleport(
+                makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
+                stats,
+                CAMPAIGN_NAME,
+                false,
+                3
+            );
+
+            expect(writesFor('spell_slots_level_3')).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                type: 'ability_use',
+                characterName: PLAYER_NAME,
+                abilityName: 'Shadow of Moil',
+                description: `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft. Gains Advantage on next attack roll.`,
                 timestamp: FROZEN_NOW,
             });
         });

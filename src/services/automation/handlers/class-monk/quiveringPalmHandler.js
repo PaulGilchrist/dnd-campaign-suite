@@ -197,7 +197,7 @@ export async function applyShockwave(action, playerStats, campaignName, targetNa
         targetName,
         saveDc,
         saveType,
-        description: `${action.name} — ${targetName} must make a CON saving throw (DC ${saveDc}) or take ${damageExpression} ${damageType} damage.`,
+        description: `${action.name} — ${targetName} must make a ${saveType} saving throw (DC ${saveDc}) or take ${damageExpression} ${damageType} damage.`,
     }).catch((e) => { console.error('[quiveringPalm] Error:', e); });
 
     const { promise } = createSaveListener(campaignName, {
@@ -275,7 +275,7 @@ function buildShockwaveResultLog(action, { playerName, targetName, saveDc, saveT
         modifier: damageRoll?.modifier || 0,
         damageType,
         finalDamage,
-        description: `${action.name} — ${targetName} ${success ? 'succeeded' : 'failed'} the CON save (DC ${saveDc}). ${success ? 'Half damage' : 'Full damage'}: **${finalDamage}** ${damageType} damage.`,
+        description: `${action.name} — ${targetName} ${success ? 'succeeded' : 'failed'} the ${saveType} save (DC ${saveDc}). ${success ? 'Half damage' : 'Full damage'}: **${finalDamage}** ${damageType} damage.`,
         timestamp: Date.now(),
     };
 }

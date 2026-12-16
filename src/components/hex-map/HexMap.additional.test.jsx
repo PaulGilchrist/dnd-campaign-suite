@@ -247,7 +247,7 @@ function setupDefaultMocks() {
 }
 
 /**
- * Renders HexMap at party/travel hex {q:10,r:5} with a pending event and an active
+ * Renders HexMap at party/travel hex {col:10,row:5} with a pending event and an active
  * travel session, then the caller clicks `event-accept`. `acceptEvent` returns the
  * same pendingEvent (the real hook's contract). Returns `{ tm, addEntry }`.
  */

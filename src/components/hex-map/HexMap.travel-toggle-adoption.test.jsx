@@ -94,7 +94,7 @@ import HexMap from './HexMap.jsx';
 // Persisted (map-file) weather — keeps every lane clear of the auto-roll seam
 // (owned by HexMap.weather-mount.test.jsx) so zero generateWeather noise.
 const WEATHER = { condition: 'cloudy', label: 'Cloudy', icon: 'cloud', moveCostMod: 1, budgetMod: 1, encounterMod: 0, description: 'Overcast' };
-const PARTY = { q: 15, r: 8 };
+const PARTY = { col: 15, row: 8 };
 
 function makeMapLoader(overrides = {}) {
     return {
@@ -174,7 +174,7 @@ function setup(loaderOverrides = {}, tmOverrides = {}) {
  *  trip, travel is live, and the GM never touched the toolbar. */
 const ADOPTED = {
     loader: { resumedTripRef: { current: true }, travelInit: { travelMode: 'traveling' } },
-    tm: { isTravelActive: true, travelMode: 'traveling', path: [{ q: 15, r: 8 }, { q: 12, r: 8 }], pathIndex: 0, destination: { q: 12, r: 8 } },
+    tm: { isTravelActive: true, travelMode: 'traveling', path: [{ col: 15, row: 8 }, { col: 12, row: 8 }], pathIndex: 0, destination: { col: 12, row: 8 } },
 };
 
 describe('HexMap travel-toggle sync', () => {

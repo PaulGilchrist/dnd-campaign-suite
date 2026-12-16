@@ -80,7 +80,7 @@ describe('useMapLoader - travel state', () => {
                 accruedCost: 10,
                 dailyBudget: 12,
                 destination: 'City A',
-                path: [{ q: 0, r: 0 }],
+                path: [{ col: 0, row: 0 }],
                 pathIndex: 3,
                 dayExhausted: true,
             },
@@ -94,7 +94,7 @@ describe('useMapLoader - travel state', () => {
             accruedCost: 10,
             dailyBudget: 12,
             destination: 'City A',
-            path: [{ q: 0, r: 0 }],
+            path: [{ col: 0, row: 0 }],
             pathIndex: 3,
             dayExhausted: true,
         });
