@@ -14,7 +14,7 @@
 // screen rotation matrix R(r) = [[cos r, -sin r], [sin r, cos r]] — which
 // maps local (0, 1) (the door-side face midpoint) exactly onto normal(r).
 
-import { ROAD_SETBACK_CELLS } from '../../config/settlementConfig.js';
+import { ROAD_SETBACK_CELLS, DEFAULT_ROAD_WIDTH } from '../../config/settlementConfig.js';
 
 // ── Cell keys ───────────────────────────────────────────────────────────────
 // The "gx,gy" string idiom every square-grid lane already speaks (indoor
@@ -136,6 +136,25 @@ export function isAdjacentToBuilding(x, y, building) {
   return false;
 }
 
+// The overlap law (owner ruling 2026-12-16, plan §9.14): occupied cells are
+// DISJOINT across ALL building rows — buildings AND areas, one rule, no
+// kiosk-in-plaza exception. Returns the first collision { building, cells }
+// (the neighbor row + the shared cell keys, for the notice copy) or null when
+// the row stands clear. Same-id rows are skipped (the check runs a candidate
+// against the document it would join). Touching edges are NOT overlap — only
+// shared CELLS are.
+export function findBuildingOverlap(row, rows) {
+  if (!row) return null;
+  const cells = occupiedCells(row);
+  for (const other of rows || []) {
+    if (!other || other.id === row.id) continue;
+    const otherCells = occupiedCells(other);
+    const shared = [...cells].filter((key) => otherCells.has(key));
+    if (shared.length > 0) return { building: other, cells: shared };
+  }
+  return null;
+}
+
 // ── Roads ───────────────────────────────────────────────────────────────────
 // Roads store painted CELL runs raw; this smooths them into a centerline the
 // render ribbon, the nearest-road query and the generator all share.
@@ -188,6 +207,124 @@ export function smoothRoads(roads) {
     id: road.id,
     points: smoothRoadCenterline(road.cells),
   }));
+}
+
+// ── Road junctions (authoring-polish pass, plan §9.14) ─────────────────────
+// Two RENDER-ONLY laws keep junctions honest without touching stored data:
+//
+//   • PAINT ORDER — a road whose endpoint lands inside another road's band is
+//     a MERGER and paints UNDER its target (an ending road's round cap and
+//     dark edge crossing the through road's surface is the artifact the owner
+//     flagged). Mutual-merge pairs fall back to row order — two stubs leaning
+//     on each other have no honest "under" (the accepted degenerate artifact).
+//   • TIP BURIAL — a merger whose tip stopped OUTSIDE the target's surface
+//     band draws its tip extended to the projection on the target's
+//     centerline, so the through road's later-painted surface covers the end
+//     whatever the paint precision.
+//
+// Stored cells, smoothRoads, nearestRoadPoint and autoFacing are UNTOUCHED by
+// both laws. Polygon-union rendering was considered and REJECTED (boolean-
+// geometry machinery not worth it — §9.14, so nobody re-proposes it).
+
+// Endpoint-to-centerline tolerance beyond the target's half width: an end this
+// close to a through road IS a junction, even if smoothing wobble keeps the
+// stored tip a hair off the band.
+const ROAD_MERGE_TOLERANCE = 0.25;
+
+// Closest point on a polyline to pt (point-segment projection over every
+// segment): { dist, point } — or null when the polyline has no segment (a
+// one-cell road cannot be a merge target).
+function projectOnPolyline(points, pt) {
+  let best = null;
+  for (let i = 0; i < (points?.length || 0) - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq === 0) continue;
+    let t = ((pt.x - a.x) * abx + (pt.y - a.y) * aby) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const dist = Math.hypot(pt.x - (a.x + t * abx), pt.y - (a.y + t * aby));
+    if (!best || dist < best.dist) {
+      best = { dist, point: { x: a.x + t * abx, y: a.y + t * aby } };
+    }
+  }
+  return best;
+}
+
+// One road's merge analysis against the whole network: for each of its two
+// endpoints, the NEAREST other road whose smoothed centerline passes within
+// that road's half width + tolerance. A one-cell road has no ribbon and no
+// merge ends.
+function roadMergeAnalysis(road, roads, smoothed) {
+  const points = smoothRoadCenterline(road.cells);
+  const merges = [];
+  if (points.length < 2) return { points, merges };
+  for (const end of [0, points.length - 1]) {
+    const tip = points[end];
+    let best = null;
+    roads.forEach((other, j) => {
+      if (other.id === road.id) return;
+      const halfWidth = (other.width || DEFAULT_ROAD_WIDTH) / 2;
+      const proj = projectOnPolyline(smoothed[j].points, tip);
+      if (!proj || proj.dist > halfWidth + ROAD_MERGE_TOLERANCE) return;
+      if (!best || proj.dist < best.dist) {
+        best = { end, targetIndex: j, dist: proj.dist, projection: proj.point, halfWidth };
+      }
+    });
+    if (best) merges.push(best);
+  }
+  return { points, merges };
+}
+
+// The junction paint order (plan §9.14, decided design): mergers FIRST (they
+// paint under), then non-mergers — each group keeps row order (stable). A road
+// is a merger when any endpoint lands in another road's band; mutual-merge
+// pairs are demoted BOTH ways (the accepted two-stub artifact). Returns the
+// road ROWS in paint order (same references — the layer keys on road.id).
+export function roadMergeOrder(roads) {
+  const list = roads || [];
+  const smoothed = smoothRoads(list);
+  const outEdges = list.map(() => new Set()); // merger index → target indices
+  list.forEach((road, i) => {
+    for (const m of roadMergeAnalysis(road, list, smoothed).merges) {
+      outEdges[i].add(m.targetIndex);
+    }
+  });
+  // Demote mutual pairs both ways before the merger test reads the edges.
+  for (let i = 0; i < list.length; i++) {
+    for (const j of [...outEdges[i]]) {
+      if (outEdges[j].has(i)) {
+        outEdges[i].delete(j);
+        outEdges[j].delete(i);
+      }
+    }
+  }
+  const mergers = [];
+  const throughs = [];
+  list.forEach((road, i) => (outEdges[i].size > 0 ? mergers : throughs).push(road));
+  return [...mergers, ...throughs];
+}
+
+// The drawn centerline of ONE road: its smoothed points with the junction
+// burial applied — a merger tip that stopped OUTSIDE the target's surface
+// band is redrawn to its projection on the target's centerline (the through
+// road's later-painted surface then covers the end). A tip already inside the
+// band is covered as painted; non-mergers return the plain smoothed
+// centerline. Stored cells are never touched.
+export function roadRenderPoints(road, allRoads) {
+  const list = allRoads || [];
+  const smoothed = smoothRoads(list);
+  const { points, merges } = roadMergeAnalysis(road, list, smoothed);
+  if (merges.length === 0) return points;
+  const drawn = [...points];
+  for (const m of merges) {
+    if (m.dist > m.halfWidth) {
+      drawn[m.end === 0 ? 0 : drawn.length - 1] = { ...m.projection };
+    }
+  }
+  return drawn;
 }
 
 // Nearest point on any smoothed road centerline to (x, y): point-segment

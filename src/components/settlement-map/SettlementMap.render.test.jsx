@@ -926,3 +926,96 @@ describe('SettlementMap — Phase-4 Enter law (render face)', () => {
         expect(screen.getByTestId('inspector-linked-map').value).toBe('');
     });
 });
+
+// ── The overlap law (owner ruling 2026-12-16, plan §9.14) ──────────────────
+// Occupied cells are DISJOINT across ALL building rows: the placement ghost
+// tints red over an occupied footprint, the place lane refuses with the
+// neighbor named in the notice, and a drag that would land on another row
+// shows the red preview outline and SNAPS BACK on release. OVERLAP_TOWN
+// carries NO roads so the place law's re-face is a no-op — the anchor under
+// the cursor IS what gets written (the with-roads snap law is pinned by the
+// Phase-2 placement test).
+
+const OVERLAP_TOWN = {
+    ...TOWN,
+    roads: [],
+    buildings: [
+        { id: 'b1', type: 'inn', name: 'The Prancing Pony', x: 10, y: 26, w: 4, h: 3, rotation: 0, autoFacing: false, visible: true, linkedMap: null },
+        { id: 'b2', type: 'market_square', name: 'Market Square', x: 20, y: 20, w: 6, h: 6, rotation: 0, autoFacing: false, visible: true, linkedMap: null },
+    ],
+};
+
+const armBakery = () => {
+    fireEvent.click(screen.getByTestId('tool-buildings'));
+    fireEvent.click(screen.getByTestId('palette-bakery'));
+};
+
+describe('SettlementMap — the overlap law (plan §9.14)', () => {
+    it('the placement ghost tints RED (data-overlap) over an occupied footprint and gold over clear ground', async () => {
+        await renderMap({}, OVERLAP_TOWN);
+        armBakery();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        // Hover cell (22,22): the bakery's 2×2 anchor (21,21) lands inside
+        // Market Square (x20–25, y20–25).
+        state.x = 900;
+        state.y = 900;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        expect(screen.getByTestId('settlement-placement-ghost').getAttribute('data-overlap')).toBe('true');
+        // Clear ground (cell 42,42): the attribute is absent, the gold stroke stands.
+        state.x = 1700;
+        state.y = 1700;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        expect(screen.getByTestId('settlement-placement-ghost').hasAttribute('data-overlap')).toBe(false);
+    });
+
+    it('placing onto an occupied footprint is REFUSED: nothing lands, the notice names the neighbor', async () => {
+        await renderMap({}, OVERLAP_TOWN);
+        armBakery();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        state.x = 900;
+        state.y = 900;
+        fireEvent.pointerDown(svg, { pointerId: 1 });
+        // No new row — the document is untouched…
+        expect(svg.querySelectorAll('g.settlement-building').length).toBe(2);
+        // …and the refusal is never silent (the notice lane).
+        const notice = screen.getByTestId('settlement-map-notice');
+        expect(notice.textContent).toContain('Blocked');
+        expect(notice.textContent).toContain('Market Square');
+    });
+
+    it('placing on clear ground still commits (the law refuses overlaps, not placement)', async () => {
+        await renderMap({}, OVERLAP_TOWN);
+        armBakery();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        state.x = 1700;
+        state.y = 1700;
+        fireEvent.pointerDown(svg, { pointerId: 1 });
+        expect(svg.querySelectorAll('g.settlement-building').length).toBe(3);
+        expect(screen.queryByTestId('settlement-map-notice')).toBeNull();
+    });
+
+    it('dragging onto an occupied footprint tints the preview red and SNAPS BACK on release', async () => {
+        await renderMap({}, OVERLAP_TOWN);
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+        // Press a cell of The Prancing Pony (cell 11,27).
+        state.x = 460;
+        state.y = 1100;
+        const stored = svg.querySelector('g.settlement-building[data-building-id="b1"]').getAttribute('transform');
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        // Drag to cell (22,22): the 4×3 footprint lands inside Market Square.
+        state.x = 900;
+        state.y = 900;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        expect(screen.getByTestId('building-drag-overlap')).toBeTruthy();
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+        // Snap back: the stored anchor stands, the notice names the neighbor.
+        const after = svg.querySelector('g.settlement-building[data-building-id="b1"]').getAttribute('transform');
+        expect(after).toBe(stored);
+        expect(screen.getByTestId('settlement-map-notice').textContent).toContain('Market Square');
+        expect(screen.queryByTestId('building-drag-overlap')).toBeNull();
+    });
+});

@@ -231,6 +231,23 @@ describe('maps - settlement create lane (GM)', () => {
         expect(res.body.error).toMatch(/"x" must be a grid column \(0\.\.29\)/);
     });
 
+    it('400s two buildings whose occupied cells collide — the overlap law (plan §9.14)', async () => {
+        mockFsState.exists.add(MAPS_DIR);
+        const res = await createTown({
+            name: 'Overlapping', type: 'settlement',
+            buildings: [
+                STORED_BUILDING, // x10–13
+                { ...STORED_BUILDING, id: 'b2', name: 'Neighbour Inn', x: 13 }, // x13–16
+            ],
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/occupy the same cells/);
+        expect(res.body.error).toContain('The Prancing Pony');
+        expect(res.body.error).toContain('Neighbour Inn');
+        expect(mockFsState.files.has(`${MAPS_DIR}/overlapping.json`)).toBe(false);
+    });
+
     it.each([
         ['non-string cell', { cells: ['abc'] }, /"x,y" cell string/],
         ['bad width', { width: 3 }, /"width" must be one of: 1, 2/],
@@ -328,6 +345,36 @@ describe('maps - settlement PUT (GM localhost)', () => {
 
         expect(res.status).toBe(200);
         expect('settlementId' in readTown()).toBe(false);
+    });
+
+    it('400s an overlap the client law should have refused — the backstop, byte-inert', async () => {
+        seedTownDoc();
+        const res = await putTown(townEnvelope({
+            buildings: [
+                STORED_BUILDING, // x10–13
+                { ...STORED_BUILDING, id: 'b2', name: 'Neighbour Inn', x: 13 }, // x13–16
+            ],
+        }));
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/occupy the same cells/);
+        expect(readTown()).toEqual(STORED_TOWN); // byte-inert
+        // ONE write_rejected audit row names the refusal (the audit-lane law).
+        expect(auditEntries).toHaveLength(1);
+        expect(auditEntries[0].entry).toMatchObject({ type: 'write_rejected', key: 'maps/phandalin' });
+    });
+
+    it('saves TOUCHING buildings (200) — the law is disjoint CELLS, not disjoint bounding boxes', async () => {
+        seedTownDoc();
+        const res = await putTown(townEnvelope({
+            buildings: [
+                STORED_BUILDING, // x10–13
+                { ...STORED_BUILDING, id: 'b2', name: 'Neighbour Inn', x: 14 }, // x14–17
+            ],
+        }));
+
+        expect(res.status).toBe(200);
+        expect(readTown().buildings).toHaveLength(2);
     });
 });
 

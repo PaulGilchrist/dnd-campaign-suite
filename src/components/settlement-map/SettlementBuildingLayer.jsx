@@ -14,6 +14,7 @@ import {
     getBuildingTypeDef,
     GENERIC_BUILDING_APPEARANCE,
     SETTLEMENT_CELL_SIZE,
+    BUILDING_OVERLAP_STROKE,
 } from '../../config/settlementConfig.js';
 import { HIDDEN_MARKER_OPACITY } from '../../config/mapConfig.js';
 import { buildingCenter } from '../../services/maps/settlementGeometry.js';
@@ -22,6 +23,10 @@ import { settlementSpriteHref } from '../../services/maps/settlementSprites.js';
 const AREA_ARCHETYPES = new Set(['plaza', 'graveyard']);
 const ROOF_EDGE = '#26221c';
 const DOOR_GOLD = '#f0d78c';
+
+// The rotation convention default (settlementGeometry's law restated for the
+// render): a row without a finite rotation reads 0° (door south).
+const rotationOf = (building) => (Number.isFinite(building.rotation) ? building.rotation : 0);
 
 // The footprint face: sprite art when it resolves, else the generic tinted
 // rect (+ ridge line and door tick for roofed kinds). Area kinds (market
@@ -87,14 +92,26 @@ function SettlementBuildingFace({ building, def, isArea, cell }) {
 // select-lane drag/selection (the GM only — the visitor's press rides the
 // SAME seam into the read-only popover lane in the board controls, since a
 // click event can never survive the pan's pointer capture); `selectedId`
-// draws the selection outline; `dragPreview` ({ id, x, y } — the live anchor
-// mid-drag) overrides ONE building's anchor so the drag follows the cursor
-// without touching the document; `onResizePointerDown` arms the SE corner
-// handle (plan §4 "cell-step handles") — the anchor corner is the resize's
-// fixed point.
+// draws the selection outline; `dragPreview` ({ id, x, y, overlap } — the
+// live anchor mid-drag) overrides ONE building's anchor so the drag follows
+// the cursor without touching the document, and its `overlap` flag (the
+// overlap law's live warning, plan §9.14) strokes a red dashed outline while
+// the dragged footprint sits on another row's cells; `onResizePointerDown`
+// arms the SE corner handle (plan §4 "cell-step handles") — the anchor corner
+// is the resize's fixed point.
 function SettlementBuildingLayer({
     buildings, isLocalhost, onBuildingPointerDown, onResizePointerDown, selectedId, dragPreview,
 }) {
+    const cell = SETTLEMENT_CELL_SIZE;
+    // The overlap law's live warning (plan §9.14): while the dragged footprint
+    // sits on another row's occupied cells, a red dashed outline follows the
+    // preview anchor — rendered as ONE sibling above the rows (the dragged
+    // building's own group keeps its row order; the warning reads on top).
+    const dragged = dragPreview ? (buildings || []).find((b) => b.id === dragPreview.id) || null : null;
+    const outlineCenter = dragged && dragPreview
+        ? buildingCenter({ ...dragged, x: dragPreview.x, y: dragPreview.y })
+        : null;
+    const showOverlapOutline = Boolean(dragPreview && dragPreview.overlap && outlineCenter);
     return (
         <g className="settlement-building-layer" data-testid="settlement-building-layer">
             {(buildings || []).map((building) => {
@@ -102,10 +119,9 @@ function SettlementBuildingLayer({
                 const def = getBuildingTypeDef(building.type) || GENERIC_BUILDING_APPEARANCE;
                 const isArea = AREA_ARCHETYPES.has(def.archetype);
                 const hidden = building.visible === false;
-                const cell = SETTLEMENT_CELL_SIZE;
                 const preview = dragPreview && dragPreview.id === building.id ? dragPreview : null;
                 const center = buildingCenter(preview ? { ...building, x: preview.x, y: preview.y } : building);
-                const rotation = Number.isFinite(building.rotation) ? building.rotation : 0;
+                const rotation = rotationOf(building);
                 const selected = selectedId === building.id;
                 return (
                     <g
@@ -152,6 +168,23 @@ function SettlementBuildingLayer({
                     </g>
                 );
             })}
+            {showOverlapOutline && (
+                <rect
+                    className="settlement-building-preview-overlap"
+                    data-testid="building-drag-overlap"
+                    transform={`translate(${(outlineCenter.x * cell).toFixed(2)}, ${(outlineCenter.y * cell).toFixed(2)}) rotate(${rotationOf(dragged)})`}
+                    x={-dragged.w * cell / 2}
+                    y={-dragged.h * cell / 2}
+                    width={dragged.w * cell}
+                    height={dragged.h * cell}
+                    rx={3}
+                    fill="none"
+                    stroke={BUILDING_OVERLAP_STROKE}
+                    strokeWidth={2.5}
+                    strokeDasharray="6 4"
+                    pointerEvents="none"
+                />
+            )}
         </g>
     );
 }

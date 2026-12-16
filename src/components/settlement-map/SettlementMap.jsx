@@ -25,11 +25,12 @@ import {
     TOOL_SELECT,
     DEFAULT_ROAD_SURFACE,
     DEFAULT_ROAD_WIDTH,
+    BUILDING_OVERLAP_STROKE,
     getBuildingTypeDef,
 } from '../../config/settlementConfig.js';
-import { parseCellKey } from '../../services/maps/settlementGeometry.js';
+import { parseCellKey, findBuildingOverlap } from '../../services/maps/settlementGeometry.js';
 import { settlementSpriteHref } from '../../services/maps/settlementSprites.js';
-import { placementAnchorFor } from '../../services/maps/settlementAuthoring.js';
+import { placementAnchorFor, createBuildingRow } from '../../services/maps/settlementAuthoring.js';
 import { buildTokenStackOffsets } from '../../services/maps/tokenStackOffsets.js';
 import useZoomPan from '../map/hooks/useZoomPan.js';
 import useRuler from '../map/hooks/useRuler.js';
@@ -55,18 +56,28 @@ import SettlementRulerOverlay from './SettlementRulerOverlay.jsx';
 import './SettlementMap.css';
 
 // The armed-palette ghost: the type's default footprint (sprite when art
-// resolves) centered on the hovered cell, dashed gold outline. The anchor
-// comes from the SAME placementAnchorFor the place lane calls — what the GM
-// sees under the cursor is exactly what gets written. Self-gating: the
-// visibility branches live HERE (its own complexity budget) so the board's
-// composition stays flat.
-function SettlementPlacementGhost({ isLocalhost, tool, rulerMode, armedType, hoverCell, gridSize }) {
+// resolves) centered on the hovered cell, dashed gold outline — RED when the
+// place would be refused by the overlap law (plan §9.14). The anchor comes
+// from the SAME placementAnchorFor the place lane calls — what the GM sees
+// under the cursor is exactly what gets written. Self-gating: the visibility
+// branches live HERE (its own complexity budget) so the board's composition
+// stays flat.
+function SettlementPlacementGhost({
+    isLocalhost, tool, rulerMode, armedType, hoverCell, gridSize, buildings, roads,
+}) {
     const visible = isLocalhost && tool === TOOL_SELECT && !rulerMode && armedType && hoverCell;
     const def = visible ? getBuildingTypeDef(armedType) : null;
     const anchor = visible && def
         ? placementAnchorFor(armedType, hoverCell.gx, hoverCell.gy, gridSize)
         : null;
     if (!def || !anchor) return null;
+    // The tint answers "will this placement be refused?" — so the candidate is
+    // the REAL row the place lane would write (createBuildingRow re-faces
+    // toward the nearest road), not the drawn unrotated footprint.
+    const candidate = createBuildingRow({
+        typeId: armedType, x: anchor.x, y: anchor.y, roads, gridSize,
+    });
+    const overlap = candidate ? findBuildingOverlap(candidate, buildings) : null;
     const { w, h } = def.defaultFootprint;
     const cell = SETTLEMENT_CELL_SIZE;
     const sprite = settlementSpriteHref(armedType);
@@ -76,13 +87,23 @@ function SettlementPlacementGhost({ isLocalhost, tool, rulerMode, armedType, hov
             transform={`translate(${(anchor.x * cell).toFixed(2)}, ${(anchor.y * cell).toFixed(2)})`}
             pointerEvents="none"
             data-testid="settlement-placement-ghost"
+            data-overlap={overlap ? 'true' : undefined}
         >
             {sprite ? (
                 <image href={sprite} x={0} y={0} width={w * cell} height={h * cell} preserveAspectRatio="none" opacity={0.6} />
             ) : (
                 <rect x={0} y={0} width={w * cell} height={h * cell} fill={def.roof} opacity={0.5} />
             )}
-            <rect x={0} y={0} width={w * cell} height={h * cell} fill="none" stroke="#f0d78c" strokeWidth={2} strokeDasharray="6 4" />
+            <rect
+                x={0}
+                y={0}
+                width={w * cell}
+                height={h * cell}
+                fill="none"
+                stroke={overlap ? BUILDING_OVERLAP_STROKE : '#f0d78c'}
+                strokeWidth={2}
+                strokeDasharray="6 4"
+            />
         </g>
     );
 }
@@ -265,11 +286,18 @@ function SettlementMap({
         openPopover, closePopover,
         indoorMaps, handleEnterBuilding,
         bindBuilding, openBind, closeBind, handleApplyBinding,
-        handleWeaveEvent, notice,
+        handleWeaveEvent, notice, showNotice,
     } = useSettlementWeave({
         campaignName, mapData, setMapData,
         isLocalhost, localCharacterName, onEnterBuilding: onPoiEntered,
     });
+
+    // The overlap law's feedback (plan §9.14): every refused placement/move/
+    // resize/transform names the neighbor in the notice strip — refusal is
+    // never silent.
+    const handleOverlapRefused = useCallback((neighbor) => {
+        showNotice(`Blocked — the footprint overlaps ${neighbor.name}.`, 3000);
+    }, [showNotice]);
 
     // The GM's pure click (press + release with no drag movement) opens the
     // read-only popover ALONGSIDE the selection — the authoring preview of
@@ -313,6 +341,7 @@ function SettlementMap({
     const editing = useSettlementBuildingEditing({
         mapData, setMapData, isLocalhost, getGridFromEvent, svgRef,
         onPureSelect: handlePureBuildingSelect,
+        onOverlapRefused: handleOverlapRefused,
     });
 
     const painting = useSettlementRoadPainting({
@@ -528,6 +557,8 @@ function SettlementMap({
                         armedType={editing.armedType}
                         hoverCell={hoverCell}
                         gridSize={gridSize}
+                        buildings={mapData.buildings}
+                        roads={mapData.roads}
                     />
                     <SettlementRulerOverlay
                         rulerStart={rulerStart}

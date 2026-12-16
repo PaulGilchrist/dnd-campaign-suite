@@ -68,6 +68,12 @@ export const ROAD_SETBACK_CELLS = 0.5;
 // (a 120×120 board's worth of "building" is a flatten bug, not architecture).
 export const SETTLEMENT_MAX_BUILDING_CELLS = 400;
 
+// The overlap law's refusal tint (owner ruling 2026-12-16, plan §9.14): the
+// placement ghost and the drag preview both stroke this red while the armed /
+// dragged footprint sits on another row's occupied cells — ONE color, two
+// surfaces, so the refusal reads identically wherever it is warned.
+export const BUILDING_OVERLAP_STROKE = '#e05252';
+
 // Rotation convention (pinned by settlementGeometry.test.js): `rotation` is
 // degrees, ANY angle (owner ruling: free-angle, auto-derived from the nearest
 // road tangent, GM-overridable). 0° = the door faces grid SOUTH (+y, screen

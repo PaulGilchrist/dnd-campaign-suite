@@ -11,6 +11,13 @@
 //     selects the new row so the GM can rename it immediately;
 //   • visitors never reach any of it (SettlementMap gates the pointer lanes;
 //     the server's settlementEditorDelta is the backstop).
+//
+// The OVERLAP LAW (owner ruling 2026-12-16, plan §9.14): occupied cells are
+// disjoint across ALL building rows — buildings AND areas, one rule. Four
+// choke points enforce it: place refuses, drag-commit refuses (snap back),
+// resize sticks at the neighbor, and geometry-changing transforms refuse —
+// with `onOverlapRefused` naming the neighbor (refusal is never silent). The
+// server's settlementBuildingsOverlapError is the write-seam backstop.
 import { useState, useRef, useCallback } from 'react';
 import {
     createBuildingRow,
@@ -28,8 +35,11 @@ import {
     toggleBuildingVisible,
     refaceRotationOnly,
 } from '../../../services/maps/settlementAuthoring.js';
+import { findBuildingOverlap } from '../../../services/maps/settlementGeometry.js';
 
-function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGridFromEvent, svgRef, onPureSelect }) {
+function useSettlementBuildingEditing({
+    mapData, setMapData, isLocalhost, getGridFromEvent, svgRef, onPureSelect, onOverlapRefused,
+}) {
     // Ephemeral per-client UI state (the AGENTS.md "stays local" category):
     // selection, palette arming and the drag ghost are view state, never
     // game state — the document itself rides the loader's setMapData lane.
@@ -41,6 +51,9 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
     // each pointermove commits a cell-stepped resize (the debounce coalesces
     // the stroke), so no separate preview state exists for it.
     const resizeRef = useRef(null);
+    // The overlap law's resize notice fires once per blocked gesture (not per
+    // pointermove) — reset when the stroke frees up or ends.
+    const resizeBlockedRef = useRef(false);
 
     // ── Selection + drag-move ───────────────────────────────────────────────
 
@@ -78,7 +91,14 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
         drag.moved = true;
         const x = Math.max(0, Math.min(drag.origX + dx, mapData.gridSize - drag.w));
         const y = Math.max(0, Math.min(drag.origY + dy, mapData.gridSize - drag.h));
-        setDragPreview({ id: drag.id, x, y });
+        // The overlap law's live warning: the preview tints red while the
+        // dragged footprint sits on another row's cells. The COMMIT is the
+        // authority — an autoFacing re-face can still change the verdict.
+        const row = (mapData.buildings || []).find((b) => b.id === drag.id);
+        const overlap = row
+            ? Boolean(findBuildingOverlap({ ...row, x, y }, mapData.buildings))
+            : false;
+        setDragPreview({ id: drag.id, x, y, overlap });
     }, [getGridFromEvent, mapData]);
 
     const handleDragEnd = useCallback((e) => {
@@ -89,15 +109,26 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
         if (svg) svg.releasePointerCapture(e.pointerId);
         if (drag.moved && dragPreview) {
             const { id, x, y } = dragPreview;
-            setMapData((prev) => ({
-                ...prev,
-                buildings: (prev.buildings || []).map((b) => {
-                    if (b.id !== id) return b;
-                    const movedRow = { ...b, x, y };
-                    // The MOVE facing law: rotation re-derives, anchor stays.
-                    return b.autoFacing === true ? refaceRotationOnly(movedRow, prev.roads) : movedRow;
-                }),
-            }));
+            const current = (mapData?.buildings || []).find((b) => b.id === id);
+            if (current) {
+                const movedRow = { ...current, x, y };
+                // The MOVE facing law: rotation re-derives, anchor stays.
+                const finalRow = current.autoFacing === true
+                    ? refaceRotationOnly(movedRow, mapData.roads)
+                    : movedRow;
+                const overlap = findBuildingOverlap(finalRow, mapData.buildings);
+                if (overlap) {
+                    // The overlap law: the commit is REFUSED — the building
+                    // snaps back to its stored anchor and the notice names the
+                    // neighbor (refusal is never silent).
+                    if (onOverlapRefused) onOverlapRefused(overlap.building);
+                } else {
+                    setMapData((prev) => ({
+                        ...prev,
+                        buildings: (prev.buildings || []).map((b) => (b.id === id ? finalRow : b)),
+                    }));
+                }
+            }
         } else if (!drag.moved && onPureSelect) {
             // The pure click (settlement-maps plan §4 item 5.4): selection
             // already happened on press — the host opens the read-only story
@@ -105,7 +136,7 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
             onPureSelect(drag.id);
         }
         setDragPreview(null);
-    }, [dragPreview, svgRef, setMapData, onPureSelect]);
+    }, [dragPreview, mapData, svgRef, setMapData, onPureSelect, onOverlapRefused]);
 
     // ── SE resize handle (the board's cell-step resize affordance) ─────────
 
@@ -124,14 +155,35 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
         const grid = getGridFromEvent(e);
         if (!grid) return;
         const id = resize.id;
-        setMapData((prev) => updateBuilding(
-            prev, id, (row) => resizeFromHandle(row, grid.gridX, grid.gridY, prev.gridSize),
-        ));
-    }, [getGridFromEvent, setMapData]);
+        // The overlap law: the corner STICKS at the neighbor — a step that
+        // would land on another row's cells writes nothing, so the footprint
+        // stops at the boundary. The notice fires once per blocked gesture
+        // (not per pointermove); the functional updater below is the
+        // authoritative stick (it reads the latest document, not this
+        // event-time snapshot).
+        const row = (mapData?.buildings || []).find((b) => b.id === id);
+        const candidate = row
+            ? resizeFromHandle(row, grid.gridX, grid.gridY, mapData.gridSize)
+            : null;
+        const overlap = candidate ? findBuildingOverlap(candidate, mapData.buildings) : null;
+        if (overlap) {
+            if (!resizeBlockedRef.current && onOverlapRefused) {
+                resizeBlockedRef.current = true;
+                onOverlapRefused(overlap.building);
+            }
+        } else {
+            resizeBlockedRef.current = false;
+        }
+        setMapData((prev) => updateBuilding(prev, id, (current) => {
+            const resized = resizeFromHandle(current, grid.gridX, grid.gridY, prev.gridSize);
+            return findBuildingOverlap(resized, prev.buildings) ? current : resized;
+        }));
+    }, [getGridFromEvent, mapData, setMapData, onOverlapRefused]);
 
     const handleResizeEnd = useCallback((e) => {
         if (!resizeRef.current) return;
         resizeRef.current = null;
+        resizeBlockedRef.current = false;
         const svg = svgRef.current;
         if (svg) svg.releasePointerCapture(e.pointerId);
     }, [svgRef]);
@@ -150,9 +202,16 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
             gridSize: mapData.gridSize,
         });
         if (!row) return;
+        const overlap = findBuildingOverlap(row, mapData.buildings);
+        if (overlap) {
+            // The overlap law: the placement is REFUSED — nothing lands and
+            // the notice names the neighbor (refusal is never silent).
+            if (onOverlapRefused) onOverlapRefused(overlap.building);
+            return;
+        }
         setMapData((prev) => ({ ...prev, buildings: [...(prev.buildings || []), row] }));
         setSelection({ kind: 'building', id: row.id });
-    }, [armedType, mapData, setMapData]);
+    }, [armedType, mapData, setMapData, onOverlapRefused]);
 
     // ── Delete + inspector transforms ───────────────────────────────────────
 
@@ -169,8 +228,21 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
     const transformSelected = useCallback((transform) => {
         if (!selection || selection.kind !== 'building') return;
         const id = selection.id;
-        setMapData((prev) => updateBuilding(prev, id, transform));
-    }, [selection, setMapData]);
+        const row = (mapData?.buildings || []).find((b) => b.id === id);
+        if (!row) return;
+        const next = transform(row);
+        const overlap = findBuildingOverlap(next, mapData.buildings);
+        if (overlap) {
+            // The overlap law: a geometry-changing transform (rotate / snap /
+            // auto-face / resize) that would land on another row is REFUSED —
+            // the notice names the neighbor. Non-geometry transforms (rename /
+            // retype / visibility / link) keep the same occupied cells and
+            // pass untouched (the predicate simply finds no shared cell).
+            if (onOverlapRefused) onOverlapRefused(overlap.building);
+            return;
+        }
+        setMapData((prev) => updateBuilding(prev, id, () => next));
+    }, [selection, mapData, setMapData, onOverlapRefused]);
 
     const roads = mapData ? mapData.roads : [];
     const gridSize = mapData ? mapData.gridSize : 0;

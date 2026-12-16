@@ -29,6 +29,10 @@ import {
   ROAD_WIDTHS,
   ROAD_SURFACES,
 } from '../../src/config/settlementConfig.js';
+// The overlap law's backstop reads the SAME client geometry the choke points
+// enforce (the settlementConfig import above is the precedent) — occupancy
+// rasterization can never drift between the write seam and the board.
+import { occupiedCells } from '../../src/services/maps/settlementGeometry.js';
 
 const { isEqual } = lodash;
 
@@ -987,6 +991,33 @@ export function settlementBuildingsShapeError(mapData) {
   return settlementOffenderMessage(offenders);
 }
 
+// The overlap law's server backstop (settlement-maps plan §9.14 — owner
+// ruling 2026-12-16): occupied cells are DISJOINT across ALL building rows —
+// buildings AND areas, one rule. The client choke points refuse overlaps at
+// place/drag/resize/transform, but a hand-authored PUT or a stale tab could
+// still land two rows on the same cells; the register rejects the whole doc
+// and names the pair (the shape guards' plain-English law). Runs AFTER
+// settlementBuildingsShapeError in the fold, so every row here is a validated
+// numeric row (the geometry predicate trusts it).
+export function settlementBuildingsOverlapError(mapData) {
+  const buildings = mapData?.buildings;
+  if (!Array.isArray(buildings) || buildings.length < 2) return null;
+  const cells = buildings.map((row) => occupiedCells(row));
+  const offenders = [];
+  for (let i = 0; i < buildings.length; i++) {
+    for (let j = i + 1; j < buildings.length; j++) {
+      const shared = [...cells[i]].filter((key) => cells[j].has(key));
+      if (shared.length > 0) {
+        offenders.push(
+          `${buildingLabel(buildings[i], i)} and ${buildingLabel(buildings[j], j)}`
+          + ` occupy the same cells (${shared.length} shared) — buildings may not overlap`,
+        );
+      }
+    }
+  }
+  return settlementOffenderMessage(offenders);
+}
+
 // Settlement road rows: { id?, cells: ["x,y", …], width?, surface? }. The
 // cell-string test is the walls register's ("gx,gy", non-negative integers —
 // isWallCellRow above); width/surface are enum-validated on presence (the
@@ -1053,11 +1084,13 @@ export function settlementScaleError(mapData) {
 }
 
 // ONE fold for the settlement lanes (the refuseCreateRowsError precedent):
-// scale + roads + buildings, first offender wins, one 400, one audit row.
+// scale + roads + buildings (shape, then the overlap law), first offender
+// wins, one 400, one audit row.
 export function settlementRowsShapeError(mapData) {
   return settlementScaleError(mapData)
     || settlementRoadsShapeError(mapData)
-    || settlementBuildingsShapeError(mapData);
+    || settlementBuildingsShapeError(mapData)
+    || settlementBuildingsOverlapError(mapData);
 }
 
 // The create lane's row-shape refusal gate (ONE call → one 400 → one audit

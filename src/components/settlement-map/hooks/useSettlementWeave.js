@@ -201,6 +201,6 @@ export default function useSettlementWeave({
         openPopover, closePopover,
         indoorMaps, validLinkedBuildings, handleEnterBuilding,
         bindBuilding, openBind, closeBind, handleApplyBinding,
-        handleWeaveEvent, notice,
+        handleWeaveEvent, notice, showNotice,
     };
 }

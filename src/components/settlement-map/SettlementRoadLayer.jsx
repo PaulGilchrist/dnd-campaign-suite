@@ -6,7 +6,14 @@
 // pass under a surface pass (the round-cap ribbon reads as a worn street);
 // width is in cells, surface picks the dirt/cobble treatment (config enums —
 // a stored row without them rides the documented render defaults).
-import { smoothRoadCenterline } from '../../services/maps/settlementGeometry.js';
+//
+// The junction laws (plan §9.14, render-only): roads paint in MERGE ORDER —
+// an ending road (its endpoint inside another road's band) paints UNDER the
+// road it merges into, so its cap and dark edge never cross the through
+// road's surface — and a tip that stopped short of the target's surface band
+// is DRAWN extended to the target's centerline (burial), so the through
+// road's surface covers the end whatever the paint precision.
+import { roadMergeOrder, roadRenderPoints } from '../../services/maps/settlementGeometry.js';
 import {
     SETTLEMENT_CELL_SIZE,
     ROAD_SURFACE_COLORS,
@@ -29,10 +36,11 @@ const pathFromPoints = (points) =>
 // in the select lane (GM only — visitors get no handler); `selectedRoadId`
 // brightens the edge pass so the selection reads on dirt AND cobble.
 function SettlementRoadLayer({ roads, onRoadPointerDown, selectedRoadId }) {
+    const ordered = roadMergeOrder(roads);
     return (
         <g className="settlement-road-layer" data-testid="settlement-road-layer">
-            {(roads || []).map((road) => {
-                const points = smoothRoadCenterline(road.cells);
+            {ordered.map((road) => {
+                const points = roadRenderPoints(road, roads);
                 // A one-cell stub has no segment to smooth or ribbon — the
                 // geometry law returns its center point only.
                 if (points.length < 2) return null;

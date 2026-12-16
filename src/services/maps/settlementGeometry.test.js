@@ -19,8 +19,11 @@ import {
     occupiedCells,
     footprintFeet,
     isAdjacentToBuilding,
+    findBuildingOverlap,
     smoothRoadCenterline,
     smoothRoads,
+    roadMergeOrder,
+    roadRenderPoints,
     nearestRoadPoint,
     autoFacingRotation,
     anchorForFacing,
@@ -324,5 +327,149 @@ describe('settlementGeometry — isAdjacentToBuilding', () => {
         expect(isAdjacentToBuilding(9, 27, null)).toBe(false);
         expect(isAdjacentToBuilding(9.5, 27, b)).toBe(false);
         expect(isAdjacentToBuilding(NaN, 27, b)).toBe(false);
+    });
+});
+
+// ── The overlap law (owner ruling 2026-12-16, plan §9.14) ──────────────────
+// Occupied cells are DISJOINT across ALL building rows — buildings AND areas,
+// one rule. These pins ARE the predicate the four editing choke points, the
+// placement ghost and the server backstop all share.
+
+describe('findBuildingOverlap — the disjoint-cells law', () => {
+    it('is null when occupied cells are disjoint (touching edges are NOT overlap)', () => {
+        const a = building({ x: 4, y: 6, w: 4, h: 3 }); // cells x4–7
+        const b = building({ id: 'b2', x: 8, y: 6, w: 4, h: 3 }); // cells x8–11
+        expect(findBuildingOverlap(a, [b])).toBeNull();
+    });
+
+    it('names the neighbor and the shared cells on a collision', () => {
+        const a = building({ x: 4, y: 6, w: 4, h: 3 });
+        const b = building({ id: 'b2', name: 'Neighbour', x: 7, y: 6, w: 4, h: 3 });
+        const hit = findBuildingOverlap(a, [b]);
+        expect(hit.building.id).toBe('b2');
+        expect(hit.cells).toContain('7,6'); // a's last column = b's first
+        expect(hit.cells.length).toBe(3);
+    });
+
+    it('skips the row itself (same id — the check runs a candidate against its document)', () => {
+        const a = building({ x: 4, y: 6, w: 4, h: 3 });
+        expect(findBuildingOverlap(a, [a])).toBeNull();
+    });
+
+    it('sees an overlap a rotation creates (the 45° bar reaches a cell the axis-aligned one misses)', () => {
+        const bar = building({ x: 4, y: 6, w: 6, h: 2, rotation: 45 });
+        const b = building({ id: 'b2', x: 9, y: 8, w: 2, h: 2 });
+        expect(findBuildingOverlap(bar, [b])).not.toBeNull();
+        // The same bar at 0° stands clear of the very same neighbor.
+        expect(findBuildingOverlap({ ...bar, rotation: 0 }, [b])).toBeNull();
+    });
+
+    it('applies to area rows exactly like buildings (one rule, no kiosk-in-plaza exception)', () => {
+        const plaza = { id: 'p1', type: 'market_square', name: 'Market Square', x: 4, y: 6, w: 6, h: 6, rotation: 0 };
+        const kiosk = { id: 'k1', type: 'bakery', name: 'Kiosk', x: 9, y: 8, w: 2, h: 2, rotation: 0 };
+        expect(findBuildingOverlap(kiosk, [plaza])).not.toBeNull();
+        expect(findBuildingOverlap(plaza, [kiosk])).not.toBeNull();
+    });
+
+    it('tolerates an empty/absent row list', () => {
+        const a = building();
+        expect(findBuildingOverlap(a, [])).toBeNull();
+        expect(findBuildingOverlap(a, null)).toBeNull();
+        expect(findBuildingOverlap(null, [a])).toBeNull();
+    });
+});
+
+// ── The junction laws (authoring-polish pass, plan §9.14) ──────────────────
+// RENDER-ONLY: paint order (a merger ends under its target) + tip burial (a
+// short tip is drawn to the target's centerline). Stored cells are untouched.
+// Geometry note: cell-center tips meet a straight axis-aligned centerline at
+// whole-cell distances, so burial fires on diagonal/bent networks and near
+// target ends — the pins below use exactly those cases.
+
+const road = (id, cells, width = 1) => ({ id, cells, width });
+
+describe('roadMergeOrder — the junction paint law', () => {
+    it('paints an ending road UNDER the road it merges into', () => {
+        // Width-2 through (centerline y=10.5, band ±1 + 0.25 tolerance); the
+        // stub tip (2.5,11.5) sits 1.0 away → merger. Row order is
+        // [through, stub]; the paint order must flip it.
+        const through = road('through', ['0,10', '1,10', '2,10', '3,10', '4,10'], 2);
+        const stub = road('stub', ['2,13', '2,12', '2,11']);
+        expect(roadMergeOrder([through, stub]).map((r) => r.id)).toEqual(['stub', 'through']);
+    });
+
+    it('keeps row order among mergers and among non-mergers (stable)', () => {
+        const through = road('through', ['0,10', '1,10', '2,10', '3,10'], 2);
+        const stubA = road('stubA', ['1,13', '1,12', '1,11']);
+        const stubB = road('stubB', ['3,13', '3,12', '3,11']);
+        expect(roadMergeOrder([through, stubA, stubB]).map((r) => r.id))
+            .toEqual(['stubA', 'stubB', 'through']);
+    });
+
+    it('falls back to row order for a mutual-merge pair (the accepted degenerate artifact)', () => {
+        // Two width-2 stubs whose near ends each land in the other's band —
+        // neither can honestly paint "under", so row order stands.
+        const a = road('a', ['4,4', '5,4', '6,4'], 2);
+        const b = road('b', ['6,6', '6,5'], 2);
+        expect(roadMergeOrder([a, b]).map((r) => r.id)).toEqual(['a', 'b']);
+        expect(roadMergeOrder([b, a]).map((r) => r.id)).toEqual(['b', 'a']);
+    });
+
+    it('leaves a network with no merges in row order', () => {
+        const a = road('a', ['0,0', '1,0', '2,0']);
+        const b = road('b', ['8,8', '8,9', '8,10']);
+        expect(roadMergeOrder([a, b]).map((r) => r.id)).toEqual(['a', 'b']);
+    });
+
+    it('tolerates empty input', () => {
+        expect(roadMergeOrder([])).toEqual([]);
+        expect(roadMergeOrder(null)).toEqual([]);
+    });
+});
+
+describe('roadRenderPoints — render-only tip burial', () => {
+    // A 45° target (centerline y=x from (0.5,0.5) to (3.5,3.5), width 1) and
+    // a stub whose tip (3.5,2.5) sits 1/√2 ≈ 0.707 from it — inside the
+    // 0.5+0.25 detection radius but OUTSIDE the 0.5 surface band → burial
+    // extends the drawn tip to the projection (3,3).
+    const target = road('target', ['0,0', '1,1', '2,2', '3,3']);
+
+    it('extends a merger tip that stopped outside the target band to the projection', () => {
+        const stub = road('stub', ['4,2', '3,2']);
+        const drawn = roadRenderPoints(stub, [stub, target]);
+        const tip = drawn[drawn.length - 1];
+        expect(tip.x).toBeCloseTo(3, 6);
+        expect(tip.y).toBeCloseTo(3, 6);
+    });
+
+    it('buries the START end too when the road is painted toward the junction', () => {
+        const stub = road('stub', ['3,2', '4,2']); // first point (3.5,2.5) is the merger end
+        const drawn = roadRenderPoints(stub, [stub, target]);
+        expect(drawn[0].x).toBeCloseTo(3, 6);
+        expect(drawn[0].y).toBeCloseTo(3, 6);
+        // The far end is untouched.
+        expect(drawn[drawn.length - 1].x).toBeCloseTo(4.5, 6);
+    });
+
+    it('leaves a merger tip that already sits inside the target band as painted', () => {
+        // Width-2 through (band ±1.0); the stub tip (2.5,9.5) is exactly ON
+        // the band edge (distance 1.0) — detected as a merger, but the
+        // through road's surface covers it, so nothing is extended.
+        const through = road('through', ['0,10', '1,10', '2,10', '3,10', '4,10'], 2);
+        const stub = road('stub', ['2,8', '2,9']);
+        const plain = smoothRoadCenterline(stub.cells);
+        const drawn = roadRenderPoints(stub, [stub, through]);
+        expect(drawn).toEqual(plain);
+    });
+
+    it('returns the plain smoothed centerline for a non-merger', () => {
+        const far = road('far', ['8,8', '9,8', '10,8']);
+        expect(roadRenderPoints(far, [far, target])).toEqual(smoothRoadCenterline(far.cells));
+    });
+
+    it('a one-cell road has no ribbon and no burial (its center point stands)', () => {
+        const single = road('single', ['2,2']);
+        expect(roadRenderPoints(single, [single, target])).toEqual([{ x: 2.5, y: 2.5 }]);
+        expect(roadMergeOrder([single, target]).map((r) => r.id)).toEqual(['single', 'target']);
     });
 });
