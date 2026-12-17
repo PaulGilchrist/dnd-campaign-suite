@@ -256,6 +256,85 @@ describe('modifyHitPoints — player lane (runtime canonical)', () => {
   });
 });
 
+// NaN-GATE family #377 (fixpass census): the player leg read its bucket RAW
+// (`?? 0` only catches null/undefined) with NO finiteness guard, so a corrupt
+// currentHitPoints bucket flowed into clampHpLadder and re-stamped NaN on the
+// SAME bucket ('abc' + delta is NaN; bounded — no cross-bucket amplification).
+// The MONSTER leg has carried the fix#337S refusal since #337 (pinned above);
+// these rows pin the player twin. Guard = the landed #371 family idiom:
+// Number()-coerce then validate, so finite faces — numeric strings included —
+// ride untouched; only non-finite faces refuse (loud console.error, null to the
+// caller, ZERO writes, zero dispatch, no log row).
+describe('modifyHitPoints — player lane non-finite refusal (NaN-GATE #377, fix#337S twin-leg parity)', () => {
+  it.each([
+    { desc: "string 'abc' bucket", currentHitPoints: 'abc' },
+    { desc: 'NaN bucket', currentHitPoints: NaN },
+    { desc: 'Infinity bucket', currentHitPoints: Infinity },
+  ])('corrupt $desc → null result, zero writes, zero dispatch, loud refusal (no NaN re-stamp)', ({ currentHitPoints }) => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      seedRuntime({ hitPoints: 10, currentHitPoints });
+      const target = makePlayer();
+
+      expect(modifyHitPoints(summary(target), 'Thorin', -4, CAMPAIGN)).toBeNull();
+      expect(setRuntimeValue).not.toHaveBeenCalled(); // zero-write census: the corrupt bucket is never rewritten
+      expect(window.dispatchEvent).not.toHaveBeenCalled();
+      expect(target.currentHp).toBeUndefined(); // placeholder purity: the summary entry is never touched
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0]).toContain('non-finite HP for Thorin');
+      expect(spy.mock.calls[0][0]).toContain('no write, no dispatch');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('corrupt delta on a finite bucket refuses too (two-operand guard — monster-leg NaN-delta parity)', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      seedRuntime({ hitPoints: 10, currentHitPoints: 7 });
+
+      expect(modifyHitPoints(summary(makePlayer()), 'Thorin', NaN, CAMPAIGN)).toBeNull();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(window.dispatchEvent).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0]).toContain('non-finite HP for Thorin');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('defer lane (the production applyHealing shape) refuses before the seam: null to the commit owner, zero writes, zero dispatch', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      seedRuntime({ hitPoints: 10, currentHitPoints: 'abc' });
+
+      expect(modifyHitPoints(summary(makePlayer()), 'Thorin', 5, CAMPAIGN, { deferPlayerHpWrite: true })).toBeNull();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(window.dispatchEvent).not.toHaveBeenCalled();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("untouched numeric-string face: '7' coerces and rides the ladder (the guard checks finiteness, not typeof)", () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      seedRuntime({ hitPoints: 10, currentHitPoints: '7' });
+      const target = makePlayer();
+
+      const result = modifyHitPoints(summary(target), 'Thorin', -2, CAMPAIGN);
+
+      expect(result).toStrictEqual({ oldHp: 7, newHp: 5, delta: -2, isPlayer: true, creature: target, maxHp: 10 });
+      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 5, CAMPAIGN);
+      expect(window.dispatchEvent).toHaveBeenCalledTimes(1);
+      expect(spy).not.toHaveBeenCalled(); // the guard never fired on a finite face
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('modifyHitPoints — opt-in deferPlayerHpWrite seam (CLA-092 revive fold)', () => {
   it('player leg: zero runtime writes, zero dispatch; result carries deferredHpWrite (applyHealing owns the commit)', () => {
     seedRuntime({ hitPoints: 10, currentHitPoints: 0 });

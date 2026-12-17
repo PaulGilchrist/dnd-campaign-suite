@@ -67,13 +67,17 @@ function hasTokenPosition(token) {
 // isWithinRange's "unplaced → false" rule: that law gates a real ranged
 // attack; an aura must not fabricate a refusal against an unpositioned
 // creature.
-async function coronaBearerReaches(bearerName, targetName, rangeFt, mapData) {
+async function coronaBearerReaches(bearerName, targetName, rangeFt, mapData, campaignName) {
     let data = mapData;
     if (!data) {
         const activeMapName = getRuntimeValue('__map__', 'activeMapName');
         if (!activeMapName) return true;
         try {
-            data = await loadMapData(getRuntimeValue('__campaign__', 'campaignName'), activeMapName);
+            // fixpass#427: sibling arg-preference idiom (auraOfProtection.js:67/:89) —
+            // the caller's campaignName wins (it already feeds the combat-summary
+            // leg of this call); the '__campaign__' store read is the declared
+            // fallback, not the source.
+            data = await loadMapData(campaignName || getRuntimeValue('__campaign__', 'campaignName'), activeMapName);
         } catch {
             return true;
         }
@@ -95,7 +99,7 @@ export async function getCoronaSaveDisadvantage({ targetName, mapData, damageTyp
         const coronaBuff = getCoronaBuffForTarget(player.name, targetName);
         if (!coronaBuff) continue;
         if (!coronaDamageTypeMatches(coronaBuff, damageType)) continue;
-        if (await coronaBearerReaches(player.name, targetName, coronaRangeFt(coronaBuff), mapData)) {
+        if (await coronaBearerReaches(player.name, targetName, coronaRangeFt(coronaBuff), mapData, campaignName)) {
             return { disadvantage: true, source: player.name };
         }
     }

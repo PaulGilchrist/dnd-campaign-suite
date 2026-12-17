@@ -19,6 +19,7 @@ import {
     filterMeleeAttacks,
 } from './combatSuperiorityUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 
 // ── Bonus Action Maneuvers ──────────────────────────────────────────────
 
@@ -882,9 +883,19 @@ async function buildCommandingPresenceTargetModal({ action, auto, maneuver, play
 // it into attack resolution, so the penalty never applied. One expiration clock removes
 // the te at the end of the source's next turn (rounds: 2, MA-0711 codification).
 async function applyCommandingPresenceDisadvantage(reactionDuration, playerStats, targetName, campaignName) {
+    // fixpass#418: log truth — one `inflicted` const feeding BOTH the te commit
+    // and the condition log row (the #416 reactionDamageHandler.applyFailInfliction
+    // / #417 bonusAttacksHandler.applyHandOfHarmDamage template): the registry
+    // label is the single source of truth for a registered token; for an
+    // unregistered token the raw value IS the data truth (getEffectDefinition
+    // returns undefined for unknown keys). This lane's token is the code-owned
+    // MN-004 constant — the maneuver data row (2024/maneuvers.json
+    // reactionEffect) carries the same token; the handler does not read it.
+    const inflicted = 'disadvantage_next_attack';
+    const definition = getEffectDefinition(inflicted);
     const storedEffects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const te = {
-        effect: 'disadvantage_next_attack',
+        effect: inflicted,
         target: targetName,
         source: playerStats.name,
         duration: reactionDuration || 'until_end_of_next_turn',
@@ -892,7 +903,7 @@ async function applyCommandingPresenceDisadvantage(reactionDuration, playerStats
         timestamp: Date.now(),
     };
     const teIndex = storedEffects.findIndex(
-        other => other.effect === 'disadvantage_next_attack' && other.target === targetName && other.source === playerStats.name
+        other => other.effect === inflicted && other.target === targetName && other.source === playerStats.name
     );
     if (teIndex === -1) {
         storedEffects.push(te);
@@ -902,14 +913,14 @@ async function applyCommandingPresenceDisadvantage(reactionDuration, playerStats
     await writeTargetEffectsBucket(storedEffects, campaignName);
 
     await addExpiration({ attackerName: playerStats.name, targetName, effects: [
-        { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: playerStats.name },
+        { type: 'remove_target_effect', effectKey: inflicted, source: playerStats.name },
     ], campaignName, rounds: 2 });
 
     addEntry(campaignName, {
         type: 'condition',
         characterName: targetName,
         action: 'applied',
-        condition: 'Disadvantage on next attack roll',
+        condition: definition ? definition.label : inflicted,
         reason: `${playerStats.name}'s Commanding Presence (failed Wisdom save)`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[executeActionManeuvers:log-error]", e); });

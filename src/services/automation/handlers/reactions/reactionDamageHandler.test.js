@@ -16,8 +16,14 @@
 //
 // TRIO MAP on reactionDamageHandler.js (test-trim audit 2026-10-15):
 // - THIS file owns the generic save-type/no-save paths, Energy Redirection
-//   (damage_taken_of_chosen_resistance_type — sole handler home, verified) and
-//   CLA-297 Retaliation (damage_from_adjacent_creature — sole handler home).
+//   (damage_taken_of_chosen_resistance_type — sole handler home, verified),
+//   CLA-297 Retaliation (damage_from_adjacent_creature — sole handler home) and
+//   the fixpass#398 Mage Slayer spell-cast trigger gate + the fixpass#399 Mage
+//   Slayer once-per-round latch (creature_within_5ft_casts_spell — sole handler
+//   home, dataset-census-verified), plus the fixpass#402 Sentinel Guardian
+//   ally-defense trigger gate (creature_disengages_or_hits_other_within_5ft —
+//   sole handler home, dataset-census-verified; the 2024 Sentinel row is the
+//   ONLY carrier of the token in any dataset).
 // - reactionDamageHandler.reactiveStrike.test.js owns FT-103
 //   creature_enters_reach_while_holding_polearm: full gate lane there, incl.
 //   the honest empty-equipped holding refusal — this file keeps only the two
@@ -347,7 +353,7 @@ describe('reactionDamageHandler', () => {
                     ],
                     confirmLabel: 'Redirect',
                     confirmIcon: 'fa-bolt',
-                    featureDescription: 'Target must make a DEX saving throw (DC 10) or take 2d12 + +2 Fire damage.',
+                    featureDescription: 'Target must make a DEX saving throw (DC 10) or take 2d12 + CON modifier Fire damage.',
                     description: 'You redirect damage of the Fire type toward another creature you can see within 60 feet.',
                     onTargetSelected: expect.any(Function),
                     onSkip: expect.any(Function),
@@ -425,7 +431,7 @@ describe('reactionDamageHandler', () => {
                 'test-campaign',
             );
 
-            expect(result.payload.featureDescription).toBe('Target must make a CON saving throw (DC 10) or take 2d12 + +2 Fire damage.');
+            expect(result.payload.featureDescription).toBe('Target must make a CON saving throw (DC 10) or take 2d12 + CON modifier Fire damage.');
 
             const response = await result.payload.onTargetSelected('Goblin');
 
@@ -451,6 +457,32 @@ describe('reactionDamageHandler', () => {
                     description: 'Goblin failed their CON save (DC 10) and took 5 Fire damage.',
                 },
             });
+        });
+
+        // #414 damage-expression pin: the featureDescription damage text is the
+        // row's OWN auto.damageExpression verbatim — the SAME string the commit
+        // roll evaluates — so the modal cannot describe 2d12 for a row that
+        // rolls something else (the filed hardcode). Synthetic non-2d12 row
+        // proves text AND roll read one data source.
+        it('describes a non-2d12 row with its own damage expression', async () => {
+            armEnergy();
+            getCombatContext.mockResolvedValue(heroAndGoblin());
+            createSaveListener.mockReturnValue({
+                promptId: 'test-prompt-id',
+                promise: Promise.resolve({ success: false }),
+            });
+
+            const result = await handle(
+                energyAction({ damageExpression: '4d10 + WIS modifier' }),
+                makePlayerStats(),
+                'test-campaign',
+            );
+
+            expect(result.payload.featureDescription).toBe('Target must make a DEX saving throw (DC 10) or take 4d10 + WIS modifier Fire damage.');
+
+            await result.payload.onTargetSelected('Goblin');
+
+            expect(rollExpression.mock.calls).toEqual([['4d10 + WIS modifier']]);
         });
 
         it('onTargetSelected applies zero damage on save success but still logs the outcome', async () => {
@@ -817,6 +849,386 @@ describe('reactionDamageHandler', () => {
                 description: 'Retaliation refused: Thug 1 is not within 5 feet of you. Nothing spent.',
                 timestamp: FROZEN_NOW,
             });
+        });
+    });
+
+    // fixpass#398: the Mage Slayer creature_within_5ft_casts_spell trigger gate —
+    // pre-fix the generic no-save path accepted ANY press (a weapon-attack press
+    // fired the reaction; targetName rode lastAttack.attackerName raw — null with
+    // no recent event, stale after a different creature). Cast stamps use the
+    // production producer shapes: a PC save cast (saveProcessing
+    // stampPlayerSaveLastAttack — rollType 'save' + isSpellDamage) and a monster
+    // spell-attack cast (MA-0245 storeCampaignLastAttack shape — rollType
+    // 'attack' + damageSchool, the Fire Bolt face).
+    // fixpass#399: the once-per-round LATCH face (#398 follow-on 1) — the
+    // trigger gate re-fired on repeated same-round presses while enforcement
+    // was off; the latch rows below mirror the CLA-297 Retaliation latch lane.
+    describe('creature_within_5ft_casts_spell gate (Mage Slayer, fixpass#398)', () => {
+        const MAGE_SLAYER_USED_ROUND_KEY = '_Mage_Slayer_usedRound';
+        const MAGE_SLAYER_AUTO = {
+            type: 'reaction_damage',
+            trigger: 'creature_within_5ft_casts_spell',
+            damageExpression: 'weapon_attack',
+            range: '5 ft',
+            casting_time: '1 reaction',
+        };
+        const LONGSWORD = { name: 'Longsword', type: 'Action', range: 5, damage: '1d8+3' };
+
+        const makeMageSlayer = () => makeAction({ name: 'Mage Slayer', automation: MAGE_SLAYER_AUTO });
+        const makeHero = () => makePlayerStats({ attacks: [LONGSWORD] });
+
+        function armCast(overrides = {}) {
+            findLastAttack.mockResolvedValue({
+                attackEvent: {
+                    attackerName: 'Cultist',
+                    targetName: 'TestHero',
+                    rollType: 'save',
+                    isSpellDamage: true,
+                    saveType: 'DEX',
+                    saveDc: 13,
+                    attackName: 'Fireball',
+                    ...overrides.attackEvent,
+                },
+                attackerName: 'Cultist',
+                targetName: 'TestHero',
+                totalDamage: 0,
+                damageTypes: [],
+                ...overrides.result,
+            });
+        }
+
+        const mageSlayerRefusal = (description) => ({
+            type: 'popup',
+            payload: { type: 'automation_info', name: 'Mage Slayer', description, automation: MAGE_SLAYER_AUTO },
+        });
+
+        it('a nearby spell cast fires the reaction against the caster — attack_roll, stamps the round latch once', async () => {
+            armCast();
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
+            });
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]);
+            // fixpass#399: the gate reads cs for the latch, then the stamp block
+            // re-reads it for a FRESH round (the Retaliation fire-pin census).
+            expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign']]);
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 1, 'test-campaign'],
+            ]);
+        });
+
+        it('a monster spell-attack cast (damageSchool stamp — the MA-0245 Fire Bolt shape) also fires', async () => {
+            armCast({ attackEvent: {
+                rollType: 'attack',
+                isSpellDamage: false,
+                saveType: null,
+                saveDc: null,
+                damageSchool: 'Evocation',
+                attackName: 'Fire Bolt',
+                isCantrip: true,
+            } });
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
+            });
+        });
+
+        // Gate-order census: existence → self → spell-origin all short-circuit
+        // BEFORE isWithinRange; the out-of-range leg consults it once. Tokens:
+        // no_recent_attack / self_attack / out_of_range = in-file fleet twins
+        // (Energy-Redirection / Retaliation lanes); not_a_spell_cast MINTED (no
+        // fleet or in-file twin names the non-spell blocker — the
+        // self_attack/attack_was_ranged minting precedent). Every refusal: zero
+        // writes, exactly-one refusal row.
+        it.each([
+            {
+                label: 'no recent event exists',
+                arm: null,
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Mage Slayer: No recent spell cast found. Mage Slayer triggers when a creature within 5 feet of you casts a spell.',
+                refusalReason: 'no_recent_attack',
+                refusalWhy: 'no recent spell cast found.',
+            },
+            {
+                label: "the cast was the holder's own",
+                arm: { attackEvent: { attackerName: 'TestHero' }, result: { attackerName: 'TestHero' } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Mage Slayer: you cannot trigger this reaction on yourself — the triggering spell must come from another creature.',
+                refusalReason: 'self_attack',
+                refusalWhy: 'you cannot trigger this reaction on yourself — the triggering spell must come from another creature.',
+            },
+            {
+                label: 'the last recorded event was a weapon attack (the filed fail-open)',
+                arm: { attackEvent: { rollType: 'attack', isSpellDamage: false, saveType: null, saveDc: null, attackName: 'Longsword', weaponType: 'melee', hit: true } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Mage Slayer: The most recent attack was not a spell cast. Mage Slayer triggers when a creature within 5 feet of you casts a spell.',
+                refusalReason: 'not_a_spell_cast',
+                refusalWhy: 'the most recent attack was not a spell cast.',
+            },
+            {
+                label: 'the caster is not adjacent',
+                arm: {},
+                isWithinRangeResult: false,
+                rangeConsulted: true,
+                description: 'Cultist is not within 5 feet of you. Mage Slayer requires the caster to be adjacent.',
+                refusalReason: 'out_of_range',
+                refusalWhy: 'Cultist is not within 5 feet of you.',
+            },
+        ])('refuses when $label — full popup, zero spend, log census per row', async ({ arm, isWithinRangeResult, rangeConsulted, description, refusalReason, refusalWhy }) => {
+            if (arm) armCast(arm);
+            isWithinRange.mockResolvedValue(isWithinRangeResult);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(mageSlayerRefusal(description));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'mage_slayer_refused',
+                reason: refusalReason,
+                characterName: 'TestHero',
+                abilityName: 'Mage Slayer',
+                description: `Mage Slayer refused: ${refusalWhy} Nothing spent.`,
+                timestamp: FROZEN_NOW,
+            });
+            expect(isWithinRange.mock.calls).toEqual(rangeConsulted ? [['TestHero', 'Cultist', 5]] : []);
+        });
+
+        // fixpass#399: the once-per-round LATCH face — the filed gap (#398
+        // follow-on 1): repeated same-round presses re-fired while enforcement
+        // was off (the enforcement layer is a no-op there — the assertCanAct
+        // fast path — and never consults per-feature keys). The CLA-297
+        // Retaliation latch lane above is the exact sibling idiom: a second
+        // same-round press refuses with the fleet 'already_used_this_round'
+        // token, the stamp re-arms when the round advances (the === comparison
+        // self-re-arms), and a corrupt stored latch fails CLOSED (#369/#373
+        // shape law — loud console.error, zero writes, NO refusal row).
+        it('refuses a second use in the same round (round-keyed latch) with a zero-spend census', async () => {
+            armCast();
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === MAGE_SLAYER_USED_ROUND_KEY ? 1 : undefined);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(mageSlayerRefusal(
+                'You have already used Mage Slayer this round — your Reaction is spent until your next turn.',
+            ));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'mage_slayer_refused',
+                reason: 'already_used_this_round',
+                characterName: 'TestHero',
+                abilityName: 'Mage Slayer',
+                description: 'Mage Slayer refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
+        });
+
+        it('re-arms on the next round and re-stamps the latch at the fresh round', async () => {
+            armCast();
+            getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === MAGE_SLAYER_USED_ROUND_KEY ? 1 : undefined);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result.type).toBe('attack_roll');
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 2, 'test-campaign'],
+            ]);
+        });
+
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            armCast();
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === MAGE_SLAYER_USED_ROUND_KEY ? stored : undefined);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+                expect(result).toEqual(mageSlayerRefusal(
+                    'Mage Slayer could not be used — its stored round latch is invalid. Nothing was spent.',
+                ));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] Refusing Mage Slayer — stored round latch is not a finite number:',
+                    'TestHero', MAGE_SLAYER_USED_ROUND_KEY,
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+    });
+
+    describe('creature_disengages_or_hits_other_within_5ft gate (Sentinel Guardian, fixpass#402)', () => {
+        const GUARDIAN_AUTO = {
+            type: 'reaction_damage',
+            trigger: 'creature_disengages_or_hits_other_within_5ft',
+            effect: 'opportunity_attack',
+            range: '5_ft',
+            oaType: 'any_attack_miss_or_disengage',
+            casting_time: '1 reaction',
+        };
+        const LONGSWORD = { name: 'Longsword', type: 'Action', range: 5, damage: '1d8+3' };
+
+        const makeGuardian = () => makeAction({ name: 'Guardian', automation: GUARDIAN_AUTO });
+        const makeHero = () => makePlayerStats({ attacks: [LONGSWORD] });
+
+        // The qualifying event for the verifiable disjunct: a creature hits a
+        // target OTHER than the holder with an attack (the storeCampaignLastAttack
+        // attack-roll stamp shape — hit: true, targetName ≠ holder; PC and
+        // monster attacker lanes stamp identically).
+        function armAllyHit(overrides = {}) {
+            findLastAttack.mockResolvedValue({
+                attackEvent: {
+                    attackerName: 'Goblin 1',
+                    targetName: 'Fighter 2',
+                    rollType: 'attack',
+                    hit: true,
+                    attackName: 'Shortsword',
+                    weaponType: 'melee',
+                    ...overrides.attackEvent,
+                },
+                attackerName: 'Goblin 1',
+                targetName: 'Fighter 2',
+                totalDamage: 7,
+                damageTypes: ['Piercing'],
+                ...overrides.result,
+            });
+        }
+
+        const guardianRefusal = (description) => ({
+            type: 'popup',
+            payload: { type: 'automation_info', name: 'Guardian', description, automation: GUARDIAN_AUTO },
+        });
+
+        it('a nearby creature hitting a target other than the holder fires the reaction against it — attack_roll, zero writes (no latch yet: the filed follow-on)', async () => {
+            armAllyHit();
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Goblin 1', sourceName: 'Guardian' },
+            });
+            // The row's '5_ft' range parses to 5 (rangeToFeet) — the §42
+            // gridless-lenient adjacency check runs holder → attacker.
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Goblin 1', 5]]);
+            // fixpass#402: NO round latch on this face yet (the filed follow-on —
+            // the clear-lane registration lanes are a separate dispatch), so the
+            // fire path reads no combat context and spends/logs nothing at offer
+            // time (the generic OA-lane census).
+            expect(getCombatContext.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        // Gate-order census: existence → self → holder-targeted → hit all
+        // short-circuit BEFORE isWithinRange; the out-of-range leg consults it
+        // once. Tokens: no_recent_attack / self_attack / attack_missed /
+        // out_of_range = fleet or in-file twins; target_was_you MINTED (no fleet
+        // or in-file twin names the holder-as-target blocker — the
+        // not_a_spell_cast minting precedent). The holder-targeted row IS the
+        // filed fail-open's sharpest face (a press after an attack on the holder
+        // itself fired pre-fix); the save-stamp row pins the production
+        // storeSpellLastAttack shape (no attack-roll hit) as a non-trigger. The
+        // DISENGAGE disjunct of the trigger has NO event source anywhere in the
+        // app (see the gate's header comment) — a disengage-only press lands in
+        // these refusal faces; the manual Opportunity Attack row remains the
+        // adjudicated disengage-OA path. Every refusal: zero writes,
+        // exactly-one refusal row.
+        it.each([
+            {
+                label: 'no recent event exists',
+                arm: null,
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Guardian: No recent attack found. Guardian triggers when a creature within 5 feet of you hits a target other than you with an attack.',
+                refusalReason: 'no_recent_attack',
+                refusalWhy: 'no recent attack found.',
+            },
+            {
+                label: "the attack was the holder's own",
+                arm: { attackEvent: { attackerName: 'TestHero' }, result: { attackerName: 'TestHero' } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Guardian: you cannot trigger this reaction on yourself — the triggering attack must come from another creature.',
+                refusalReason: 'self_attack',
+                refusalWhy: 'you cannot trigger this reaction on yourself — the triggering attack must come from another creature.',
+            },
+            {
+                label: 'the last attack targeted the holder (the filed fail-open — pre-fix it fired)',
+                arm: { attackEvent: { targetName: 'TestHero' }, result: { targetName: 'TestHero' } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'Guardian: The last attack targeted you — Guardian triggers when a creature within 5 feet of you hits a target other than you with an attack.',
+                refusalReason: 'target_was_you',
+                refusalWhy: 'the last attack targeted you, not another creature.',
+            },
+            {
+                label: 'the last attack missed',
+                arm: { attackEvent: { hit: false } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'The last attack by Goblin 1 missed — Guardian requires a hit on a target other than you with an attack.',
+                refusalReason: 'attack_missed',
+                refusalWhy: 'the last attack missed.',
+            },
+            {
+                label: 'the last recorded event was a save-based spell cast (the production storeSpellLastAttack shape — no attack-roll hit)',
+                arm: { attackEvent: { rollType: 'spell-save', hit: undefined, attackName: 'Fireball' } },
+                isWithinRangeResult: true,
+                rangeConsulted: false,
+                description: 'The last attack by Goblin 1 missed — Guardian requires a hit on a target other than you with an attack.',
+                refusalReason: 'attack_missed',
+                refusalWhy: 'the last attack missed.',
+            },
+            {
+                label: 'the attacker is not adjacent',
+                arm: {},
+                isWithinRangeResult: false,
+                rangeConsulted: true,
+                description: 'Goblin 1 is not within 5 feet of you. Guardian requires the attacker to be adjacent.',
+                refusalReason: 'out_of_range',
+                refusalWhy: 'Goblin 1 is not within 5 feet of you.',
+            },
+        ])('refuses when $label — full popup, zero spend, log census per row', async ({ arm, isWithinRangeResult, rangeConsulted, description, refusalReason, refusalWhy }) => {
+            if (arm) armAllyHit(arm);
+            isWithinRange.mockResolvedValue(isWithinRangeResult);
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(guardianRefusal(description));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'guardian_refused',
+                reason: refusalReason,
+                characterName: 'TestHero',
+                abilityName: 'Guardian',
+                description: `Guardian refused: ${refusalWhy} Nothing spent.`,
+                timestamp: FROZEN_NOW,
+            });
+            expect(isWithinRange.mock.calls).toEqual(rangeConsulted ? [['TestHero', 'Goblin 1', 5]] : []);
         });
     });
 
@@ -1210,7 +1622,38 @@ describe('reactionDamageHandler', () => {
                     type: 'condition',
                     characterName: 'Enemy',
                     action: 'applied',
-                    condition: 'Disadvantage on next attack roll',
+                    condition: 'frightened',
+                    reason: "TestHero's Reaction Strike (failed saving throw)",
+                    timestamp: FROZEN_NOW,
+                }],
+            ]);
+        });
+
+        // fixpass#416 derive-once contract pin: a REGISTERED alsoInflicts token
+        // logs its registry LABEL ('disadvantage_next_attack' → 'Disadv On Next
+        // Attack Roll', targetEffectDefinitions.js) — never the old hardcoded
+        // prose, never the raw token. The unregistered-token leg ('frightened' →
+        // raw token, the data truth) is pinned by the census row above.
+        it('logs the registry label for a registered alsoInflicts token on save failure', async () => {
+            const action = saveAction({ alsoInflicts: 'disadvantage_next_attack' });
+            resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
+            getRuntimeValue.mockImplementation((_key, propertyName) =>
+                propertyName === 'targetEffects' ? [] : undefined);
+
+            await handle(action, makePlayerStats(), 'test-campaign', null);
+
+            window.dispatchEvent(new CustomEvent('save-result', {
+                detail: { promptId: 'test-prompt-id', success: false },
+            }));
+            await flush();
+
+            expect(addEntry.mock.calls).toEqual([
+                ['test-campaign', expect.objectContaining({ type: 'ability_use' })],
+                ['test-campaign', {
+                    type: 'condition',
+                    characterName: 'Enemy',
+                    action: 'applied',
+                    condition: 'Disadv On Next Attack Roll',
                     reason: "TestHero's Reaction Strike (failed saving throw)",
                     timestamp: FROZEN_NOW,
                 }],

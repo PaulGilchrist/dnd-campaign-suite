@@ -12,7 +12,7 @@
 // spellDamageUtils.magicMissileDarts.test.js. Null/undefined entry posture for the whole family
 // is pinned once by the it.each parity block at the bottom — individual tests cover only their
 // unique shapes.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import {
   resolveSpellDamageAtLevel,
@@ -21,6 +21,11 @@ import {
   resolveSpellDamageWithTypes,
   resolveHealExpression,
 } from './spellDamageUtils.js';
+// fixpass#393: the REAL parser rides in as the ROLLABILITY contract oracle for
+// the sign-aware MOD fold below (the #387-probe-as-pin model) — the resolver
+// itself never rolls; this file's no-roll canon is about the resolver's
+// behavior, not about pinning whether its output string parses.
+import { rollExpression } from '../../dice/diceRoller.js';
 import spells5e from '../../../../public/data/spells.json';
 import spells2024 from '../../../../public/data/2024/spells.json';
 
@@ -216,15 +221,33 @@ describe('spellDamageUtils', () => {
   });
 
   describe('resolveHealExpression', () => {
-    it('resolves leveled heals to the base tier with MOD replaced and spaces collapsed', () => {
+    it('resolves leveled heals to the base tier with MOD replaced and spaces collapsed, and refuses an unresolvable mod (fixpass#394)', () => {
       // Disk Cure Wounds: {1:'1d8 + MOD'...9:'9d8 + MOD'} — leveled spells take the FIRST key
       // regardless of character level, and byte spacing of the source is normalized.
       const cureWounds = disk5e('Cure Wounds');
       expect(resolveHealExpression(cureWounds, 5, 3)).toBe('1d8+3');
       expect(resolveHealExpression(cureWounds, 20, 3)).toBe('1d8+3');
       expect(resolveHealExpression(disk5e('Healing Word'), 1, 5)).toBe('1d4+5');
-      // No modifier provided: the literal MOD token survives untouched.
-      expect(resolveHealExpression(cureWounds, 5, null)).toBe('1d8+MOD');
+      // fixpass#394 (PP159 faces 1+2): an unresolvable mod is now a LOUD refusal,
+      // not a surviving literal. null / undefined (the RAW-shape bonus-less
+      // ability) / NaN (corrupt ability input) on a MOD-bearing row all return
+      // the resolver's declared neutral '' — the roll-lane consumer
+      // warMagicSpellHandler `if (!expression)` refuses that loudly — and
+      // console.error names the defect. The pre-fix faces were unrollable
+      // (parser oracle, the #393 model): the literal '1d8+MOD' and the '1d8+NaN'
+      // concat both parse NULL → the silent skip.
+      expect(rollExpression('1d8+MOD')).toBeNull(); // the pre-fix literal — unrollable (the defect)
+      expect(rollExpression('1d8+NaN')).toBeNull(); // the pre-fix NaN concat — unrollable (the defect)
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(resolveHealExpression(cureWounds, 5, null)).toBe('');
+        expect(resolveHealExpression(cureWounds, 5, undefined)).toBe('');
+        expect(resolveHealExpression(cureWounds, 5, NaN)).toBe('');
+        expect(consoleSpy).toHaveBeenCalledWith(
+          expect.stringContaining('spellCastingMod is not a finite number'));
+      } finally {
+        consoleSpy.mockRestore();
+      }
     });
 
     it('returns empty string for spells without a usable heal_at_slot_level', () => {
@@ -239,6 +262,27 @@ describe('spellDamageUtils', () => {
       const cantrip = { level: 0, heal_at_slot_level: { '0': '1d4 + MOD', '5': '2d4 + MOD' } };
       expect(resolveHealExpression(cantrip, 4, 2)).toBe('1d4+2');
       expect(resolveHealExpression(cantrip, 5, 2)).toBe('2d4+2');
+    });
+
+    // fixpass#393 regression (PP158 census face 3) — the roll-lane consumer
+    // (warMagicSpellHandler.js:351 → :368 rollExpression, `result?.total || 0`
+    // heals NOTHING) feeds this resolver's output straight to the parser: a
+    // negative mod built '1d8 + -3' verbatim, the tail strip below collapsed it
+    // to '1d8+-3', and parseExpression strips ALL whitespace BEFORE its
+    // ([+-]\d+)+ tail match (diceRoller.js:82-87) — '+-' can never match →
+    // NULL → the heal silently vanishes. The sign-aware fold emits '1d8 - 3'
+    // which the tail strip renders '1d8-3' — rollable, correct arithmetic
+    // (RNG page-stubbed 0.5 → d8=5; the #387 probe rides as the contract).
+    it('folds a negative modifier sign-aware so the string stays rollable through the real parser', () => {
+      const cureWounds = disk5e('Cure Wounds');
+      expect(resolveHealExpression(cureWounds, 5, -3)).toBe('1d8-3');
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      try {
+        expect(rollExpression('1d8+-3')).toBeNull(); // the pre-fix shape — the defect
+        expect(rollExpression('1d8-3')).toEqual({ total: 2, rolls: [5], modifier: -3, formula: '1d8-3' });
+      } finally {
+        randomSpy.mockRestore();
+      }
     });
   });
 

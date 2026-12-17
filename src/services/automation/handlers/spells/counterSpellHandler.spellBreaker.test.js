@@ -16,6 +16,10 @@
 //     the paid slot at the refused cast level; nothing for a refused free
 //     cast), stamps on a fresh round, re-arms when the round advances —
 //     turn-based round counter at initiative seams, never a clock
+//   • fixpass#401: the corrupt-bucket validate-first guard (#369/#373 idiom,
+//     #399 spec shape) — a NaN/Infinity/string/object latch FAILS CLOSED
+//     (loud console.error + defect-naming popup + the slot return; no latch
+//     write, no prompt, no logs) where the pre-fix inverted reader FAILED OPEN
 // Not re-pinned here (owned elsewhere): save_result shapes, rollback args,
 // 'counterspell-save-result' broadcast and promptId guard stay canonical in
 // #1893 (handleResults); addEntry rejections and getRuntimeValue
@@ -100,7 +104,10 @@ function armHappyPath(overrides = {}) {
   });
   rollbackSpellEffects.mockResolvedValue({ logDescription: null });
   findLastAttack.mockResolvedValue({
-    attackEvent: { attackerName: 'Gazer 1', attackName: '3. Frost Ray', saveType: 'Dexterity' },
+    // fixpass#401: spell-origin stamp fields (storeSpellLastAttack shape —
+    // rollType 'spell-save' + the saveDc the store always stamps) — the
+    // handler's spellOriginLastAttack probe admits spell-origin events only.
+    attackEvent: { attackerName: 'Gazer 1', attackName: '3. Frost Ray', rollType: 'spell-save', saveType: 'Dexterity', saveDc: 15 },
   });
   getRuntimeValue.mockImplementation((name, key) => {
     if (key === LATCH_KEY) return overrides.usedRound ?? null;
@@ -350,5 +357,46 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     window.removeEventListener('save-result', savedCallback);
     addEventListenerSpy.mockRestore();
     removeEventListenerSpy.mockRestore();
+  });
+
+  // fixpass#401: corrupt-store FAIL-OPEN LATCH family (#369/#373 validate-first
+  // idiom, landed unanimously 4/4 in the reactionDamage family at #399 — this
+  // it.each mirrors that spec shape): a corrupt stored _Counterspell_usedRound
+  // coerces to NaN/±Infinity through Number(), and the lane's INVERTED
+  // `usedRound !== currentRound` reader FAILS OPEN — same-round re-use admitted.
+  // The guard FAILS CLOSED: loud console.error + defect-naming popup; the
+  // refusal still pays the lane's slot-return canon (the cast path prepaid the
+  // slot and the reaction was not used — ledger-neutral), and the latch key is
+  // NEVER written. Pre-fix: the corrupt bucket returned null (not spent) and
+  // the press FIRED — the exact fail-open this row pins closed.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('corrupt round latch (%s): refuses loudly, returns the slot, never writes the latch', async (_label, stored) => {
+    armHappyPath({ usedRound: stored });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        'Counterspell could not be used — its stored round latch is invalid. Spell slot level 3 returned.');
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[counterSpellHandler] Refusing Counterspell — stored round latch is not a finite number:',
+        'TestCaster', LATCH_KEY);
+      // The lane's refusal canon: exactly one ledger write — the slot return
+      // (armHappyPath stubs the slot at 2, so the refund lands on 3) — and
+      // NO latch write, no prompt, no logs.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'spell_slots_level_3', 3, campaignName);
+      expect(setRuntimeValue).not.toHaveBeenCalledWith(
+        'TestCaster', LATCH_KEY, expect.anything(), campaignName);
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

@@ -296,7 +296,7 @@ describe('interceptionHandler', () => {
 
             const result = await handle(makeAction({ automation: { range } }), makePlayerStats(shieldStats), campaignName, mapName);
 
-            expect(targetResolver.resolveMapPositions).toHaveBeenCalledWith(campaignName, playerName);
+            expect(targetResolver.resolveMapPositions).toHaveBeenCalledWith(campaignName, mapName, playerName);
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe(`${attackerName} is out of range.`);
             expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, attackerName, expectedFt);

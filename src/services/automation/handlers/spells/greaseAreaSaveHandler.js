@@ -203,6 +203,17 @@ async function recordGreaseFailure(campaignName, casterName, targetName, trackin
         appliedDamage: 0,
     });
 
+    // fixpass#441 prose law: the condition word in every Grease prose surface
+    // DERIVES from tracking.condition — the SAME token the behavior applies
+    // (the addCondition key above, the immunity conditionKey) — so a log/popup
+    // can never misreport what was inflicted. The #416-#418 registry-label
+    // idiom resolves to its UNREGISTERED branch here: condition names live
+    // OUTSIDE the te.effect registry (getEffectDefinition matches def.effect
+    // exactly; 'prone'/'blinded' are absent), so the raw token IS the data
+    // truth — no lookup (dead for this namespace), no fabricated prose. All
+    // shipped rows author conditionInflicted:'Prone' (Q7 census), so output
+    // is byte-identical for them; both legs pinned in .areaSave (the
+    // shipped-'Prone' full census + the divergent-'Blinded' census).
     addEntry(campaignName, {
         type: 'save_result',
         characterName: casterName,
@@ -211,7 +222,7 @@ async function recordGreaseFailure(campaignName, casterName, targetName, trackin
         saveDc: tracking.saveDc,
         saveType: tracking.saveType,
         success: false,
-        description: `${targetName} failed ${tracking.saveType} save against Grease. Becomes Prone.`,
+        description: `${targetName} failed ${tracking.saveType} save against Grease. Becomes ${tracking.condition}.`,
     }).catch((e) => { console.error("[greaseAreaSave] Error:", e); });
 }
 
@@ -270,7 +281,7 @@ export async function processGreaseAreaSave(casterName, targetName, campaignName
             type: 'ability_use',
             characterName: casterName,
             abilityName: 'Grease',
-            description: `${targetName} must make a ${tracking.saveType} save (DC ${tracking.saveDc}) or become Prone (Grease area).`,
+            description: `${targetName} must make a ${tracking.saveType} save (DC ${tracking.saveDc}) or become ${tracking.condition} (Grease area).`,
             promptId,
         }).catch((e) => { console.error("[greaseAreaSave] Error:", e); });
 
@@ -287,7 +298,7 @@ export async function processGreaseAreaSave(casterName, targetName, campaignName
             payload: {
                 type: 'automation_info',
                 name: 'Grease',
-                description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} the ${tracking.saveType} save (DC ${tracking.saveDc}). ${!saveResult.success ? 'Becomes Prone.' : 'Unaffected.'}`,
+                description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} the ${tracking.saveType} save (DC ${tracking.saveDc}). ${!saveResult.success ? `Becomes ${tracking.condition}.` : 'Unaffected.'}`,
             },
         };
     } catch {

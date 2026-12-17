@@ -20,8 +20,10 @@ export const BUCKET_CAPS = Object.freeze({
     reaction: 1,
 });
 
-/** Buckets that never charge an economy slot (free interactions, legendary/special). */
-const FREE_BUCKETS = new Set(['free', 'special', 'legendary', 'passive', 'none']);
+/** Buckets that never charge an economy slot (free interactions, legendary/special).
+ *  EXPORTED (fixpass#409) as the mirror referent: classifyBucket.js's FREE_BUCKETS
+ *  claims to mirror this set — the export exists so the mirror contract is pinnable. */
+export const FREE_BUCKETS = new Set(['free', 'special', 'legendary', 'passive', 'none']);
 
 /** §18 D1/D2 sane bounds — the server validator enforces these; the client
  * floors junk so a corrupted store can never grant unlimited reactions or

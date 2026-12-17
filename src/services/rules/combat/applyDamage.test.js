@@ -60,6 +60,7 @@ import { rollD20 } from '../../dice/diceRoller.js';
 
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { sendDeathSavePrompt, sendConcentrationPrompt } from '../../combat/conditions/savePromptService.js';
+import storage from '../../ui/storage.js';
 
 // ── Globals / helpers ──────────────────────────────────────────
 
@@ -682,6 +683,99 @@ describe('applyDamageToTarget', () => {
         expect(store.get('HexWarlock.projectedWardDamage')).toEqual(expect.objectContaining({
           rawDamage: 5, damageType: 'Slashing', attackerName: 'Wight 1',
         }));
+        expect(errSpy).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+  });
+
+  // NaN-GATE family READ-SIDE corrupt-face pins (fixpass#395 — the #384
+  // poison-leg monster twin: same holder, same raw face, same re-stamp shape).
+  // applyCreatureHpDamage read combatSummary currentHp RAW and re-stamped
+  // Math.max(0, oldHp − damage) — a free-write-lane 'abc'/NaN/Infinity face
+  // re-stamped NaN onto the entry, echoed to every client by the combatSummary
+  // persist lane. Landed idiom: refuse at the read — loud console.error, the
+  // leg's own null refusal, the lane stops downstream (entry-admission null
+  // contract); the entry keeps its corrupt byte, never re-stamped NaN.
+  describe('monster-leg corrupt currentHp face (fixpass#395)', () => {
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+      ['a negative infinite number', -Infinity],
+      ['an object', {}],
+    ])('refuses loudly and stops the lane when currentHp is %s — corrupt byte kept, zero downstream writes/rows/dispatch', async (_label, corrupt) => {
+      const store = stubStore();
+      const wight = makeMonster('Wight 1', { maxHp: 55, currentHp: corrupt });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await applyDamage(makeCs(wight), 'Wight 1', 10, ['Slashing'], { attackerName: 'HexWarlock' });
+
+        // The lane refuses with the entry-admission null contract.
+        expect(result).toBeNull();
+        // Exact loud refusal naming the defect + holder + stored face.
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          '[applyDamage] Refusing HP damage — combatSummary currentHp is not a finite number:',
+          'Wight 1', corrupt,
+        );
+        // ZERO-write census: the entry keeps its corrupt byte (never re-stamped
+        // NaN); the leg wrote no HP, death-save, ward or temp-HP key.
+        expect(wight.currentHp).toBe(corrupt);
+        const monsterWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'Wight 1');
+        expect(monsterWrites.length).toBe(0);
+        // The combatSummary persist lane never ran — the corrupt face is never
+        // re-echoed to the server/SSE.
+        expect(storage.set).not.toHaveBeenCalledWith('combatSummary', expect.anything(), expect.anything());
+        // Family law: console-only on corrupt faces — NO hp_change row, no
+        // damage_refused row, no death-save prompt (every downstream leg stopped).
+        expect(hpLog('Wight 1')).toBeUndefined();
+        expect(logPosts().some(b => b.automationType === 'damage_refused')).toBe(false);
+        expect(sendDeathSavePrompt).not.toHaveBeenCalled();
+        // Upstream legs DID run (the poison-twin "caller's legs still run"
+        // mirror): the campaign lastAttack stamp predates the HP leg.
+        expect(store.get('campaign.lastAttack')).toBeDefined();
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    // Finite + numeric-string faces ride the historical re-stamp untouched —
+    // '30' − 10 = 20 before and after (the Number() coercion is arithmetic-only
+    // downstream: the hp_change payload never serializes oldHp).
+    it('numeric-string currentHp face rides the historical re-stamp untouched', async () => {
+      stubStore();
+      const wight = makeMonster('Wight 1', { maxHp: 55, currentHp: '30' });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await applyDamage(makeCs(wight), 'Wight 1', 10, ['Slashing'], { attackerName: 'HexWarlock' });
+        expect(result).toMatchObject({ oldHp: 30, newHp: 20 });
+        expect(wight.currentHp).toBe(20);
+        expect(errSpy).not.toHaveBeenCalled();
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    // The `?? 0` default leg's verdict on absent/null faces (the poison-twin
+    // semantics): undefined coerces to 0 — damage applies against 0 and floors
+    // (finite; pre-fix the raw read wrote NaN via undefined − 10). null coerces
+    // to 0 both ways (null − 10 → −10 → floor 0 before and after).
+    it('absent (undefined) and null currentHp faces coerce to 0 — finite floored writes, no refusal', async () => {
+      stubStore();
+      const absent = makeMonster('Wight 1', { maxHp: 55 });
+      delete absent.currentHp;
+      const nul = makeMonster('Wight 2', { maxHp: 55, currentHp: null });
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await applyDamage(makeCs(absent), 'Wight 1', 10, ['Slashing']);
+        expect(result).toMatchObject({ oldHp: 0, newHp: 0 });
+        expect(absent.currentHp).toBe(0);
+
+        const result2 = await applyDamage(makeCs(nul), 'Wight 2', 10, ['Slashing']);
+        expect(result2).toMatchObject({ oldHp: 0, newHp: 0 });
+        expect(nul.currentHp).toBe(0);
         expect(errSpy).not.toHaveBeenCalled();
       } finally {
         errSpy.mockRestore();

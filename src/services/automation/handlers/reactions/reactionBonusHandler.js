@@ -431,8 +431,18 @@ async function resolveAcBonusMissDescription(buffName, attackResult, prof, campa
         }
     } else if (wouldMiss) {
         description += ` The attack misses! (Roll ${rollTotal} < AC ${newAc})`;
-    } else {
+    } else if (newAc != null) {
         description += ` The attack still hits. (Roll ${rollTotal} >= AC ${newAc})`;
+    } else {
+        // run2#1877 discipline (this file's own attackOutcomeTail law): a nullish
+        // targetAc means the outcome CANNOT be judged — "still hits" is reserved
+        // for a COMPUTED hit, never an unknown AC (the reachable producer: save-lane
+        // lastAttack records carry NO targetAc and findAttackRollAgainstTarget does
+        // not filter rollType). Honest face per the fleet idiom — the '—' AC
+        // placeholder (describeAttackShift; sibling gloriousDefenseHandler
+        // buildOutcomeDescription renders the identical null-tristate shape) — with
+        // no fabricated verdict claim.
+        description += ` The attack outcome could not be determined (AC unknown). (Roll ${rollTotal} vs AC —)`;
     }
 
     return description;

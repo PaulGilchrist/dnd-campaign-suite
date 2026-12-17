@@ -16,7 +16,8 @@
 //
 // OWNER DURATION LAW (AGENTS.md restated 2026-11-29 — 1 round = 6 seconds):
 // escalation arms addExpiration rounds = authored minutes × 10 (DERIVED, not
-// laundered) + the until:'combat' sweep marker; maturity OR
+// laundered) + the until marker DERIVED via sweepClassForRounds from that
+// count ('combat' for both current faces — fixpass#380); maturity OR
 // sweepCombatScopedExpirations (new initiative roll, short/long rest),
 // whichever seam hits first, drains it (`rounds: Infinity` RETIRED); the
 // repeat saves mature at turn seams. This service carries only the derived
@@ -417,6 +418,44 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         const r3 = await applySleepTurnEnd(campaignName, T1);
         expect(r3).toEqual({ handled: false });
         expect(expirations).toHaveLength(1);
+    });
+
+    // fixpass#380 law-false-marker regression (duration-ladder derivation
+    // idiom): the escalation marker is DERIVED via sweepClassForRounds from
+    // the authored minutes × 10 count, never a hand-written literal. SYNTHETIC
+    // ≥1h / ≥24h authored faces — test-only fixtures; NO disk row exists at
+    // ≥1h (monsters.json authors unconscious_minutes:10 only, canaried in the
+    // staging test above), and both current faces pin until:'combat' through
+    // the SAME derivation (walk test :rounds 100, sparse test :rounds 10 —
+    // they stay GREEN unchanged; the ladder-equivalence IS the contract).
+    // Law ladder (durationLadder.js): 60 min ⇒ 600 rounds ⇒ 'rest' (a new
+    // initiative roll must NEVER drain an hour-scale stun); 1440 min ⇒ 14,400
+    // rounds ⇒ 'longRest' (day-scale). Strongest form: exact toEqual on the
+    // written entry. The te's own until:'combat' stamp (the staging transport
+    // contract, sleepStageSpec) is untouched by the derivation — this test
+    // pins the expiration entry only.
+    it.each([
+        ['60 minutes', 60, 600, 'rest'],
+        ['1440 minutes', 1440, 14400, 'longRest'],
+    ])('synthetic %s authored face escalates with the DERIVED sweep marker (rounds: %i ⇒ until:%s), never a law-false hand-written combat literal', async (_label, minutes, rounds, until) => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 0 } }];
+        store.campaign.targetEffects = [breathTe({ unconsciousMinutes: minutes })];
+        store[T1] = { activeConditions: ['incapacitated'] };
+
+        dice(5); // 5 + 0 < DC 18 → fail ⇒ escalate this source's ladder
+        const r = await applySleepTurnEnd(campaignName, T1);
+        expect(r).toEqual({ handled: true, results: [{ source: CASTER, success: false, roll: 5, total: 5 }] });
+        expect(expirations).toEqual([{
+            attackerName: CASTER,
+            targetName: T1,
+            effects: [
+                { type: 'condition', condition: 'unconscious' },
+                { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: CASTER, target: T1 },
+            ],
+            campaignName,
+            rounds,
+            until,
+        }]);
     });
 
     it('log-failure robustness: every addEntry rejection on the repeat-save SUCCESS path (17 + CON 1 = 18, the exact DC tie) fires both catch sites in call order with the exact prefix and the identical Error while the mechanical strip still commits (te spliced past the bystander, Incapacitated removed, no clock)', async () => {

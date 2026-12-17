@@ -116,16 +116,38 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
 // PC combatSummary entries are 1/1 placeholders (campaign-select re-seed); player max HP
 // truth is the runtime 'hitPoints' key — mirror MassHealModal.jsx / hpModifier.js.
-function resolveTargetMaxHp(combatSummary, targetName, playerStats, campaignName) {
+// No-fallback law (fixpass#378, fixpass#17 resolver idiom — healingHandler.js): when
+// the target carries no max ANYWHERE (no row max, no runtime bucket) the resolver
+// returns undefined and the heal leg refuses loudly. The old tail
+// `|| playerStats.hitPoints || 0` fabricated the HEALER's frame as the target's
+// ceiling (over/under-clamped writes + lying hp_change rows) — never fabricate.
+// fixpass#397 (PP149 follow-on to #378): the MONSTER-row leg carried the same tail
+// until now — a corrupt maxHp-less monster row resolved to the HEALER's frame, which
+// is FINITE, so #378's guard passed it → finite-but-wrong clamped writes + lying
+// hp_change rows (or the `|| 0` zero-ceiling delta-0 variant). The row leg
+// (creature.maxHp — the canonical monsters.json bake, initiativeService
+// applyNpcMonsterData) is the adjudicated-correct face and stays byte-identical;
+// only the tail is deleted. playerStats is no longer read by this resolver at all
+// (signature drops it — prayerOfHealingService #1393 precedent).
+function resolveTargetMaxHp(combatSummary, targetName, campaignName) {
     const creature = combatSummary?.creatures?.find(c => c.name === targetName);
-    if (creature && creature.type !== 'player') return creature.maxHp || playerStats.hitPoints || 0;
+    if (creature && creature.type !== 'player') return creature.maxHp || undefined;
     const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
     if (storedMax != null && storedMax !== '') return Number(storedMax);
-    return (creature && creature.maxHp) || playerStats.hitPoints || 0;
+    return (creature && creature.maxHp) || undefined;
 }
 
-async function healMassHealTarget({ combatSummary, targetName, userAmount, totalPool, playerStats, playerName, campaignName, bonusDetails, distributionSize, spell }) {
-    const maxHp = resolveTargetMaxHp(combatSummary, targetName, playerStats, campaignName);
+async function healMassHealTarget({ combatSummary, targetName, userAmount, totalPool, playerName, campaignName, bonusDetails, distributionSize, spell }) {
+    const maxHp = resolveTargetMaxHp(combatSummary, targetName, campaignName);
+    // No-fallback law (fixpass#378): an unresolvable target max REFUSES this
+    // leg — loud console.error, ZERO writes (no clamp, no apply, no hp_change
+    // row, no condition strip); confirmMassHeal skips the null (no pool spend).
+    // Number() coercion keeps numeric-string faces untouched (id: check
+    // finiteness of the VALUE, not typeof).
+    if (!Number.isFinite(Number(maxHp))) {
+        console.error(`[massHeal] refusing heal of ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=${JSON.stringify(getRuntimeValue(targetName, 'hitPoints', campaignName))}, no combatSummary row max). No clamp, no write, no log, no condition strip.`);
+        return null;
+    }
     const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
     const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
     const missingHp = maxHp - currentHp;
@@ -166,7 +188,11 @@ export async function confirmMassHeal({ action, playerStats, campaignName, distr
     const distributionSize = Object.keys(distribution).length;
 
     for (const [targetName, userAmount] of Object.entries(distribution)) {
-        const actualHeal = await healMassHealTarget({ combatSummary, targetName, userAmount, totalPool, playerStats, playerName, campaignName, bonusDetails, distributionSize, spell: action.spell });
+        const actualHeal = await healMassHealTarget({ combatSummary, targetName, userAmount, totalPool, playerName, campaignName, bonusDetails, distributionSize, spell: action.spell });
+        // Unresolvable-max refusal (fixpass#378): zero writes already happened —
+        // skip the target entirely (no pool spend, no results row), mirroring
+        // massHealUtils confirmFn's `if (!result) continue`.
+        if (actualHeal == null) continue;
         if (actualHeal > 0) totalPool -= actualHeal;
         results.push({ targetName, healAmount: actualHeal });
     }

@@ -375,7 +375,7 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             type: 'condition',
             action: 'applied',
-            condition: 'Disadvantage on next attack roll',
+            condition: 'Disadv On Next Attack Roll',
         }));
     });
 

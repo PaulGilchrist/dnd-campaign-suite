@@ -519,7 +519,8 @@ describe('confirmMassCureWounds', () => {
       expect(applyHealingToTarget).not.toHaveBeenCalled();
     });
 
-    it('falls back to player hitPoints when combat-summary creature has no maxHp', async () => {
+    it('refuses a maxless player row loudly — no fabricated healer ceiling, zero writes (fixpass#378)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       getCombatContext.mockResolvedValue({
         players: [],
         creatures: [{ name: 'Fighter', type: 'player' }],
@@ -537,14 +538,20 @@ describe('confirmMassCureWounds', () => {
           slotLevel: 5,
       });
 
-      // maxHp falls back to playerStats.hitPoints (50); missing 30 ≥ roll 18.
-      expect(result.payload.results[0].healAmount).toBe(18);
-      expect(applyHealingToTarget).toHaveBeenCalledWith(
-        expect.any(Object),
-        'Fighter',
-        18,
-        campaignName,
-      );
+      // The row carries no maxHp and no runtime 'hitPoints' bucket exists: the
+      // resolver returns undefined (the old `|| playerStats.hitPoints || 0` tail
+      // fabricated the HEALER's 50 as the target ceiling — the exact residual
+      // face fixpass#17 refused) and the heal leg refuses before any clamp:
+      // loud console.error, zero writes, target skipped from results, and the
+      // CLA-038 post-cast gate stays closed (nothing healed).
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0][0]).toContain('Fighter');
+      expect(applyHealingToTarget).not.toHaveBeenCalled();
+      expect(addEntry.mock.calls).toEqual([]);
+      expect(result.payload.results).toEqual([]);
+      expect(result.payload.totalHealed).toBe(0);
+      expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
 
     it('survives log entry rejections (heals still applied)', async () => {

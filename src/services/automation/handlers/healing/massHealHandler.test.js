@@ -492,5 +492,56 @@ describe('massHealHandler', () => {
             });
             expect(errorSpy).toHaveBeenCalled();
         });
+
+        // fixpass#378: resolveTargetMaxHp's old `|| playerStats.hitPoints || 0`
+        // tail fabricated the HEALER's frame as the target ceiling; it now returns
+        // undefined and healMassHealTarget refuses the leg (loud console.error,
+        // ZERO writes) — confirmMassHeal skips the null (no pool spend, no row).
+        it('refuses a rowless target with no max anywhere: loud console.error, zero writes, no pool spend (fixpass#378)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            // 'Ghost' is in the distribution but has no combatSummary row and no
+            // runtime 'hitPoints' bucket (beforeEach returns null for it).
+            const result = await confirm({ distribution: { Ghost: 50 } });
+
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('Ghost');
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls).toEqual([]); // no hp_change, no condition row
+            expect(setRuntimeValue.mock.calls).toEqual([]); // no condition strip
+            expect(markFortifiedHealthUsed).not.toHaveBeenCalled();
+            expect(result.payload.description).toBe('Mass Heal healed 0 HP across 0 target(s): Ghost.');
+            expect(dispatchSpy.mock.calls.length).toBe(1);
+            errorSpy.mockRestore();
+        });
+
+        // fixpass#397 (PP149 follow-on to #378): the monster-row leg's
+        // `|| playerStats.hitPoints || 0` tail fabricated the HEALER's 50 as a
+        // corrupt maxHp-less monster row's ceiling — FINITE, so #378's guard passed
+        // it → finite-but-wrong writes + lying hp_change rows. The tail is deleted
+        // (the row leg creature.maxHp stays — the canonical monsters.json bake); an
+        // unresolvable row max returns undefined into the same validate-first guard.
+        // The sane monster-row untouched face is pinned by the Barbarian pool test
+        // above (row max 60 wins over the caster's 50).
+        it('refuses a corrupt maxHp-less monster row: loud console.error, zero writes, no condition strip, no pool spend (fixpass#397)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getCombatContext.mockResolvedValue({
+                players: [{ name: 'Cleric', gridX: 1, gridY: 1 }],
+                creatures: [{ name: 'Goblin', type: 'npc' }], // corrupt row: no maxHp
+            });
+            getRuntimeValue.mockImplementation(() => null);
+
+            const result = await confirm({ distribution: { Goblin: 50 } });
+
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toBe("[massHeal] refusing heal of Goblin — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No clamp, no write, no log, no condition strip.");
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls).toEqual([]); // no hp_change, no condition row
+            expect(setRuntimeValue.mock.calls).toEqual([]); // no condition strip
+            expect(markFortifiedHealthUsed).not.toHaveBeenCalled();
+            expect(result.payload.description).toBe('Mass Heal healed 0 HP across 0 target(s): Goblin.');
+            expect(dispatchSpy.mock.calls.length).toBe(1);
+            errorSpy.mockRestore();
+        });
     });
 });

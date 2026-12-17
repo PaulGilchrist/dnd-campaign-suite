@@ -4,20 +4,37 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { findLastAttack, rollbackSpellEffects } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
-
-function looksLikeSpellAttack(attackEvent) {
-    return attackEvent.damageFormula ||
-           attackEvent.attackName ||
-           attackEvent.saveType ||
-           attackEvent.rollType === 'spell-save';
-}
+// fixpass#401: the spell-origin event-class predicate (monsterSpellReflection
+// MA-1488 byte-mirror — the #398 gateNearbySpellCast in-family precedent).
+// Graph-neutral import: reactionDamageHandler.js:18 already imports it; none
+// of monsterSpellReflection's imports touch this lane (no cycle).
+import { spellOriginLastAttack } from '../../../encounters/monsterSpellReflection.js';
 
 // CLA-322: reaction-spent round latch check + slot refund. Returns a refusal
 // popup when this round's Reaction is spent, null otherwise.
 function counterspellRoundRefusal({ playerName, featureName, auto, action, campaignName, currentRound }) {
     const usedRoundKey = '_Counterspell_usedRound';
     const usedRound = Number(getRuntimeValue(playerName, usedRoundKey, campaignName) ?? 0);
-    if (usedRound !== currentRound) return null;
+
+    // fixpass#401: validate-first guard (fixpass⚠#369/#373 NaN-GATE family
+    // idiom, landed unanimously 4/4 in the reactionDamage family at
+    // fixpass⚠#399): a corrupt stored latch coerces to NaN/±Infinity through
+    // Number(), and this lane's INVERTED reader (`usedRound !== currentRound`
+    // ⇒ NOT spent) FAILS OPEN on a corrupt bucket — same-round re-use admitted
+    // (the PP140 family class; counterSpellHandler was not in PP140's 8+1
+    // census). The ?? 0 default leg is provably finite, so non-finite can ONLY
+    // be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // defect-naming popup; the refusal still pays the lane's slot-return canon
+    // (the cast path prepaid the slot and the reaction was not used —
+    // ledger-neutral, the same refund the already-used refusal returns; the
+    // free-cast and corrupt-slot guards below apply unchanged). Finiteness,
+    // not typeof.
+    const corruptLatch = !Number.isFinite(usedRound);
+    if (corruptLatch) {
+        console.error('[counterSpellHandler] Refusing Counterspell — stored round latch is not a finite number:', playerName, usedRoundKey);
+    } else if (usedRound !== currentRound) {
+        return null;
+    }
 
     // The cast path paid the slot before this handler ran — the reaction was
     // not used, so return the charge to keep the slot ledger neutral.
@@ -29,7 +46,9 @@ function counterspellRoundRefusal({ playerName, featureName, auto, action, campa
             setRuntimeValue(playerName, refusedKey, paidSlots + 1, campaignName);
         }
     }
-    return infoPopup(featureName, `${featureName} — Reaction already used this round. Spell slot level ${refusedLevel} returned.`, auto);
+    return infoPopup(featureName, corruptLatch
+        ? `${featureName} could not be used — its stored round latch is invalid. Spell slot level ${refusedLevel} returned.`
+        : `${featureName} — Reaction already used this round. Spell slot level ${refusedLevel} returned.`, auto);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -47,7 +66,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return infoPopup(featureName, `${featureName} — No recent attack to counter.`, auto);
     }
 
-    if (!looksLikeSpellAttack(lastAttack.attackEvent)) {
+    // fixpass#401: the spell-origin probe — this reaction answers SPELLS, not
+    // weapon swings. Pre-fix looksLikeSpellAttack admitted ANY event carrying
+    // damageFormula/attackName/saveType/rollType 'spell-save', and EVERY attack
+    // stamp carries attackName (storeCampaignLastAttack stamps the weapon
+    // name), so a plain weapon-attack press passed the probe and burned the
+    // reaction + slot against a non-spell (the #398-trace fail-open, event-
+    // class absence). Predicate = spellOriginLastAttack — the landed
+    // spell-cast event-class probe (rollType spell-attack/spell-save,
+    // attackType 'spell', isSpellDamage, damageSchool, saveType+saveDc).
+    if (!spellOriginLastAttack(lastAttack.attackEvent)) {
         return infoPopup(featureName, `${featureName} — No spell detected in the most recent attack.`, auto);
     }
 

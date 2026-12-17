@@ -153,6 +153,25 @@ describe('massCureWoundsHandler handle() opener', () => {
       expect(rollExpression).toHaveBeenCalledWith('3d8 + 5');
     });
 
+    it('folds a negative Intelligence modifier sign-aware at construction (fixpass#388)', async () => {
+      const action = makeAction({ spell: { spellCastingAbility: 'Intelligence' } });
+      const ps = makePlayerStats({
+        abilities: [
+          { name: 'Wisdom', bonus: 3 },
+          { name: 'Intelligence', bonus: -3 },
+        ],
+      });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      // The verbatim '3d8 + -3' concat parsed NULL (diceRoller.js:82-87 strips
+      // whitespace before its ([+-]\d+)+ tail — '+-' can never match) → the
+      // whole-lane silent no-op (#387 probe). The fold consumes the authored
+      // '+'; non-negative faces stay byte-identical (pins above).
+      expect(rollExpression).toHaveBeenCalledWith('3d8 - 3');
+      expect(result.payload.formula).toBe('3d8 - 3');
+    });
+
     it('falls back to playerStats.spellAbilities.modifier when spell has no casting ability', async () => {
       const ps = makePlayerStats({ spellAbilities: { modifier: 4 } });
 

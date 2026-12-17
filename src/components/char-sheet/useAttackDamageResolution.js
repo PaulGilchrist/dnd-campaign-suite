@@ -590,6 +590,13 @@ export default function useAttackDamageResolution({
                     bonusRolls: paused.bonusRolls,
                     oncePerTurnKey: paused._weaponHitOnceKey,
                     _damageTypeModifier: paused._damageTypeModifier,
+                    // fixpass#391: the unarmed rider pause carries its rider row
+                    // here (the step's data return) — pendingDamage._attackRider
+                    // is the routing key InlineChoiceModals branches on. Key
+                    // present on EVERY damageTypeChoice pause (undefined on the
+                    // bonus-dice / damage-type-modifier pauses, per the
+                    // pausedStates stashed-undefined-vs-key-absent discipline).
+                    _attackRider: paused._attackRider,
                 });
             } else if (paused._modalType === 'divineFury') {
                 setModalState({ divineFuryChoice: paused._modalProps });

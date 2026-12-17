@@ -166,6 +166,27 @@ describe('triggerHealingWord', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
     });
 
+    // fixpass#394 (PP159 faces 1+2): a bonus-less ability row (the RAW stored
+    // shape — getAbilities computes `bonus`, the stored JSON does not) returns
+    // undefined and a corrupt ability input returns NaN; the unconditional MOD
+    // substitution used to String() both into '1d4 + undefined' / '1d4 + NaN' →
+    // parseExpression NULL → the :173 silent skip (slot paid, heal gone). The
+    // validate-first guard refuses both LOUDLY: null result, NO roll, NO write,
+    // console.error naming defect + holder + stored face (console-only family law).
+    it('refuses an unresolvable casting mod loudly — bonus-less (undefined) and NaN, no roll, no silent skip (PP159)', async () => {
+        const spell = { ...hw5e, spellCastingAbility: 'Charisma' };
+        for (const bonus of [undefined, NaN]) {
+            consoleSpy.mockClear();
+            const stats = { ...makePlayerStats(), abilities: [{ name: 'Charisma', bonus }] };
+            expect(await triggerHealingWord(spell, {}, stats, CAMPAIGN, 'testMap')).toBeNull();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledWith(
+                expect.stringContaining('spellCastingMod is not a finite number'));
+        }
+    });
+
     // fix#349 family (#1385): tryGateSpell (spellGates.js:950) lowercases the
     // spell name before the 'healing word' gate-map lookup, so every casing it
     // admits PAYS the slot; the gate folds case on BOTH sides, so each admitted
@@ -300,6 +321,32 @@ describe('triggerHealingWord', () => {
         const result = await triggerHealingWord(spell, {}, makePlayerStats(statsOverrides), CAMPAIGN, 'testMap');
         expect(rollExpression).toHaveBeenCalledWith(expectedExpr);
         expect(result.formula).toBe(expectedExpr);
+    });
+
+    // fixpass#393 regression (PP158 census face 2) — the #387 probe AS CONTRACT
+    // (#388 model, massCureWoundsService.test.js:388): the pins above pin the
+    // BUILT string; this pins the ROLLABILITY contract through the REAL parser
+    // (vi.importActual past this file's diceRoller mock). RNG is page-stubbed
+    // (0.5 → d4=3); parse + arithmetic are the live diceRoller. The pre-fix
+    // face is pinned NULL — the silent skip's cause: '1d4 + -1' strips to
+    // '1d4+-1', whose '+-' can never match the ([+-]\d+)+ tail
+    // (diceRoller.js:82-87) → NULL → :162 `if (!result) return null`. Disk
+    // truth: the Healing Word rows carry spellCastingAbility null on BOTH
+    // disks, so the caster's declared Charisma row is the live mod source.
+    it('negative-mod cast rolls the sign-aware formula through the REAL parser: heal lands, formula carries the fold', async () => {
+        const { rollExpression: realRollExpression } = await vi.importActual('../../dice/diceRoller.js');
+        expect(realRollExpression('1d4 + -1')).toBeNull(); // the pre-fix concat — unrollable (the defect)
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d4 → 3 deterministically
+        rollExpression.mockImplementation(realRollExpression);
+
+        const result = await triggerHealingWord(hw5e, {},
+            makePlayerStats({ abilities: [{ name: 'Charisma', bonus: -1 }] }), CAMPAIGN, 'testMap');
+
+        expect(rollExpression).toHaveBeenCalledWith('1d4 - 1');
+        expect(result.formula).toBe('1d4 - 1');
+        expect(result.healAmount).toBe(2); // 1×3 − 1, applied in full (headroom 20)
+        expect(applyHealingToTarget).toHaveBeenCalledWith(csFull(), 'Ally', 2, CAMPAIGN);
+        randomSpy.mockRestore();
     });
 
     // Board-law migration (bug-healing-word-fabricates-monster-full-hp): the

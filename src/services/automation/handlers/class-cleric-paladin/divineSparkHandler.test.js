@@ -25,6 +25,7 @@ vi.mock('../../../ui/logService.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './divineSparkHandler.js';
+import { rollExpression } from '../../../dice/diceRoller.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as logService from '../../../ui/logService.js';
@@ -331,6 +332,8 @@ describe('divineSparkHandler.handle', () => {
       wisBonus       | expectedWisModifier | expectedExpression
       ${3}           | ${3}                | ${'1d8 + 3'}
       ${undefined}   | ${0}                | ${'1d8 + 0'}
+      ${-1}          | ${-1}               | ${'1d8 - 1'}
+      ${-3}          | ${-3}               | ${'1d8 - 3'}
     `('uses wisModifier from Wisdom ability ($wisBonus) or defaults to 0', async ({ wisBonus, expectedWisModifier, expectedExpression }) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(2);
       targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
@@ -344,6 +347,43 @@ describe('divineSparkHandler.handle', () => {
       expect(result.payload.healExpression).toBe(expectedExpression);
       expect(result.payload.damageExpression).toBe(expectedExpression);
     });
+  });
+
+  // fixpass#386 regression: negative WIS (score 8 = −1 is ordinary; disk row
+  // 2024 classes.json Divine Spark '1d8 + WIS modifier') — the handler used
+  // to build '1d8 + -1' INLINE, and parseExpression's whitespace strip
+  // (diceRoller.js:82-87) collapses it to '1d8+-1' whose '+-' can never
+  // match its tail → rollExpression NULL on BOTH the modal's heal (:130) and
+  // damage (:190) branches. The payload must now be sign-aware AND roll
+  // non-null through the real lane with the correct total on both branches.
+  it('negative-WIS payload is sign-aware and rolls non-null on BOTH branches with the correct total (fixpass#386)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
+
+    const ps = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] });
+    const result = await handle(makeAction(), ps, campaignName, null);
+
+    expect(result.payload.healExpression).toBe('1d8 - 1');
+    expect(result.payload.damageExpression).toBe('1d8 - 1');
+    // The defect-class shape itself parses to null — the reason construction
+    // is sign-aware (whitespace strip BEFORE the ([+-]\d+)+ tail match).
+    expect(rollExpression('1d8 + -1')).toBeNull();
+
+    // Pin the die face: Math.random 0.5 → rollDie(8) = 5 → total 5 − 1 = 4,
+    // through the real parseExpression + rollExpression lane the modal drives.
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      const heal = rollExpression(result.payload.healExpression);
+      const damage = rollExpression(result.payload.damageExpression);
+      expect(heal).not.toBeNull();
+      expect(damage).not.toBeNull();
+      expect(heal.rolls).toEqual([5]);
+      expect(heal.total).toBe(4);
+      expect(damage.rolls).toEqual([5]);
+      expect(damage.total).toBe(4);
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 
   describe('damageTypes/saveType derivation', () => {

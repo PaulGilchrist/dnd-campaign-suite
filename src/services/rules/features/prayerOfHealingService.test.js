@@ -358,7 +358,7 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
         expect(consoleSpy).toHaveBeenCalledTimes(2);
     });
 
-    it('resolves the heal expression: slot ladder, casting-mod priority, and the literal-MOD survivor', async () => {
+    it('resolves the heal expression: slot ladder and casting-mod priority', async () => {
         const singleParty = buildParty([['Cleric', 60], ['Ally1', 50]]);
         const charismaSpell = modSpell(LADDER_LOW, { spellCastingAbility: 'Charisma' });
         const rows = [
@@ -374,9 +374,6 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
             { spell: modSpell(LADDER_MOD), metaCtx: { slotLevel: 0 }, stats: CLERIC, expr: '2d8 + 3' },
             // spell.spellCastingAbility outranks playerStats.spellAbilities (:18).
             { spell: charismaSpell, metaCtx: {}, stats: { ...CLERIC, abilities: [{ name: 'Wisdom', bonus: 3 }, { name: 'Charisma', bonus: 5 }] }, expr: '2d8 + 5' },
-            // Never-executed-guard survivor (:45): bonus-less ability returns
-            // undefined, so MOD is NOT substituted and the literal reaches the dice.
-            { spell: charismaSpell, metaCtx: {}, stats: { ...CLERIC, abilities: [{ name: 'Charisma' }] }, expr: '2d8 + MOD' },
             // No abilities at all -> mod 0 substituted (:28).
             { spell: modSpell(LADDER_LOW), metaCtx: {}, stats: { ...CLERIC, spellAbilities: undefined, abilities: undefined }, expr: '2d8 + 0' },
         ];
@@ -392,6 +389,61 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
             expect(rollExpression).toHaveBeenCalledWith(expr);
             expect(result.formula).toBe(expr);
         }
+    });
+
+    // fixpass#394 (PP159 faces 1+2): the retired "literal-MOD survivor" quirk
+    // AND the NaN-bonus leak are now LOUD refusals. A bonus-less ability row
+    // (the RAW stored shape — getAbilities computes `bonus`, the stored JSON
+    // does not carry it) returns undefined; a corrupt ability input returns NaN.
+    // Both used to reach the dice as an unrollable literal ('2d8 + MOD' /
+    // '2d8 + NaN') → parseExpression NULL → the per-target silent skip. The
+    // validate-first guard refuses both: null result, NO roll, NO log row,
+    // console.error naming the defect (the #388/#393 real-parser contract: both
+    // pre-fix literals are unrollable — the cause of the silent skip).
+    it('refuses an unresolvable casting mod loudly — bonus-less (undefined) and NaN, no roll, no silent skip (PP159)', async () => {
+        const { rollExpression: realRollExpression } = await vi.importActual('../../dice/diceRoller.js');
+        expect(realRollExpression('2d8 + MOD')).toBeNull(); // the pre-fix literal — unrollable (the defect)
+        expect(realRollExpression('2d8 + NaN')).toBeNull(); // the pre-fix NaN concat — unrollable (the defect)
+        const singleParty = buildParty([['Cleric', 60], ['Ally1', 50]]);
+        const spell = modSpell(LADDER_LOW, { spellCastingAbility: 'Charisma' });
+        for (const bonus of [undefined, NaN]) {
+            clearCalls();
+            getCombatContext.mockResolvedValue(singleParty);
+            seedStore({ Ally1: 10 });
+            rollExpression.mockImplementation(seedDice([{ total: 8, rolls: [4, 4] }]));
+            const stats = { ...CLERIC, abilities: [{ name: 'Charisma', bonus }] };
+            expect(await triggerPrayerOfHealing(spell, {}, stats, CAMPAIGN_NAME, MAP_NAME)).toBeNull();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(consoleSpy).toHaveBeenCalledWith(
+                expect.stringContaining('spellCastingMod is not a finite number'));
+        }
+    });
+
+    // fixpass#393 regression (PP158 census face 1) — the #387 probe AS CONTRACT
+    // (#388 model, massCureWoundsService.test.js:388): the mocked lane above
+    // pins the BUILT string; this pins the ROLLABILITY contract through the
+    // REAL parser (vi.importActual past this file's diceRoller mock). RNG is
+    // page-stubbed (0.5 → d8=5); parse + arithmetic are the live diceRoller.
+    // The pre-fix face is pinned NULL — the per-target silent skip's cause:
+    // '2d8 + -3' strips to '2d8+-3', whose '+-' can never match the
+    // ([+-]\d+)+ tail (diceRoller.js:82-87) → NULL → :181 skips the target.
+    it('negative-mod cast rolls the sign-aware formula through the REAL parser: heal total correct, formula carries the fold', async () => {
+        const { rollExpression: realRollExpression } = await vi.importActual('../../dice/diceRoller.js');
+        expect(realRollExpression('2d8 + -3')).toBeNull(); // the pre-fix concat — unrollable (the defect)
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d8 → 5 deterministically
+        rollExpression.mockImplementation(realRollExpression);
+        getCombatContext.mockResolvedValue(buildParty([['Cleric', 60], ['Ally1', 50]], 1));
+        seedStore({ Ally1: 40 }); // headroom 10 ≥ 2d8−3 total → no clamp
+
+        const result = await triggerPrayerOfHealing(modSpell(LADDER_MOD), {},
+            { ...CLERIC, abilities: [{ name: 'Wisdom', bonus: -3 }] }, CAMPAIGN_NAME, MAP_NAME);
+
+        expect(rollExpression).toHaveBeenCalledWith('2d8 - 3');
+        expect(result.formula).toBe('2d8 - 3');
+        expect(result.targets).toEqual([{ targetName: 'Ally1', healAmount: 7, rolls: [5, 5], rawTotal: 7 }]);
+        expect(result.totalHealed).toBe(7); // 2×5 − 3, applied in full
+        randomSpy.mockRestore();
     });
 
     it('selects targets: caster excluded, cap 5 by disk truth, distance-sorted with stable ties, placedItems fallback, null pos ranks first, affiliation-blind', async () => {

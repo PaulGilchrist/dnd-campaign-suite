@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-17
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
 // flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
 // sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the
 // 'combat' sweep class resolve through the real ladders. Pins the exact server-first
 // runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound),
-// refusal side-effect guards, popup/HTML strings, player save-prompt shapes, and the
+// refusal side-effect guards, popup/HTML strings (three-state success wording +
+// row-derived save-ability label, fixpass#408), player save-prompt shapes, and the
 // CLA-393 latch/push contract. The grant/write side of these keys lives in
 // oceanicGiftHandler.test.js; the resistance gate in
 // automationPassives.stormbornResistance.test.js — no overlap here by design.
@@ -196,7 +197,7 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.description).toContain('DC 0');
         });
 
-        it('deals no damage on a successful NPC save, keeps invisibility, and renders Passed/none', async () => {
+        it('deals no damage on a successful NPC save, keeps invisibility, and renders Passed/no', async () => {
             setupSavePath(1, 12, 5, 8, 0);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
@@ -205,7 +206,11 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.results[0].damage).toBe(0);
             expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
             expect(result.payload.description).toContain('Passed');
-            expect(result.payload.description).toContain('none damage: 0');
+            // fixpass#408 (the #405 idiom): the success wording is the fleet
+            // three-state 'no' for the row's dcSuccess 'none' (no half clause) —
+            // exact segment pin, canon CON label included.
+            expect(result.payload.description).toContain('<b>Save DC: 12</b> (CON)');
+            expect(result.payload.description).toContain('(8+5=13 vs DC 12) — no damage: 0<br/>');
         });
 
         it('saves combatSummary to storage and dispatches a combat-summary-updated event', async () => {
@@ -420,6 +425,22 @@ describe('wrathOfTheSeaHandler', () => {
 
             expect(rollExpression).toHaveBeenCalledWith('1d6');
             expect(result.payload.description).toContain('DC 8');
+        });
+
+        // fixpass#408 facet 1 (the #405 label-regression idiom, radianceOfDawn-
+        // Handler.test.js): the DC label renders the resolved saveType verbatim
+        // (fleet `${saveType}` idiom), never a hardcoded '(CON)' — a non-CON row
+        // saveType proves the wiring is data-driven.
+        it('renders the results-DC save-ability label from the row saveType, not a hardcoded CON', async () => {
+            setupWrathActivePath();
+
+            const action = {
+                name: 'Wrath of the Sea',
+                automation: { type: 'wrath_of_the_sea', saveType: 'WIS' },
+            };
+            const result = await handle(action, makePlayerStats(), campaignName);
+
+            expect(result.payload.description).toContain('<b>Save DC: 12</b> (WIS)<br/>');
         });
 
         it('handles addEntry rejection in NPC save/damage logging without crashing', async () => {

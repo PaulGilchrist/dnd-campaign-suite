@@ -114,6 +114,12 @@ function makeLastAttack(overrides = {}) {
     attackEvent: {
       attackerName: 'Goblin',
       targetName: 'TestCaster',
+      // fixpass#401: spell-origin stamp fields (the production MA-0245
+      // spell-attack shape) — the handler's spellOriginLastAttack probe
+      // admits spell-origin events only, so the fire-path rows below must
+      // carry them to reach the gates this lane owns.
+      rollType: 'attack',
+      damageSchool: 'Evocation',
       damageFormula: '3d6',
       damageName: 'Fire Bolt',
       attackName: 'Fire Bolt',

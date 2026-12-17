@@ -59,6 +59,22 @@ const PLAYER_STATS = {
 
 const EMPOWERED_MOD = { name: 'Empowered Strikes', type: 'damage_type_modifier', trigger: 'unarmed_strike_hit' };
 
+// fixpass#391: verbatim disk-row shape (2024 feats.json Unarmed Fighting →
+// Enhanced Unarmed Strike) — the rider row the damageTypeModifiers step carries
+// on its modal pause's data return.
+const UNARMED_FIGHTING_RIDER = {
+    name: 'Unarmed Fighting',
+    type: 'attack_rider',
+    trigger: 'unarmed_strike_hit',
+    weaponTypes: ['unarmed'],
+    chooseOne: true,
+    maxEffects: 2,
+    options: [
+        { name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'Bludgeoning' },
+        { name: '1d8 Damage (No Weapons)', effect: 'damage_bonus', damageExpression: '1d8 + STR modifier', damageType: 'Bludgeoning' },
+    ],
+};
+
 // Builds deps + a fake pipeline whose run() ends paused with `pause` merged
 // onto resumeRef.current (exactly how a real pausing step leaves the seam).
 // PascalCase: factory calls the use* hook (react-hooks/rules-of-hooks).
@@ -100,7 +116,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
     // from key-absent (divineFury stash) — toEqual alone erases that line.
     it.each([
         {
-            scenario: 'damageTypeChoice stashes full damage + oncePerTurnKey (keys present, _damageTypeModifier undefined)',
+            scenario: 'damageTypeChoice stashes full damage + oncePerTurnKey (keys present, _damageTypeModifier/_attackRider undefined)',
             pause: {
                 _pausedStep: 'damageTypeChoice',
                 _modalType: 'damageTypeChoice',
@@ -128,6 +144,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 bonusRolls: [4, 2],
                 oncePerTurnKey: '_ElementalWeapon_usedRound',
                 _damageTypeModifier: undefined,
+                _attackRider: undefined,
             },
         },
         {
@@ -155,6 +172,40 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 bonusRolls: undefined,
                 oncePerTurnKey: undefined,
                 _damageTypeModifier: EMPOWERED_MOD,
+                _attackRider: undefined,
+            },
+        },
+        {
+            // fixpass#391: the rider pause carries _attackRider byte-exact — the
+            // wiring the pre-pipeline lane had and the Phase-1 migration dropped.
+            // pendingDamage._attackRider is the routing key InlineChoiceModals
+            // branches on (→ handleEnhancedUnarmedChoice); pre-fix the data-less
+            // pause left it absent and clicks fell to the generic '+ undefined' face.
+            scenario: 'damageTypeChoice via the unarmed rider step carries _attackRider byte-exact (fixpass#391 — pause→click route)',
+            pause: {
+                _pausedStep: 'damageTypeModifiers',
+                _modalType: 'damageTypeChoice',
+                _modalProps: { title: 'Unarmed Fighting — Enhanced Unarmed Strike', types: ['1d6 Damage', '1d8 Damage (No Weapons)'] },
+                attack: { name: 'Unarmed Strike', damage: '1d4', damageType: 'bludgeoning' },
+                formula: '1d4',
+                total: 4,
+                rolls: [4],
+                modifier: 3,
+                _attackRider: UNARMED_FIGHTING_RIDER,
+            },
+            modalKey: 'damageTypeChoice',
+            pendingStash: {
+                attack: { name: 'Unarmed Strike', damage: '1d4', damageType: 'bludgeoning' },
+                formula: '1d4',
+                total: 4,
+                rolls: [4],
+                modifier: 3,
+                bonusExpr: undefined,
+                bonusTotal: undefined,
+                bonusRolls: undefined,
+                oncePerTurnKey: undefined,
+                _damageTypeModifier: undefined,
+                _attackRider: UNARMED_FIGHTING_RIDER,
             },
         },
         {

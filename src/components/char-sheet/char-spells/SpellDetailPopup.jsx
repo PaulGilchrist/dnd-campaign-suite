@@ -27,6 +27,25 @@ function computeCanCast({ isRaging, isCantrip, quickRitualActive, ritualCastActi
   return false;
 }
 
+// fixpass#392 sign-aware MOD resolution for the upcast formula row — the
+// display-side twin of the #386/#388 sign-aware idiom (divineSparkHandler.js
+// sparkFormula; massHealUtils.js:49-52): a negative spellcasting modifier
+// substituted verbatim into the authored '+', rendering '1d8+-1' / '1d8 + -1'
+// — unfaithful display, and unrollable if ever copied (diceRoller strips all
+// whitespace before its ([+-]\d+)+ tail match, so '+-' can never match →
+// NULL). The negative fold consumes the authored '+' with its spacing and
+// emits '1d8 - 1' (the real disk ladders are all spaced — "NdM + MOD"); the
+// original String() substitution remains as the fall-through, so non-negative
+// folds stay byte-identical. DISPLAY-ONLY lane — this file builds no
+// rollExpression; nothing here feeds a roller.
+function resolveUpcastFormula(formula, modifier) {
+  let resolved = formula;
+  if (modifier < 0) {
+    resolved = resolved.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(modifier)}`);
+  }
+  return resolved.replace(/\bMOD\b/g, String(modifier));
+}
+
 function SlotsRemainingText({ isWarlock, warlockSlotLevel, spell, playerStats, psionicSorceryAvailable }) {
   const displayKey = isWarlock && warlockSlotLevel ? `spell_slots_level_${warlockSlotLevel}` : `spell_slots_level_${spell.level}`;
   const stored = getRuntimeValue(playerStats.name, displayKey);
@@ -598,7 +617,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
             <p className="spell-detail-upcast-label"><i className="fa-solid fa-arrow-up"></i> Cast at Level:</p>
             {visibleUpcastLevels.map(({ level, formula, availableSlots }) => {
               const isSelected = selectedUpcastLvl === String(level);
-              const resolvedFormula = formula.replace(/\bMOD\b/g, String(playerStats.spellAbilities?.modifier || 0));
+              const resolvedFormula = resolveUpcastFormula(formula, playerStats.spellAbilities?.modifier || 0);
               const spCanCover = _psionicSorceryAvailable >= level;
               return (
                 <label

@@ -10,6 +10,7 @@ import { applyHealingDirectly } from '../../common/healingRoll.js';
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 
 // CLA-144: resolve EVERY token in the heal formula to a number before
 // rollExpression — the unresolved literal 'WIS modifier' made parseExpression
@@ -21,9 +22,21 @@ function resolveHealingStrikeFormula(handOfHealingAuto, playerStats) {
     const healFormula = handOfHealingAuto?.healExpression || 'martial_arts_die + WIS modifier';
     const martialArtsDie = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.martial_arts_die || 4;
     const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
-    const resolved = healFormula
-        .replace(/martial_arts_die/gi, `1d${martialArtsDie}`)
-        .replace(/WIS modifier/gi, String(wisBonus));
+    let resolved = healFormula.replace(/martial_arts_die/gi, `1d${martialArtsDie}`);
+    // fixpass#383 sign-aware WIS fold (parity with summonSpiritHandler.js:91's
+    // '+?token' consumption; the twin normalizeSigns at :60-68 is the sibling
+    // idiom but collapses only ADJACENT '+-' runs — parseExpression strips
+    // whitespace BEFORE its ([+-]\d+)+ tail match (diceRoller.js:82-87), so
+    // the SPACED default 'martial_arts_die + WIS modifier' folds to
+    // '1d4 + -1' and STILL hits the "+-" collision: a negative-WIS monk's
+    // Hand of Healing rolled null → heal 0. The negative fold consumes the
+    // authored '+' with its spacing ('1d4 + -1' / '1d4+-1' → '1d4-1');
+    // non-negative folds stay byte-identical to the in-place String()
+    // substitution (the spaced-default untouched-face pin).
+    if (wisBonus < 0) {
+        resolved = resolved.replace(/\s*\+\s*WIS modifier/gi, () => `-${Math.abs(wisBonus)}`);
+    }
+    resolved = resolved.replace(/WIS modifier/gi, String(wisBonus));
     return { resolved, wisBonus };
 }
 
@@ -336,21 +349,31 @@ async function applyHandOfHarmDamage({ cs, targetName, damageExpression, handOfH
     }).catch((e) => { console.error("[bonusAttacksHandler:harm-log-error]", e); });
 
     if (handOfHarmAuto.alsoInflicts) {
+        const inflicted = handOfHarmAuto.alsoInflicts;
         const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
         const newEffects = [...storedEffects, {
             target: targetName,
             source: featureName,
-            option: handOfHarmAuto.alsoInflicts,
-            effect: handOfHarmAuto.alsoInflicts,
+            option: inflicted,
+            effect: inflicted,
             duration: 'until_used',
         }];
         await writeTargetEffectsBucket(newEffects, campaignName);
 
+        // fixpass#417: log truth — the condition row DERIVES from the same token
+        // the te row commits (the old hardcoded 'Disadvantage on next attack roll'
+        // prose lied for every other token): the registry label is the single
+        // source of truth for a registered token; for an unregistered token the
+        // raw value IS the data truth (getEffectDefinition returns undefined for
+        // unknown keys). The #416 reactionDamageHandler.applyFailInfliction
+        // template — one `inflicted` const feeding BOTH the te commit and the
+        // log row.
+        const definition = getEffectDefinition(inflicted);
         addEntry(campaignName, {
             type: 'condition',
             characterName: targetName,
             action: 'applied',
-            condition: 'Disadvantage on next attack roll',
+            condition: definition ? definition.label : inflicted,
             reason: `${playerName}'s Hand of Harm (${featureName}, failed Constitution save)`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[bonusAttacksHandler:harm-condition]', e); });

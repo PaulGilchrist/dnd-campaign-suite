@@ -13,6 +13,14 @@
 // empoweredStrikesDamageType is owned by damageTypeModifierHandler.test.js; this lane
 // pins only the step-side consume/clear bytes. This file covers handler behavior only.
 //
+// fixpass#389 regression (CLA-016 inert-rider family): the damageTypeModifiers rider
+// lane token-resolves disk-row damageExpressions (2024 feats.json Unarmed Fighting
+// '1d6/1d8 + STR modifier') through resolveDiceExpression BEFORE rolling — the raw
+// token string is NULL to diceRoller (NdM/constants only), which made the rider inert
+// for every character. Positive-STR + negative-STR (the #385 sign-aware fold rides
+// the resolver) legs at the lane tail; the resolver's own bytes are owned by
+// automationExpressions.test.js (:290/:313), cited here, not re-pinned.
+//
 // CANON (family #2205-#2209): the runtime fake is a strict argument-keyed store that
 // throws on unknown owner|key bytes or off-campaign traffic — a wrong-key read fails
 // loudly instead of inheriting a blanket mockReturnValue. Tripwires (must never run in
@@ -25,7 +33,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
 // Reads: empowered-strikes stored damage type, the two oncePerTurn round latches,
-// Chosen Rider selection token. Writes: the two token clears.
+// Chosen Rider + Unarmed Fighting selection tokens. Writes: the two token clears.
 const CAMPAIGN = 'test-campaign';
 const runtimeStore = new Map(); // `owner|key` → value
 const READ_KEYS = new Set([
@@ -33,17 +41,21 @@ const READ_KEYS = new Set([
   'TestChar|_Empowered_Strikes_usedRound',
   'TestChar|_Chosen_Rider_usedRound',
   'TestChar|_Chosen_Rider_selectedOption',
+  'TestChar|_Unarmed_Fighting_selectedOption',
 ]);
 const WRITE_KEYS = new Set([
   'TestChar|empoweredStrikesDamageType',
   'TestChar|_Chosen_Rider_selectedOption',
+  'TestChar|_Unarmed_Fighting_selectedOption',
 ]);
 
 // ── Mocks ────────────────────────────────────────────────────────
 
 vi.mock('../../dice/diceRoller.js', () => {
   const parseNdM = (formula) => {
-    const baseFormula = formula.replace(/\s*\[.*?\]\s*/g, '').trim();
+    // Whitespace-stripped like the live parser (diceRoller.js:82) — resolved
+    // rider expressions keep the authored spacing ('1d6 + 3' rolls like '1d6+3').
+    const baseFormula = formula.replace(/\s*\[.*?\]\s*/g, '').replace(/\s+/g, '').trim();
     if (!baseFormula) return null;
     const match = baseFormula.match(/^(\d+)d(\d+)([+-]\d+)?$/i);
     if (!match) return null;
@@ -141,6 +153,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
 const { setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
+const { rollExpression } = await import('../../dice/diceRoller.js');
 const { addEntry } = await import('../../ui/logService.js');
 const { getCombatContext, getTargetFromAttacker } = await import('../../rules/combat/damageUtils.js');
 const { featureModules } = await import('./features/index.js');
@@ -163,10 +176,10 @@ function makeCtx(overrides = {}) {
   };
 }
 
-function makeUnarmedCtx(passives, attackOverrides = {}) {
+function makeUnarmedCtx(passives, attackOverrides = {}, playerStatsOverrides = {}) {
   return makeCtx({
     attack: { weaponType: 'unarmed', damageType: 'bludgeoning', ...attackOverrides },
-    playerStats: { name: 'TestChar', automation: { passives } },
+    playerStats: { name: 'TestChar', automation: { passives }, ...playerStatsOverrides },
     formula: '1d4',
     total: 4,
     rolls: [4],
@@ -191,6 +204,22 @@ const CHOSEN_RIDER = {
   options: [
     { name: 'Option A', effect: 'damage_bonus', damageExpression: '1d6', damageType: 'force' },
     { name: 'Option B', effect: 'other' },
+  ],
+};
+
+// Verbatim automation shape from public/data/2024/feats.json:3250-3272 (Unarmed
+// Fighting → Enhanced Unarmed Strike): TOKEN-form damageExpressions — the rows
+// the fixpass#389 regression below drives through the step.
+const UNARMED_FIGHTING_RIDER = {
+  name: 'Unarmed Fighting',
+  type: 'attack_rider',
+  trigger: 'unarmed_strike_hit',
+  weaponTypes: ['unarmed'],
+  chooseOne: true,
+  maxEffects: 2,
+  options: [
+    { name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'Bludgeoning' },
+    { name: '1d8 Damage (No Weapons)', effect: 'damage_bonus', damageExpression: '1d8 + STR modifier', damageType: 'Bludgeoning' },
   ],
 };
 
@@ -419,14 +448,84 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Chosen_Rider_selectedOption', null, 'test-campaign');
   });
 
-  it('opens the Enhanced Unarmed Strike choice modal when no rider option is stored', async () => {
+  // fixpass#391: the modal return now CARRIES the rider row in data — the pause
+  // snapshot (actionPipeline.js:55 spreads result.data) + applyPauseState hand
+  // it to pendingDamage._attackRider, the routing key InlineChoiceModals.jsx:159
+  // branches on. Pre-fix the data-less return dropped the carry → clicks fell to
+  // handleGenericDamageTypeChoice's `${formula} + ${bonusExpr}` composition (the
+  // '+ undefined'/NaN face) and handleEnhancedUnarmedChoice was unreachable.
+  it('opens the Enhanced Unarmed Strike choice modal CARRYING the rider row when no rider option is stored', async () => {
     const ctx = makeUnarmedCtx([CHOSEN_RIDER]);
 
     expect(await step.handler(ctx)).toEqual({
+      data: { _attackRider: CHOSEN_RIDER },
       modal: {
         type: 'damageTypeChoice',
         props: { title: 'Chosen Rider — Enhanced Unarmed Strike', types: ['Option A', 'Option B'] },
       },
     });
+  });
+
+  // ── fixpass#389: CLA-016 inert-rider family regression (disk-row shape) ──
+  // Defect-class anchor: rollExpression('1d6 + STR modifier') is NULL against
+  // the LIVE parser (diceRoller parses NdM/constants only — parseExpression's
+  // regex rejects the token tail; probe-verified at current bytes), so the
+  // pre-fix step applied NOTHING for every character — the rider was inert
+  // regardless of sign. The step must token-resolve FIRST (assassinate.js:37 /
+  // celestialRevelation sibling idiom); the resolver's own bytes are owned by
+  // automationExpressions.test.js (:290/:313).
+
+  it('token-resolves the disk-row Unarmed Fighting rider (1d6 + STR modifier, STR +3) and rolls it', async () => {
+    runtimeStore.set('TestChar|_Unarmed_Fighting_selectedOption', '1d6 Damage');
+    const ctx = makeUnarmedCtx([UNARMED_FIGHTING_RIDER], {}, { abilities: [{ name: 'Strength', bonus: 3 }] });
+
+    const result = await step.handler(ctx);
+
+    // resolveDiceExpression folds 'STR modifier' → 3 in place (non-negative:
+    // '1d6 + 3'); stub roll: 1d6 → [4], total 4 + 3 = 7 → base 4 + 7 = 11.
+    expect(result).toEqual({
+      data: { formula: '1d4 + 1d6 + 3 [Bludgeoning]', total: 11, rolls: [4, 4] },
+    });
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Unarmed_Fighting_selectedOption', null, 'test-campaign');
+  });
+
+  it('resolves a NEGATIVE-STR disk-row rider sign-aware (#385 fold rides the resolver) and rolls non-null', async () => {
+    runtimeStore.set('TestChar|_Unarmed_Fighting_selectedOption', '1d8 Damage (No Weapons)');
+    const ctx = makeUnarmedCtx([UNARMED_FIGHTING_RIDER], {}, { abilities: [{ name: 'Strength', bonus: -2 }] });
+
+    const result = await step.handler(ctx);
+
+    // Sign-aware fold consumes the authored '+': '1d8 + STR modifier' → '1d8-2'
+    // (never '+-2', which parseExpression rejects). Stub roll: 1d8 → [5],
+    // total 5 − 2 = 3 → base 4 + 3 = 7.
+    expect(result).toEqual({
+      data: { formula: '1d4 + 1d8-2 [Bludgeoning]', total: 7, rolls: [4, 5] },
+    });
+  });
+
+  it('refuses LOUDLY (console.error) on an unresolvable rider expression — the silent-null skip was the inertness face', async () => {
+    const brokenRider = {
+      ...CHOSEN_RIDER,
+      options: [{ name: 'Option A', effect: 'damage_bonus', damageExpression: 'garbage token' }],
+    };
+    runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
+    const ctx = makeUnarmedCtx([brokenRider]);
+    // The lane stub THROWS on unrollable formulas (tripwire against unexpected
+    // rolls); the real parser returns null for them (probe-verified), so pin
+    // the step's null-handling contract with a faithful once-null face.
+    rollExpression.mockImplementationOnce(() => null);
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const result = await step.handler(ctx);
+
+      expect(result).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Unresolvable unarmed rider damage expression "garbage token"'));
+      // The selection token is still consumed — no re-prompt loop on a corrupt row.
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Chosen_Rider_selectedOption', null, 'test-campaign');
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

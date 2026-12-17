@@ -501,6 +501,39 @@ describe('executeSpellCast generic-heal lane (:445 gate) — dice-branch bytes: 
     expect(applyHealingToTarget).toHaveBeenCalledWith(COMBAT_CTX, TARGET, 5, CAMPAIGN);
     expect(markFortifiedHealthUsedIfGranted).toHaveBeenCalledTimes(1);
   });
+
+  // fixpass#394 (PP159 faces 1+2) — the applyRolledHeal MOD guard: computeSpellStats
+  // :261-270 yields undefined for a bonus-less ability row (the RAW stored shape;
+  // its loud arm only covers an ABSENT row) or NaN for a corrupt ability input,
+  // and a MOD-bearing expression String()s both into '1d8 + undefined' /
+  // '1d8 + NaN' → parseExpression NULL → the :622 `if (!result) return null`
+  // silent skip (slot paid, heal gone, zero log). The validate-first guard
+  // refuses LOUDLY: null result, NO roll, NO combat write, NO hp_change row,
+  // console.error naming the defect (console-only family law — deliberately the
+  // null refusal shape, NOT the healSkipped marker, which would stamp a W13=A
+  // refusal row the family law forbids on corrupt faces).
+  it('refuses an unresolvable casting mod loudly — bonus-less (undefined) and NaN, no roll, no silent skip (PP159)', async () => {
+    consoleError.mockImplementation(() => {}); // suppress the refusal noise; the spy still records
+    for (const bonus of [undefined, NaN]) {
+      rollExpression.mockClear();
+      rollExpressionMaximized.mockClear();
+      applyHealingToTarget.mockClear();
+      addEntry.mockClear();
+      consoleError.mockClear();
+      const caster = { ...casterStats('5e'), abilities: [{ name: 'Wisdom', bonus }] };
+      const services = makeServices(caster, [{ name: TARGET, type: 'player', computedStats: targetStats() }]);
+
+      const result = await executeSpellCast(diskRow(spells5e, 'Cure Wounds'), { slotLevel: 1, targetName: TARGET }, services);
+
+      expect(result).toBeNull();
+      expect(rollExpression).not.toHaveBeenCalled();
+      expect(rollExpressionMaximized).not.toHaveBeenCalled();
+      expect(applyHealingToTarget).not.toHaveBeenCalled();
+      expect(loggedEntries().filter((e) => e.type === 'hp_change')).toHaveLength(0);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('spellCastingMod is not a finite number'));
+    }
+  });
 });
 
 describe('executeSpellCast generic-heal lane guards and payload precedence', () => {

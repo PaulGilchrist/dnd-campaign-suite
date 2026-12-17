@@ -27,8 +27,9 @@
 //    censuses (NOT key-filtered finds), and gate-ORDER short-circuit pins —
 //    every refusal reads findLastAttack exactly once (the route never
 //    re-reads lastAttack), pre-range legs never open the range channel, and
-//    the latch refusal sits AFTER the range gate which, under live source
-//    bug :505, reads positions once and short-circuits before isWithinRange;
+//    the latch refusal sits AFTER the range gate which, under the default
+//    rig's unresolved positions, reads positions once and short-circuits
+//    before isWithinRange;
 //  - latch re-arm on round wrap: latch=1 with round 2 reacts and commits the
 //    full three-write census with appliedRound/latch both 2 (proves round
 //    comparison, not latch-presence truthiness).
@@ -43,12 +44,14 @@
 // (.cuttingWords*, .uses), attacksVsAlly gates, generic popup prose of other
 // routes.
 //
-// KNOWN SOURCE DEFECT (reported, source NOT touched — honest bytes only):
-// wardingFlareRangeGate calls resolveMapPositions(campaignName, playerName) —
-// 2 args into the 3-arg signature (reactionDebuffHandler.js:505), so live the
-// lookup resolves null and the range refusal is unreachable. The rig's
-// resolveMapPositions default reproduces that SKIP without cementing the
-// broken arity (no call-args pin).
+// FIXED SOURCE DEFECT (fixpass#420, 2026-12-17): wardingFlareRangeGate used
+// to call resolveMapPositions(campaignName, playerName) — 2 args into the
+// 3-arg signature (reactionDebuffHandler.js :505-era) — so live the lookup
+// resolved null and the range refusal was unreachable. The call now passes
+// (campaignName, _mapName, playerName); the rig's resolveMapPositions
+// default (undefined) reproduces the positions-unresolved SKIP — an honest
+// live state (holder has no token on the map). The exact 3-arg census is
+// pinned in .disadvantage.test.js (the range-gate owner).
 //
 // Deterministic: FROZEN Date.now in beforeEach + bare vi.fn factories with ALL
 // lane defaults re-installed after resetAllMocks (no clearAllMocks residue, no
@@ -202,8 +205,9 @@ function routeRuntimeValue({ effects = [], uses = 3, latch = undefined } = {}) {
 }
 
 // Merges into the healthy resolved-attack rig (merge, never replace).
-// Default resolveMapPositions resolves undefined — the live source-bug-:505
-// range-gate SKIP branch — so the route reaches latch/te/spend untouched.
+// Default resolveMapPositions resolves undefined — the positions-unresolved
+// range-gate SKIP branch (honest live state: no token on the map) — so the
+// route reaches latch/te/spend untouched.
 function setupAttack({ attackEvent = resolvedAttackEvent(), attacker = attackerName } = {}) {
   damageRollback.findLastAttack.mockResolvedValue({
     attackEvent,
@@ -405,8 +409,9 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
       // Gate-ORDER short-circuit: exactly one findLastAttack read (the route
       // that re-reads lastAttack never ran). Pre-range legs never open the
       // range channel; the latch refusal sits AFTER the range gate, which
-      // under live source bug :505 reads positions once and skips before
-      // isWithinRange (call ARGS stay unpinned — broken arity not cemented).
+      // under the default rig's unresolved positions reads positions once and
+      // skips before isWithinRange (the exact 3-arg census is pinned in
+      // .disadvantage.test.js, the range-gate owner).
       expect(damageRollback.findLastAttack.mock.calls).toEqual([[campaignName]]);
       if (reachedRangeGate) {
         expect(targetResolver.resolveMapPositions).toHaveBeenCalledTimes(1);

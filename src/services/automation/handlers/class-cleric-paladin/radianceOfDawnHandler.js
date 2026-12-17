@@ -218,14 +218,22 @@ async function promptRadiancePlayerTarget(targetName, ctx) {
     }).catch((e) => { console.error('[radianceOfDawn] Log error:', e); });
 }
 
-function buildRadianceResultsHtml({ results, playerCount, featureName, saveDc, damageExpression, totalDamage, damageType }) {
+function buildRadianceResultsHtml({ results, playerCount, featureName, saveType, saveDc, dcSuccess, damageExpression, totalDamage, damageType }) {
     let resultsHtml = `<b>${featureName} used!</b><br/><br/>`;
-    resultsHtml += `<b>Save DC: ${saveDc}</b> (CON)<br/><br/>`;
+    // The label renders the SAME resolved saveType the modal announce and the
+    // save prompts carry (confirm's `auto.saveType || 'CON'`) — fleet idiom:
+    // `${saveType}` verbatim in display strings (beguilingDefenses, massFear).
+    resultsHtml += `<b>Save DC: ${saveDc}</b> (${saveType})<br/><br/>`;
     resultsHtml += `<b>Rolls:</b> ${damageExpression} = ${totalDamage} ${damageType} damage<br/><br/>`;
 
     for (const r of results) {
         const saveResult = r.success ? '<span style="color: #4caf50;">Passed</span>' : '<span style="color: #f44336;">Failed</span>';
-        const damageWord = r.success ? 'no' : 'full';
+        // Three-state wording per the row's dcSuccess token (fixpass#405): the 5e
+        // disk row promises "half as much damage on a successful one" → dcSuccess
+        // 'half' and r.damage is the already-halved amount ("half damage: N");
+        // the 2024 row carries no half clause → 'none' → success pays 0. A failed
+        // save always pays full. dcSuccess is only ever 'half'/'none' here (:290).
+        const damageWord = r.success ? (dcSuccess === 'half' ? 'half' : 'no') : 'full';
         resultsHtml += `<b>${r.targetName}</b>: ${saveResult} (${r.roll}+${r.saveBonus}=${r.total} vs DC ${saveDc}) — ${damageWord} damage: ${r.damage}<br/>`;
     }
 
@@ -332,7 +340,7 @@ export async function confirmRadianceOfDawn(action, playerStats, campaignName, s
     const playerCount = playerPrompts.length;
 
     // Build detailed results HTML for popup
-    const resultsHtml = buildRadianceResultsHtml({ results, playerCount, featureName, saveDc, damageExpression, totalDamage, damageType });
+    const resultsHtml = buildRadianceResultsHtml({ results, playerCount, featureName, saveType, saveDc, dcSuccess, damageExpression, totalDamage, damageType });
 
     return {
         type: 'popup',

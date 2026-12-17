@@ -2,6 +2,15 @@
 // Damage lane of useModalHandlers (lane split #357): divine fury / generic / modifier /
 // enhanced-unarmed choice-skip handlers + the no-pending gate table. Registry contract and
 // handleMasteryClose live in useModalHandlers.test.js; consumers' wiring is mocked there.
+//
+// fixpass#390 regression (CLA-016 inert-rider family, MODAL-lane twin of #389):
+// handleEnhancedUnarmedChoice token-resolves disk-row damageExpressions (2024 feats.json
+// Unarmed Fighting '1d6/1d8 + STR modifier') through resolveDiceExpression BEFORE rolling —
+// the raw token string is NULL to diceRoller (NdM/constants only), which silently dropped
+// the bonus. The resolver runs REAL here (its bytes are owned by automationExpressions.test.js,
+// cited, not re-pinned); positive-STR / negative-STR (the #385 sign-aware fold rides the
+// resolver) / loud-refusal legs at the handleEnhancedUnarmedChoice tail, mirroring the
+// step-side precedent lane (attackRollDamageSteps-featureDamage.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useModalHandlers from './useModalHandlers.js';
 
@@ -319,6 +328,110 @@ describe('useModalHandlers - damage type handlers', () => {
                 modifier: 'rider-ctx',
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        // ── fixpass#390: CLA-016 inert-rider family regression, disk-row shape ──
+        // The options below are verbatim the 2024 feats.json:3262/:3268 TOKEN-form rows
+        // ('1d6/1d8 + STR modifier'). Defect-class anchor: rollExpression of the RAW token
+        // string is NULL against the live parser (probe-verified at #389), so the pre-fix
+        // handler applied NOTHING for every character — the bonus was silently dropped. The
+        // handler must token-resolve FIRST; the resolved expression rolls AND carries the
+        // formula label (the sibling idiom). The lane's blanket rollExpression mock stands
+        // in for the live parser; the resolver itself runs REAL (no mock).
+        const UNARMED_FIGHTING_RIDER = {
+            name: 'Unarmed Fighting',
+            options: [
+                { name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'Bludgeoning' },
+                { name: '1d8 Damage (No Weapons)', effect: 'damage_bonus', damageExpression: '1d8 + STR modifier', damageType: 'Bludgeoning' },
+            ],
+        };
+
+        it('token-resolves the disk-row rider (1d6 + STR modifier, STR +3) and rolls it — the RESOLVED expression carries the formula label', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: UNARMED_FIGHTING_RIDER,
+            };
+            // Faithful parser face for '1d6 + 3': rolled 4 + mod 3 = 7 (the #389 stub shape).
+            rollExpression.mockReturnValueOnce({ total: 7, rolls: [4], modifier: 3 });
+            const deps = createDeps({
+                pendingDamage: pending,
+                playerStats: { name: 'TestFighter', abilities: [{ name: 'Strength', bonus: 3 }] },
+            });
+            useModalHandlers(deps).handleEnhancedUnarmedChoice('1d6 Damage');
+            expect(rollExpression).toHaveBeenCalledWith('1d6 + 3');
+            expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                attack: pending.attack,
+                formula: '1d4 + 1d6 + 3 [Bludgeoning]',
+                total: 12,
+                rolls: [5, 4],
+                modifier: 'rider-ctx',
+            });
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
+        });
+
+        it('resolves a NEGATIVE-STR disk-row rider sign-aware (#385 fold rides the resolver) and rolls NON-NULL', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: UNARMED_FIGHTING_RIDER,
+            };
+            // Sign-aware fold consumes the authored '+': '1d8 + STR modifier' → '1d8-2'
+            // (never '+-2', which parseExpression rejects). Faithful face: rolled 5 − 2 = 3.
+            rollExpression.mockReturnValueOnce({ total: 3, rolls: [5], modifier: -2 });
+            const deps = createDeps({
+                pendingDamage: pending,
+                playerStats: { name: 'TestFighter', abilities: [{ name: 'Strength', bonus: -2 }] },
+            });
+            useModalHandlers(deps).handleEnhancedUnarmedChoice('1d8 Damage (No Weapons)');
+            expect(rollExpression).toHaveBeenCalledWith('1d8-2');
+            expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                attack: pending.attack,
+                formula: '1d4 + 1d8-2 [Bludgeoning]',
+                total: 8,
+                rolls: [5, 5],
+                modifier: 'rider-ctx',
+            });
+        });
+
+        it('refuses LOUDLY (console.error) on an unresolvable rider expression — the silent drop was the inertness face', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                _attackRider: {
+                    name: 'Unarmed Fighting',
+                    options: [{ name: 'Damage Bonus', effect: 'damage_bonus', damageExpression: 'garbage token', damageType: 'force' }],
+                },
+            };
+            // The live parser returns null for the unresolvable face (probe-verified at #389);
+            // the lane's blanket mock stands in for that null.
+            rollExpression.mockReturnValue(null);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const deps = createDeps({ pendingDamage: pending });
+                useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
+                expect(rollExpression).toHaveBeenCalledWith('garbage token');
+                expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Unresolvable unarmed rider damage expression "garbage token"'));
+                expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                    attack: pending.attack,
+                    formula: '1d4',
+                    total: 5,
+                    rolls: [5],
+                    modifier: 'rider-ctx',
+                });
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
         });
     });
 

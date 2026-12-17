@@ -591,9 +591,56 @@ async function applyMaxHeal({ spell, target, playerStats, characters, campaignNa
     return genericHealResult;
 }
 
+// fixpass#394 (PP159 face 2) — resolve a heal expression's MOD token. Returns
+// the resolved expression, or null when a MOD-bearing expression carries a
+// non-finite spellCastingMod (the corrupt-data refusal: the caller console.errors
+// loudly and returns null — no roll, no write, no log). Finiteness, not typeof.
+// MOD-LESS expressions never read the mod (returned unchanged — no false
+// refusal of the 2024 '2d8' row). The sign-aware negative fold is the #388/
+// #393 landed idiom (massHealUtils.js:49-52 twin): `spellCastingMod < 0`
+// consumes the authored '+' with its spacing and emits ' - N' (parseExpression
+// strips whitespace BEFORE its ([+-]\d+)+ tail match — diceRoller.js:82-87 — so
+// '+-' can never match); non-negative folds stay byte-identical to the String()
+// substitution.
+function resolveHealModToken(expression, spellCastingMod) {
+    if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+        return null;
+    }
+    if (spellCastingMod < 0) {
+        expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+    }
+    return expression.replace(/\bMOD\b/g, String(spellCastingMod));
+}
+
+// Landed buildHealFormula idiom (massHealUtils.js:302 / prayerOfHealingService.js
+// twins): the hp_change formula is the heal expression plus any bonus details.
+function buildHealFormula(expression, bonusDetails) {
+    const formulaParts = [expression];
+    if (bonusDetails.length > 0) {
+        const bonusParts = bonusDetails.map(d => `${d.amount} ${d.name}`).join(' + ');
+        formulaParts.push(`(${bonusParts})`);
+    }
+    return formulaParts.join(' + ');
+}
+
 // Dice-expression branch — rolls, applies maximize/reroll-ones, heals, and logs.
 async function applyRolledHeal({ spell, target, playerStats, characters, campaignName, expression, spellCastingMod, bonusHeal, bonusDetails }) {
-    const resolvedExpression = expression.replace(/\bMOD\b/g, String(spellCastingMod));
+    // fixpass#394 (PP159 data-shape-leak faces, NaN-GATE family idiom —
+    // healingRoll.js:22 twin): computeSpellStats :261-270 yields undefined for a
+    // bonus-less ability row (the RAW stored shape; its loud arm only covers an
+    // ABSENT row) or NaN for a corrupt ability input, and a MOD-bearing
+    // expression String()s both into '…+ undefined' / '…+ NaN' → parseExpression
+    // NULL → the :622 `if (!result) return null` silent skip (slot paid, heal
+    // gone, zero log). LOUD refusal: console.error naming defect + holder +
+    // stored face, return null — the SAME refusal shape as the :622 roll-NULL
+    // leg, NOT the healSkipped marker (which would stamp a W13=A refusal row the
+    // family law forbids on corrupt faces); no roll, no write, no log, no
+    // fabricated default (console-only family law).
+    const resolvedExpression = resolveHealModToken(expression, spellCastingMod);
+    if (resolvedExpression === null) {
+        console.error(`[spellCast] Refusing ${spell?.name} heal for ${playerStats?.name} — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved. No roll, no write, no log.`);
+        return null;
+    }
     const maximize = hasHealingMaximizationForTarget(playerStats, target.name, campaignName);
     const rerollOnes = hasRerollHealingOnes(playerStats);
     const result = maximize ? rollExpressionMaximized(resolvedExpression) : rollExpression(resolvedExpression);
@@ -615,16 +662,11 @@ async function applyRolledHeal({ spell, target, playerStats, characters, campaig
     const actualHeal = Math.min(Math.max(0, healAmount), Math.max(0, maxHp - currentHp));
     await applyHealToCombat(actualHeal, target.name, campaignName, bounds.combatSummary);
     const genericHealResult = { targetName: target.name, healAmount: actualHeal, formula: resolvedExpression, rolls: displayRolls || result.rolls, rawTotal: result.total + bonusHeal, bonusHeal, bonusDetails, healingRerollOriginalRolls, healingRerollDisplayRolls: displayRolls };
-    const formulaParts = [resolvedExpression];
-    if (bonusDetails.length > 0) {
-        const bonusParts = bonusDetails.map(d => `${d.amount} ${d.name}`).join(' + ');
-        formulaParts.push(`(${bonusParts})`);
-    }
     addEntry(campaignName, {
         type: 'hp_change', targetName: target.name, delta: actualHeal,
         currentHp: Math.min(maxHp, currentHp + actualHeal), maxHp,
         isHealing: true, sourceName: playerStats.name, note: spell.name,
-        formula: formulaParts.join(' + '),
+        formula: buildHealFormula(resolvedExpression, bonusDetails),
         bonusDetails: bonusDetails && bonusDetails.length > 0 ? bonusDetails : undefined,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[spellCast] Error:", e); });

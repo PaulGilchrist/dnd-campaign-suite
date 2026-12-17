@@ -197,7 +197,22 @@ export async function applyStarryChaliceHeal(targetName, campaignName) {
             ? (getRuntimeValue(targetName, 'hitPoints', campaignName) ?? creature?.maxHp)
             : (creature?.maxHp ?? getRuntimeValue(targetName, 'hitPoints', campaignName) ?? newHp);
     } else {
-        const fallback = applyHealingDirectly({}, targetName, amount, campaignName, null);
+        // Off-board fallback (fixpass#378): applyHealingToTarget returned null —
+        // the target has NO combatSummary row (modifyHitPoints null), so the row
+        // is not a max source; the canonical PC max is the runtime 'hitPoints'
+        // bucket (the healingHandler.js resolveTargetMaxHp idiom, fixpass#17).
+        // Unresolvable → loud refuse with ZERO writes: the pre-fix 5-arg-null
+        // call resolved maxHp via `null ?? ({}).hitPoints` = undefined and wrote
+        // NaN into currentHitPoints (Math.min(undefined, …)). Never fabricate a
+        // ceiling; the #371 healingRoll guard checks the stored CURRENT bucket,
+        // not the resolved max, so the refuse happens here at the leg.
+        const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
+        if (storedMax == null || storedMax === '' || !Number.isFinite(Number(storedMax))) {
+            console.error(`[postCastHealService] applyStarryChaliceHeal: refusing off-board heal of ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=${JSON.stringify(storedMax)}). No clamp, no write, no log. Latch cleared — decision consumed.`);
+            setRuntimeValue('campaign', 'pendingStarryChaliceHeal', null, campaignName, true);
+            return { targetName, actualHeal: 0, newHp: null, maxHp: null };
+        }
+        const fallback = applyHealingDirectly({}, targetName, amount, campaignName, Number(storedMax));
         newHp = fallback.newHp;
         maxHp = fallback.maxHp;
         actualHeal = fallback.actualHeal;

@@ -136,11 +136,21 @@ describe('SpellDetailPopup', () => {
     it.each([
       { label: 'positive modifier', modifier: 3, expected: { 1: '1d8+3', 2: '2d8+3' } },
       { label: 'zero modifier', modifier: 0, expected: { 1: '1d8+0', 2: '2d8+0' } },
-      { label: 'negative modifier', modifier: -1, expected: { 1: '1d8+-1', 2: '2d8+-1' } },
+      { label: 'negative modifier', modifier: -1, expected: { 1: '1d8 - 1', 2: '2d8 - 1' } },
     ])('replaces MOD with the $label in every upcast row', ({ modifier, expected }) => {
       renderUpcast({ '1': '1d8+MOD', '2': '2d8+MOD' }, { spellAbilities: { modifier } });
 
       expectResolvedRows(expected);
+    });
+
+    // fixpass#392: every disk MOD ladder is the SPACED shape ("NdM + MOD" —
+    // public/data/spells.json, both rulesets); the negative fold must consume
+    // the authored '+' WITH its spacing, never leave '1d8 + -1' or a doubled
+    // gap behind.
+    it('folds the authored + into the sign on the real-disk spaced ladder shape', () => {
+      renderUpcast({ '1': '1d8 + MOD', '2': '2d8 + MOD' }, { spellAbilities: { modifier: -1 } });
+
+      expectResolvedRows({ 1: '1d8 - 1', 2: '2d8 - 1' });
     });
 
     it('defaults MOD to 0 when the character has no spellAbilities at all', () => {

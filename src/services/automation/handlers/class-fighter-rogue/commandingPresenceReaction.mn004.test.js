@@ -172,6 +172,24 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         const clock = addExpiration.mock.calls[0][0];
         expect(clock).toMatchObject({ attackerName: PLAYER, targetName: 'Bandit', campaignName: CAMPAIGN, rounds: 2 });
         expect(clock.effects[0]).toMatchObject({ type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: PLAYER });
+        // fixpass#418 derive-once contract pin (REGISTERED leg): the condition
+        // row carries the REGISTRY LABEL ('disadvantage_next_attack' → 'Disadv
+        // On Next Attack Roll', targetEffectDefinitions.js:40-41) — never the
+        // old hardcoded prose 'Disadvantage on next attack roll', never the raw
+        // token. Full-row toEqual per the #417 cla144 pin idiom. This lane's
+        // token is the code-owned constant (the handler never reads
+        // auto.reactionEffect), so the UNREGISTERED leg is structurally
+        // unreachable here — the derivation's raw-token branch is
+        // family-consistent shape, not a pinnable state at this site.
+        const condLog = addEntry.mock.calls.find(c => c[1].type === 'condition' && c[1].action === 'applied');
+        expect(condLog[1]).toEqual({
+            type: 'condition',
+            characterName: 'Bandit',
+            action: 'applied',
+            condition: 'Disadv On Next Attack Roll',
+            reason: `${PLAYER}'s Commanding Presence (failed Wisdom save)`,
+            timestamp: expect.any(Number),
+        });
         expect(result.payload.description).toContain('Disadvantage');
     });
 

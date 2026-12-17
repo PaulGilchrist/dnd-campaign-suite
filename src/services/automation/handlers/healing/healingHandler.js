@@ -459,7 +459,10 @@ async function performMonkHeal({ action, playerStats, campaignName, targetName, 
         timestamp: Date.now(),
     }).catch((e) => { console.error('[healingHandler:Hand of Healing spend] Error logging:', e); });
 
-    const hasPhysiciansTouch = playerStats.specialActions?.some(f => f.name === "Physician's Touch");
+    // || false coerces the absent-specialActions undefined into the modal
+    // payload's strict boolean contract (the picker branch in handleMonkHealing
+    // derives its own copy with the same coercion — separate function scopes).
+    const hasPhysiciansTouch = playerStats.specialActions?.some(f => f.name === "Physician's Touch") || false;
 
     return {
         type: 'modal',

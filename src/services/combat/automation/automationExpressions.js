@@ -69,7 +69,12 @@ function getSuperiorityDieSize(playerStats) {
 
 function getPsionicEnergyDieSize(playerStats) {
     const level = playerStats?.level || 3
-    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level)
+    // fixpass#431: null-safe class access mirroring getSuperiorityDieSize — the
+    // raw deref made this the ONE token builder that threw on a null playerStats
+    // while its siblings (superiority/ally) and the lane's own ps||{} normalization
+    // (buildDiceTokenValues) are null-safe. Optional-chain only: byte-identical for
+    // a real playerStats; null now falls through to the d6 tier default.
+    const classLevel = (playerStats?.class?.class_levels || []).find(cl => cl.level === playerStats?.level)
     if (classLevel?.energy) {
         return classLevel.energy.energy_die_type || 6
     }
@@ -189,12 +194,29 @@ function buildDiceTokenPairs(v) {
     ]
 }
 
+// fixpass#385: sign-aware fold at the ONE token fold site (the #383
+// bonusAttacksHandler.js:35-37 idiom, hoisted here so every consumer shares
+// one shape). A NEGATIVE numeric fold consumes the authored '+' WITH its
+// spacing, so a dice tail never becomes '+-N': diceRoller.parseExpression
+// strips ALL whitespace before its tail match (diceRoller.js:82-87), so
+// '1d8 + -1' and '1d8+-1' both collapse to '1d8+-1', whose '+-' can never
+// match ((?:[+-]\d+)+) → null → the consumer's refusal/silent-zero face
+// (shipped spaced rows: 2024 classes.json '4d10 + WIS modifier',
+// '1d10 + DEX modifier + monk level'). Non-negative folds fall through to
+// the byte-identical in-place substitution; arithmetic lanes are
+// semantically unchanged (a + -b ≡ a - b).
+function foldDiceToken(expr, token, value) {
+    if (typeof value !== 'number' || value >= 0) return expr.replace(token, value)
+    const signed = new RegExp(String.raw`\s*\+\s*${token.source}`, token.flags)
+    return expr.replace(signed, () => String(value)).replace(token, value)
+}
+
 function resolveDiceExpression(expression, playerStats, slotLevel, extraTokens) {
     if (!expression) return expression
     const tokens = buildDiceTokenPairs(buildDiceTokenValues(playerStats, slotLevel, extraTokens))
     let expr = expression
     for (const [token, value] of tokens) {
-        expr = expr.replace(token, value)
+        expr = foldDiceToken(expr, token, value)
     }
     return expr
 }

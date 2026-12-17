@@ -37,19 +37,21 @@
 // no Improved WF feature, so there it pins zero dice AND an exact three-write
 // commit — strictly stronger than this file's old key-filtered find).
 //
-// KNOWN SOURCE DEFECTS (honest bytes only — the resolveMapPositions item below
-// is open; the former reverseHitDamage drop is FIXED in source 2026-12-14):
+// KNOWN SOURCE DEFECTS (ALL FIXED — reverseHitDamage drop 2026-12-14,
+// resolveMapPositions arity fixpass#420 2026-12-17):
 //  - the former :132 4-arg reverseHitDamage campaignName drop (attacksVsAlly
 //    header SOURCE BUG #2) is FIXED — the call now threads campaignName — and
 //    is also UNREACHABLE on this WF route because handleWardingFlare never
 //    calls reverseHitDamage, so every kept leg still pins
 //    applyHealingToTarget.mock.calls === []: what the heal-reversal actually
 //    receives on this lane is NOTHING;
-//  - wardingFlareRangeGate calls resolveMapPositions(campaignName, playerName) —
-//    2 args into the 3-arg signature — so live the lookup resolves null and the
-//    refusal is unreachable. The refusal leg installs positions at the MOCK
-//    level to lock the INTENDED behavior and pins call COUNT only, never call
-//    ARGS (family policy: broken arity stays uncemented).
+//  - FIXED 2026-12-17 (fixpass#420; was: wardingFlareRangeGate called
+//    resolveMapPositions(campaignName, playerName) — 2 args into the 3-arg
+//    signature — so live the lookup resolved null and the refusal was
+//    unreachable). The call now passes (campaignName, _mapName, playerName);
+//    the refusal leg below pins the exact 3-arg census (family idiom), and
+//    the rig default (undefined) reproduces the positions-unresolved SKIP —
+//    an honest live state (holder has no token on the map).
 //
 // Deterministic: FROZEN Date.now re-spied in beforeEach (vi.resetAllMocks
 // restores the spy — no afterEach needed); bare vi.fn factories with ALL lane
@@ -283,8 +285,8 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
       actualHeal: amount,
     }));
     targetResolver.resolveTarget.mockResolvedValue(null);
-    // Range-skip default: reproduces the live source-bug SKIP (2-arg
-    // resolveMapPositions → null) without cementing the broken arity.
+    // Range-skip default: reproduces the positions-unresolved SKIP (holder
+    // has no token on the map) — an honest live state, not a source bug.
     targetResolver.resolveMapPositions.mockResolvedValue(undefined);
     rangeCheck.isWithinRange.mockResolvedValue(true);
     // '30_ft' → 30: the INPUT-side default pin lives on the refusal leg.
@@ -329,9 +331,10 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
     // distance is checked player→attacker with the converted feet.
     expect(rangeValidation.rangeToFeet.mock.calls).toEqual([['30_ft']]);
     expect(rangeCheck.isWithinRange.mock.calls).toEqual([[PLAYER, ATTACKER, 30]]);
-    // Positions were consulted once; call ARGS stay unpinned (broken 2-arg
-    // arity not cemented — the mock-level rig locks the INTENDED refusal).
-    expect(targetResolver.resolveMapPositions).toHaveBeenCalledTimes(1);
+    // Positions were consulted once with the FULL 3-arg shape (fixpass#420
+    // arg census — the former 2-arg call made this refusal unreachable
+    // live; the mock-level rig now proves the intended call face).
+    expect(targetResolver.resolveMapPositions.mock.calls).toEqual([[campaignName, mapName, PLAYER]]);
 
     // Gate ORDER: one identity read of lastAttack, and the ONLY store read is
     // the front-door uses budget — the refusal short-circuits BEFORE the

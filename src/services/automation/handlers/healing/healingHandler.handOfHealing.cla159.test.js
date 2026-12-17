@@ -254,6 +254,19 @@ describe('CLA-159 standalone Hand of Healing lane', () => {
     expect(setRuntimeValue.mock.calls).toEqual([]);
   });
 
+  it("picker (CLA-163) flags hasPhysiciansTouch false (never undefined) when the feature is absent from specialActions", async () => {
+    targetResolver.resolveTarget.mockResolvedValue(null);
+    damageUtils.getCombatContext.mockResolvedValue(combatCs);
+
+    const result = await handle(hohAction, { ...monkStats, specialActions: [{ name: 'Flurry of Healing and Harm' }] }, campaignName, null, []);
+
+    // Picker branch proof (pending) + the strict boolean contract at the
+    // picker payload's derivation: the feature-absent face is false, never
+    // undefined (the commit-face coercion is pinned in monk.test.js).
+    expect(result.payload.pending).toBe(true);
+    expect(result.payload.hasPhysiciansTouch).toBe(false);
+  });
+
   it('picker-skip on a DAMAGED self confirms through the choke with the canonical d12+WIS formula and the Focus spend row', async () => {
     targetResolver.resolveTarget.mockResolvedValue(null);
     const damagedCs = {

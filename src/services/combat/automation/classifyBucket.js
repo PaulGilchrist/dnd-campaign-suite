@@ -15,8 +15,11 @@ import { normalizeCastingTime } from '../../shared/castingTimeUtils.js'
 
 export const BUCKETS = Object.freeze(['action', 'bonusAction', 'reaction', 'free', 'special', 'passive'])
 
-/** Buckets that never charge an economy slot (mirrors turnState FREE_BUCKETS). */
-export const FREE_BUCKETS = Object.freeze(['free', 'special', 'passive', 'none'])
+/** Buckets that never charge an economy slot (mirrors turnState FREE_BUCKETS —
+ *  #409 realigned 'legendary' into the mirror: turnState's set carried it and
+ *  turnState.test.js's delegation map recognizes it as a no-charge bucket, so
+ *  the gate's charge branch must not diverge on it (run2#1815 line). */
+export const FREE_BUCKETS = Object.freeze(['free', 'special', 'legendary', 'passive', 'none'])
 
 export function isChargeableBucket(bucket) {
     return !FREE_BUCKETS.includes(bucket)

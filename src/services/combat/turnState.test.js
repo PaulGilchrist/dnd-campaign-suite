@@ -32,27 +32,30 @@
  * freshens at seams (#989 turnState:null); per-creature isolation co-located
  * survivor (#948); junk-input zero-mutate; honest titles (#910).
  *
- * CURRENT MAP (13 tests / 23 cases — 2026-12-11 trim from 32):
+ * CURRENT MAP (14 tests / 24 cases — 2026-12-11 trim from 32, +1 at #409):
  *  1  getTurnState fresh byte-set + fresh-copy + field-less-entry legs
  *  2  normalize table: junk numerics floor, forged-negative clamp (#1070
  *     over-grant close), flag truthiness, companionOf junk/real
  *  3  reactionCap floor loop (junk/out-of-range → 1) + REACTION_CAP_MAX grant
  *  4  BUCKET_CAPS key-set pin — the ONLY guard against an invented 4th bucket
  *     (FREE_BUCKETS short-circuits before budgetCap, so the free rows are blind)
- *  5  cap table: per-bucket charge-to-cap + cap+1 refusal, same-ref (#993)
- *  6  per-creature isolation (#948)
- *  7  free/unknown buckets pass uncharged — special/legendary delegated here by
+ *  5  FREE_BUCKETS key-set pin — the never-charge vocabulary's exact bytes
+ *     (the classifyBucket mirror's referent; fixpass#409)
+ *  6  cap table: per-bucket charge-to-cap + cap+1 refusal, same-ref (#993)
+ *  7  per-creature isolation (#948)
+ *  8  free/unknown buckets pass uncharged — special/legendary delegated here by
  *     canTakeAction.test.js's map; nonsense pins the unknown-bucket lane
- *  8  refund seam: null-store freshen, raised-cap refund, floor-at-0, phantom refusal
- *  9  registerCompanion: link / re-link-no-refund / self+blank+null refusal
- * 10  deep-freeze purity: every producer throws-on-write, readers survive frozen input
- * 11  turn+round lifecycle: close/rewind/rearm/reset exact bytes
- * 12  movement: charge, exact boundary, honest over-spend (#945)
- * 13  movement: junk feet zero-charge + unknown-speed 30 ft defaults
+ *  9  refund seam: null-store freshen, raised-cap refund, floor-at-0, phantom refusal
+ * 10  registerCompanion: link / re-link-no-refund / self+blank+null refusal
+ * 11  deep-freeze purity: every producer throws-on-write, readers survive frozen input
+ * 12  turn+round lifecycle: close/rewind/rearm/reset exact bytes
+ * 13  movement: charge, exact boundary, honest over-spend (#945)
+ * 14  movement: junk feet zero-charge + unknown-speed 30 ft defaults
  */
 import {
     BUCKET_CAPS,
     DEFAULT_SPEED_FEET,
+    FREE_BUCKETS,
     REACTION_CAP_MAX,
     emptyTurnEntry,
     getTurnState,
@@ -112,6 +115,12 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
 
     it('BUCKET_CAPS pins the charging buckets to one — no bucket invented at the gate', () => {
         expect(BUCKET_CAPS).toEqual({ action: 1, bonusAction: 1, reaction: 1 });
+    });
+
+    it('FREE_BUCKETS pins the never-charge vocabulary — the mirror referent (fixpass#409)', () => {
+        // classifyBucket.js's FREE_BUCKETS claims to mirror this set; the exact
+        // bytes are anchored HERE (the mirror's referent side).
+        expect([...FREE_BUCKETS].sort()).toEqual(['free', 'legendary', 'none', 'passive', 'special']);
     });
 
     it.each([

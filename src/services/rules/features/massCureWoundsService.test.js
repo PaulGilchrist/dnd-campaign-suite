@@ -47,8 +47,9 @@
  *    totals unclamped. The isHealing sign-stamp law (healingRoll.js:88 MM)
  *    stamps isHealing from the delta sign; this file pins the true arm, the
  *    twin pins the false arms.
- *  - Unresolved-MOD leak: ability found but bonus undefined → nothing
- *    substituted; dice receives the literal '...+ MOD' bytes.
+ *  - fixpass#394 (PP159 face 1): the retired "unresolved-MOD leak" quirk
+ *    (ability found but bonus undefined → the literal '...+ MOD' reaching the
+ *    dice) is now a LOUD refusal at the factory's validate-first guard.
  *  - Slot chain swallows :0 (metaCtx.slotLevel||spell.level||default) and
  *    prof||0 / level||1 coercion (#1374 — coerce, not NaN, not throw);
  *    stored-HP `!= null && !== ''` guard (stored 0 heals; '' = full HP;
@@ -350,15 +351,16 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(diceQ).toEqual([]);
     });
 
-    it('spellcasting-mod sources: spell ability, negative byte, spellAbilities ability, modifier fallback, zero, unresolved-MOD leak quirk', async () => {
+    it('spellcasting-mod sources: spell ability, negative sign-aware fold, spellAbilities ability, modifier fallback, zero, and the bonus-less refusal (fixpass#394)', async () => {
         getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
         seedHp('Ally', 50);
-        // mcw5e's lv5 tier is '3d8 + MOD'; MOD replaced by String(bonus)
+        // mcw5e's lv5 tier is '3d8 + MOD'; non-negative MOD replaced by String(bonus),
+        // negative folds sign-aware (fixpass#388 — '3d8 + -3' would parse NULL)
 
         roll('normal', 20, [20]);
         expect((await trigger({ ...mcw5e, spellCastingAbility: 'Intelligence' }, { slotLevel: 5 },
             stats({ abilities: [{ name: 'Wisdom', bonus: 4 }, { name: 'Intelligence', bonus: -3 }] }))).formula)
-            .toBe('3d8 + -3'); // negative modifier concatenated verbatim
+            .toBe('3d8 - 3'); // fixpass#388: the authored '+' consumed, |mod| emitted — the verbatim '3d8 + -3' concat was unrollable (diceRoller.js:82-87)
         roll('normal', 20, [20]);
         expect((await trigger({ ...mcw5e, spellCastingAbility: undefined }, { slotLevel: 5 },
             stats({ abilities: [{ name: 'Charisma', bonus: 2 }], spellAbilities: { spellCastingAbility: 'Charisma', modifier: 9 } }))).formula)
@@ -371,10 +373,72 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect((await trigger(mcw5e, { slotLevel: 5 },
             { name: 'Cleric', hitPoints: 50 })).formula)
             .toBe('3d8 + 0'); // no abilities at all -> 0
-        roll('normal', 20, [20]);
-        expect((await trigger(mcw5e, { slotLevel: 5 },
-            stats({ abilities: [{ name: 'Wisdom' }] }))).formula)
-            .toBe('3d8 + MOD'); // QUIRK: ability found, bonus undefined -> MOD never substituted
+        // fixpass#394 (PP159 face 1): the retired "unresolved-MOD leak quirk"
+        // is now a LOUD refusal — a bonus-less ability row (the RAW stored
+        // shape; getAbilities computes `bonus`, the stored JSON does not carry
+        // it) no longer survives the literal '3d8 + MOD' to the parser (NULL →
+        // the whole-lane silent skip). The factory's validate-first guard
+        // refuses: null result, NO roll fired, loud console.error naming the
+        // defect. The #388/#393 real-parser contract still holds — '3d8 + MOD'
+        // is unrollable, which is exactly why the literal could never heal.
+        const rollsBefore = rollExpression.mock.calls.length;
+        expect(await trigger(mcw5e, { slotLevel: 5 },
+            stats({ abilities: [{ name: 'Wisdom' }] }))).toBeNull();
+        expect(rollExpression.mock.calls.length).toBe(rollsBefore);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('spellCastingMod is not a finite number'));
+    });
+
+    // fixpass#394 (PP159 face 2) — NaN-bonus leak regression: a corrupt stored
+    // ability input coerces to a NaN bonus (getAbilities: Math.floor((NaN-10)/2));
+    // `NaN < 0` is FALSE and String(NaN) would build '3d8 + NaN' → parse NULL →
+    // the whole-lane silent skip. The validate-first guard refuses it LOUDLY —
+    // null result, NO roll, NO log row, console.error. Real-parser contract:
+    // '3d8 + NaN' is unrollable (the defect the guard now prevents).
+    it('refuses a NaN spellcasting mod loudly — no roll, no silent skip (PP159 face 2)', async () => {
+        const { rollExpression: realRollExpression } = await vi.importActual('../../dice/diceRoller.js');
+        expect(realRollExpression('3d8 + NaN')).toBeNull(); // the pre-fix concat — unrollable (the defect)
+        getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
+        seedHp('Ally', 50);
+        expect(await trigger(mcw5e, { slotLevel: 5 },
+            stats({ abilities: [{ name: 'Wisdom', bonus: NaN }] }))).toBeNull();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('spellCastingMod is not a finite number'));
+    });
+
+    // fixpass#388 regression — the #387 probe AS CONTRACT: the mocked lane above
+    // pins the BUILT string; this pins the ROLLABILITY contract end-to-end
+    // through the REAL parser (vi.importActual past this file's diceRoller
+    // mock). RNG is page-stubbed (0.5 → d8=5); parse + arithmetic are the live
+    // diceRoller. The pre-fix face is pinned NULL — the whole-lane silent
+    // no-op's cause: '3d8 + -3' strips to '3d8+-3', whose '+-' can never match
+    // the ([+-]\d+)+ tail (diceRoller.js:82-87) → NULL → every target skipped.
+    it('negative-mod cast rolls the sign-aware formula through the REAL parser: per-target heal totals correct, maximize leg live, formula field carries the fold', async () => {
+        const { rollExpression: realRollExpression, rollExpressionMaximized: realRollExpressionMaximized } =
+            await vi.importActual('../../dice/diceRoller.js');
+        expect(realRollExpression('3d8 + -3')).toBeNull(); // the pre-fix concat — unrollable (the defect)
+        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d8 → 5 deterministically
+        rollExpression.mockImplementation(realRollExpression);
+        getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
+        seedHp('Ally', 0); // headroom 100 ≥ any 3d8−3 total → no clamp
+        const caster = stats({ abilities: [{ name: 'Intelligence', bonus: -3 }] });
+
+        const result = await trigger({ ...mcw5e, spellCastingAbility: 'Intelligence' }, { slotLevel: 5 }, caster);
+
+        expect(result.formula).toBe('3d8 - 3');
+        expect(rollExpression).toHaveBeenCalledWith('3d8 - 3');
+        expect(result.targets).toEqual([{ targetName: 'Ally', healAmount: 12, rolls: [5, 5, 5], rawTotal: 12 }]);
+        expect(result.totalHealed).toBe(12); // 3×5 − 3, applied in full
+
+        // maximize leg — equally dead pre-fix (same parser): 3d8 max 24 − 3 = 21
+        hasHealingMaximization.mockReturnValue(true);
+        rollExpressionMaximized.mockImplementation(realRollExpressionMaximized);
+        seedHp('Ally', 0);
+        const maxed = await trigger({ ...mcw5e, spellCastingAbility: 'Intelligence' }, { slotLevel: 5 }, caster);
+        expect(maxed.targets).toEqual([{ targetName: 'Ally', healAmount: 21, rolls: [8, 8, 8], rawTotal: 21 }]);
+        randomSpy.mockRestore();
     });
 
     it('healing-bonus ctx tuple: identity stats, prof/level coercion census (prof||0, level||1), resolved once per cast not per target', async () => {

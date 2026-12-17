@@ -82,10 +82,27 @@ function clampHpLadder(oldHp, delta, maxHp) {
 // Player leg of the ladder (extracted to keep modifyHitPoints within the
 // complexity budget): resolves oldHp/newHp from runtime truth and either
 // DEFERS the write (opt-in CLA-092 seam — value returned as deferredHpWrite
-// for the commit owner) or performs the historical setRuntimeValue in place.
+// for the commit owner), performs the historical setRuntimeValue in place, or
+// REFUSES a corrupt face (null — the fix#337S twin of the monster leg).
 function resolvePlayerHp(creature, delta, maxHp, campaignName, deferWrite) {
-  const oldHp = getRuntimeValue(creature.name, 'currentHitPoints') ?? 0;
+  const storedHp = getRuntimeValue(creature.name, 'currentHitPoints');
+  const oldHp = Number(storedHp ?? 0);
   const newHp = clampHpLadder(oldHp, delta, maxHp);
+  // Validate-first guard (NaN-GATE family idiom, #371 pattern): the player leg
+  // read its bucket RAW (`?? 0` only catches null/undefined), so a corrupt
+  // currentHitPoints bucket flowed straight into clampHpLadder and re-stamped
+  // NaN on the SAME bucket ('abc' + delta is NaN; bounded — no cross-bucket
+  // amplification). The MONSTER leg has carried this refusal since fix#337S —
+  // this closes the twin-leg asymmetry. Two-operand: `?? 0` keeps absent = 0
+  // (zero-is-data pin 'currentHitPoints null defaults oldHp to 0'), so
+  // non-finite can ONLY be a corrupt stored bucket, a corrupt delta, or a
+  // corrupt maxHp riding the ladder. Finite faces (numeric strings included —
+  // Number() coerces them; finiteness checked, not typeof) are untouched.
+  // Refuse loudly naming the defect; ZERO writes, no dispatch, no log row.
+  if (!Number.isFinite(oldHp) || !Number.isFinite(newHp)) {
+    console.error(`modifyHitPoints: non-finite HP for ${creature.name} (currentHitPoints=${String(storedHp)}, delta=${String(delta)}, maxHp=${String(maxHp)}) — refused, no write, no dispatch`);
+    return null;
+  }
   if (deferWrite) {
     return { oldHp, newHp, deferredHpWrite: newHp };
   }
@@ -120,8 +137,12 @@ export function modifyHitPoints(combatSummary, targetName, delta, campaignName, 
   let oldHp, newHp;
   let deferredHpWrite = null;
   if (isPlayer) {
-    ({ oldHp, newHp, deferredHpWrite } =
-      resolvePlayerHp(creature, delta, maxHp, campaignName, options.deferPlayerHpWrite));
+    // Corrupt-face refusal (fix#337S twin): the leg's own console.error already
+    // fired; propagate its null so NO write, NO dispatch, and the NaN never
+    // rides the result (applyHealingToTarget's `if (!result) return null`).
+    const resolved = resolvePlayerHp(creature, delta, maxHp, campaignName, options.deferPlayerHpWrite);
+    if (!resolved) return null;
+    ({ oldHp, newHp, deferredHpWrite } = resolved);
   } else {
     // fix#352(a): twin-byte parity with the player leg — '?? 0' (absent HP is a
     // zero: this file's zero-is-data stance, the pin at hpModifier.test.js

@@ -15,6 +15,8 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { spellOriginLastAttack } from '../../../encounters/monsterSpellReflection.js';
+import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 
 // CLA-361: Thought Shield ("Whenever a creature deals Psychic damage to you, that
 // creature takes the same amount of damage that you take") — once-per-round reaction
@@ -36,6 +38,24 @@ const ADJACENT_DAMAGE_REACTION_ROUND_KEY = '_Retaliation_usedRound';
 // Cleared at round wrap in Initiative.jsx clearPlayerRoundFlags +
 // navigationHandlers.js PLAYER_ROUND_LATCH_KEYS.
 const REACTIVE_STRIKE_ROUND_KEY = '_Reactive_Strike_usedRound';
+
+// fixpass#399: Mage Slayer ("When you see a creature within 5 feet of you casting
+// a spell...") — once-per-round Reaction latch on the holder's name for the
+// creature_within_5ft_casts_spell trigger, CLA-297/CLA-361 family. The closest
+// sibling is the Retaliation sub-lane in handleMeleeReactionAttack (same
+// function, same trigger-keyed stamp block). Re-arm semantics: the `===`
+// comparison self-re-arms when the round advances (a stamp blocks only its own
+// round), and the Board-Clear seam evicts the key through the /round$/i pattern
+// census in oncePerTurn.js clearCombatLatches. fixpass#400: the clear-lane
+// registration landed — the key is listed in BOTH belt-and-suspenders lanes
+// (navigationHandlers.js PLAYER_ROUND_LATCH_KEYS / Initiative.jsx
+// clearPlayerRoundFlags, the #340 mechanism): the === reader cannot distinguish
+// "this round" from a REUSED round number, so a combat-A round-1 survivor would
+// alias round 1 of combat B; the two clear lanes re-arm it at the round-wrap /
+// initiative-roll seams. (fixpass#401 registered the Counterspell co-facial
+// in both clear lanes — the reaction-lane registration census is now
+// complete.)
+const MAGE_SLAYER_ROUND_KEY = '_Mage_Slayer_usedRound';
 
 // CLA-158: Hand of Harm ("When a creature you can see within 5 feet of you hits
 // on an attack roll...") — holder-targeted round latch, CLA-361/CLA-383 family.
@@ -145,10 +165,14 @@ function refusalPopup(action, auto, description) {
 }
 
 // Gates for the generic no-save reaction_damage consumers whose data declares
-// trigger 'damage_from_adjacent_creature' (CLA-297 Retaliation). Other triggers
-// (Guardian's ally-defense OA) are NOT gated here; Reactive Strike's
-// creature_enters_reach_while_holding_polearm trigger rides its own dedicated
-// FT-103 lane (gateReactiveStrike) and never reaches handleMeleeReactionAttack.
+// trigger 'damage_from_adjacent_creature' (CLA-297 Retaliation). Every OTHER
+// dataset trigger rides its own gate before the generic path: Reactive
+// Strike's creature_enters_reach_while_holding_polearm rides the dedicated
+// FT-103 lane (gateReactiveStrike, handle()-dispatched before this function),
+// Mage Slayer's creature_within_5ft_casts_spell rides gateNearbySpellCast
+// (fixpass#398), and the 2024 Sentinel Guardian's
+// creature_disengages_or_hits_other_within_5ft rides gateGuardianAllyDefense
+// (fixpass#402). The generic path below serves only trigger-less rows.
 // W13=A (unlogged-refusal residue part iv-a): all six non-latch gates below are
 // POST-PRESS denials of the '1 reaction' press — the same press path as the
 // round-latch face fixed in part (iii) (CharReactions.handleReactionClick →
@@ -216,6 +240,156 @@ async function gateAdjacentDamageReaction(action, auto, playerStats, lastAttackR
         // Before the popup, nothing spent.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
         return refusalPopup(action, auto, `You have already used ${action.name} this round — your Reaction is spent until your next turn.`);
+    }
+    return null;
+}
+
+// fixpass#398: trigger gate for the Mage Slayer row (5e feats.json mage-slayer —
+// the ONLY row in any dataset carrying the creature_within_5ft_casts_spell token;
+// the 2024 mage-slayer is an ASI row with no automation). Pre-fix the generic
+// no-save path accepted ANY press unvalidated: targetName rode
+// lastAttack.attackerName raw (null with no recent event, stale after a different
+// creature's attack) and a press after a plain WEAPON attack fired the reaction —
+// the filed fail-open (PP150/#379 follow-on 3). Gate shape = the in-lane
+// gateAdjacentDamageReaction/gateCreatureHitHolder idiom: existence → self →
+// spell-origin → adjacency; every refusal a logFeatureRefusal row + the
+// refusalPopup, nothing spent. fixpass#399: the once-per-round latch joined this
+// gate as its FINAL check (after adjacency — the gateAdjacentDamageReaction
+// order): the enforcement layer is a NO-OP while enforcement is off (the
+// assertCanAct fast path) and never consults per-feature keys (turnState.js:
+// "Orthogonal to the existing per-feature round latches"), so this lane's own
+// latch is the only face that binds same-round re-fires — the sibling
+// Retaliation/Reactive Strike/Thought Shield/Hand of Harm/Counterspell latches.
+// Stamp seam: the trigger-keyed block in handleMeleeReactionAttack (the
+// Retaliation block is the exact sibling).
+// Spell-origin rides spellOriginLastAttack (monsterSpellReflection MA-1488
+// byte-mirror of the MA-0013 isSpellOriginLastAttack seam — the landed
+// spell-cast event-class predicate: save/DC stamps (saveProcessing
+// isSpellDamage), monster spell stamps (CLA-324), and school-stamped spell-
+// attack casts (damageSchool — the MA-0245 Fire Bolt stamp shape). Graph-
+// neutral reuse: every monsterSpellReflection import is already in this file's
+// import set. RESIDUAL (reported, not lane-fixable): casts that stamp no
+// lastAttack record at all (utility casts — no damage/save/roll) are invisible
+// to ANY lastAttack-based gate and refuse loudly here; closing that face needs
+// stamp-pipeline work.
+async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName) {
+    const playerName = playerStats.name;
+    const attackEvent = lastAttackResult.attackEvent;
+    const casterName = lastAttackResult.attackerName;
+
+    if (!attackEvent || !casterName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent spell cast found.' });
+        return refusalPopup(action, auto, `${action.name}: No recent spell cast found. ${action.name} triggers when a creature within 5 feet of you casts a spell.`);
+    }
+    if (casterName === playerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_attack', why: 'you cannot trigger this reaction on yourself — the triggering spell must come from another creature.' });
+        return refusalPopup(action, auto, `${action.name}: you cannot trigger this reaction on yourself — the triggering spell must come from another creature.`);
+    }
+    if (!spellOriginLastAttack(attackEvent)) {
+        // Token MINTED — no fleet or in-file twin names the non-spell blocker
+        // (the self_attack/attack_was_ranged minting precedent above).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_a_spell_cast', why: 'the most recent attack was not a spell cast.' });
+        return refusalPopup(action, auto, `${action.name}: The most recent attack was not a spell cast. ${action.name} triggers when a creature within 5 feet of you casts a spell.`);
+    }
+    const rangeFt = rangeToFeet(auto.range) ?? 5;
+    const withinRange = await isWithinRange(playerName, casterName, rangeFt);
+    if (!withinRange) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${casterName} is not within ${rangeFt} feet of you.` });
+        return refusalPopup(action, auto, `${casterName} is not within ${rangeFt} feet of you. ${action.name} requires the caster to be adjacent.`);
+    }
+    // fixpass#399: the once-per-round latch read — FINAL check (the
+    // gateAdjacentDamageReaction order: a trigger-invalid press gets its
+    // trigger-reason row, never the already-used row). Fleet round-latch token
+    // 'already_used_this_round' (parry / commandingPresence twins above).
+    const combatContext = await getCombatContext(campaignName);
+    const currentRound = combatContext?.round || 1;
+    const usedRound = Number(getRuntimeValue(playerName, MAGE_SLAYER_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16, same lane shape as the
+    // gateAdjacentDamageReaction gate above): a corrupt stored latch coerces to
+    // NaN, `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write). The ?? 0 default
+    // leg is provably finite, so non-finite can ONLY be a corrupt stored bucket.
+    // FAIL CLOSED: loud console.error + defect-naming popup, ZERO writes, NO
+    // logFeatureRefusal row (a corrupt store is NOT an already-used row).
+    // Bounded: the Board-Clear /round$/i census evicts this key; the round
+    // advances self-re-arm the === comparison. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing Mage Slayer — stored round latch is not a finite number:', playerName, MAGE_SLAYER_ROUND_KEY);
+        return refusalPopup(action, auto, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`);
+    }
+    if (usedRound === currentRound) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
+        return refusalPopup(action, auto, `You have already used ${action.name} this round — your Reaction is spent until your next turn.`);
+    }
+    return null;
+}
+
+// fixpass#402: trigger gate for the 2024 Sentinel "Guardian" row
+// (2024/feats.json:2488-2495 — the ONLY row in any dataset carrying the
+// creature_disengages_or_hits_other_within_5ft token; the 5e Sentinel is a
+// flat passive_rule feat with NO reaction automation — no twin). Pre-fix the
+// generic no-save path accepted ANY press unvalidated: targetName rode
+// lastAttack.attackerName raw and a press after a plain weapon attack (even
+// one against the holder) fired the reaction — the filed fail-open (PP169
+// filing 4, the #398 Mage Slayer face's sibling). Gate shape = the in-lane
+// gateCreatureHitHolder/gateNearbySpellCast idiom: existence → self →
+// holder-targeted → hit → adjacency; every refusal a logFeatureRefusal row +
+// the refusalPopup, nothing spent.
+// THE TRIGGER IS A DISJUNCTION and only ONE disjunct is verifiable:
+// "takes the Disengage action OR hits a target other than you with an
+// attack". The hits-another disjunct is fully checkable from the lastAttack
+// stamp (hit + targetName + attackerName — storeCampaignLastAttack stamps all
+// three on every attack, PC and monster lanes alike) + the §42
+// gridless-lenient isWithinRange adjacency (rangeToFeet(auto.range) ?? 5 —
+// the row's '5_ft' parses to 5). The DISENGAGE disjunct has NO event source
+// anywhere in the app: the base Disengage action is a tooltip-only display
+// span (CharActions.jsx base-action-info — no click handler, no stamp); the
+// bonus-action disengage lanes stamp a multi-source no_opportunity_attacks
+// STATE (not an event, and semantically inverted — it PREVENTS OAs); the
+// movement OA trigger lane (opportunityTrigger.js onTokenMoveLanded) is
+// enforcement-gated "left reach" grid-token vocabulary, a different event
+// class. A disengage-only press therefore refuses loudly here (the
+// hits-another legs below) — the residual-blindness canon (#398's
+// utility-cast residual); the GM's manual Opportunity Attack row remains the
+// adjudicated disengage-OA path. Closing the disengage face needs a
+// Disengage-action event source — stamp-pipeline work, reported not
+// lane-fixable. NO round latch on this face yet (the once-per-round economy
+// is the separate filed face — the #398→#399 sequencing; the clear-lane
+// registration lanes are a separate dispatch).
+async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName) {
+    const playerName = playerStats.name;
+    const attackEvent = lastAttackResult.attackEvent;
+    const attackerName = lastAttackResult.attackerName;
+
+    if (!attackEvent || !attackerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
+        return refusalPopup(action, auto, `${action.name}: No recent attack found. ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`);
+    }
+    if (attackerName === playerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_attack', why: 'you cannot trigger this reaction on yourself — the triggering attack must come from another creature.' });
+        return refusalPopup(action, auto, `${action.name}: you cannot trigger this reaction on yourself — the triggering attack must come from another creature.`);
+    }
+    if (lastAttackResult.targetName === playerName) {
+        // Token MINTED — no fleet or in-file twin names the holder-as-target
+        // blocker (the not_a_spell_cast/self_attack/attack_was_ranged minting
+        // precedent). Guardian needs a target OTHER than the holder.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'target_was_you', why: 'the last attack targeted you, not another creature.' });
+        return refusalPopup(action, auto, `${action.name}: The last attack targeted you — ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`);
+    }
+    if (attackEvent.hit !== true) {
+        // Fleet twin 'attack_missed' (hurlThroughHellHandler / psionicStrikeHandler
+        // / giantAncestryUtils) — the blocker is "no hit on an attack roll",
+        // which a save-based-stamp shape (storeSpellLastAttack — no hit key)
+        // also satisfies.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'attack_missed', why: 'the last attack missed.' });
+        return refusalPopup(action, auto, `The last attack by ${attackerName} missed — ${action.name} requires a hit on a target other than you with an attack.`);
+    }
+    const rangeFt = rangeToFeet(auto.range) ?? 5;
+    const withinRange = await isWithinRange(playerName, attackerName, rangeFt);
+    if (!withinRange) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${attackerName} is not within ${rangeFt} feet of you.` });
+        return refusalPopup(action, auto, `${attackerName} is not within ${rangeFt} feet of you. ${action.name} requires the attacker to be adjacent.`);
     }
     return null;
 }
@@ -435,6 +609,7 @@ async function applyFailDamage({ auto, action, playerStats, campaignName, target
 
 async function applyFailInfliction({ auto, action, campaignName, targetName, playerName }) {
     if (!auto.alsoInflicts) return;
+    const inflicted = auto.alsoInflicts;
     // CLA-158: campaignName threaded (CLA-150 buildProtectedRefusal shape) — an
     // unthreaded read can miss the live campaign store. Registered te lane
     // (disadvantage_next_attack) consumed/cleared by attackPostProcessing.
@@ -442,17 +617,23 @@ async function applyFailInfliction({ auto, action, campaignName, targetName, pla
     const newEffects = [...storedEffects, {
         target: targetName,
         source: action.name,
-        option: auto.alsoInflicts,
-        effect: auto.alsoInflicts,
+        option: inflicted,
+        effect: inflicted,
         duration: 'until_used',
     }];
     await writeTargetEffectsBucket(newEffects, campaignName);
 
+    // fixpass#416: log truth — the condition row DERIVES from the same token the
+    // te row commits (the old hardcoded 'Disadvantage on next attack roll' prose
+    // lied for every other token): the registry label is the single source of
+    // truth for a registered token; for an unregistered token the raw value IS
+    // the data truth (getEffectDefinition returns undefined for unknown keys).
+    const definition = getEffectDefinition(inflicted);
     addEntry(campaignName, {
         type: 'condition',
         characterName: targetName,
         action: 'applied',
-        condition: 'Disadvantage on next attack roll',
+        condition: definition ? definition.label : inflicted,
         reason: `${playerName || action.name}'s ${action.name} (failed saving throw)`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[reactionDamage] Error logging inflicted condition:', e); });
@@ -613,12 +794,42 @@ async function handleReactiveStrike(action, auto, playerStats, campaignName) {
     };
 }
 
+// fixpass#399 ratchet offset (behavior-preserving extraction — the #394/#395/
+// #397 landed idiom): the fresh-round latch stamp shared by BOTH trigger-keyed
+// commit blocks in handleMeleeReactionAttack (the inline shape was
+// getCombatContext → `?.round || 1` → setRuntimeValue, duplicated per block —
+// the file's no-duplication canon). Reads a FRESH cs at the commit seam (CLA-
+// 361 order) and stamps the holder-side round latch.
+async function stampReactionRoundLatch(playerName, latchKey, campaignName) {
+    const combatContext = await getCombatContext(campaignName);
+    const currentRound = combatContext?.round || 1;
+    await setRuntimeValue(playerName, latchKey, currentRound, campaignName);
+}
+
 async function handleMeleeReactionAttack(action, auto, playerStats, campaignName) {
     const lastAttackResult = await findLastAttack(campaignName);
     const targetName = lastAttackResult.attackerName || null;
 
     if (auto.trigger === 'damage_from_adjacent_creature') {
         const refusal = await gateAdjacentDamageReaction(action, auto, playerStats, lastAttackResult, campaignName);
+        if (refusal) return refusal;
+    }
+
+    // fixpass#398: the Mage Slayer spell-cast trigger gate — the trigger row is
+    // gated BEFORE the attack-row selection, same sub-lane shape as the
+    // damage_from_adjacent_creature gate above (see gateNearbySpellCast).
+    if (auto.trigger === 'creature_within_5ft_casts_spell') {
+        const refusal = await gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName);
+        if (refusal) return refusal;
+    }
+
+    // fixpass#402: the Sentinel Guardian ally-defense trigger gate — same
+    // sub-lane shape, BEFORE the attack-row selection (see
+    // gateGuardianAllyDefense). NO stamp block here: this face carries no
+    // round latch yet (the filed follow-on — the #398→#399 sequencing; the
+    // clear-lane registration lanes are a separate dispatch).
+    if (auto.trigger === 'creature_disengages_or_hits_other_within_5ft') {
+        const refusal = await gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName);
         if (refusal) return refusal;
     }
 
@@ -647,9 +858,7 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
     }
 
     if (auto.trigger === 'damage_from_adjacent_creature') {
-        const combatContext = await getCombatContext(campaignName);
-        const currentRound = combatContext?.round || 1;
-        await setRuntimeValue(playerStats.name, ADJACENT_DAMAGE_REACTION_ROUND_KEY, currentRound, campaignName);
+        await stampReactionRoundLatch(playerStats.name, ADJACENT_DAMAGE_REACTION_ROUND_KEY, campaignName);
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerStats.name,
@@ -658,6 +867,16 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
             targetName,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[reactionDamage] Error logging ability_use:', e); });
+    }
+
+    // fixpass#399: the Mage Slayer once-per-round latch stamp — the Retaliation
+    // block above is the exact sibling (same function, same trigger-keyed shape,
+    // stamp AFTER the no-attack gate so a refused press spends nothing; the
+    // shared helper re-reads cs for a FRESH round at the commit seam). No
+    // ability_use row here — the fire-path reaction row is a separate face,
+    // out of this fix's scope (reported as a follow-on).
+    if (auto.trigger === 'creature_within_5ft_casts_spell') {
+        await stampReactionRoundLatch(playerStats.name, MAGE_SLAYER_ROUND_KEY, campaignName);
     }
 
     return {
@@ -976,7 +1195,12 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
             targets,
             confirmLabel: 'Redirect',
             confirmIcon: 'fa-bolt',
-            featureDescription: `Target must make a ${saveType} saving throw (DC ${saveDc}) or take 2d12 + ${conBonus >= 0 ? '+' : ''}${conBonus} ${matchingTypes[0]} damage.`,
+            // fixpass#414 (run2#1832): the damage text IS the row's data
+            // expression, verbatim — the roll below evaluates
+            // auto.damageExpression, so the modal text can no longer describe
+            // 2d12 for a non-2d12 row (the quiveringPalmHandler:200
+            // raw-expression copy idiom; no hand-composed dice + bonus sum).
+            featureDescription: `Target must make a ${saveType} saving throw (DC ${saveDc}) or take ${auto.damageExpression} ${matchingTypes[0]} damage.`,
             description: `You redirect damage of the ${matchingTypes[0]} type toward another creature you can see within 60 feet.`,
             onTargetSelected: async (targetName) => {
                 if (!targetName) return null;

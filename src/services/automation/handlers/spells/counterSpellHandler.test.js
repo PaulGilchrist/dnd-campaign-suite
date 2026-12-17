@@ -11,10 +11,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //   • validation gates (5): no combat context / no lastAttack / no spell
 //     detected / no attacker / attacker not in combat — exact refusal popup
 //     envelopes, and every gate returns before ANY side effect (no build
-//     SaveDc, no prompt, no ledger write, no log, no listener)
-//   • spell detection: all four truthy branches of looksLikeSpellAttack
-//     (damageFormula, attackName, saveType, rollType 'spell-save'), each
-//     ISOLATED by nulling the higher-priority branches, plus spell-name
+//     SaveDc, no prompt, no ledger write, no log, no listener). The
+//     no-spell row is the fixpass#401 PLAIN WEAPON ATTACK regression: the
+//     pre-fix looksLikeSpellAttack probe admitted EVERY attackName stamp
+//     (storeCampaignLastAttack carries the weapon name), so a Longsword
+//     swing burned the reaction + slot; the probe is now spellOriginLastAttack.
+//   • spell detection (fixpass#401): the spellOriginLastAttack event-class
+//     probe (monsterSpellReflection MA-1488 byte-mirror — the #398
+//     gateNearbySpellCast in-family precedent); every OR-clause branch
+//     ISOLATED by nulling the other origin fields, plus spell-name
 //     resolution ('unknown spell' when unnamed)
 //   • spell-level honesty pin: the source performs NO spell-level
 //     comparison anywhere in this chain — there is no auto-counter/auto-fail
@@ -120,6 +125,12 @@ function makeLastAttack(overrides = {}) {
     attackEvent: {
       attackerName: 'Goblin',
       targetName: 'TestCaster',
+      // fixpass#401: spell-origin stamp fields — the production MA-0245
+      // spell-attack shape (storeCampaignLastAttack + the SP-112 school
+      // carry): the handler's probe (spellOriginLastAttack) admits
+      // spell-origin events only; a plain weapon stamp carries neither.
+      rollType: 'attack',
+      damageSchool: 'Evocation',
       damageFormula: '3d6',
       damageName: 'Fire Bolt',
       attackName: 'Fire Bolt',
@@ -184,9 +195,22 @@ describe('counterSpellHandler.handle', () => {
         'Counterspell — No recent attack to counter.',
       ],
       [
-        'no spell detected (all four spell indicators neutral)',
+        // fixpass#401 regression (the filed fail-open): a PLAIN WEAPON ATTACK
+        // press — the storeCampaignLastAttack weapon shape (attackName carries
+        // the weapon name, rollType 'attack', no spell-origin field). Pre-fix
+        // the looksLikeSpellAttack probe ADMITTED it via the attackName leg
+        // and burned the reaction + slot; the spellOriginLastAttack probe
+        // refuses it with the lane's own no-spell token.
+        'plain weapon attack (the Longsword swing — every attack stamp carries attackName)',
         () => findLastAttack.mockResolvedValue(makeLastAttack({
-          attackEvent: { damageFormula: null, attackName: null, saveType: null },
+          attackEvent: {
+            attackName: 'Longsword',
+            damageName: null,
+            damageFormula: null,
+            saveType: null,
+            rollType: 'attack',
+            damageSchool: null,
+          },
         })),
         'Counterspell — No spell detected in the most recent attack.',
       ],
@@ -232,14 +256,23 @@ describe('counterSpellHandler.handle', () => {
     });
   });
 
-  describe('spell detection (looksLikeSpellAttack branches, isolated)', () => {
+  // fixpass#401: the probe is spellOriginLastAttack (event class) — every
+  // OR-clause branch ISOLATED by nulling the other origin fields. The
+  // pre-fix looksLikeSpellAttack branch table flipped to the fixed predicate:
+  // the attackName-alone and saveType-alone admissions (which let plain
+  // weapon attacks through) are GONE — the plain weapon-attack press now
+  // refuses in the validation-gates block above; the genuine spell-attack /
+  // spell-save presses below stay the untouched-face pins.
+  describe('spell detection (spellOriginLastAttack branches, isolated)', () => {
     it.each([
-      ['damageFormula (canonical lastAttack)', {}, 'Fire Bolt'],
-      ['attackName alone', { damageFormula: null }, 'Fire Bolt'],
-      ['saveType alone', { damageFormula: null, attackName: null, saveType: 'CON' }, 'unknown spell'],
-      ['rollType spell-save alone', { damageFormula: null, attackName: null, rollType: 'spell-save' }, 'unknown spell'],
-      ['named spell save-roll', { damageFormula: null, saveType: null, attackName: 'Ray of Frost', rollType: 'spell-save' }, 'Ray of Frost'],
-    ])('detects via %s — spell resolves to \'%s\' full-string popup', async (_label, attackEvent, spellName) => {
+      ['damageSchool-stamped spell attack (MA-0245 default)', {}, 'Fire Bolt'],
+      ['rollType spell-attack', { damageFormula: null, damageSchool: null, rollType: 'spell-attack' }, 'Fire Bolt'],
+      ['rollType spell-save', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'spell-save' }, 'unknown spell'],
+      ['attackType spell', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', attackType: 'spell' }, 'unknown spell'],
+      ['isSpellDamage', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', isSpellDamage: true }, 'unknown spell'],
+      ['saveType + saveDc pair', { damageFormula: null, attackName: null, damageSchool: null, rollType: 'attack', saveType: 'CON', saveDc: 15 }, 'unknown spell'],
+      ['named spell save-roll', { damageFormula: null, damageSchool: null, saveType: null, attackName: 'Ray of Frost', rollType: 'spell-save' }, 'Ray of Frost'],
+    ])('admits %s — spell resolves to \'%s\' full-string popup', async (_label, attackEvent, spellName) => {
       findLastAttack.mockResolvedValue(makeLastAttack({ attackEvent }));
       const action = makeAction();
 

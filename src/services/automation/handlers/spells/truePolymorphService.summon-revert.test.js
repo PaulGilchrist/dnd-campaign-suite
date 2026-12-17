@@ -7,7 +7,11 @@
 //     immutable AC/HP), no_monster/no_combat guards, minimal-row defaults
 //     (authored hp 0 → 10, legacy keys ignored), the damage_* resistance/
 //     immunity channel, summoned-te write + dedup + persist-order race law,
-//     duplicate-name honest pin, concentration-registration wiring.
+//     duplicate-name UNIFIQUATION pin (fixpass#411 — REAL
+//     getNextUniqueMonsterName sibling idiom), saveBonuses via the FLEET
+//     SHARED getMonsterSaveBonuses (fixpass#412 — the CLA-303 canonical
+//     channel; the substring probe retired) + the phantom-proficiency
+//     regression pin, concentration-registration wiring.
 //   · confirmTruePolymorphTransform object_into_creature NO-target routing →
 //     summon seam (LIVE entry via CharSheet.jsx), incl. initiative resolution
 //     (concrete caster init + random fallback) and the slotLevel drop (arity).
@@ -32,17 +36,25 @@
 //    holds (correct revert behavior), but those bytes are now GUARANTEED to be
 //    the TRUE original even after a recast. Consequence pinned in the
 //    object-revert full-shape test + the new recast→object→revert full flow.
-// 2. NAME COLLISION: this summon lane never uniquifies — name: monster.name
-//    verbatim. Siblings suffix via getNextUniqueMonsterName. Shipped
-//    duplicate-name behavior pinned honestly.
+// 2. NAME COLLISION: FIXED (2026-12-17, fixpass#411) — the summon lane now
+//    names via the REAL getNextUniqueMonsterName (createUndead/animateDead/
+//    summonSpirit sibling idiom) BEFORE the cs push: first spawn 'Wolf 1'
+//    (never plain 'Wolf'), collisions continue the series ('Wolf 2'). The
+//    verbatim monster.name ship is gone; the former honest pin flipped.
 // 3. revertSummoned/revertObject NEVER release caster concentration — the
 //    persisted cs keeps caster.concentration byte-intact; release lives
 //    upstream in concentrationService.
-// 4. SAVE-PROBE substring quirk (getMonsterSaveBonuses: a special_abilities
-//    NAME merely CONTAINS an ability substring → phantom proficiency) — dead
-//    on disk rows (NO row in public/data carries special_abilities,
-//    grep-verified 2026-12-13; rows expose `traits`), synthetic-only.
-//    Synthetic-fixture pin REMOVED as dead-code noise; bug stays on ledger.
+// 4. SAVE-PROBE substring quirk — FIXED (2026-12-17, fixpass#412): the
+//    service's LOCAL probe (a special_abilities NAME merely CONTAINING an
+//    ability substring → phantom +PB proficiency; 'Sprint' → phantom INT)
+//    was a divergent re-implementation of the fleet's shared
+//    getMonsterSaveBonuses (encounterToInitiative.js, CLA-303: saving_throws
+//    wins → ability_score_modifiers fallback → 0; the 7 sibling spawn lanes
+//    all import it). The local copy is GONE and the lane imports the shared
+//    function; special_abilities is NEVER read (re-censused at the fix: 0 of
+//    636 monsters.json rows carry it — rows expose `traits`), so the phantom
+//    is structurally impossible. The run2#3424-removed synthetic pin is
+//    RE-ADDED below in its strongest post-fix form.
 //
 // ARITY/MOCK NOTES: getRuntimeValue is really 2-arg — mocks depend on
 // (key, subKey) ONLY. summonCreatureFromObject destructures NO slotLevel (the
@@ -163,11 +175,14 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
 
     const result = await summonCreatureFromObject(summonArgs());
 
-    expect(result).toEqual({ ok: true, creatureName: 'Wolf' });
-    const wolf = cs.creatures.find(c => c.name === 'Wolf');
+    // fixpass#411: the REAL getNextUniqueMonsterName names the FIRST spawn
+    // 'Wolf 1' (2026-11-09 series law — never plain 'Wolf'); the board holds
+    // only the caster, so no collision precedes the draw.
+    expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
+    const wolf = cs.creatures.find(c => c.name === 'Wolf 1');
     const { actions, ...rest } = wolf;
     expect(rest).toEqual({
-      name: 'Wolf',
+      name: 'Wolf 1',
       type: 'npc',
       monsterType: 'Beast',
       initiative: '14.9',
@@ -186,7 +201,7 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
       summonSource: 'true_polymorph',
     });
     expect(actions).toBe(wolfRow.actions); // byte passthrough, no reshaping
-    expect(cs.creatures.filter(c => c.name === 'Wolf')).toHaveLength(1);
+    expect(cs.creatures.filter(c => c.name === 'Wolf 1')).toHaveLength(1);
     // Summon-lane concentration WIRING (the DC math matrix itself is #1983-owned):
     // 8 + proficiency(4) + CON bonus 2 = 14 via the prod ARRAY abilities shape.
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
@@ -194,7 +209,7 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
       type: 'ability_use',
       characterName: casterName,
       abilityName: 'True Polymorph',
-      description: `${casterName} transforms an object into Wolf. The creature is friendly to you and your companions.`,
+      description: `${casterName} transforms an object into Wolf 1. The creature is friendly to you and your companions.`,
     });
   });
 
@@ -237,8 +252,8 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
 
     const result = await summonCreatureFromObject(summonArgs({ monsterIndex: 'empty' }));
 
-    expect(result).toEqual({ ok: true, creatureName: 'Empty' });
-    const creature = cs.creatures.find(c => c.name === 'Empty');
+    expect(result).toEqual({ ok: true, creatureName: 'Empty 1' });
+    const creature = cs.creatures.find(c => c.name === 'Empty 1');
     expect(creature.maxHp).toBe(10);
     expect(creature.currentHp).toBe(10);
     expect(creature.immunities).toEqual([]);
@@ -259,14 +274,42 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
 
     await summonCreatureFromObject(summonArgs({ monsterIndex: 'fire-elemental' }));
 
-    const creature = cs.creatures.find(c => c.name === 'Fire Elemental');
+    const creature = cs.creatures.find(c => c.name === 'Fire Elemental 1');
     expect({ ac: creature.ac, maxHp: creature.maxHp, currentHp: creature.currentHp, size: creature.size, speed: creature.speed, monsterType: creature.monsterType })
       .toEqual({ ac: 13, maxHp: 93, currentHp: 93, size: 'Large', speed: { walk: '50 ft.' }, monsterType: 'Elemental' });
     expect(creature.immunities).toEqual(['Fire', 'Poison']); // from damage_immunities
     expect(creature.resistances).toEqual(['Bludgeoning', 'Piercing', 'Slashing']); // from damage_resistances
-    // saveBonuses pure ability math — saving_throws ignored, no special_abilities on disk:
+    // saveBonuses via the FLEET SHARED getMonsterSaveBonuses (fixpass#412):
+    // this row's saving_throws is {} → the canonical channel falls back to
+    // ability_score_modifiers (== floor((score-10)/2) across all 636 disk
+    // rows) — byte-identical to the retired local probe's output on this row.
     expect(creature.saveBonuses).toEqual({ str: 0, dex: 3, con: 3, int: -2, wis: 0, cha: -2 });
     expect(creature.actions).toBe(row.actions);
+  });
+
+  it('SAVE-PROBE regression (fixpass#412): ability letters inside special_abilities names pay NO phantom proficiency — saveBonuses ride the canonical channel only', async () => {
+    // Pre-fix the service's local probe substring-matched ability letters in
+    // special_abilities names ('Sprint' contains 'int', 'Contraption' 'con',
+    // 'Wispy' 'wis' → phantom +PB to int/con/wis). Post-fix the lane uses the
+    // fleet's shared getMonsterSaveBonuses, which NEVER reads special_abilities:
+    // the phantom is structurally impossible, and the real channel still pays
+    // (saving_throws wins; ability_score_modifiers fallback).
+    loadMonsters.mockResolvedValue([{
+      index: 'sprinter',
+      name: 'Sprinter',
+      ability_scores: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      ability_score_modifiers: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 },
+      proficiency_bonus: 2,
+      special_abilities: [{ name: 'Sprint' }, { name: 'Contraption' }, { name: 'Wispy' }],
+      saving_throws: { dex: { modifier: 6 } },
+    }]);
+
+    await summonCreatureFromObject(summonArgs({ monsterIndex: 'sprinter' }));
+
+    const creature = cs.creatures.find(c => c.name === 'Sprinter 1');
+    // The pre-fix probe would have paid { con: 2, int: 2, wis: 2 } phantoms
+    // here; the six keys are the canonical channel's output ONLY.
+    expect(creature.saveBonuses).toEqual({ str: 0, dex: 6, con: 0, int: 0, wis: 0, cha: 0 });
   });
 
   it('POSTs the exact summoned targetEffect AFTER the combat-summary persist (§6-#18 race law)', async () => {
@@ -278,7 +321,7 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
-      [{ target: 'Wolf', source: casterName, effect: 'summoned', duration: 'concentration' }],
+      [{ target: 'Wolf 1', source: casterName, effect: 'summoned', duration: 'concentration' }],
       campaignName,
       true,
     );
@@ -293,7 +336,10 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') {
-        return [{ target: 'Wolf', source: casterName, effect: 'summoned', duration: 'concentration' }];
+        // fixpass#411: the seed target is the UNIFIQUIFIED name the summon
+        // draws ('Wolf 1' — no 'Wolf' row on the board), so the dedup probe
+        // (te.target === creature.name) still matches.
+        return [{ target: 'Wolf 1', source: casterName, effect: 'summoned', duration: 'concentration' }];
       }
       return undefined;
     });
@@ -306,16 +352,21 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(addEntry).toHaveBeenCalledTimes(1); // only the te write is skipped
   });
 
-  it('SHIPS DUPLICATE NAMES — no getNextUniqueMonsterName seam (honest pin; siblings suffix)', async () => {
-    // Siblings uniquify (animateDead, summonSpirit, createUndead); this lane
-    // spawns monster.name verbatim. Honest pin, action in ledger.
+  it('UNIFIQUES A COLLIDING NAME — the REAL getNextUniqueMonsterName seam (fixpass#411; siblings suffix)', async () => {
+    // fixpass#411 FIXED (was: ships monster.name verbatim → duplicate 'Wolf'
+    // rows; honest-pinned pre-fix). Sibling idiom (createUndead/animateDead/
+    // summonSpirit): name BEFORE the cs push. A pre-existing plain 'Wolf' on
+    // the board makes the summon draw 'Wolf 1' (hasExact, maxNum 0); the
+    // placed row survives untouched — the revert lane's filter-all-by-name
+    // can no longer collateral-wipe it.
     cs.creatures.push({ name: 'Wolf', type: 'npc' });
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
 
     const result = await summonCreatureFromObject(summonArgs());
 
-    expect(result).toEqual({ ok: true, creatureName: 'Wolf' });
-    expect(cs.creatures.filter(c => c.name === 'Wolf')).toHaveLength(2);
+    expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
+    expect(cs.creatures.filter(c => c.name === 'Wolf')).toHaveLength(1); // the pre-existing row only
+    expect(cs.creatures.find(c => c.name === 'Wolf 1')).toBeDefined();
   });
 
   it('object_into_creature with NO target routes through confirmTruePolymorphTransform to the summon seam', async () => {
@@ -340,9 +391,9 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
         mode: 'object_into_creature',
       });
 
-      expect(result).toEqual({ ok: true, creatureName: 'Wolf' });
+      expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
       expect(getCombatContext).not.toHaveBeenCalled(); // summon branch skips the cs-context lane
-      const wolf = cs.creatures.find(c => c.name === 'Wolf');
+      const wolf = cs.creatures.find(c => c.name === 'Wolf 1');
       expect({ ac: wolf.ac, maxHp: wolf.maxHp, initiative: wolf.initiative })
         .toEqual({ ac: 12, maxHp: 11, initiative: '14.9' });
       expect(randomSpy).not.toHaveBeenCalled();
@@ -368,9 +419,9 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
         mode: 'object_into_creature',
       });
 
-      expect(result).toEqual({ ok: true, creatureName: 'Wolf' });
+      expect(result).toEqual({ ok: true, creatureName: 'Wolf 1' });
       expect(randomSpy).toHaveBeenCalledTimes(1);
-      expect(cs.creatures.find(c => c.name === 'Wolf').initiative).toBe('13.9');
+      expect(cs.creatures.find(c => c.name === 'Wolf 1').initiative).toBe('13.9');
     } finally {
       randomSpy.mockRestore();
     }

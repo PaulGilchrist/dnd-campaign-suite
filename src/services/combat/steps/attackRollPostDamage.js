@@ -1,4 +1,5 @@
 import { rollExpression, rollExpressionDoubled } from '../../dice/diceRoller.js';
+import { resolveDiceExpression } from '../automation/automationExpressions.js';
 import { getCombatContext, getTargetFromAttacker } from '../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound, loadCombatSummary } from '../../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -109,18 +110,39 @@ async function resolveUnarmedRiderOption(ctx, rider, ps, damage) {
   if (stored) {
     const opt = rider.options.find(o => o.name === stored);
     if (opt?.effect === 'damage_bonus') {
-      const rr = rollExpression(opt.damageExpression);
+      // CLA-016 inert-rider family (fixpass#389): the disk rows (2024 feats.json
+      // Unarmed Fighting — '1d6/1d8 + STR modifier') are TOKEN-form; diceRoller
+      // rolls NdM/constants only, so the raw token string parses NULL and the
+      // rider was inert for EVERY character regardless of sign. Resolve through
+      // the shared automation token table first (the assassinate.js:37 /
+      // celestialRevelation sibling idiom) — the #385 sign-aware fold rides the
+      // resolver (a negative STR folds the authored '+' away → '1d6-3', never
+      // the '+-' shape parseExpression rejects). A resolved face that still will
+      // not roll is a corrupt row: loud refusal, never a fabricated default.
+      const resolved = resolveDiceExpression(opt.damageExpression, ps);
+      const rr = rollExpression(resolved);
       if (rr) {
-        damage.formula += ` + ${opt.damageExpression} [${opt.damageType || 'same_as_weapon'}]`;
+        damage.formula += ` + ${resolved} [${opt.damageType || 'same_as_weapon'}]`;
         damage.total += rr.total;
         damage.rolls = [...damage.rolls, ...rr.rolls];
+      } else {
+        console.error(`[attackRollPostDamage] Unresolvable unarmed rider damage expression "${opt.damageExpression}" (resolved: "${resolved}")`);
       }
       setRuntimeValue(ps.name, optKey, null, ctx.campaignName);
     }
     return null;
   }
   if (rider.options?.length > 0) {
+    // fixpass#391: the pause must CARRY the rider row — actionPipeline.js:55
+    // spreads result.data onto the pause snapshot and applyPauseState copies
+    // _attackRider onto pendingDamage, so the modal click routes to
+    // handleEnhancedUnarmedChoice (InlineChoiceModals.jsx:159) instead of
+    // falling through to handleGenericDamageTypeChoice, whose
+    // `${formula} + ${bonusExpr}` composition reads weapon-hit-bonus payload
+    // fields this pause lacks (the '+ undefined'/NaN face). Sibling idiom:
+    // resolveDamageTypeModifierChoice's data: { ..., _damageTypeModifier }.
     return {
+      data: { _attackRider: rider },
       modal: { type: 'damageTypeChoice', props: { title: `${rider.name} — Enhanced Unarmed Strike`, types: rider.options.map(o => o.name) } },
     };
   }
@@ -273,6 +295,21 @@ async function requestPoisonedWeaponsSave(ctx) {
 function applyPoisonHpDamage(targetName, actualPoisonDamage, isPlayer, creature, campaignName) {
   if (isPlayer) {
     const storedCurrentHp = getRuntimeValue(targetName, 'currentHitPoints');
+    const oldHp = Number(storedCurrentHp ?? 0);
+    // Validate-first guard (NaN-GATE family idiom, #371 pattern): a corrupt
+    // currentHitPoints bucket rides `?? 0` untouched (it only catches null/
+    // undefined) into `Math.max(0, oldHp - damage)`, re-stamping NaN on the
+    // SAME bucket ('abc' − x is NaN; bounded — no cross-bucket amplification).
+    // Single-operand: the `?? 0` default leg is provably finite, so non-finite
+    // can ONLY be a corrupt stored bucket. Refuse loudly naming the defect, the
+    // leg's own refusal BEFORE any write (no tempHp decrement, no HP write —
+    // ZERO writes; poison damage is never silently consumed by a corrupt-faced
+    // target), no log row. Finite faces (numeric strings included) are
+    // untouched — this checks finiteness, not typeof.
+    if (!Number.isFinite(oldHp)) {
+      console.error('[attackRollPostDamage] Refusing poison HP damage — stored currentHitPoints bucket is not a finite number:', targetName, storedCurrentHp);
+      return;
+    }
     const currentTempHp = Number(getRuntimeValue(targetName, 'tempHp', campaignName) || 0);
     let damageAfterTempHp = actualPoisonDamage;
     if (currentTempHp > 0) {
@@ -280,11 +317,60 @@ function applyPoisonHpDamage(targetName, actualPoisonDamage, isPlayer, creature,
       damageAfterTempHp -= absorbed;
       setRuntimeValue(targetName, 'tempHp', currentTempHp - absorbed, campaignName);
     }
-    const oldHp = storedCurrentHp;
     const newHp = Math.max(0, oldHp - damageAfterTempHp);
     setRuntimeValue(targetName, 'currentHitPoints', newHp, campaignName);
   } else {
-    const oldHp = creature.currentHp;
+    // Absent-entry refusal (fixpass#396 — this leg's CRASH face, a DISTINCT
+    // defect class from the #384 non-finite VALUE face guarded below): the
+    // lookup is `cs?.creatures?.find(c => c.name === targetName)`
+    // (rollAndResolvePoisonDamage) — optional-chained, so an absent name
+    // arrives as `creature === undefined` with `isPlayer === false`, and the
+    // raw `creature.currentHp` read below USED TO throw a TypeError that
+    // actionPipeline's runner (no try/catch, :35) propagated as an unhandled
+    // rejection, stalling the mastery tail. The absence paths are real and
+    // caller-UNguarded: SP-114 summon vanish (vanishSummonAtZeroHp splices a
+    // spell-summoned 0-HP entry off the board inside the MAIN damage lane —
+    // proceedWithDamage runs before this indefinite-wait save resolves), GM
+    // removal/rename/board-clear during the save prompt's indefinite
+    // adjudication, and the free-write change-data lane (combatSummary answers
+    // every origin — #384's census's one corrupt source, same lane for an
+    // absent row). applyFailedPoisonSaveOutcome guards only `!targetName`;
+    // the sibling damage seam (applyDamageToTarget) carries the explicit
+    // entry-admission (`if (!creature) return null`), and this lane's own
+    // addCondition leg no-ops on absence — the contract checks presence at the
+    // damage seam, it never assumes it. Honest shape per the NaN-GATE family:
+    // loud refusal naming the defect and the holder, BEFORE any read/write
+    // (ZERO writes — an absent entry has nothing to stamp; the dose is never
+    // silently consumed), no log row. The caller's dose/record/condition legs
+    // still run — the #377/#384 refusal shape; the condition leg's own absence
+    // handling covers the empty-board case.
+    if (!creature) {
+      console.error('[attackRollPostDamage] Refusing poison HP damage — combatSummary entry absent for target:', targetName);
+      return;
+    }
+    const storedCurrentHp = creature.currentHp;
+    const oldHp = Number(storedCurrentHp ?? 0);
+    // Validate-first guard (NaN-GATE family idiom, #377 twin — the MONSTER leg
+    // of the SAME function's player leg; holder-combatSummary twin of the
+    // hpModifier monster leg's fix#337S stamp): this leg read the combatSummary
+    // entry's currentHp RAW (no coercion, no finiteness check), so a non-finite
+    // face ('abc'/NaN/Infinity) flowed into `Math.max(0, oldHp - damage)` and
+    // re-stamped NaN on the SAME entry. The entry is an IN-MEMORY board row —
+    // bounded, no cross-bucket/runtime-store amplification; every in-app writer
+    // gates the face (canonical-data bake, parseInt-clamped GM input, finite
+    // arithmetic), so the corrupt face is deliverable only through the
+    // free-write change-data lane. Single-operand: the `?? 0` default leg is
+    // provably finite, so non-finite can ONLY be a corrupt entry face. Refuse
+    // loudly naming the defect, the holder and the stored face; the leg's own
+    // refusal BEFORE the write (ZERO writes — the entry keeps its corrupt byte,
+    // never re-stamped NaN; the poison dose is never silently consumed), no log
+    // row. The caller's dose/record/condition legs still run — the #377
+    // player-leg trace's refusal shape. Finite faces (numeric strings included)
+    // are untouched — this checks finiteness, not typeof.
+    if (!Number.isFinite(oldHp)) {
+      console.error('[attackRollPostDamage] Refusing poison HP damage — combatSummary currentHp is not a finite number:', targetName, storedCurrentHp);
+      return;
+    }
     creature.currentHp = Math.max(0, oldHp - actualPoisonDamage);
   }
 }

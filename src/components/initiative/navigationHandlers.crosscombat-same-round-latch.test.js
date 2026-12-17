@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-12-16
 // fixpass#340 lane: cross-combat same-round collision — PLAYER_ROUND_LATCH_KEYS
-// wrap re-arm for the two player-bucket latches that were absent from BOTH
-// reset lanes (mn013-parry-latch template — ticket-distinct seams only):
+// wrap re-arm for the player-bucket latches that were absent from BOTH reset
+// lanes (mn013-parry-latch template — ticket-distinct seams only):
 //   interceptionUsedRound (interceptionHandler.js USED_ROUND_KEY) — 2024
 //     Interception reaction spend marker {round, activeCreature,
 //     lastAttackTimestamp}, "one Reaction per round (spent until your next
@@ -15,8 +15,23 @@
 //     refused at round 1 of combat B when the survivor's creature name
 //     matches); the null-latch grant path is pinned UNMODIFIED in
 //     useExtraAttackChain.test.jsx.
+//   _Mage_Slayer_usedRound (reactionDamageHandler.js MAGE_SLAYER_ROUND_KEY,
+//     landed fixpass#399, registered fixpass#400) — Mage Slayer's
+//     once-per-round reaction latch (creature_within_5ft_casts_spell trigger),
+//     bare-numeric stamp; a combat-A round-1 survivor EQUALS combat B's round 1
+//     and reads as SPENT through the === leg of gateNearbySpellCast; the FRESH
+//     un-stamped read is pinned UNMODIFIED in reactionDamageHandler.test.js
+//     ("a nearby spell cast fires the reaction…" runs off the absent latch).
+//   _Counterspell_usedRound (counterSpellHandler.js, the CLA-322 stamp,
+//     registered fixpass#401) — Counterspell's once-per-round reaction latch,
+//     bare-numeric stamp; the IDENTICAL collision through the INVERTED
+//     `usedRound !== currentRound` leg of counterspellRoundRefusal (a combat-A
+//     round-1 survivor falsely refuses round 1 of combat B); the FRESH
+//     un-stamped read is pinned UNMODIFIED in
+//     counterSpellHandler.spellBreaker.test.js ("stamps the reaction-spent
+//     latch when triggered in a fresh round" runs off the null mark).
 // Owned here — the WRAP half of the belt-and-suspenders pair:
-//   register: PLAYER_ROUND_LATCH_KEYS lists both keys (navigationHandlers.js)
+//   register: PLAYER_ROUND_LATCH_KEYS lists every family key (navigationHandlers.js)
 //   clear:    clearPlayerRoundLatches() nulls every family key (plus
 //             '_cunningStrikeCostUsed' → 0); runRoundWrapHousekeeping() calls
 //             it ONLY under the `creature.type === 'player'` guard and only on
@@ -25,8 +40,18 @@
 //             exemplar / wm008 twin for the family; re-proven here per key.
 // The COMBAT-START half (the collision's actual window — initiative roll at
 // round 1) is pinned in initiative-init-rolled-handler.test.jsx
-// (clearPlayerRoundFlags).
+// (clearPlayerRoundFlags) — its #340 pin covers the pair above; the #400 key's
+// roll-lane null rides the same clearPlayerRoundFlags batch (a per-key pin in
+// that lane is a follow-on — outside fixpass#400's fence).
 // Turn-based mandate: the re-arm rides the forward round-wrap seam ONLY — never a clock.
+// 2026-12-17 pass (fixpass#400): 2 → 2 — extended IN PLACE (no new tests):
+// _Mage_Slayer_usedRound (the fixpass#399 Mage Slayer latch, registered at
+// #400 — the same cross-combat same-round face) joined both rows: the wrap
+// eviction pin (exact null write) + the non-wrap zero-write negative.
+// 2026-12-17 pass (fixpass#401): 2 → 2 — extended IN PLACE (no new tests):
+// _Counterspell_usedRound (the CLA-322 Counterspell latch, registered at
+// #401 — the identical cross-combat same-round face through the inverted
+// !== reader) joined both rows.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNextCreatureHandler } from './navigationHandlers.js';
 import * as initiativeService from '../../services/encounters/initiativeService.js';
@@ -52,7 +77,7 @@ vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
 
-describe('fixpass#340 cross-combat same-round latches re-arm at round wrap (Interception reaction + Extra Attack grant)', () => {
+describe('fixpass#340/#400/#401 cross-combat same-round latches re-arm at round wrap (Interception reaction + Extra Attack grant + Mage Slayer reaction + Counterspell reaction)', () => {
     const campaignName = 'test-campaign';
     let combatSummaryRef, roundRef, lastAppliedTurnStartCreatureRef;
 
@@ -69,9 +94,13 @@ describe('fixpass#340 cross-combat same-round latches re-arm at round wrap (Inte
     // Byte-level filters over ALL store writes, one per fixed key: any stray
     // write (any creature, any value, any count) fails — the exact-byte equality
     // pins the clear byte null, falsifiably distinct from the survivor stamp the
-    // handlers write ({round, activeCreature, …} / {round, activeCreature}).
+    // handlers write ({round, activeCreature, …} / {round, activeCreature} /
+    // bare numeric round for _Mage_Slayer_usedRound and
+    // _Counterspell_usedRound).
     const interceptionWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === 'interceptionUsedRound');
     const extraAttackWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_extraAttackGrantedTurn');
+    const mageSlayerWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Mage_Slayer_usedRound');
+    const counterspellWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Counterspell_usedRound');
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -104,7 +133,7 @@ describe('fixpass#340 cross-combat same-round latches re-arm at round wrap (Inte
         });
     }
 
-    it('round-wrap: evicts BOTH survivor latches for the player with exactly one null write each; the monster row is skipped', async () => {
+    it('round-wrap: evicts EVERY survivor latch for the player with exactly one null write each; the monster row is skipped', async () => {
         // Collision narrative: a combat-A survivor stamp whose round EQUALS the
         // round this wrap is leaving ({round:1} at the round-1 wrap) would ride
         // into the seam un-evicted pre-fix — the exact bytes below are the
@@ -117,13 +146,15 @@ describe('fixpass#340 cross-combat same-round latches re-arm at round wrap (Inte
         // to null, campaign-scoped — and the monster never receives the same-key writes.
         expect(interceptionWrites()).toEqual([['EvasiveFighter', 'interceptionUsedRound', null, campaignName]]);
         expect(extraAttackWrites()).toEqual([['EvasiveFighter', '_extraAttackGrantedTurn', null, campaignName]]);
+        expect(mageSlayerWrites()).toEqual([['EvasiveFighter', '_Mage_Slayer_usedRound', null, campaignName]]);
+        expect(counterspellWrites()).toEqual([['EvasiveFighter', '_Counterspell_usedRound', null, campaignName]]);
         // Whole-function guard, not just these keys: the companion reset of
         // clearPlayerRoundLatches targets the player alone (mn013 twin).
         expect(runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_cunningStrikeCostUsed'))
             .toEqual([['EvasiveFighter', '_cunningStrikeCostUsed', 0, campaignName]]);
     });
 
-    it('non-wrap step: writes NEITHER key for any creature (the survivor latches persist to the wrap)', async () => {
+    it('non-wrap step: writes NONE of the keys for any creature (the survivor latches persist to the wrap)', async () => {
         initiativeService.getNextCreatureName.mockReturnValue({ newActiveName: 'GoblinSentinel', roundIncrement: false });
 
         await makeHandler()();
@@ -132,5 +163,7 @@ describe('fixpass#340 cross-combat same-round latches re-arm at round wrap (Inte
         // creature fails here too, not just one aimed at the holder.
         expect(interceptionWrites()).toEqual([]);
         expect(extraAttackWrites()).toEqual([]);
+        expect(mageSlayerWrites()).toEqual([]);
+        expect(counterspellWrites()).toEqual([]);
     });
 });

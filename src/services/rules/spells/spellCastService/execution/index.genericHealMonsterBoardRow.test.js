@@ -407,4 +407,38 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
     expect(entries[1]).toMatchObject({ type: 'hp_change', targetName: WOLF, delta: 0, currentHp: 11, maxHp: 11 });
     expect(consoleError).toHaveBeenCalledTimes(0);
   });
+
+  // fixpass#393 regression (PP158 census face 4) — the #387 probe AS CONTRACT
+  // (#388 model, massCureWoundsService.test.js:388): the positive-mod pins
+  // above pin the BUILT string against the mocked roller; this pins the
+  // ROLLABILITY contract through the REAL parser (vi.importActual past this
+  // file's diceRoller mock). RNG is page-stubbed (0.5 → d8=5); parse +
+  // arithmetic are the live diceRoller. The pre-fix face is pinned NULL — the
+  // whole-lane silent no-op's cause: '1d8 + -1' strips to '1d8+-1', whose '+-'
+  // can never match the ([+-]\d+)+ tail (diceRoller.js:82-87) → the :599 roll
+  // NULLs → :607 `if (!result) return null` (slot paid, heal gone, zero log).
+  // Disk truth: the Cure Wounds rows carry spellCastingAbility null on BOTH
+  // disks, so the caster's declared Wisdom row is the live mod source.
+  it('negative-mod cast rolls the sign-aware formula through the REAL parser: heal lands clamped-free, formula carries the fold', async () => {
+    const { rollExpression: realRollExpression } = await vi.importActual('../../../../dice/diceRoller.js');
+    expect(realRollExpression('1d8 + -1')).toBeNull(); // the pre-fix concat — unrollable (the defect)
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d8 → 5 deterministically
+    rollExpression.mockImplementation(realRollExpression);
+    const negativeCaster = {
+      ...casterStats('5e'),
+      abilities: [{ name: 'Wisdom', bonus: -1 }],
+      spellAbilities: { spellCastingAbility: 'Wisdom', toHit: 9, saveDc: 17, modifier: -1 },
+    };
+
+    const result = await executeSpellCast(diskRow(spells5e, 'Cure Wounds'), { slotLevel: 1, targetName: WOLF }, makeServices(negativeCaster));
+
+    expect(rollExpression).toHaveBeenCalledWith('1d8 - 1');
+    expect(result).toMatchObject({ targetName: WOLF, healAmount: 4, formula: '1d8 - 1', rawTotal: 4 });
+    expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+    expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), WOLF, 4, CAMPAIGN);
+    const hpLog = loggedEntries()[1];
+    expect(hpLog).toMatchObject({ type: 'hp_change', targetName: WOLF, delta: 4, currentHp: 9, maxHp: 11 });
+    expect(consoleError).toHaveBeenCalledTimes(0);
+    randomSpy.mockRestore();
+  });
 });

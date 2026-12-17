@@ -50,7 +50,37 @@ function resolveHealExpression(spell, slotLevel, spellCastingMod) {
     }
     if (!expression) return null;
 
+    // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE
+    // family idiom — this file's own #1393 loud-skip arm / healingRoll.js:22
+    // twin): a MOD-bearing expression with a non-finite spellCastingMod is a
+    // corrupt-data defect — (1) a bonus-less ability row (RAW stored shape)
+    // returns undefined and the retired `!== null && !== undefined` guard let
+    // the literal '…+ MOD' survive to the parser → NULL, or (2) a corrupt
+    // ability input yields a NaN bonus that `NaN < 0` lets past into
+    // String(NaN) → '…+ NaN' → NULL. Both NULL the roll → the per-target
+    // silent skip. LOUD refusal: console.error + return null (the trigger's
+    // `if (!healExpression)` leg); no roll, no write, no log, no fabricated
+    // default (console-only family law — no popup, no W13=A row). MOD-LESS
+    // rows (the 2024 verbatim '2d8') never read the mod → unchanged; finite
+    // mods (incl. the #393 fold) byte-identical.
+    if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+        console.error(`[prayerOfHealingService] Refusing ${spell?.name || 'Prayer of Healing'} heal — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved. No roll, no write, no log.`);
+        return null;
+    }
     if (spellCastingMod !== null && spellCastingMod !== undefined) {
+        // fixpass#393 sign-aware MOD fold AT THE SUBSTITUTION (PP158 census
+        // face 1; the #388 landed idiom — massHealUtils.js:49-52 /
+        // massHealSpellFactory.js:87-90 twins): a negative mod (ability score
+        // ≤9 → −1, ordinary) built '2d8 + -3' verbatim, and parseExpression
+        // strips ALL whitespace BEFORE its ([+-]\d+)+ tail match
+        // (diceRoller.js:82-87) — '+-' can never match → rollExpression NULL →
+        // the per-target heal silently vanishes (:181 `if (!rollResult) return
+        // null`). The negative fold consumes the authored '+' with its spacing
+        // and emits '2d8 - 3'; non-negative folds stay byte-identical to the
+        // in-place String() substitution.
+        if (spellCastingMod < 0) {
+            expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+        }
         expression = expression.replace(/\bMOD\b/g, String(spellCastingMod));
     }
     return expression;

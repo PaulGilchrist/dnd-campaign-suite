@@ -29,12 +29,18 @@
 // maxUses=1 gate was removed with the dead-dcScaling fix). No heal helper is
 // mocked because none exists.
 //
-// SOURCE QUIRK PINNED AS BEHAVIOR: a '<n> * <unknown_field>' expression matches
-// the generic numeric multiplier regex, looks up nothing, and heals 0 (see the
-// '3 * monk_level' row). `dcScaling` was DEAD while the fabricated maxUses=1
-// gate stood (currentUses was always 0 at DC-calc time because uses>=1
-// refused upstream); the gate is removed and the ladder is pinned live with
-// exact DC values (uses × scaling added to baseDc, flat when scaling absent).
+// HEAL-EXPRESSION LAW (fixpass#422 flipped the old silent-0 quirk pin): the
+// generic '<n> * <field>' regex accepts ANY word, so an unresolvable field
+// console.error-louds and takes the SAME player-level fallback a genuinely
+// unparseable expression takes — never a silent multiplier×0 (a 0-HP "heal"
+// wrote currentHitPoints 0 and logged "sets Hit Points to 0" while spending
+// the use). fixpass#424 then mirrored the #1399 sibling idiom (the parallel
+// intercept's evaluator: a STRING-numeric expression ('1') heals the exact
+// literal, not the player-level fallback). `dcScaling` was DEAD while the
+// fabricated maxUses=1 gate stood
+// (currentUses was always 0 at DC-calc time because uses>=1 refused upstream);
+// the gate is removed and the ladder is pinned live with exact DC values
+// (uses × scaling added to baseDc, flat when scaling absent).
 //
 // HARNESS: bare vi.fn factories with ALL implementations re-installed in
 // beforeEach after vi.resetAllMocks (no clearAllMocks residue: the old file let
@@ -599,11 +605,12 @@ describe('reactionSaveHealHandler', () => {
 
   it.each([
     { title: 'numeric expression passes through (live 5e data)', expr: 1, ps: {}, hp: 1 },
+    { title: 'string-numeric expression heals the exact literal, not the level (fixpass#424 — the #1399 sibling idiom)', expr: '1', ps: { level: 5 }, hp: 1 },
     { title: '"2 * barbarian_level" uses player level (barbarianLevel field ignored)', expr: '2 * barbarian_level', ps: {}, hp: 10 },
     { title: '"2 * barbarian_level" prefers the Barbarian class_levels over player level', expr: '2 * barbarian_level', ps: { level: 5, class: { class_levels: [{ name: 'Barbarian', level: 8 }] } }, hp: 16 },
     { title: '"2 * barbarian_level" with no Barbarian class falls to player level', expr: '2 * barbarian_level', ps: { class: { class_levels: [{ name: 'Fighter', level: 10 }] } }, hp: 10 },
     { title: '"2 * level"', expr: '2 * level', ps: { level: 7 }, hp: 14 },
-    { title: 'multiplier on an unknown field evaluates to 0 (source quirk)', expr: '3 * monk_level', ps: { level: 5 }, hp: 0 },
+    { title: 'multiplier on an unknown field takes the level fallback like an unparseable expression (fixpass#422 — never a silent 0)', expr: '3 * monk_level', ps: { level: 5 }, hp: 5 },
     { title: 'unparseable expression falls back to player level', expr: '1d8 + WIS modifier', ps: { level: 3 }, hp: 3 },
     { title: 'missing expression uses barbarianLevel field', expr: undefined, ps: { barbarianLevel: 7 }, hp: 7 },
     { title: 'missing expression without barbarianLevel falls to level', expr: undefined, ps: { level: 4 }, hp: 4 },
@@ -618,6 +625,28 @@ describe('reactionSaveHealHandler', () => {
       [P, 'currentHitPoints', hp, campaignName],
       [P, 'relentlessRageUses', 1, campaignName],
     ]);
+  });
+
+  // fixpass#422 strongest form: the unknown-field leg is LOUD (console.error
+  // naming the field) and the commit carries the honest fallback amount in BOTH
+  // the HP write and the success log — a silent 0 would write hpGained 0 and
+  // log "sets Hit Points to 0" at 0 HP while still spending the use.
+  it('an unknown heal-expression field console.error-louds and commits the level fallback end-to-end', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const action = makeAction({ healExpression: '3 * monk_level' });
+    await handle(action, makePlayerStats({ level: 5 }), campaignName, null);
+    triggerSaveResult(true);
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    expect(errSpy.mock.calls[0][0]).toContain('monk_level');
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      [P, 'currentHitPoints', 5, campaignName],
+      [P, 'relentlessRageUses', 1, campaignName],
+    ]);
+    const successLog = logService.addEntry.mock.calls[1][1];
+    expect(successLog.hpGained).toBe(5);
+    expect(successLog.description).toContain('sets Hit Points to 5');
   });
 
   // ── addEntry-rejection resilience (.catch + console.error on every log site) ──

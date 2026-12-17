@@ -31,7 +31,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Family twins (areaSave .areaSave lanes): sleet/web/stinkingCloud share the
 //   guard skeleton (tracking → map → in-area → immunity → already-condition →
 //   save). Every assertion below pins grease-DISTINCT bytes ('_grease_<caster>'
-//   key, 'save-grease' rollType, Grease popup/log prose, hardcoded 'Prone').
+//   key, 'save-grease' rollType, Grease popup/log prose, condition word
+//   tracking-derived — fixpass#441).
 //   Where a sibling's assertion is identical except the handler name, a
 //   family-wide it.each consolidation is a REPORT-ONLY recommendation
 //   (cross-file, never implemented here).
@@ -411,7 +412,7 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
       ]);
     });
 
-    it('tracking.condition/saveType/saveDc drive the key mapping, meta stamp and request (prose stays grease-hardcoded, pinned honestly)', async () => {
+    it('tracking.condition/saveType/saveDc drive the key mapping, meta stamp, request AND every prose surface (raw-token derivation — fixpass#441)', async () => {
       // addCondition (real callee) dedupes by conditionDef.key — this pins the
       // handler's tracking→{key,dc,ability} mapping, not callee internals.
       setupRuntime({
@@ -429,10 +430,38 @@ describe('greaseAreaSaveHandler.processGreaseAreaSave', () => {
         saveType: 'CON',
         saveDc: 15,
       });
-      // HONEST BYTE: the popup prose hardcodes 'Becomes Prone.' regardless of
-      // tracking.condition — grease's rules JSON only ever inflicts Prone, so
-      // this is a latent-only quirk; re-pin if conditionInflicted is parameterised.
-      expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Prone.');
+      // fixpass#441 — the old HONEST BYTE pin ('prose hardcodes Becomes Prone.
+      // regardless of tracking.condition … latent-only quirk') FLIPPED WITH the
+      // fix: every prose surface DERIVES the condition word from
+      // tracking.condition — the same token the behavior applies — so the
+      // divergent-token leg reads 'Blinded' here while the shipped-'Prone' leg
+      // (the full-sequence census above) stays byte-identical. The #416-#418
+      // registry-label idiom resolves to its UNREGISTERED branch (condition
+      // names are absent from the te.effect registry): the raw token IS the
+      // data truth — no lookup, no fabricated prose.
+      expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Blinded.');
+
+      // the OTHER two prose surfaces under the same divergent token — full
+      // three-surface coverage of the derivation (popup + both log rows)
+      expect(logService.addEntry.mock.calls).toEqual([
+        [campaignName, {
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Grease',
+          description: 'Goblin must make a CON save (DC 15) or become Blinded (Grease area).',
+          promptId: 'grease-fail',
+        }],
+        [campaignName, {
+          type: 'save_result',
+          characterName: casterName,
+          rollType: 'save-grease',
+          targetName: 'Goblin',
+          saveDc: 15,
+          saveType: 'CON',
+          success: false,
+          description: 'Goblin failed CON save against Grease. Becomes Blinded.',
+        }],
+      ]);
 
       // lowercase + dedupe reorder, meta stamped from tracked dc/ability;
       // lastAttack is rollType:null here → addTargetResult no-ops (no 3rd write)

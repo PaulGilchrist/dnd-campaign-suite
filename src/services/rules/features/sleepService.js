@@ -7,6 +7,7 @@ import { getMonsterData } from '../../npcs/monsterUtils.js';
 import { hasTranceTrait } from '../effects/tranceRules.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { addExpiration } from '../effects/expirationQueue.js';
+import { sweepClassForRounds } from '../effects/durationLadder.js';
 import { executeHandler } from '../../automation/index.js';
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
@@ -270,9 +271,9 @@ function endSleepOnSaveSuccess({ targetName, casterName, campaignName, skipSync,
 }
 
 // Failed stage-1 repeat save: escalate THIS source's te to Unconscious on the
-// owner-law finite clock (authored minutes × 10) + until:'combat' sweep
-// marker + logs (fix#343: triple-match so a sibling dragon's te on the
-// same target is never the row edited).
+// owner-law finite clock (authored minutes × 10) + the sweepClassForRounds-
+// derived sweep marker + logs (fix#343: triple-match so a sibling dragon's te
+// on the same target is never the row edited).
 function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec }) {
     const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const idx = sleepIndex(effects, targetName, casterName);
@@ -286,17 +287,23 @@ function escalateSleepTe({ targetName, casterName, campaignName, skipSync, spec 
     applyCondition(targetName, 'unconscious', campaignName, skipSync);
     // Both faces author ≥1 minute ⇒ this call arms its OWN owner-law FINITE
     // count — authored minutes × 10 at 1 round = 6 seconds — carrying the
-    // until:'combat' sweep marker (expirationQueue.js:7-22; maturity OR
-    // sweep, whichever hits first). wakeSleepOnDamage stays the real ender.
+    // sweep-class marker DERIVED via sweepClassForRounds from that count
+    // (durationLadder.js law ladder). fixpass#380 idiom convergence: the
+    // marker was hand-written 'combat' — ladder-equivalent for every current
+    // disk value (spell 1 min ⇒ 10, breath 10 min ⇒ 100; both <1h ⇒ 'combat',
+    // pinned unchanged) but law-false for a future ≥1h authored row (⇒
+    // 'rest'). Maturity OR sweep, whichever hits first
+    // (expirationQueue.js:7-22); wakeSleepOnDamage stays the real ender.
     // Face split (lane-C hygiene reflow 2026-11-29): the BRASS BREATH face's
     // authored minutes arrive on the transport below — disk rows author
     // unconscious_minutes:10 ⇒ 100 rounds on this pin. The SPELL face's
     // authored 1 minute (⇒ 10 rounds) is the sleepStageSpec absent-key
     // default and is lawed there, with its own face.
+    const stunRounds = spec.unconsciousMinutes * 10;
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'unconscious' },
         { type: 'remove_target_effect', effectKey: SLEEP_TE_EFFECT, source: casterName, target: targetName },
-    ], campaignName, rounds: spec.unconsciousMinutes * 10, until: 'combat' });
+    ], campaignName, rounds: stunRounds, until: sweepClassForRounds(stunRounds) });
     addEntry(campaignName, {
         type: 'condition',
         action: 'applied',

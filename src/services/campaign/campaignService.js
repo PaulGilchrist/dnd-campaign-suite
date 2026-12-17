@@ -27,8 +27,14 @@ export const getCharacterFiles = async (campaign) => {
     const data = await response.json();
     return data.files || [];
   } catch (error) {
+    // Log once and RETHROW (2026-12-17 fixpass#430, mirroring the
+    // 2026-11-02 getCharacterFolders fix): swallowing to [] made an API
+    // outage indistinguishable from a character-less campaign — the select
+    // lane then handed an empty roster to the app instead of its
+    // "Failed to load campaign" error screen. Healthy-but-malformed bodies
+    // still resolve to [] via `data.files || []`.
     console.error('Error fetching character files:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -46,8 +52,13 @@ export const loadCharacters = async (campaign, characterFiles) => {
     const data = await Promise.all(promises);
     return data;
   } catch (error) {
+    // Log once and RETHROW (2026-12-17 fixpass#430, same precedent): one
+    // failed fetch used to resolve the WHOLE batch to [] — an outage (or a
+    // single corrupt file) masqueraded as "no characters", handing the app
+    // an empty roster instead of its error screen. A genuinely empty
+    // campaign still resolves to [] via the no-fetch empty-file-list path.
     console.error('Error loading characters:', error);
-    return [];
+    throw error;
   }
 };
 
@@ -57,7 +68,14 @@ export const deleteCharacter = async (campaignName, fileName) => {
     const encodedFileName = encodeURIComponent(fileName);
     const response = await fetch(`/api/campaigns/${encodedCampaign}/${encodedFileName}`, { method: 'DELETE' });
     if (!response.ok) {
-      throw new Error(`Failed to delete character: ${response.statusText}`);
+      let serverError;
+      try {
+        const body = await response.json();
+        serverError = body?.error;
+      } catch {
+        // Error response carried no JSON body — fall back to statusText.
+      }
+      throw new Error(serverError || `Failed to delete character: ${response.statusText}`);
     }
   } catch (error) {
     console.error('Error deleting character:', error);

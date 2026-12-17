@@ -5,7 +5,9 @@
  * OPENER of the services/campaign/ block (test_maintain_queue lines 2002-2012).
  * This file owns the HTTP semantics at the fetch() boundary: URL encoding,
  * request methods/bodies, response-shape passthrough, error extraction, and
- * the silent-swallow vs rethrow split. Consumers (CampaignSelection.jsx,
+ * the log-once-and-rethrow contract (fixpass#430 retired the old
+ * silent-swallow-vs-rethrow split — failures never masquerade as healthy
+ * empties). Consumers (CampaignSelection.jsx,
  * useCharacterWizard.js, useCharacterManagement.js) wire these results into
  * React state — their behavior is NOT re-tested here.
  *
@@ -138,17 +140,18 @@ describe('campaignService', () => {
       expect(fetchSpy).toHaveBeenCalledWith(url);
     });
 
-    // Swallow-to-[] branch for both failure triggers (same catch); the
-    // swallow must stay non-silent (AGENTS.md: console.error, not silence).
+    // Rethrow contract (fixpass#430, mirroring the getCharacterFolders
+    // table): callers must distinguish an outage from a healthy-but-empty
+    // file list — CampaignSelection's select lane routes a rejection to its
+    // "Failed to load campaign" error screen (pinned in its own lane).
     it.each([
-      ['API error', () => Promise.resolve({ ok: false, statusText: 'Not Found' })],
-      ['network error', () => Promise.reject(new Error('Network error'))]
-    ])('returns empty array on %s without throwing', async (_label, impl) => {
+      ['API error', () => Promise.resolve({ ok: false, statusText: 'Not Found' }), 'Failed to fetch character files'],
+      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
+    ])('rethrows on %s and logs (failure ≠ healthy empty list)', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
-      const result = await getCharacterFiles('campaign1');
-
-      expect(result).toEqual([]);
+      await expect(getCharacterFiles('campaign1')).rejects.toThrow(message);
+      // Failure stays non-silent (AGENTS.md: console.error, not silence).
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Error fetching character files:',
@@ -181,22 +184,23 @@ describe('campaignService', () => {
       ]);
     });
 
-    // All-or-nothing: any single failure resolves the whole batch to [] and
-    // logs — both failure triggers hit the same Promise.all catch.
+    // Rethrow contract (fixpass#430): all-or-nothing is preserved, but a
+    // failure now REJECTS the whole batch instead of resolving [] — an
+    // outage or one corrupt file must not masquerade as "no characters".
+    // Both failure triggers hit the same Promise.all catch.
     it.each([
       [
         'one non-2xx response',
         (url) => url.endsWith('char2.json')
           ? Promise.resolve({ ok: false, statusText: 'Not Found' })
-          : Promise.resolve({ ok: true, json: () => Promise.resolve({ name: 'Character 1' }) })
+          : Promise.resolve({ ok: true, json: () => Promise.resolve({ name: 'Character 1' }) }),
+        'Failed to load character: Not Found'
       ],
-      ['network error', () => Promise.reject(new Error('Network error'))]
-    ])('returns empty array for the whole batch when %s', async (_label, impl) => {
+      ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
+    ])('rejects the whole batch on %s and logs', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
-      const result = await loadCharacters('campaign1', ['char1.json', 'char2.json']);
-
-      expect(result).toEqual([]);
+      await expect(loadCharacters('campaign1', ['char1.json', 'char2.json'])).rejects.toThrow(message);
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Error loading characters:',
@@ -226,12 +230,29 @@ describe('campaignService', () => {
     });
 
     // This layer owns the single console warning for character-delete
-    // failures (App.jsx wrapper alerts only — single-warn doctrine); both
-    // failure triggers share the log-and-rethrow branch.
+    // failures (App.jsx wrapper alerts only — single-warn doctrine); every
+    // failure trigger shares the log-and-rethrow branch. The {error}-body
+    // row pins the server's explanatory copy verbatim (campaigns-character.js
+    // DELETE 404 — 'Character file not found'; the caller's underscored
+    // filename form keeps characterFileDeletePointer's clause empty).
     it.each([
-      ['API error', () => Promise.resolve({ ok: false, statusText: 'Not Found' }), 'Failed to delete character: Not Found'],
+      [
+        'statusText fallback when the 4xx carries no JSON body',
+        () => Promise.resolve({ ok: false, status: 404, statusText: 'Not Found' }),
+        'Failed to delete character: Not Found'
+      ],
+      [
+        'server { error } body over statusText',
+        () => Promise.resolve({
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          json: () => Promise.resolve({ error: 'Character file not found' })
+        }),
+        'Character file not found'
+      ],
       ['network error', () => Promise.reject(new Error('Network error')), 'Network error']
-    ])('rethrows %s with exactly one console warning', async (_label, impl, message) => {
+    ])('rethrows on %s with exactly one console warning', async (_label, impl, message) => {
       fetchSpy.mockImplementation(impl);
 
       await expect(

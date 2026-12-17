@@ -616,6 +616,7 @@ function EnemySelectionModals({
                     damageExpression={mergedModalState.radianceOfDawnModal.damageExpression}
                     damageType={mergedModalState.radianceOfDawnModal.damageType}
                     rangeFeet={mergedModalState.radianceOfDawnModal.rangeFeet}
+                    rules={playerStats.rules}
                     onConfirm={handleRadianceOfDawnConfirm}
                     onSkip={() => setModalState({ radianceOfDawnModal: null })}
                 />

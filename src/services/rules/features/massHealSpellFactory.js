@@ -51,8 +51,9 @@ export function createMassHealSpellTrigger(config) {
         return 0;
     }
 
-    // QUIRK pinned by both twin suites: ability found but bonus undefined →
-    // MOD never substituted, dice receives the literal '…+ MOD' bytes.
+    // fixpass#394 (PP159 face 1): the retired QUIRK — ability found but bonus
+    // undefined → the literal '…+ MOD' surviving to the dice — is now a LOUD
+    // refusal at the validate-first guard inside (no silent skip, no literal).
     function resolveHealExpression(spell, slotLevel, spellCastingMod) {
         const healAtSlotLevel = spell.heal_at_slot_level;
         if (!healAtSlotLevel) {
@@ -72,7 +73,44 @@ export function createMassHealSpellTrigger(config) {
             return null;
         }
 
+        // Validate-first guard (fixpass#394 PP159 data-shape-leak faces,
+        // NaN-GATE family idiom — healingRoll.js:22 / applyDamage.js:1199
+        // twins): the MOD substitution must never leak an unresolvable mod.
+        // (1) UNRESOLVED-MOD: a bonus-less ability row (the RAW stored shape —
+        // getAbilities computes `bonus`, the stored JSON does not carry it)
+        // returns undefined; the retired `!== null && !== undefined` guard
+        // skipped the substitution and the literal '…+ MOD' reached the parser
+        // → NULL. (2) NaN-BONUS: a corrupt stored ability input coerces to a
+        // NaN bonus; `NaN < 0` is FALSE and String(NaN) built '…+ NaN' → NULL.
+        // Both NULL rollExpressions → the heal vanished with zero log (slot/
+        // press consumed) — the whole-lane silent-skip class. A MOD-bearing
+        // expression with a non-finite mod is a corrupt-data defect: LOUD
+        // refusal — console.error naming defect + stored face, return null (the
+        // trigger's `if (!healExpression)` leg); no roll, no write, no log row,
+        // no fabricated default (console-only per the family law — no popup, no
+        // W13=A row on corrupt faces). A MOD-LESS expression (the 2024 '2d8'
+        // row) never reads the mod → returned unchanged, no false refusal.
+        // Finite mods — including the #388 sign-aware negative fold below —
+        // stay byte-identical.
+        if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+            console.error(`${serviceTag} Refusing ${spellName} heal — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved. No roll, no write, no log.`);
+            return null;
+        }
         if (spellCastingMod !== null && spellCastingMod !== undefined) {
+            // fixpass#388 sign-aware MOD fold AT THE SUBSTITUTION (#386
+            // divineSparkHandler construction-site idiom / #383 bonusAttacks
+            // sign-aware fold): a negative mod (ability score ≤9 → −1; both
+            // disk rows carry spellCastingAbility null, so the live source is
+            // the caster's declared ability) built '3d8 + -3' verbatim, and
+            // parseExpression strips ALL whitespace BEFORE its ([+-]\d+)+
+            // tail match (diceRoller.js:82-87) — '+-' can never match →
+            // rollExpression AND rollExpressionMaximized NULL → the whole-lane
+            // silent no-op (#387 probe-proven). The negative fold consumes the
+            // authored '+' with its spacing and emits '3d8 - 3'; non-negative
+            // folds stay byte-identical to the in-place String() substitution.
+            if (spellCastingMod < 0) {
+                expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+            }
             expression = expression.replace(/\bMOD\b/g, String(spellCastingMod));
         }
 

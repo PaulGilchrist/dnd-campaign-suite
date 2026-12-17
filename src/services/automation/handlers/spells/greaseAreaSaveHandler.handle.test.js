@@ -48,8 +48,9 @@ import spells2024 from '../../../../../public/data/2024/spells.json' with { type
 //   registry-own lane territory, unpinned here both ways.
 // Prose verdict: handle() composes NO condition prose — the cast log (:106)
 //   carries only name/saveType/DC/radius; conditionName travels as a derived
-//   payload field. The hardcoded-'Becomes Prone' prose is process-lane
-//   (recordGreaseFailure :192), owned by the .areaSave sibling.
+//   payload field. The condition prose (tracking.condition-derived since
+//   fixpass#441) is process-lane (recordGreaseFailure :192), owned by the
+//   .areaSave sibling.
 // Notes: rangeValidation/rangeCheck/automationImmunities/savePrompt.
 //   createSaveListener/expirations-free mocks — handle() calls none of
 //   isWithinRange/isDistanceInRange/playerIsImmuneToCondition/createSaveListener

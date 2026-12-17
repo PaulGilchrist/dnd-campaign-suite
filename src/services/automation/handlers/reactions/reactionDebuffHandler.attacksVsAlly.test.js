@@ -58,15 +58,16 @@
 //      ('spends one use and writes te disadvantage_next_attack...' — its own
 //      wardingFlareUses key; blessedDefenderUses stays this lane's).
 //
-// KNOWN PRODUCTION DEFECTS (#2/#3 FIXED in source 2026-12-14; #1 still open —
-// source NOT touched for it, per task):
-//  1. handleAttacksVsAlly calls resolveMapPositions(campaignName, playerName) — 2 args
-//     into the 3-arg signature (campaignName, mapName, attackerName)
-//     (reactionDebuffHandler.js:455), so live the gate lookup resolves null and the
-//     range refusal is silently unreachable. This lane keeps the mock-level pin so
-//     the INTENDED refusal behaviour is locked for whoever fixes the arity; it does
-//     NOT pin the broken argument order (cf. cuttingWords.latch pinning the correct
-//     3-arg call).
+// KNOWN PRODUCTION DEFECTS (ALL FIXED in source — #2/#3 2026-12-14, #1
+// fixpass#420 2026-12-17):
+//  1. FIXED 2026-12-17 (fixpass#420; was: handleAttacksVsAlly called
+//     resolveMapPositions(campaignName, playerName) — 2 args into the 3-arg
+//     signature (campaignName, mapName, attackerName) — so live the gate
+//     lookup resolved null and the range refusal was silently unreachable,
+//     pinned mock-level only). The call now passes (campaignName, _mapName,
+//     playerName) — the same 3-arg shape as bardicRangeRefusal — and the
+//     gate-REACHED leg below pins the exact arg census (family idiom, cf.
+//     cuttingWords.latch).
 //  2. FIXED 2026-12-14 (was: handleDisadvantageDebuff called reverseHitDamage
 //     with 4 args, dropping the 5th `campaignName` param — reactionDebuffHandler.js:132;
 //     compare :74 which passes it — so the miss-reversal heal ran without
@@ -385,6 +386,10 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
           // Range derived from automation.range '30_ft' via parseInt, checked
           // against the ATTACKER (not the defender).
           expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin', 'Goblin', 30);
+          // fixpass#420 arg census: the gate's position lookup passes the
+          // full 3-arg shape (campaignName, mapName, holder) — the former
+          // 2-arg call made this refusal unreachable live (KNOWN DEFECT #1).
+          expect(targetResolver.resolveMapPositions.mock.calls).toEqual([[campaignName, mapName, 'Paladin']]);
         } else {
           // Legs refusing before the range gate never touch its channels.
           expect(targetResolver.resolveMapPositions.mock.calls).toEqual([]);

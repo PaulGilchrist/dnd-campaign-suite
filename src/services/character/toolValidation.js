@@ -74,9 +74,14 @@ export function parseFeatToolProficiency(feat) {
 
     const desc = toolBenefit.description;
 
-    // Common patterns for number words
-    const numWords = '(?:one|two|three|four|five|six|seven|eight|nine|ten|1|2|3|4|5|6|7|8|9|10)';
-    const wordToNum = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+    // Common patterns for number words. The leading lookbehind keeps the count token at a
+    // word start — embedded matches are rejected ('twenty-one different …' must not match
+    // the 'one' inside the compound; fleet boundary idiom per dressCapabilities.js:31,
+    // extended with '-' because hyphens join count words into compounds).
+    const numWords = '(?<![A-Za-z0-9-])(?:one|two|three|four|five|six|seven|eight|nine|ten|1|2|3|4|5|6|7|8|9|10)';
+    // Digit keys honor what the numWords regex promises — without them a digit count
+    // ('3 different …') silently fell back to 1 through the `|| 1` tail.
+    const wordToNum = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, '10': 10 };
 
     // Crafter: "You gain proficiency with three different Artisan's Tools of your choice"
     const crafterMatch = desc.match(new RegExp(numWords + '\\s+different\\s+(Artisan).*Tools', 'i'));

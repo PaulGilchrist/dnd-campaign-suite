@@ -118,10 +118,40 @@ function buildHealingWordExpression(spell, metaCtx, playerStats) {
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel || !healAtSlotLevel[slotLevel]) return null;
     let healExpression = healAtSlotLevel[slotLevel];
-    // resolveSpellCastingMod always returns a number (0 init; the ability arm reads
-    // getAbilities' computed `bonus`; the spellAbilities arm ends in `|| 0`), so the
-    // retired `!== undefined` guard was always true — deleted, not kept "just in case".
+    // fixpass#394 (PP159 face 2): the retired claim that resolveSpellCastingMod
+    // "always returns a number" held only for the COMPUTED shape — the RAW
+    // stored ability row (no `bonus`; getAbilities computes it) returns
+    // undefined, and a corrupt ability input returns NaN. The validate-first
+    // guard below refuses both on a MOD-bearing expression instead of
+    // String()-ing them into '…+ undefined' / '…+ NaN' (both parse NULL → the
+    // :173 silent skip).
     const spellCastingMod = resolveSpellCastingMod(spell, playerStats);
+    // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE
+    // family idiom — healingRoll.js:22 twin): a MOD-bearing expression with a
+    // non-finite spellCastingMod is a corrupt-data defect — a bonus-less ability
+    // row (RAW stored shape) returns undefined, or a corrupt ability input
+    // returns NaN; the unconditional substitution below String()s both into
+    // '…+ undefined' / '…+ NaN' → parseExpression NULL → the :173 silent skip.
+    // LOUD refusal: console.error naming defect + holder + stored face, return
+    // null (the trigger's `if (!expressionInfo)` leg); no roll, no write, no
+    // log, no fabricated default (console-only family law — no popup, no W13=A
+    // row). MOD-LESS rows never read the mod → unchanged; finite mods (incl.
+    // the #393 fold) byte-identical.
+    if (/\bMOD\b/.test(healExpression) && !Number.isFinite(spellCastingMod)) {
+        console.error(`[healingWord] Refusing ${spell?.name || 'Healing Word'} heal for ${playerStats?.name || 'caster'} — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved. No roll, no write, no log.`);
+        return null;
+    }
+    // fixpass#393 sign-aware MOD fold AT THE SUBSTITUTION (PP158 census face
+    // 2; the #388 landed idiom — massHealUtils.js:49-52 twin): a negative mod
+    // (ability score ≤9 → −1) built '1d4 + -3' verbatim, and parseExpression
+    // strips ALL whitespace BEFORE its ([+-]\d+)+ tail match
+    // (diceRoller.js:82-87) — '+-' can never match → rollExpression NULL →
+    // :162 `if (!result) return null` — the heal silently vanishes. The
+    // negative fold consumes the authored '+' with its spacing and emits
+    // '1d4 - 3'; non-negative folds stay byte-identical.
+    if (spellCastingMod < 0) {
+        healExpression = healExpression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+    }
     healExpression = healExpression.replace(/\bMOD\b/g, String(spellCastingMod));
     return { slotLevel, healExpression };
 }

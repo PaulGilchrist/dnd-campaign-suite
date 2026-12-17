@@ -499,7 +499,7 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
 
     const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5;
     if (_mapName) {
-        const positions = await resolveMapPositions(campaignName, playerName);
+        const positions = await resolveMapPositions(campaignName, _mapName, playerName);
         if (positions?.attackerPos && positions?.targetPos) {
             const inRange = await isWithinRange(playerName, lastAttackerName, rangeFt);
             if (!inRange) {
@@ -508,11 +508,11 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
                 // REUSED (fleet reaction-family range token — the in-file
                 // bardicRangeRefusal + CLA-071 comment twins; boonOfFate :57 and
                 // interception :140 landed siblings). Row before the unchanged
-                // popup, nothing spent. NOTE: live the gate is unreachable —
-                // resolveMapPositions is called with 2 args into its 3-arg
-                // signature (attacksVsAlly.test.js KNOWN DEFECT #1, pinned
-                // mock-level); the row rides the intended behaviour for whoever
-                // fixes the arity.
+                // popup, nothing spent. NOTE (fixpass#420, 2026-12-17): the
+                // former 2-arg call (attacksVsAlly.test.js KNOWN DEFECT #1)
+                // made this refusal unreachable live; the call now passes the
+                // full 3-arg shape (campaignName, _mapName, playerName — the
+                // bardicRangeRefusal twin), so the gate is live-reachable.
                 logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${lastAttackerName} is out of range.` });
                 return refused(infoPopup(action.name, `${lastAttackerName} is out of range.`, auto));
             }
@@ -552,7 +552,7 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
 async function wardingFlareRangeGate({ auto, playerName, attackAttackerName, featureName, campaignName, _mapName }) {
     const rangeFt = rangeToFeet(auto.range || '30_ft');
     if (!_mapName) return null;
-    const positions = await resolveMapPositions(campaignName, playerName);
+    const positions = await resolveMapPositions(campaignName, _mapName, playerName);
     if (!(positions?.attackerPos && positions?.targetPos)) return null;
     const inRange = await isWithinRange(playerName, attackAttackerName, rangeFt);
     if (inRange) return null;

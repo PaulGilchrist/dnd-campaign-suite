@@ -217,6 +217,18 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     // and read as SPENT; re-arm both on initiative roll.
     setRuntimeValue(creatureName, 'interceptionUsedRound', null, campaignName)
     setRuntimeValue(creatureName, '_extraAttackGrantedTurn', null, campaignName)
+    // fixpass#400: Mage Slayer reaction round latch (the #399 landing) joins the
+    // #340 belt-and-suspenders pair — a combat-A round-1 survivor aliases the
+    // new combat's round 1 through the gateNearbySpellCast === reader; re-arm
+    // on initiative roll (the collision's actual window — the stamp holder's
+    // last clear opportunity at the new combat's start, per-creature seam law).
+    setRuntimeValue(creatureName, '_Mage_Slayer_usedRound', null, campaignName)
+    // fixpass#401: Counterspell reaction round latch (the CLA-322 stamp) joins
+    // the #340/#400 belt-and-suspenders pair — a combat-A round-1 survivor
+    // aliases the new combat's round 1 through the inverted
+    // `usedRound !== currentRound` reader of counterspellRoundRefusal; re-arm
+    // on initiative roll (per-creature seam law).
+    setRuntimeValue(creatureName, '_Counterspell_usedRound', null, campaignName)
 }
 
 function clearDominatedExpirations(creature, campaignName) {

@@ -297,5 +297,17 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
       null,
     );
     expect(absent.payload.hasPhysiciansTouch).toBe(false);
+
+    // fixpass#425: specialActions ENTIRELY ABSENT (undefined key — the
+    // optional chain yields undefined) coerces to the SAME false the array
+    // faces pin; the commit payload's hasPhysiciansTouch is a strict
+    // boolean, never undefined.
+    const noSpecialActions = await handle(
+      makeMonkAction(),
+      makePlayerStats({ specialActions: undefined }),
+      campaignName,
+      null,
+    );
+    expect(noSpecialActions.payload.hasPhysiciansTouch).toBe(false);
   });
 });

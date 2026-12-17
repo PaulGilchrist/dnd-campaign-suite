@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
+import { getNextUniqueMonsterName, getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -297,8 +298,11 @@ export async function summonCreatureFromObject({ monsterIndex, casterName, initi
         return { ok: false, reason: 'no_combat' };
     }
 
+    // fixpass#411 (sibling idiom — createUndead/animateDead/summonSpirit):
+    // name via the REAL getNextUniqueMonsterName BEFORE the cs push: first
+    // spawn 'Wolf 1' (never plain 'Wolf'), collisions continue the series.
     const creature = {
-        name: monster.name,
+        name: getNextUniqueMonsterName(monster.name, cs.creatures),
         type: 'npc',
         monsterType: monster.type,
         initiative: String(initiativeValue - 0.1),
@@ -346,22 +350,6 @@ export async function summonCreatureFromObject({ monsterIndex, casterName, initi
 function getCurrentCombatRound(campaignName) {
     const cs = getCombatSummary(campaignName);
     return cs?.round || 1;
-}
-
-function getMonsterSaveBonuses(monster) {
-    const saveBonuses = {};
-    if (monster.ability_scores) {
-        const stats = monster.ability_scores;
-        const prof = monster.proficiency_bonus || 2;
-        const saves = monster.special_abilities || [];
-        saveBonuses.str = Math.floor((stats.str - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('str')) ? prof : 0);
-        saveBonuses.dex = Math.floor((stats.dex - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('dex')) ? prof : 0);
-        saveBonuses.con = Math.floor((stats.con - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('con')) ? prof : 0);
-        saveBonuses.int = Math.floor((stats.int - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('int')) ? prof : 0);
-        saveBonuses.wis = Math.floor((stats.wis - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('wis')) ? prof : 0);
-        saveBonuses.cha = Math.floor((stats.cha - 10) / 2) + (saves.some(s => String(s?.name || '').toLowerCase().includes('cha')) ? prof : 0);
-    }
-    return saveBonuses;
 }
 
 function revertSummonedTruePolymorph(cs, targetName, campaignName) {

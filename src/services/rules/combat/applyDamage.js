@@ -626,7 +626,33 @@ function applyPlayerHpDamage({ creature, damageAfterTempHp, options, campaignNam
 }
 
 function applyCreatureHpDamage(creature, damageAfterTempHp, options, campaignName) {
-  const oldHp = creature.currentHp;
+  const storedCurrentHp = creature.currentHp;
+  const oldHp = Number(storedCurrentHp ?? 0);
+  // Validate-first guard (NaN-GATE family READ-SIDE idiom — fixpass#395, the
+  // #384 poison-leg monster twin, same holder/face/write shape): this leg read
+  // the combatSummary entry's currentHp RAW, so a non-finite face
+  // ('abc'/NaN/Infinity — deliverable ONLY through the free-write change-data
+  // lane; every in-app writer gates the face: canonical-data bake,
+  // parseInt-clamped GM commit, mount-merge pass-through) flowed into
+  // `Math.max(0, oldHp - damage)` and re-stamped NaN on the SAME entry, echoed
+  // to every client by the combatSummary persist lane. Single-operand: the
+  // `?? 0` default leg is provably finite (null/undefined coerce to 0 both
+  // ways), so non-finite can ONLY be a corrupt entry face. Refuse loudly
+  // naming the defect, the holder and the stored face; the leg's own refusal
+  // BEFORE the write — ZERO writes (the entry keeps its corrupt byte, never
+  // re-stamped NaN; the damage is never silently consumed), no log row, no
+  // W13=A row on a corrupt face. The CALLER refuses the lane on null (the
+  // entry-admission refusal contract), so EVERY downstream leg stops: no sleep
+  // wake, no ward events/record, no death-outcome dispatch, no combatSummary
+  // persist (the corrupt face is never re-echoed), no hp_change row, no Armor
+  // of Agathys rider. Upstream legs (lastAttack stamp, resistance/absorb/
+  // temp-HP lanes) already ran — the poison-twin "caller's legs still run"
+  // shape, mirrored. Finite faces (numeric strings included — '30' − 10 = 20
+  // before and after) are untouched: this checks finiteness, not typeof.
+  if (!Number.isFinite(oldHp)) {
+    console.error('[applyDamage] Refusing HP damage — combatSummary currentHp is not a finite number:', creature.name, storedCurrentHp);
+    return null;
+  }
   let newHp = Math.max(0, oldHp - damageAfterTempHp);
   const actualDamageTaken = oldHp - newHp;
   if (options?.damageSequenceId && _reTriggeredSequenceIds.has(options.damageSequenceId) && newHp <= 0 && oldHp > 0) {
@@ -1238,6 +1264,25 @@ async function consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDam
   }).catch((e) => { console.error('[MA-0681 Elemental Absorption] consume log failed:', e); });
 }
 
+// Return-payload builder for applyDamageToTarget — extracted BEHAVIOR-PRESERVING
+// as the fixpass#395 complexity-ratchet offset: the monster-leg corrupt-face
+// refusal added an admission branch to applyDamageToTarget, which sits AT the
+// 15 ceiling; the `featureReduction || null` leg moved here (same file, same
+// output — the #376 gateBrewPoisonGold / #394 buildHealFormula precedent).
+function buildDamageResult({ finalDamage, oldHp, newHp, rawDamage, damageReducedByFeature, featureReduction, typeDetails, holyAuraSaveResult, tempHpAbsorb }) {
+  return {
+    finalDamage,
+    oldHp,
+    newHp,
+    damageReduced: finalDamage < rawDamage,
+    damageReducedByFeature,
+    featureReduction: featureReduction || null,
+    resistanceDetails: typeDetails,
+    holyAuraSaveResult,
+    tempHpAbsorb,
+  };
+}
+
 export async function applyDamageToTarget(combatSummary, targetName, rawDamage, damageTypes, { campaignName, characters, ignoreResistance = false, attackerName = null, suppressHpLog = false, ...options } = {}) {
   if (!combatSummary) return null;
   if (!isUsableRawDamage(rawDamage)) return null;
@@ -1270,7 +1315,14 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
 
   await revertPolymorphIfBufferDepleted(creature, campaignName);
 
-  const { oldHp, newHp, actualDamageTaken } = applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName });
+  const hpDamage = applyTargetHpDamage({ creature, isPlayer, damageAfterTempHp, options, campaignName, rawDamage, finalDamage, attackerName });
+  // Monster-leg corrupt-face refusal (fixpass#395): the HP leg's own null refusal
+  // stops the lane here — every downstream leg (sleep wake, ward events/record,
+  // death-outcome dispatch, combatSummary persist, hp_change row, Armor of
+  // Agathys rider) is skipped; the entry keeps its corrupt byte and the damage
+  // is never applied. Same null contract as the entry-admission refusals above.
+  if (!hpDamage) return null;
+  const { oldHp, newHp, actualDamageTaken } = hpDamage;
 
   // SP-107: Sleep ends on a target that takes damage (staged Incapacitated or Unconscious).
   if (actualDamageTaken > 0) {
@@ -1307,7 +1359,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   // satisfy the holder's hit gate — see the handler doc).
   await armorOfAgathysOnDamageApplied({ creature, attackerName, existingAttack, combatSummary, characters, applyDamage: applyDamageToTarget, campaignName });
 
-  return { finalDamage, oldHp, newHp, damageReduced: finalDamage < rawDamage, damageReducedByFeature: damageReducedByFeature, featureReduction: featureReduction || null, resistanceDetails: resResult.typeDetails, holyAuraSaveResult: wardEvents.holyAuraSaveResult, tempHpAbsorb };
+  return buildDamageResult({ finalDamage, oldHp, newHp, rawDamage, damageReducedByFeature, featureReduction, typeDetails: resResult.typeDetails, holyAuraSaveResult: wardEvents.holyAuraSaveResult, tempHpAbsorb });
 }
 
 // Identifies a Dominate (Person/Monster/Beast) target: Charmed condition + a caster

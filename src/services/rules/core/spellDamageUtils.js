@@ -210,7 +210,41 @@ export function resolveHealExpression(spell, playerLevel, spellCastingMod) {
     }
     if (!expression) return '';
 
+    // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE
+    // family idiom — healingRoll.js:22 twin): a MOD-bearing expression with a
+    // non-finite spellCastingMod is a corrupt-data defect — (1) a bonus-less
+    // ability row (RAW stored shape) returns undefined and the retired
+    // `!== null && !== undefined` guard let the literal '…+ MOD' survive →
+    // unrollable, or (2) a corrupt ability input yields a NaN bonus that
+    // `NaN < 0` lets past into String(NaN) → '…+ NaN' → unrollable. This
+    // resolver feeds BOTH the display chips (CharActions/CharReactions/
+    // CharBonusActions — all pass `spellAbilities?.modifier || 0`, a number,
+    // so they never reach this arm) AND the roll lane (warMagicSpellHandler
+    // :351 → :368 rollExpression, `result?.total || 0` heals NOTHING). LOUD
+    // refusal: console.error + the resolver's declared neutral '' — the
+    // warMagic `if (!expression)` leg already refuses that loudly (its existing
+    // unresolvable-expression refusal, the pre-existing data-hole face); no
+    // silent skip, no fabricated default (console-only family law). MOD-LESS
+    // rows never read the mod → unchanged; finite mods (incl. the #393 fold)
+    // byte-identical.
+    if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+        console.error(`[spellDamage] Refusing heal expression for ${spell?.name || 'spell'} — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved.`);
+        return '';
+    }
     if (spellCastingMod !== null && spellCastingMod !== undefined) {
+        // fixpass#393 sign-aware MOD fold AT THE SUBSTITUTION (PP158 census
+        // face 3; the #388 landed idiom — massHealUtils.js:49-52 twin): a
+        // negative mod built '1d8 + -3' verbatim, and the tail strip below
+        // collapses it to '1d8+-3' — parseExpression strips ALL whitespace
+        // BEFORE its ([+-]\d+)+ tail match (diceRoller.js:82-87), '+-' can
+        // never match → the roll-lane consumers (warMagicSpellHandler.js:351
+        // →:368 rollExpression, `result?.total || 0` heals NOTHING) silently
+        // lose the heal. The negative fold consumes the authored '+' with its
+        // spacing; the tail strip then renders '1d8-3' (rollable). Non-negative
+        // folds stay byte-identical.
+        if (spellCastingMod < 0) {
+            expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+        }
         expression = expression.replace(/\bMOD\b/g, String(spellCastingMod));
     }
     return expression.replace(/\s*([+-])\s*/g, '$1');

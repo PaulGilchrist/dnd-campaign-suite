@@ -23,14 +23,25 @@ function evaluateHealExpression(expression, playerStats) {
     if (numericMatch) {
         const multiplier = parseInt(numericMatch[1], 10);
         const field = numericMatch[2].toLowerCase();
-        let value = 0;
-        if (field === 'barbarian_level') {
-            value = barbarianLevelOf(playerStats);
-        } else if (field === 'level') {
-            value = playerStats.level || 1;
-        }
-        return multiplier * value;
+        if (field === 'barbarian_level') return multiplier * barbarianLevelOf(playerStats);
+        if (field === 'level') return multiplier * (playerStats.level || 1);
+        // fixpass#422: the generic regex accepts ANY '<n> * <word>', so an
+        // unresolvable field must NOT silently heal multiplier×0 — at 0 HP that
+        // writes currentHitPoints 0, logs "sets Hit Points to 0" and spends the
+        // use. Loud error + the SAME fallback a genuinely unparseable expression
+        // takes below (no-fallback constitution: loud honest path beats silent 0).
+        console.error(`[reactionSaveHeal] Unknown heal-expression field "${field}" in "${expression}" — falling back to player level.`);
     }
+
+    // fixpass#424 (#1399 sibling idiom — relentlessRageService.js:46-48): a
+    // STRING-numeric expression ('1' — the lawful drop-to-1 literal) is the
+    // EXACT value, NOT the level fallback; a level-5 character previously
+    // healed 5. The JSON-number early return at the top already grants exact
+    // numbers — this extends the same law to the string shape (no overlap with
+    // the regex branches above: any '<n> * <word>' string is NaN under
+    // Number(), so it still takes the console.error + fallback path).
+    const numericLiteral = Number(String(expression));
+    if (Number.isFinite(numericLiteral)) return numericLiteral;
 
     return playerStats.level || 1;
 }

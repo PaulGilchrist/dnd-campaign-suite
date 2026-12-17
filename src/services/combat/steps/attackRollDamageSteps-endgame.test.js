@@ -30,17 +30,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
 // Reads: (playerName, poisonedWeaponsActive), (campaign, lastAttack) x2,
-// (characters, characters). Writes: dose-clear + lastAttack secondary record.
+// (characters, characters), (Thorin, currentHitPoints/tempHp) player-leg
+// poison face. Writes: dose-clear + lastAttack secondary record + player-leg
+// tempHp/HP bucket writes.
 const CAMPAIGN = 'test-campaign';
 const runtimeStore = new Map(); // `${owner}|${key}` → value
 const READ_KEYS = new Set([
   'TestChar|poisonedWeaponsActive',
   'campaign|lastAttack',
   'characters|characters',
+  'Thorin|currentHitPoints',
+  'Thorin|tempHp',
 ]);
 const WRITE_KEYS = new Set([
   'TestChar|poisonedWeaponsActive',
   'campaign|lastAttack',
+  'Thorin|currentHitPoints',
+  'Thorin|tempHp',
 ]);
 
 // ── Mocks ────────────────────────────────────────────────────────
@@ -174,10 +180,12 @@ function makeCtx(overrides = {}) {
 }
 
 // Arms the poisoned-weapons feature on the strict store: dose active, last
-// attack recorded, save listener resolving to `saveSucceeds`. Returns the
-// target creature so tests can observe HP after the handler runs.
-function armPoison({ hit = true, saveSucceeds = false } = {}) {
-  const goblin = { name: 'Goblin', currentHp: 30 };
+// attack recorded, save listener resolving to `saveSucceeds`. `currentHp`
+// overrides the goblin fixture's entry face (default 30 — the finite monster
+// leg; the #384 corrupt-face rows seed non-finite bytes). Returns the target
+// creature so tests can observe HP after the handler runs.
+function armPoison({ hit = true, saveSucceeds = false, currentHp = 30 } = {}) {
+  const goblin = { name: 'Goblin', currentHp };
   runtimeStore.set('TestChar|poisonedWeaponsActive', true);
   runtimeStore.set('campaign|lastAttack', {
     hit,
@@ -565,6 +573,200 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(addEntry).not.toHaveBeenCalled();
       expect(ctx.proceedWithDamage).toHaveBeenCalledTimes(1);
       expect(result).toEqual({ data: { _done: true } });
+    });
+
+    // ── Poisoned-weapons PLAYER-leg HP write (applyPoisonHpDamage's isPlayer
+    // branch — the NaN-GATE #377 raw-read face). The goblin rows above ride the
+    // MONSTER leg (combatSummary currentHp); these rows pin the runtime-bucket
+    // leg: a corrupt currentHitPoints bucket refuses loudly with ZERO bucket
+    // writes (no tempHp decrement, no NaN re-stamp — the refusal precedes the
+    // absorb leg), while finite and numeric-string faces ride untouched.
+    function armPoisonOnPlayer({ currentHitPoints, tempHp } = {}) {
+      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+      runtimeStore.set('campaign|lastAttack', {
+        hit: true,
+        targetName: 'Thorin',
+        damageFormula: '1d8',
+        modifier: 2,
+        damageType: 'slashing',
+        primaryDamageType: 'slashing',
+        primaryDamage: 11,
+        attackName: 'Poisoned Dagger',
+      });
+      if (currentHitPoints !== undefined) runtimeStore.set('Thorin|currentHitPoints', currentHitPoints);
+      if (tempHp !== undefined) runtimeStore.set('Thorin|tempHp', tempHp);
+      createSaveListener.mockImplementation(() => ({
+        promptId: 'prompt-1',
+        promise: Promise.resolve({ success: false }),
+      }));
+      loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Thorin', type: 'player' }] });
+    }
+
+    const playerPoisonCtx = () => makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
+
+    it.each([
+      { desc: "string 'abc' bucket", seed: 'abc' },
+      { desc: 'NaN bucket', seed: NaN },
+      { desc: 'Infinity bucket', seed: Infinity },
+    ])('player leg, corrupt $desc → loud refusal, ZERO Thorin writes (no tempHp decrement, no NaN re-stamp); dose/record/condition legs still run', async ({ seed }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armPoisonOnPlayer({ currentHitPoints: seed, tempHp: 4 });
+      const ctx = playerPoisonCtx();
+
+      const result = await steps[17].handler(ctx);
+
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('Refusing poison HP damage');
+      expect(errSpy.mock.calls[0][1]).toBe('Thorin');
+      expect(errSpy.mock.calls[0][2]).toBe(seed);
+      // Zero-write census on the corrupt face: the only writes are the dose-clear
+      // + lastAttack secondary record (separate legs); Thorin's bucket keys are
+      // never touched — tempHp stays 4 (the refusal precedes the absorb leg) and
+      // currentHitPoints keeps its corrupt byte (never re-stamped NaN).
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(setRuntimeValue.mock.calls.filter(c => c[0] === 'Thorin')).toEqual([]);
+      expect(runtimeStore.get('Thorin|currentHitPoints')).toBe(seed);
+      expect(runtimeStore.get('Thorin|tempHp')).toBe(4);
+      // The refusal is the HP leg's own: the dose/record/condition legs still run.
+      expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Thorin' }));
+      expect(ctx.autoDamageSecondaryName).toBe('Poison');
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
+    it('player leg, finite face untouched: 30 − 10 poison → 20 written, guard silent, absent tempHp never written', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armPoisonOnPlayer({ currentHitPoints: 30 });
+
+      await steps[17].handler(playerPoisonCtx());
+
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledTimes(3); // dose-clear + lastAttack record + HP write
+      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 20, 'test-campaign');
+      expect(runtimeStore.get('Thorin|currentHitPoints')).toBe(20);
+      expect(runtimeStore.has('Thorin|tempHp')).toBe(false);
+    });
+
+    it("player leg, numeric-string face untouched: '30' rides the same arithmetic (guard checks finiteness, not typeof)", async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armPoisonOnPlayer({ currentHitPoints: '30' });
+
+      await steps[17].handler(playerPoisonCtx());
+
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 20, 'test-campaign');
+      expect(runtimeStore.get('Thorin|currentHitPoints')).toBe(20);
+    });
+
+    it('player leg, tempHp absorb face untouched on a finite bucket: 4 temp absorbs, HP 30 → 24, both bucket writes land', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armPoisonOnPlayer({ currentHitPoints: 30, tempHp: 4 });
+
+      await steps[17].handler(playerPoisonCtx());
+
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledTimes(4); // dose-clear + lastAttack + tempHp + HP
+      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'tempHp', 0, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 24, 'test-campaign');
+    });
+
+    // ── Poisoned-weapons MONSTER-leg HP write (applyPoisonHpDamage's else
+    // branch — the NaN-GATE #384 raw-read face, the remaining unguarded sibling
+    // of the #377 player-leg guard in the SAME function). The goblin rows above
+    // pin the FINITE monster face (30 → 20, byte-identical untouched proof);
+    // these rows pin the corrupt-face refusal: a non-finite currentHp on the
+    // combatSummary entry refuses loudly with ZERO writes — the entry keeps its
+    // corrupt byte, never re-stamped NaN — while the caller's dose/record/
+    // condition legs still run (the #377 player-leg trace's refusal shape).
+    function armPoisonOnMonster({ currentHp }) {
+      return armPoison({ saveSucceeds: false, currentHp });
+    }
+
+    it.each([
+      { desc: "string 'abc' entry", seed: 'abc' },
+      { desc: 'NaN entry', seed: NaN },
+      { desc: 'Infinity entry', seed: Infinity },
+    ])('monster leg, corrupt $desc → loud refusal, entry keeps its corrupt byte (never re-stamped NaN); dose/record/condition legs still run', async ({ seed }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const goblin = armPoisonOnMonster({ currentHp: seed });
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
+
+      const result = await steps[17].handler(ctx);
+
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('Refusing poison HP damage');
+      expect(errSpy.mock.calls[0][1]).toBe('Goblin');
+      expect(errSpy.mock.calls[0][2]).toBe(seed);
+      // Zero-write census on the corrupt face: the only writes are the dose-clear
+      // + lastAttack secondary record (separate legs — the monster leg never
+      // touches the runtime store for HP, the entry IS the holder); the entry's
+      // currentHp keeps its corrupt byte — `Math.max(0, corrupt - 10)` would
+      // have re-stamped NaN on the SAME entry.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', lastAttackAfterPoison, 'test-campaign');
+      expect(goblin.currentHp).toBe(seed);
+      // The refusal is the HP leg's own: the dose/record/condition legs still run.
+      expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Goblin' }));
+      expect(ctx.autoDamageSecondaryName).toBe('Poison');
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
+    it("monster leg, numeric-string face untouched: '30' rides the same arithmetic (guard checks finiteness, not typeof)", async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const goblin = armPoisonOnMonster({ currentHp: '30' });
+
+      await steps[17].handler(makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats }));
+
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(goblin.currentHp).toBe(20); // '30' − 10 (2d8 table total) — Number() coerces, the write lands a number
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2); // dose-clear + secondary record — HP rides the entry, not the store
+    });
+
+    // fixpass#396: the ABSENT-entry face of the monster leg — targetName not on
+    // the board (SP-114 summon vanish after the main damage killed it, or a
+    // mid-save board edit). The lookup optional-chains, so `creature` arrives
+    // undefined and the leg used to THROW a TypeError that stalled the pipeline
+    // (actionPipeline has no try/catch). The honest shape: loud refusal, no
+    // throw, the step completes; the caller's dose/record/condition legs still
+    // run (the #377/#384 refusal shape — addCondition's own absence handling
+    // covers the condition leg).
+    it('monster leg, absent target (name not on the board) → loud refusal, no TypeError, step completes; dose/record/condition legs still run', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+      runtimeStore.set('campaign|lastAttack', {
+        hit: true,
+        targetName: 'Goblin',
+        damageFormula: '1d8',
+        modifier: 2,
+        damageType: 'slashing',
+        primaryDamageType: 'slashing',
+        primaryDamage: 11,
+        attackName: 'Poisoned Dagger',
+      });
+      createSaveListener.mockImplementation(() => ({
+        promptId: 'prompt-1',
+        promise: Promise.resolve({ success: false }),
+      }));
+      loadCombatSummary.mockResolvedValue({ creatures: [] }); // the board carries no Goblin
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
+
+      const result = await steps[17].handler(ctx);
+
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('Refusing poison HP damage');
+      expect(errSpy.mock.calls[0][0]).toContain('combatSummary entry absent');
+      expect(errSpy.mock.calls[0][1]).toBe('Goblin');
+      // The step's honest outcome: it completes — the chain continues (no
+      // unhandled TypeError stalling the mastery tail).
+      expect(result).toEqual({ data: { _done: true } });
+      // The caller's dose/record/condition legs still run: dose-clear +
+      // lastAttack secondary record are the only writes; the condition leg
+      // rides (its own absence handling no-ops on the empty board).
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', lastAttackAfterPoison, 'test-campaign');
+      expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Goblin' }));
+      expect(ctx.autoDamageSecondaryName).toBe('Poison');
     });
   });
 });

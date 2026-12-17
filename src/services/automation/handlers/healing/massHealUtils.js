@@ -35,7 +35,35 @@ export function resolveHealExpression(spell, slotLevel, spellCastingMod) {
     }
     if (!expression) return null;
 
+    // Validate-first guard (fixpass#394 PP159 data-shape-leak faces, NaN-GATE
+    // family idiom — healingRoll.js:22 twin): a MOD-bearing expression with a
+    // non-finite spellCastingMod is a corrupt-data defect — (1) a bonus-less
+    // ability row (RAW stored shape) returns undefined and the retired
+    // `!== null && !== undefined` guard let the literal '…+ MOD' survive to the
+    // parser → NULL, or (2) a corrupt ability input yields a NaN bonus that
+    // `NaN < 0` lets past into String(NaN) → '…+ NaN' → NULL. Both NULL the
+    // roll → the whole-lane silent skip. LOUD refusal: console.error + return
+    // null (handle()'s `if (!healExpression)` leg); no roll, no write, no log,
+    // no fabricated default (console-only family law). MOD-LESS rows never read
+    // the mod → unchanged; finite mods (incl. the #388 fold) byte-identical.
+    if (/\bMOD\b/.test(expression) && !Number.isFinite(spellCastingMod)) {
+        console.error(`[massHealUtils] Refusing ${spell?.name || 'mass heal'} heal — spellCastingMod is not a finite number (value=${String(spellCastingMod)}, type=${typeof spellCastingMod}); the 'MOD' token cannot be resolved. No roll, no write, no log.`);
+        return null;
+    }
     if (spellCastingMod !== null && spellCastingMod !== undefined) {
+        // fixpass#388 sign-aware MOD fold AT THE SUBSTITUTION (twin of the
+        // massHealSpellFactory.js fold — same idiom, this file's own
+        // construction site driving massCureWoundsHandler/massHealingWord
+        // Handler): a negative mod built '3d8 + -3' verbatim, and
+        // parseExpression strips ALL whitespace BEFORE its ([+-]\d+)+ tail
+        // match (diceRoller.js:82-87) — '+-' can never match → rollExpression
+        // AND rollExpressionMaximized NULL → the whole-lane silent no-op
+        // (#387 probe-proven). The negative fold consumes the authored '+'
+        // with its spacing and emits '3d8 - 3'; non-negative folds stay
+        // byte-identical to the in-place String() substitution.
+        if (spellCastingMod < 0) {
+            expression = expression.replace(/\s*\+\s*MOD\b/g, () => ` - ${Math.abs(spellCastingMod)}`);
+        }
         expression = expression.replace(/\bMOD\b/g, String(spellCastingMod));
     }
     return expression;
@@ -131,7 +159,16 @@ export function createMassHealHandler(config) {
 
     async function healMassTarget(targetName, ctx) {
         const { combatSummary, playerStats, healExpression, maximize, bonusHeal, bonusDetails, playerName, campaignName, enforcement, roundStamp } = ctx;
-        const maxHp = resolveTargetMaxHp(combatSummary, playerStats, targetName, campaignName);
+        const maxHp = resolveTargetMaxHp(combatSummary, targetName, campaignName);
+        // No-fallback law (fixpass#378): an unresolvable target max REFUSES this
+        // leg — loud console.error, ZERO writes (no clamp, no apply, no hp_change
+        // row, no prayer latch); confirmFn's `if (!result) continue` skips it.
+        // Number() coercion keeps numeric-string faces untouched (id: check
+        // finiteness of the VALUE, not typeof).
+        if (!Number.isFinite(Number(maxHp))) {
+            console.error(`[massHealUtils] ${spellName}: refusing heal of ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=${JSON.stringify(getRuntimeValue(targetName, 'hitPoints', campaignName))}, no combatSummary row max). No clamp, no write, no log, no latch.`);
+            return null;
+        }
         const currentHp = resolveStoredCurrentHp(targetName, campaignName, maxHp);
         const rollResult = rollMassHealDice(healExpression, maximize, playerStats, targetName, campaignName);
         if (!rollResult) return null;
@@ -250,12 +287,25 @@ export function createMassHealHandler(config) {
 
 // PC combatSummary entries are 1/1 placeholders (campaign-select re-seed); player max HP
 // truth is the runtime 'hitPoints' key — mirror MassHealModal.jsx / hpModifier.js.
-function resolveTargetMaxHp(combatSummary, playerStats, targetName, campaignName) {
+// No-fallback law (fixpass#378, fixpass#17 resolver idiom — healingHandler.js): when
+// the target carries no max ANYWHERE (no row max, no runtime bucket) the resolver
+// returns undefined and the heal leg refuses loudly. The old tail
+// `|| playerStats.hitPoints || 0` fabricated the HEALER's frame as the target's
+// ceiling (over/under-clamped writes + lying hp_change rows) — never fabricate.
+// fixpass#397 (PP149 follow-on to #378): the MONSTER-row leg carried the same tail
+// until now — a corrupt maxHp-less monster row resolved to the HEALER's frame, which
+// is FINITE, so #378's guard passed it → finite-but-wrong clamped writes + lying
+// hp_change rows (or the `|| 0` zero-ceiling delta-0 variant). The row leg
+// (creature.maxHp — the canonical monsters.json bake, initiativeService
+// applyNpcMonsterData) is the adjudicated-correct face and stays byte-identical;
+// only the tail is deleted. playerStats is no longer read by this resolver at all
+// (signature drops it — prayerOfHealingService #1393 precedent).
+function resolveTargetMaxHp(combatSummary, targetName, campaignName) {
     const creature = combatSummary?.creatures?.find(c => c.name === targetName);
-    if (creature && creature.type !== 'player') return creature.maxHp || playerStats.hitPoints || 0;
+    if (creature && creature.type !== 'player') return creature.maxHp || undefined;
     const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
     if (storedMax != null && storedMax !== '') return Number(storedMax);
-    return (creature && creature.maxHp) || playerStats.hitPoints || 0;
+    return (creature && creature.maxHp) || undefined;
 }
 
 function resolveStoredCurrentHp(targetName, campaignName, fallbackMaxHp) {

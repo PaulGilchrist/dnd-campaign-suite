@@ -38,6 +38,15 @@
 // a genuinely absent AC. AC-known faces byte-identical; the run2#1877 AC-unknown
 // tri-state faces untouched. Pins added: legal-0 no-fallthrough + nullish-fallback
 // honored (null + undefined variants).
+// @maintained-by-ai 2026-12-17 — fixpass⚠#436 (run2#1877 cosmetic): the Defensive
+// Duelist null-targetAc face rendered '(Roll 19 >= AC null)' AND claimed "The attack
+// still hits" against an unknown AC (reachable: save-lane lastAttack records carry NO
+// targetAc and findAttackRollAgainstTarget does not filter rollType). The final else
+// branch now tri-states on newAc: the computed-hit copy is byte-identical; the nullish
+// face renders the honest AC-unknown sentence with the '—' placeholder (describeAttackShift
+// / gloriousDefenseHandler idiom) and no verdict claim (attackOutcomeTail law). The
+// "AC null" quirk pin FLIPPED to the honest face + an exact-string (toBe) strongest-form
+// regression pin added; the known-AC "still hits" pin (:848) untouched.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -949,9 +958,9 @@ describe('reactionBonusHandler main lane', () => {
                 expectAcBonus: 0,
             },
             {
-                title: 'null targetAc renders the current "AC null" tail',
+                title: 'null targetAc renders the honest AC-unknown face (no "AC null", no hit verdict)',
                 stats: makePlayerStats({ equipped: ['Shortsword'], equipment: [finesseWeapon] }),
-                expectIn: 'The attack still hits. (Roll 19 >= AC null)',
+                expectIn: 'The attack outcome could not be determined (AC unknown). (Roll 19 vs AC —)',
                 expectAcBonus: 3,
                 attackEvent: { ...mockAttackEvent, targetAc: null },
             },
@@ -965,6 +974,23 @@ describe('reactionBonusHandler main lane', () => {
             expect(result.payload.description).toContain(c.expectIn);
             expect(toggleBuff).toHaveBeenCalledWith(HERO_NAME, 'Test Reaction',
                 expect.objectContaining({ effect: 'defensive_duelist', acBonus: c.expectAcBonus }), CAMPAIGN);
+        });
+
+        it('null targetAc — exact-string face: no fabricated AC, no verdict claim', async () => {
+            findAttackRollAgainstTarget.mockResolvedValue({
+                attackEvent: { ...mockAttackEvent, targetAc: null },
+                attackerName: 'Goblin',
+            });
+
+            const result = await handle(
+                makeAction({ automation: { effect: 'ac_bonus' } }),
+                makePlayerStats({ equipped: ['Shortsword'], equipment: [finesseWeapon] }),
+                CAMPAIGN, MAP
+            );
+
+            expect(result.payload.description).toBe(
+                'Test Reaction activated — +3 AC until start of your next turn. The attack outcome could not be determined (AC unknown). (Roll 19 vs AC —)'
+            );
         });
     });
 

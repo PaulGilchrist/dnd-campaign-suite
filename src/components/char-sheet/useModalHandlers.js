@@ -1,4 +1,5 @@
 import { rollExpression } from '../../services/dice/diceRoller.js';
+import { resolveDiceExpression } from '../../services/combat/automation/automationExpressions.js';
 import { getCurrentCombatRound, getCombatSummary } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { applyConstellationOption } from '../../services/automation/handlers/class-sorcerer/starryFormHandler.js';
@@ -135,9 +136,20 @@ export default function useModalHandlers({
         if (_attackRider) {
             const chosenOption = _attackRider.options.find(o => o.name === chosenOptionName);
             if (chosenOption && chosenOption.effect === 'damage_bonus') {
-                const riderResult = rollExpression(chosenOption.damageExpression);
+                // CLA-016 inert-rider family, MODAL-lane twin of fixpass#389 (the step
+                // side is attackRollPostDamage.js resolveUnarmedRiderOption): the disk
+                // rows (2024 feats.json Unarmed Fighting — '1d6/1d8 + STR modifier')
+                // are TOKEN-form; diceRoller rolls NdM/constants only, so the raw token
+                // string parses NULL and the bonus was silently dropped. Resolve through
+                // the shared automation token table first (the assassinate.js:37 /
+                // celestialRevelation sibling idiom) — the #385 sign-aware fold rides
+                // the resolver (a negative STR folds the authored '+' away, never the
+                // '+-' shape parseExpression rejects). A resolved face that still will
+                // not roll is a corrupt row: loud refusal, never a silent drop.
+                const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
+                const riderResult = rollExpression(resolved);
                 if (riderResult) {
-                    const newFormula = `${formula} + ${chosenOption.damageExpression} [${chosenOption.damageType || 'same_as_weapon'}]`;
+                    const newFormula = `${formula} + ${resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
                     const newTotal = total + riderResult.total;
                     const newRolls = [...rolls, ...riderResult.rolls];
                     const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
@@ -147,6 +159,7 @@ export default function useModalHandlers({
                     proceedWithDamage({ attack, formula: newFormula, total: newTotal, rolls: newRolls, modifier: rider });
                     return;
                 }
+                console.error(`[useModalHandlers] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
             }
         }
         setModalState({ damageTypeChoice: null });

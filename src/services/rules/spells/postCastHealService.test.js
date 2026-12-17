@@ -332,7 +332,8 @@ describe('postCastHealService', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'pendingStarryChaliceHeal', null, 'camp', true)
     })
 
-    it('falls back to applyHealingDirectly with its full 5-argument contract when applyHealingToTarget returns null', async () => {
+    it('refuses the off-board fallback loudly when the target max is unresolvable — zero writes, no SSE row, latch cleared (fixpass#378)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       getRuntimeValue.mockImplementation((_name, key) =>
         key === 'pendingStarryChaliceHeal'
           ? { amount: 15, casterName: 'Cleric1', campaignName: 'camp', targetNames: ['Cleric1'], sourceName: 'Ally Heal' }
@@ -342,17 +343,57 @@ describe('postCastHealService', () => {
 
       const result = await applyStarryChaliceHeal('Cleric1', 'camp')
 
+      // The pre-fix 5-arg-null call (applyHealingDirectly({}, …, null)) resolved
+      // maxHp via `null ?? ({}).hitPoints` = undefined and wrote NaN into
+      // currentHitPoints; the #371 healingRoll guard only checks the stored
+      // CURRENT bucket, so the leg itself now refuses BEFORE the choke: loud
+      // console.error naming defect + holder, no apply call, no SSE row, and the
+      // pending latch is still cleared (the heal decision is consumed).
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(errorSpy.mock.calls[0][0]).toContain('applyStarryChaliceHeal')
+      expect(errorSpy.mock.calls[0][0]).toContain('Cleric1')
+      expect(applyHealingDirectly).not.toHaveBeenCalled()
+      expect(logHealingToSSE).not.toHaveBeenCalled()
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1)
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'pendingStarryChaliceHeal', null, 'camp', true)
+      expect(result).toEqual({ targetName: 'Cleric1', actualHeal: 0, newHp: null, maxHp: null })
+      errorSpy.mockRestore()
+    })
+
+    it('resolves the off-board max from the runtime hitPoints bucket — finite face passes as the 5th arg, numeric-string face coerces (both untouched)', async () => {
+      let bucket = 20
+      getRuntimeValue.mockImplementation((_name, key) => {
+        if (key === 'pendingStarryChaliceHeal') {
+          return { amount: 15, casterName: 'Cleric1', campaignName: 'camp', targetNames: ['Cleric1'], sourceName: 'Ally Heal' }
+        }
+        if (key === 'hitPoints') return bucket
+        return null
+      })
+      getCombatSummary.mockReturnValue({ creatures: [] })
+      applyHealingToTarget.mockReturnValue(null)
+      applyHealingDirectly.mockReturnValue({ newHp: 25, maxHp: 20, actualHeal: 5 })
+
+      const finite = await applyStarryChaliceHeal('Cleric1', 'camp')
+
       // Real signature: applyHealingDirectly(playerStats, targetName, amount, campaignName, targetMaxHp)
-      expect(applyHealingDirectly).toHaveBeenCalledWith({}, 'Cleric1', 15, 'camp', null)
-      expect(result).toEqual({ targetName: 'Cleric1', actualHeal: 10, newHp: 20, maxHp: 20 })
+      // — the 5th arg is now the RESOLVED bucket, never null.
+      expect(applyHealingDirectly).toHaveBeenLastCalledWith({}, 'Cleric1', 15, 'camp', 20)
+      expect(finite).toEqual({ targetName: 'Cleric1', actualHeal: 5, newHp: 25, maxHp: 20 })
       expect(logHealingToSSE).toHaveBeenCalledWith('camp', {
         targetName: 'Cleric1',
         sourceName: 'Ally Heal',
-        actualHeal: 10,
-        newHp: 20,
+        actualHeal: 5,
+        newHp: 25,
         maxHp: 20,
       })
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'pendingStarryChaliceHeal', null, 'camp', true)
+
+      // Numeric-string face (finiteness checked of the VALUE, not typeof): coerces.
+      bucket = '18'
+      applyHealingDirectly.mockReturnValue({ newHp: 23, maxHp: 18, actualHeal: 3 })
+      const numericString = await applyStarryChaliceHeal('Cleric1', 'camp')
+      expect(applyHealingDirectly).toHaveBeenLastCalledWith({}, 'Cleric1', 15, 'camp', 18)
+      expect(numericString).toEqual({ targetName: 'Cleric1', actualHeal: 3, newHp: 23, maxHp: 18 })
     })
   })
 })

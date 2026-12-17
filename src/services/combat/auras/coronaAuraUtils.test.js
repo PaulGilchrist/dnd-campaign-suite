@@ -247,6 +247,49 @@ describe('getCoronaSaveDisadvantage — 60 ft range gate regression (2026-11-04)
   });
 });
 
+// ── Campaign-name source (fixpass#427): the map-load lane prefers the
+// campaignName ARG (sibling auraOfProtection.js:67/:89 idiom —
+// `campaignName || getRuntimeValue('__campaign__','campaignName')`) and only
+// falls back to the store. The 60 ft block above cannot discriminate (its arg
+// and store hold the SAME campaign); these two rows pin each leg with
+// DISTINCT values so a future re-source flips exactly one assertion. ──
+describe('getCoronaSaveDisadvantage — campaign-name source (fixpass#427)', () => {
+  beforeEach(resetMocks);
+
+  function seedDistinctSources() {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (name === '__map__' && key === 'activeMapName') return 'battle-arena';
+      if (name === '__campaign__' && key === 'campaignName') return 'store-campaign';
+      if (name === 'ElderPaladin' && key === 'activeBuffs') return [corona()];
+      if (name === 'ElderPaladin' && key === 'coronaOfLightEnemies') return ['Winged Kobold'];
+      return [];
+    });
+    loadMapData.mockResolvedValue({
+      players: [{ name: 'ElderPaladin', gridX: 5, gridY: 5 }],
+      placedItems: [{ name: 'Winged Kobold', type: 'npc', gridX: 18, gridY: 5 }],
+    });
+    getCombatSummary.mockReturnValue(makeSummary(['ElderPaladin', 'Winged Kobold']));
+    isWithinRange.mockResolvedValue(true);
+  }
+
+  it('ARG WINS: the campaignName arg feeds loadMapData when the store holds a different campaign', async () => {
+    seedDistinctSources();
+
+    expect(await getCoronaSaveDisadvantage({ targetName: 'Winged Kobold', campaignName: 'arg-campaign', damageType: 'Fire' }))
+      .toEqual({ disadvantage: true, source: 'ElderPaladin' });
+    expect(loadMapData).toHaveBeenCalledWith('arg-campaign', 'battle-arena');
+    expect(getCombatSummary).toHaveBeenCalledWith('arg-campaign');
+  });
+
+  it('FALLBACK: an absent arg reads the __campaign__ store value (exact)', async () => {
+    seedDistinctSources();
+
+    expect(await getCoronaSaveDisadvantage({ targetName: 'Winged Kobold', damageType: 'Fire' }))
+      .toEqual({ disadvantage: true, source: 'ElderPaladin' });
+    expect(loadMapData).toHaveBeenCalledWith('store-campaign', 'battle-arena');
+  });
+});
+
 // ── Sync lane for save consumers that cannot await (aoeService). mapData
 // carries the active map document; positioned pairs are measured with the
 // pure comparator, everything else stays lenient. ──

@@ -197,14 +197,21 @@ async function logNpcSaveAndDamage({ action, playerName, damageFormula, damageRe
     }).catch((e) => { console.error('[wrathOfTheSea] Log error:', e); });
 }
 
-function buildWrathResultsHtml({ action, saveDc, damageFormula, damageResult, results, playerPrompts, pushDistanceFt }) {
+function buildWrathResultsHtml({ action, saveDc, saveType, dcSuccess, damageFormula, damageResult, results, playerPrompts, pushDistanceFt }) {
     let resultsHtml = `<b>${action.name} used!</b><br/><br/>`;
-    resultsHtml += `<b>Save DC: ${saveDc}</b> (CON)<br/><br/>`;
+    // The label renders the SAME resolved saveType the save prompts carry
+    // (handle()'s `auto.saveType || 'CON'`) — fleet idiom: `${saveType}` verbatim
+    // in display strings (fixpass#405 radianceOfDawnHandler, beguilingDefenses, massFear).
+    resultsHtml += `<b>Save DC: ${saveDc}</b> (${saveType})<br/><br/>`;
     resultsHtml += `<b>Rolls:</b> ${damageFormula} = ${damageResult.total} Cold damage<br/><br/>`;
 
     for (const r of results) {
         const saveResult = r.saveSuccess ? '<span style="color: #4caf50;">Passed</span>' : '<span style="color: #f44336;">Failed</span>';
-        const damageWord = r.saveSuccess ? 'none' : 'full';
+        // Three-state wording per the resolved dcSuccess (fixpass#408, the #405
+        // idiom): the row census carries NO half clause → dcSuccess is 'none' and a
+        // successful save pays 0 ("no damage: N"); a failed save always pays full.
+        // The domain keeps the fleet three-state shape.
+        const damageWord = r.saveSuccess ? (dcSuccess === 'half' ? 'half' : 'no') : 'full';
         resultsHtml += `<b>${r.targetName}</b>: ${saveResult} (${r.saveRoll}+${r.saveBonus}=${r.saveTotal} vs DC ${saveDc}) — ${damageWord} damage: ${r.damage}${r.pushed ? ` — pushed up to ${pushDistanceFt} feet away from you` : ''}<br/>`;
     }
 
@@ -291,6 +298,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const isAllyAttack = auto?.allyAttack === true;
     const playerName = playerStats.name;
 
+    // fixpass#408 (the #405 idiom): the results-HTML label + save wording read
+    // the handler's OWN resolved save canon. Row census: the ONLY Wrath row is
+    // 2024 classes.json:4236 — it authors saveType "CON" (the unset truth for
+    // saveType-less synthetic actions, same `auto.saveType || 'CON'` shape as
+    // radiance's confirm) and carries NO half clause ("...succeed on a
+    // Constitution saving throw ... or take Cold damage...") → success pays 0,
+    // dcSuccess 'none' — what the log row + pending prompt already resolve. No
+    // 5e row → no rules split (contrast radiance's rules-dependent domain).
+    const saveType = auto.saveType || 'CON';
+    const dcSuccess = 'none';
+
     // CLA-393: fresh combat context for the turn gate + round latch (CLA-371:
     // never a stale combatSummary mirror).
     const csFresh = await getCombatContext(campaignName);
@@ -339,8 +357,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             targetName: target.name,
             rawDamage: damageResult.total,
             saveDc,
-            saveType: 'CON',
-            dcSuccess: 'none',
+            saveType,
+            dcSuccess,
             damageType: 'cold',
             attackerName: playerName,
             name: action.name,
@@ -355,7 +373,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         sendSavePrompt(campaignName, {
             promptId,
             targetName: target.name,
-            saveType: 'CON',
+            saveType,
             saveDc,
             sourceName: playerName,
         });
@@ -368,7 +386,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         window.dispatchEvent(new CustomEvent('combat-summary-updated'));
     }
 
-    const resultsHtml = buildWrathResultsHtml({ action, saveDc, damageFormula, damageResult, results, playerPrompts, pushDistanceFt });
+    const resultsHtml = buildWrathResultsHtml({ action, saveDc, saveType, dcSuccess, damageFormula, damageResult, results, playerPrompts, pushDistanceFt });
 
     return {
         type: 'popup',

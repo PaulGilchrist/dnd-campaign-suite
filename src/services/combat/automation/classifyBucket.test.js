@@ -23,7 +23,8 @@
  *   3. casting lane— normalizeCastingTime(casting_time | castTime) → CASTING_BUCKET
  *                    (3) + bare-form normalizer + leading-form regex (bonus leg here)
  *   4. default     — unmatched / non-object → chargeable 'action' (#945)
- *   plus accepted subject shapes and the isChargeableBucket / BUCKETS partition (#800).
+ *   plus accepted subject shapes and the isChargeableBucket / BUCKETS partition
+ *   (#800) + the turnState FREE_BUCKETS mirror contract (#409).
  *
  * Old→new map: 'row type' → row-lane table (+free-interaction, +passive
  * family); 'action field' → action-lane table (+passive, +free);
@@ -33,6 +34,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { classifyBucket, isChargeableBucket, FREE_BUCKETS, BUCKETS } from './classifyBucket.js';
+import { FREE_BUCKETS as TURN_FREE_BUCKETS } from '../turnState.js';
 
 describe('classifyBucket row lane (typeKey → ROW_BUCKET)', () => {
     // Every ROW_BUCKET token once, canonical sheet dialect.
@@ -139,5 +141,18 @@ describe('isChargeableBucket / FREE_BUCKETS partition', () => {
         expect(FREE_BUCKETS).toContain('none');
         expect(isChargeableBucket('none')).toBe(false);
         expect(isChargeableBucket('not-a-bucket')).toBe(true);
+    });
+
+    it("'legendary' is free — the turnState mirror realignment (fixpass#409)", () => {
+        // turnState.test.js's delegation map already carries 'legendary' as a
+        // no-charge bucket; the gate's charge branch must agree (run2#1815).
+        expect(FREE_BUCKETS).toContain('legendary');
+        expect(isChargeableBucket('legendary')).toBe(false);
+    });
+
+    it("mirror contract: the two never-charge vocabularies are the SAME set (fixpass#409)", () => {
+        // classifyBucket.js:18 claims to mirror turnState's FREE_BUCKETS —
+        // exact set equality, either side's drift fails this pin.
+        expect([...FREE_BUCKETS].sort()).toEqual([...TURN_FREE_BUCKETS].sort());
     });
 });

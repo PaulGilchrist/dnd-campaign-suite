@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-12-14
+// @maintained-by-ai 2026-12-17
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,
 // ruleset-dependent dcSuccess (5e 'half' vs 2024 'none' success damage),
-// ordered NPC save/damage/log commit censuses, player save-prompt registry + SSE
-// POST bodies, persistence, and popup HTML. Dice, damage application, storage, and
+// three-state results-HTML damage wording + row-derived save-ability label
+// (fixpass#405), ordered NPC save/damage/log commit censuses, player save-prompt
+// registry + SSE POST bodies, persistence, and popup HTML. Dice, damage application, storage, and
 // network are mocked; the real pure helpers (buildSaveDc, computeDamageAfterSave,
 // normalizeSaveType) stay live. Date.now and Math.random are frozen per test.
 // Ownership — this lane pins ONLY this handler's wiring to shared seams: the
@@ -461,6 +462,40 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
       { targetName: 'Goblin', success: true, roll: 20, total: 25, saveBonus: 5, damage: 0, newHp: 30 },
     ]);
     expect(result.payload.description).toContain('(20+5=25 vs DC 13) — no damage: 0<br/>');
+  });
+
+  // fixpass#405 facet 2: the old binary `r.success ? 'no' : 'full'` mis-worded
+  // every 5e SUCCESS save as "no damage: 10" while the target actually paid the
+  // halved amount. The results HTML must word all three states from dcSuccess.
+  it('5e face: a successful NPC save renders the half-clause wording with the halved amount (the 5e disk row: "half as much damage on a successful one")', async () => {
+    Math.random.mockReturnValue(0.99); // raw 20 beats DC 13
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
+
+    // Real computeDamageAfterSave: success + dcSuccess 'half' → floor(20/2) = 10.
+    expect(applyDamage.applyDamageToTarget.mock.calls[0][2]).toBe(10);
+    expect(result.payload.results).toEqual([
+      { targetName: 'Goblin', success: true, roll: 20, total: 20, saveBonus: 0, damage: 10, newHp: 20 },
+    ]);
+    expect(result.payload.description).toEqual([
+      '<b>Radiance of the Dawn used!</b><br/><br/>',
+      '<b>Save DC: 13</b> (CON)<br/><br/>',
+      '<b>Rolls:</b> 6d10 + cleric level = 20 Radiant damage<br/><br/>',
+      '<b>Goblin</b>: <span style="color: #4caf50;">Passed</span> (20+0=20 vs DC 13) — half damage: 10<br/>',
+    ].join(''));
+  });
+
+  // fixpass#405 facet 1: the DC label rendered the resolved saveType verbatim
+  // (fleet `${saveType}` idiom), never a hardcoded '(CON)'. The CON row is the
+  // full-contract test's unchanged pin above; this is the discriminating face.
+  it('renders the results-DC save-ability label from the row saveType, not a hardcoded CON', async () => {
+    Math.random.mockReturnValue(0.01); // raw 1 fails DC 13 → the full-damage leg
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await confirmRadianceOfDawn(makeAction({ saveType: 'WIS' }), makePlayerStats(), campaignName, ['Goblin']);
+
+    expect(result.payload.description).toContain('<b>Save DC: 13</b> (WIS)<br/>');
   });
 
   it('passes the ignoreResistance verdict through to damage application', async () => {

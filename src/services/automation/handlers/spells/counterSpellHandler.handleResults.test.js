@@ -117,6 +117,12 @@ function makeLastAttack(overrides = {}) {
     attackEvent: {
       attackerName: 'Goblin',
       targetName: 'TestCaster',
+      // fixpass#401: spell-origin stamp fields (the production MA-0245
+      // spell-attack shape) — the handler's spellOriginLastAttack probe
+      // admits spell-origin events only, so the fire-path rows below must
+      // carry them to reach handleSaveResult, the seam this lane owns.
+      rollType: 'attack',
+      damageSchool: 'Evocation',
       damageFormula: '3d6',
       damageName: 'Fire Bolt',
       attackName: 'Fire Bolt',
@@ -292,6 +298,9 @@ describe('counterSpellHandler.handleSaveResult', () => {
     it('should use affectedTargets from lastAttack for rollback', async () => {
       findLastAttack.mockResolvedValue(makeLastAttack({
         attackEvent: {
+          // fixpass#401: a save-scope AoE cast stamps rollType 'spell-save'
+          // (storeSpellLastAttack) — honest production shape for the row.
+          rollType: 'spell-save',
           damageName: 'Fireball',
           attackName: 'Fireball',
           saveType: 'DEX',

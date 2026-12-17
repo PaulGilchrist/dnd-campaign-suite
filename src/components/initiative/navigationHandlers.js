@@ -124,6 +124,24 @@ const PLAYER_ROUND_LATCH_KEYS = [
     // combat B (the === and >= readers alike).
     'interceptionUsedRound',
     '_extraAttackGrantedTurn',
+    // fixpass#400: Mage Slayer reaction round latch (reactionDamageHandler.js
+    // MAGE_SLAYER_ROUND_KEY, the #399 landing) — the same cross-combat
+    // same-round collision face as the #340 pair above: the gateNearbySpellCast
+    // === reader reads a combat-A round-1 survivor as SPENT at round 1 of
+    // combat B; the belt-and-suspenders pair (this wrap lane + the
+    // Initiative.jsx initiative-roll lane) re-arms it at both seams, and the
+    // Board-Clear /round$/i census (oncePerTurn.js clearCombatLatches) is the
+    // third eviction face.
+    '_Mage_Slayer_usedRound',
+    // fixpass#401: Counterspell reaction round latch (counterSpellHandler.js
+    // _Counterspell_usedRound, the CLA-322 stamp) — the IDENTICAL cross-combat
+    // same-round collision face as Mage Slayer above: the inverted
+    // `usedRound !== currentRound` reader of counterspellRoundRefusal cannot
+    // distinguish "this round" from a REUSED round number, so a combat-A
+    // round-1 survivor falsely refuses round 1 of combat B; the
+    // belt-and-suspenders pair re-arms it at both seams, and the Board-Clear
+    // /round$/i census is the third eviction face.
+    '_Counterspell_usedRound',
 ]
 
 function clearPlayerRoundLatches(creatureName, campaignName) {

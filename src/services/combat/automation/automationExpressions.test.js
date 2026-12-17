@@ -12,6 +12,7 @@ import {
   reresolveAutomationUsesMax,
   STRING_SENTINEL_EXPRESSIONS,
 } from './automationExpressions.js'
+import { canRollExpression, rollExpression } from '../../dice/diceRoller.js'
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -218,8 +219,10 @@ describe('getPsionicEnergyDieSize', () => {
     expect(getPsionicEnergyDieSize({})).toBe(6)
   })
 
-  it('throws on null playerStats — unguarded class access (surfaces via resolveDiceExpression)', () => {
-    expect(() => getPsionicEnergyDieSize(null)).toThrow(TypeError)
+  // fixpass#431: was a loud-fail divergence pin (toThrow on the unguarded class
+  // deref). Now null-safe, mirroring getSuperiorityDieSize(null) → 8 above.
+  it('is null-safe on null playerStats — returns the d6 tier default', () => {
+    expect(getPsionicEnergyDieSize(null)).toBe(6)
   })
 })
 
@@ -289,6 +292,61 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('1d6+proficiency_bonus+STR modifier', makePlayerStats(), 1)).toBe('1d6+4+4')
   })
 
+  // fixpass#385: sign-aware fold at the ONE fold site — a negative modifier
+  // consumes the authored '+' WITH its spacing, so a dice tail never becomes
+  // the unparseable '+-N' shape. diceRoller.parseExpression strips ALL
+  // whitespace before its tail match (diceRoller.js:82-87): '1d8 + -1' and
+  // '1d8+-1' both collapse to '1d8+-1', whose '+-' can never match
+  // ((?:[+-]\d+)+) → null → the consumer's refusal/silent-zero face. Shipped
+  // spaced rows: 2024 classes.json '4d10 + WIS modifier' (Hand of Ultimate
+  // Mercy), '1d10 + DEX modifier + monk level' (Deflect Missiles).
+  it('consumes the authored "+" for negative modifier folds (spaced + unspaced)', () => {
+    const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
+    expect(resolveDiceExpression('4d10 + WIS modifier', wis8, 1)).toBe('4d10-1')
+    expect(resolveDiceExpression('1d8+WIS modifier', wis8, 1)).toBe('1d8-1')
+    // Later tokens stay intact around the consumed join: 'monk level' folds
+    // first (pair order), then the signed DEX fold → '1d10-1 + 3'
+    const dex8 = makePlayerStats({ level: 3, abilities: [{ name: 'Dexterity', bonus: -1 }] })
+    expect(resolveDiceExpression('1d10 + DEX modifier + monk level', dex8, 1)).toBe('1d10-1 + 3')
+  })
+
+  it('folds every negative-capable modifier token sign-aware', () => {
+    const neg = name => makePlayerStats({ abilities: [{ name, bonus: -2 }] })
+    expect(resolveDiceExpression('1d8 + STR modifier', neg('Strength'), 1)).toBe('1d8-2')
+    expect(resolveDiceExpression('1d8 + DEX modifier', neg('Dexterity'), 1)).toBe('1d8-2')
+    expect(resolveDiceExpression('1d8 + CON modifier', neg('Constitution'), 1)).toBe('1d8-2')
+    expect(resolveDiceExpression('1d8 + INT modifier', neg('Intelligence'), 1)).toBe('1d8-2')
+    expect(resolveDiceExpression('1d8 + WIS modifier', neg('Wisdom'), 1)).toBe('1d8-2')
+    expect(resolveDiceExpression('1d8 + CHA modifier', neg('Charisma'), 1)).toBe('1d8-2')
+    // spellcasting_ability_modifier is the same fold class (a modifier value,
+    // default spellcasting ability = intelligence)
+    expect(resolveDiceExpression('1d8 + spellcasting_ability_modifier', neg('Intelligence'), 1)).toBe('1d8-2')
+  })
+
+  it('never produces a "+-" tail: the folded expression stays rollable end-to-end', () => {
+    const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
+    const folded = resolveDiceExpression('4d10 + WIS modifier', wis8, 1)
+    expect(folded.replace(/\s/g, '')).not.toMatch(/\+-/)
+    expect(canRollExpression(folded)).toBe(true)
+    // The roll seam now succeeds where '4d10 + -1' nulled the consumer's
+    // roll (4d10-1 minimum total is 3 — always a positive heal).
+    const roll = rollExpression(folded)
+    expect(roll).not.toBeNull()
+    expect(roll.total).toBeGreaterThanOrEqual(3)
+  })
+
+  it('leaves non-negative and non-plus-adjacent folds byte-identical (untouched-face pins)', () => {
+    // Positive modifier: plain in-place substitution, no sign consumption
+    const wis16 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 3 }] })
+    expect(resolveDiceExpression('1d8 + WIS modifier', wis16, 1)).toBe('1d8 + 3')
+    // Leading bare negative token (no authored '+' to consume) — arithmetic
+    // lanes evaluate it fine; byte-identical to the pre-fix substitution
+    expect(resolveDiceExpression('CHA modifier + proficiency_bonus', makePlayerStats(), 1)).toBe('-1 + 4')
+    // Operator-adjacent negative fold (no '+' before the token) stays verbatim
+    const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
+    expect(resolveDiceExpression('2 * WIS modifier', wis8, 1)).toBe('2 * -1')
+  })
+
   it('maps ally_hit_die across every level bracket', () => {
     expect(resolveDiceExpression('ally_hit_die', makePlayerStats({ level: 1 }), 1)).toBe('4')
     expect(resolveDiceExpression('ally_hit_die', makePlayerStats({ level: 5 }), 1)).toBe('4')
@@ -326,8 +384,14 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('', makePlayerStats(), 1)).toBe('')
   })
 
-  it('throws on null playerStats (unguarded getPsionicEnergyDieSize)', () => {
-    expect(() => resolveDiceExpression('proficiency_bonus', null, 1)).toThrow(TypeError)
+  // fixpass#431: was a loud-fail divergence pin (toThrow). The WHOLE null surface
+  // is now uniform — the psionic token resolves alongside its null-safe siblings
+  // (proficiency 0, superiority d8, ally d4), exact values.
+  it('resolves every token null-safe on null playerStats (psionic no longer the exception)', () => {
+    expect(resolveDiceExpression('psionic_energy_die', null, 1)).toBe('6')
+    expect(resolveDiceExpression('proficiency_bonus', null, 1)).toBe('0')
+    expect(resolveDiceExpression('superiority_die', null, 1)).toBe('8')
+    expect(resolveDiceExpression('ally_hit_die', null, 1)).toBe('4')
   })
 })
 
@@ -356,6 +420,19 @@ describe('evaluateAutoExpression', () => {
     expect(evaluateAutoExpression('2d8+3', stats)).toBe('2d8+3')
     expect(evaluateAutoExpression('1d6+proficiency_bonus', stats)).toBe('1d6+4')
     expect(evaluateAutoExpression('1d4+STR modifier', stats)).toBe('1d4+4')
+  })
+
+  // fixpass#385: the shipped dice row stays rollable through the fold —
+  // pre-fix '4d10 + WIS modifier' (2024 classes.json Hand of Ultimate Mercy)
+  // folded to '4d10 + -1', which isRollableDiceFormula's collapse check
+  // passed but diceRoller could never parse (the consumer's null face).
+  it('keeps the shipped spaced dice row rollable through the sign-aware fold', () => {
+    const wis8 = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] })
+    expect(evaluateAutoExpression('4d10 + WIS modifier', wis8)).toBe('4d10-1')
+    // Arithmetic rows are semantically unchanged: '5 + CON modifier' with
+    // CON 8 (−1) → '5-1' → 4 (pre-fix '5 + -1' → 4 — the same number).
+    const con8 = makePlayerStats({ abilities: [{ name: 'Constitution', bonus: -1 }] })
+    expect(evaluateAutoExpression('5 + CON modifier', con8)).toBe(4)
   })
 
   it('clamps with _min_ across plain, token, and parenthesised expressions', () => {

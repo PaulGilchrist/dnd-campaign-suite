@@ -17,7 +17,8 @@
 // (bg "Choose one kind of Gaming Set", Bard "Choose 3 Musical Instruments (see chapter 6)",
 // Cleric "Choose one type of Artisan's Tools or Musical Instrument", Crafter/Musician/Skilled
 // feat descs). No disk string uses digit counts or 'two/three different <non-Artisan>' forms,
-// so digit-fallback and extra count rows are clearly-labeled fabricated defensive pins.
+// so extra count rows are clearly-labeled fabricated defensive pins; the digit-count rows
+// flipped WITH the fixpass#438 wordToNum digit-key fix (the regex always promised digits).
 // Branch discipline: one row per distinct return/regex branch; same-branch cosmetic twins
 // (e.g. two startsWith rejects, null-vs-undefined guard) are collapsed. 'one <word>' counts
 // are NOT pinned for parseFeatToolProficiency: wordToNum.one===1 is indistinguishable from
@@ -138,13 +139,30 @@ describe('toolValidation - parseFeatToolProficiency', () => {
   });
 
   it.each([
-    // QUIRK (probed): digits pass the matcher but miss the word→number map,
-    // silently falling back to 1 across all three branches. No disk string uses
-    // digits — defensive pin so any fix to wordToNum must update these.
-    ["You gain proficiency with 2 different Artisan's Tools of your choice", { count: 1, categories: ["Artisan's Tools"], isAny: false }],
-    ['You gain proficiency in any combination of 5 skills or tools of your choice', { count: 1, categories: [], isAny: true }],
-    ['You gain proficiency with 2 Gaming Tools of your choice', { count: 1, categories: ['Gaming Tools'], isAny: false }],
-  ])('pins the digit-count falls-back-to-1 quirk for %j', (description, expected) => {
+    // FIXED (fixpass#438): the digit counts the numWords regex always accepted now
+    // resolve through wordToNum's digit keys — the pin flipped with the fix, per the
+    // quirk record's own instruction ('any fix to wordToNum must update these'). The
+    // `|| 1` tail is now unreachable for regex-accepted tokens (all 20 alternatives
+    // map). Still zero disk carriers (Crafter/Musician/Skilled author 'three').
+    ["You gain proficiency with 2 different Artisan's Tools of your choice", { count: 2, categories: ["Artisan's Tools"], isAny: false }],
+    ['You gain proficiency in any combination of 5 skills or tools of your choice', { count: 5, categories: [], isAny: true }],
+    ['You gain proficiency with 2 Gaming Tools of your choice', { count: 2, categories: ['Gaming Tools'], isAny: false }],
+    // '10' pins the regex backtracking: the '1' alternative fails \s+ at '0', the engine
+    // reaches '10' — the digit key must carry the full two-digit token.
+    ['You gain proficiency with 10 skills or tools of your choice', { count: 10, categories: [], isAny: true }],
+  ])('honors the digit counts the regex accepts for %j', (description, expected) => {
     expect(parseFeatToolProficiency({ benefits: [{ type: 'proficiency', description }] })).toEqual(expected);
+  });
+
+  it.each([
+    // FIXED (fixpass#438): the leading count token must sit at a word start — the
+    // lookbehind rejects embedded matches, so 'twenty-one different …' (outside the
+    // modeled 1-10 vocabulary) is null — the lane's unparseable contract (this
+    // function's null rows, parseToolChoiceString's NO_CHOICE, the languages lane's
+    // 0) — NOT a 1-discarding-twenty misread. Zero disk carriers; fabricated rows.
+    ["You gain proficiency with twenty-one different Artisan's Tools of your choice"],
+    ["You gain proficiency with alone different Artisan's Tools of your choice"],
+  ])('rejects mid-word count matches for %j', (description) => {
+    expect(parseFeatToolProficiency({ benefits: [{ type: 'proficiency', description }] })).toBeNull();
   });
 });

@@ -330,7 +330,7 @@ async function shouldSkipSleetAreaSave({ casterName, targetName, campaignName, m
     return false;
 }
 
-async function applySleetAreaSaveFailure(campaignName, casterName, targetName, saveResult, dc) {
+async function applySleetAreaSaveFailure(campaignName, casterName, targetName, saveResult, tracking) {
     const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];
     const filtered = conditions.filter(c => String(c).toLowerCase() !== 'prone');
@@ -359,14 +359,14 @@ async function applySleetAreaSaveFailure(campaignName, casterName, targetName, s
         characterName: casterName,
         rollType: 'save-sleet-storm',
         targetName,
-        saveDc: dc,
-        saveType: 'DEX',
+        saveDc: tracking.saveDc,
+        saveType: tracking.saveType,
         success: false,
-        description: `${targetName} failed DEX save against Sleet Storm. Becomes Prone and loses Concentration.`,
+        description: `${targetName} failed ${tracking.saveType} save against Sleet Storm. Becomes Prone and loses Concentration.`,
     }).catch((e) => { console.error("[sleetStormAreaSave] Error:", e); });
 }
 
-async function recordSleetAreaSaveSuccess(campaignName, casterName, targetName, saveResult, dc) {
+async function recordSleetAreaSaveSuccess(campaignName, casterName, targetName, saveResult, tracking) {
     await addTargetResult(campaignName, {
         targetName,
         saveResult: 'success',

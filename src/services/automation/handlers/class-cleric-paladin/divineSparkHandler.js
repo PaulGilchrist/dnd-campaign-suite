@@ -111,6 +111,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
     const wisModifier = wis?.bonus || 0;
+    // fixpass#386 sign-aware construction at the template site (the #383
+    // bonusAttacksHandler.js:35-37 idiom): a negative WIS modifier (score 8 =
+    // −1 is ordinary) used to build '1d8 + -1' INLINE — diceRoller's
+    // parseExpression strips ALL whitespace BEFORE its ([+-]\d+)+ tail match
+    // (diceRoller.js:82-87), so '1d8+-1' can never match → rollExpression
+    // NULL on BOTH the modal's heal (DivineSparkModal.jsx:130) and damage
+    // (:190) branches. The negative fold consumes the authored '+';
+    // non-negative folds stay byte-identical. #385's foldDiceToken cannot
+    // reach this lane BY DESIGN — the handler builds from the numeric
+    // modifier and the token never passes through buildDiceTokenPairs. ONE
+    // shared formula covers both payload faces.
+    const sparkFormula = wisModifier < 0 ? `1d8 - ${Math.abs(wisModifier)}` : `1d8 + ${wisModifier}`;
 
     return {
         type: 'modal',
@@ -123,8 +135,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             // Charges visible at modal-open (stored value, or pool max when
             // the key is absent) — the modal spends at confirm from this base.
             channelDivinityCharges: currentCharges,
-            healExpression: `1d8 + ${wisModifier}`,
-            damageExpression: `1d8 + ${wisModifier}`,
+            healExpression: sparkFormula,
+            damageExpression: sparkFormula,
             damageTypes: auto.damageTypes || ['Necrotic', 'Radiant'],
             saveType: auto.saveType || 'CON',
             wisModifier,
