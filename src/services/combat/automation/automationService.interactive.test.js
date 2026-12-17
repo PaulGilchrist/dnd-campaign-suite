@@ -14,12 +14,15 @@
 //   MN-002/MN-003 combat_superiority_* → automationCollector.combatSuperiority*.test.js
 //   component row UI (savant/gnomish/bonus_healing rows) → CharSpecialActions.*.test.jsx
 // CLA-218 mage_hand_control has no separate lane file — its predicate bytes live HERE (kept).
+// item-7 kit_stabilize (PP133 R1): no interactive lane file either — predicate bytes live
+// HERE (the kitStabilizeHandler.* lanes pin registry dispatch, not clickability).
 //
-// Registration census (audited 2026-10-19): INTERACTIVE_HANDLER_TYPES holds 50 types;
-// 46 dispatch through HANDLER_MAP (src/services/automation/index.js:299), and 4 are
-// authored to dispatch through CharSpecialActions' row-click branches instead
-// (animal_aspect :316, brew_poison :333, memorize_spell :335, shapechange_form_change :337) —
-// authored asymmetry, pinned below. Interactive-but-undispatched: none (would be a SOURCE BUG).
+// Registration census (audited 2026-10-19; +1 PP133 R1 kit_stabilize 2026-12-16):
+// INTERACTIVE_HANDLER_TYPES holds 51 types; 47 dispatch through HANDLER_MAP
+// (src/services/automation/index.js:299), and 4 are authored to dispatch through
+// CharSpecialActions' row-click branches instead (animal_aspect :316, brew_poison :333,
+// memorize_spell :335, shapechange_form_change :337) — authored asymmetry, pinned below.
+// Interactive-but-undispatched: none (would be a SOURCE BUG).
 // Both registries are module-private (not exported), so the census is pinned through the
 // observable predicate only — no hardcoded oracle beyond the consulted bytes themselves.
 //
@@ -62,6 +65,7 @@ describe('isInteractiveAutomation — framework: interactive faces', () => {
             { type: 'conditional_advantage', target: 'ability_check', condition: 'mage_hand_legerdemain', effect: 'advantage', abilities: ['DEX'] },
             { type: 'mage_hand_control', range: '30_ft', action: 'bonus_action', casting_time: '1 bonus action' },
         ])],
+        ['item-7 kit_stabilize bare type (PP133 R1 — no separate lane; predicate bytes live here)', makeFeature({ type: 'kit_stabilize' })],
     ])('returns true — %s', (_label, feature) => {
         expect(isInteractiveAutomation(feature), _label).toBe(true)
     })

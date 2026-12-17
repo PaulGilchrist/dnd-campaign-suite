@@ -230,12 +230,62 @@ describe('NaN-GATE family PART 2(3) — corrupt PC drain buckets (pcHpMaxDrainWr
             '[hpMaxReduceService] Refusing HP-max drain write — stored bucket is not a finite number:',
             'ElderPaladin',
         );
-        // REMAINDER (reported, fence-excluded): the refusal rides the lane's
-        // EXISTING refuseHpMaxReduce leg (writeHpMaxDrain → false), which logs an
-        // 'hp_max_reduce_refused' advisory ("max HP not resolvable — GM-enforced")
-        // + its own console.error. That is pre-existing lane behavior outside the
-        // :67-70 guard scope; the NaN write AND the false ledger stamp are both
-        // closed. Pinned honestly so a future refactor is caught.
+        // The refusal rides writeHpMaxDrain's refuse-before-write contract →
+        // the PC-corrupt face now names the defect (refuseHpMaxReduceCorrupt-
+        // Buckets, log-accuracy dispatch 2026-12-16 — the old "max HP not
+        // resolvable" copy misattributed a corrupt bucket). The
+        // automationType census below is unchanged; the exact defect copy +
+        // the NPC missing-row face's unchanged copy are pinned next.
         expect(logs.map(l => l.automationType)).toEqual(['hp_max_reduce_refused']);
+    });
+
+    it('corrupt-bucket refusal names the defect: exact corrupt-bucket copy (not the unresolvable-max copy)', async () => {
+        runtimeStore['ElderPaladin.auraOfLifeHpMaxProtected'] = false; // gate abstains → drain proceeds
+        runtimeStore['ElderPaladin.currentHitPoints'] = 'abc';
+
+        const result = await call({ damage: 10 });
+
+        expect(result).toBeNull();
+        expect(writes).toEqual([]);
+        expect(registered).toEqual([]);
+        // The pcHpMaxDrainWrite guard's loud error (pinned above) PLUS the
+        // refusal leg's own defect-naming error — the leg no longer claims
+        // "max HP not resolvable" for a corrupt bucket.
+        expect(consoleError).toHaveBeenCalledWith(
+            '[MA-1489] corrupt stored HP buckets for ElderPaladin — HP max drain not applied',
+        );
+        expect(logs).toEqual([{
+            type: 'automation',
+            automationType: 'hp_max_reduce_refused',
+            characterName: 'Specter 1',
+            abilityName: 'Life Drain',
+            targetName: 'ElderPaladin',
+            description: "Specter 1 Life Drain landed, but ElderPaladin's stored HP buckets are corrupt (not finite numbers) — drain not applied, nothing was written (GM-enforced).",
+            timestamp: FIXED_TS,
+        }]);
+    });
+
+    it('NPC missing-cs-row refusal keeps the EXISTING not-resolvable copy byte-identical (discriminator insurance)', async () => {
+        // GhostAlly resolves baseMax from target.maxHp (22) but has NO cs row
+        // → npcHpMaxDrainWrite's missing-row false — the NON-corrupt face of
+        // the same leg, which must keep the original copy verbatim.
+        runtimeStore['GhostAlly.auraOfLifeHpMaxProtected'] = false; // strict-store seed for the SP-008 read
+        const result = await call({ target: { name: 'GhostAlly', type: 'npc', maxHp: 22 }, damage: 10 });
+
+        expect(result).toBeNull();
+        expect(writes).toEqual([]);
+        expect(registered).toEqual([]);
+        expect(consoleError).toHaveBeenCalledWith(
+            '[MA-1489] max HP not resolvable for GhostAlly — HP max drain not applied',
+        );
+        expect(logs).toEqual([{
+            type: 'automation',
+            automationType: 'hp_max_reduce_refused',
+            characterName: 'Specter 1',
+            abilityName: 'Life Drain',
+            targetName: 'GhostAlly',
+            description: "Specter 1 Life Drain landed, but GhostAlly's Hit Point maximum is not resolvable — drain recorded advisory only (GM-enforced).",
+            timestamp: FIXED_TS,
+        }]);
     });
 });

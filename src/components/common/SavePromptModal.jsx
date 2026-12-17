@@ -525,7 +525,27 @@ function isRaging(activeBuffs) {
 function resolveCurrentFocusPoints(current, targetCharacter, campaignName) {
   const targetClassLevel = targetCharacter?.class?.class_levels?.[(targetCharacter.level || 1) - 1] || {};
   const maxFocusPoints = targetClassLevel.focus_points || 0;
-  return current ? Number(getRuntimeValue(current.targetName, 'focusPoints', campaignName) ?? maxFocusPoints) : 0;
+  if (!current) return 0;
+  const stored = getRuntimeValue(current.targetName, 'focusPoints', campaignName);
+  const coerced = Number(stored ?? maxFocusPoints);
+  // NaN-GATE family PART 2(5) WRITER-FEED guard (fixpass⚠#371 census —
+  // SavePromptModal.jsx:528 cited coercion): the coerced value feeds the
+  // Disciplined Survivor availability gate (`currentFocusPoints > 0`, :582)
+  // and THROUGH it the focusPoints spend writes (useSaveRerollHandlers:28 +
+  // savePromptHandlers:60, `currentFocusPoints − 1`). NaN faces already fail
+  // the gate CLOSED (NaN > 0 is false — the fail-closed idiom dominates);
+  // +Infinity is the fail-OPEN face (Infinity > 0 is true → the spend would
+  // stamp Infinity − 1 = Infinity, permanently). TWO-operand: the default leg
+  // (focus_points || 0) is provably finite, so non-finite is a corrupt stored
+  // bucket only. Refuse loudly naming the defect + holder + stored face with
+  // the resolver's own fail-closed refusal (NaN — the gate refuses, both spend
+  // legs skip, ZERO writes downstream). Finiteness, not typeof; finite and
+  // numeric-string faces untouched.
+  if (stored != null && !Number.isFinite(coerced)) {
+    console.error('[SavePromptModal] Refusing focusPoints resolution — stored focusPoints is not a finite number:', current.targetName, stored);
+    return NaN;
+  }
+  return coerced;
 }
 
 function findGuardedMindAction(targetCharacter) {

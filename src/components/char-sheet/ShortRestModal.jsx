@@ -54,7 +54,23 @@ function applyNaturalRecoverySelections(playerStats, campaignName, naturalRecove
         if (count > 0) {
             const slotKey = `spell_slots_level_${levelStr}`;
             const max = playerStats.spellAbilities?.[slotKey] || 0;
-            const current = Number(getRuntimeValue(playerStats.name, slotKey) ?? max);
+            const stored = getRuntimeValue(playerStats.name, slotKey);
+            const current = Number(stored ?? max);
+            // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+            // corrupt slot bucket coerces to NaN through the ?? selector (which only
+            // catches null/undefined — the class-data `max` default leg is finite), and
+            // Math.min(max, NaN + count) RETURNS NaN → the merged batch below writes NaN
+            // into the slot bucket (this leg has NO `available > 0` gate — unlike
+            // recoverArcaneSlots, which fails closed). Single-operand: the default leg
+            // is provably finite, so non-finite can ONLY be a corrupt stored bucket.
+            // Refuse loudly naming the defect and skip the ENTIRE merged batch (zero
+            // writes — the naturalRecoverySlots reset rides the same batch, so the
+            // feature stays armed for a re-rest after the GM repairs the bucket), no
+            // W13=A refusal row. Finite faces (numeric strings included) untouched.
+            if (!Number.isFinite(current)) {
+                console.error('[ShortRestModal] Refusing Natural Recovery — stored slot bucket is not a finite number:', playerStats.name, slotKey, stored);
+                return;
+            }
             updates[slotKey] = Math.min(max, current + count);
         }
     }
@@ -64,9 +80,54 @@ function applyNaturalRecoverySelections(playerStats, campaignName, naturalRecove
 
 function applySorcerousRestorationState(playerStats, campaignName, restoreAmount) {
     const curSorcery = getRuntimeValue(playerStats.name, 'sorceryPoints');
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
+    // sorceryPoints bucket coerces to NaN through the `!= null` selector in the write
+    // below (it only catches null/undefined), Math.min(maxSp, NaN + restoreAmount)
+    // RETURNS NaN → NaN written to the bucket. Two-operand: the absent face legitimately
+    // grants from the 0 fallback, so only a PRESENT non-finite bucket refuses. Refuse
+    // loudly naming the defect and skip the WHOLE leg (both writes — the SP grant and
+    // the uses reset — refuse together so the feature stays armed for a re-rest after
+    // the GM repairs the bucket), zero writes, no W13=A refusal row. Finite faces
+    // (numeric strings included) are untouched — this checks finiteness, not typeof.
+    if (curSorcery != null && !Number.isFinite(Number(curSorcery))) {
+        console.error('[ShortRestModal] Refusing Sorcerous Restoration — stored sorceryPoints bucket is not a finite number:', playerStats.name, curSorcery);
+        return;
+    }
     const maxSp = getClassFeatures(playerStats)?.maxSorceryPoints || 0;
     setRuntimeValue(playerStats.name, 'sorceryPoints', Math.min(maxSp, (curSorcery != null ? Number(curSorcery) : 0) + restoreAmount), campaignName);
     setRuntimeValue(playerStats.name, 'sorcerousRestorationUses', 0, campaignName);
+}
+
+// NaN-GATE family predicate (#361 idiom, behavior-preserving extraction from
+// handleComplete — the family complexity ratchet, #360/#361 precedent; the
+// per-directory baseline is NEVER raised): a PRESENT stored bucket that is not a
+// finite number is corrupt — the ?? / != null selectors only catch null/undefined,
+// so 'abc'/{} /NaN/Infinity sail past them into the arithmetic. Finiteness, not
+// typeof: numeric-string faces coerce finite and stay admitted.
+function isCorruptStoredHp(storedHp) {
+    return storedHp != null && !Number.isFinite(Number(storedHp));
+}
+
+// Behavior-preserving extraction of handleComplete's Replenishing Meal spend leg
+// (the NaN-GATE family complexity ratchet): the fresh read, the validate-first
+// guard, and the spend write moved verbatim; the mealConsumed gate stays at the
+// call site.
+function applyReplenishingMealSpend(playerStats, campaignName) {
+    const storedMeals = getRuntimeValue(playerStats.name, 'replenishingMeals', campaignName);
+    const mealsNow = Number(storedMeals ?? 0);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern):
+    // a corrupt replenishingMeals bucket coerces to NaN through the ?? 0
+    // selector (which only catches null/undefined); Math.max(0, NaN − 1)
+    // RETURNS NaN → NaN written to the bucket. Single-operand: the ?? 0
+    // default leg is provably finite, so non-finite can ONLY be a corrupt
+    // stored bucket. Refuse loudly naming the defect, skip the meal spend
+    // (zero writes — the rest completes), no W13=A refusal row. Finite faces
+    // (numeric strings included) untouched.
+    if (!Number.isFinite(mealsNow)) {
+        console.error('[ShortRestModal] Refusing Replenishing Meal spend — stored replenishingMeals bucket is not a finite number:', playerStats.name, storedMeals);
+        return;
+    }
+    setRuntimeValue(playerStats.name, 'replenishingMeals', Math.max(0, mealsNow - 1), campaignName);
 }
 
 function applyRequestedRestorations(ctx) {
@@ -810,7 +871,23 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
         if (restInFlightRef.current) return; // in-flight double-click guard
         restInFlightRef.current = true;
         try {
-            const hpBeforeRest = Number(getRuntimeValue(playerStats.name, 'currentHitPoints') ?? playerStats.hitPoints);
+            const storedHp = getRuntimeValue(playerStats.name, 'currentHitPoints');
+            // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+            // corrupt currentHitPoints bucket coerces to NaN through the ?? selector
+            // below (which only catches null/undefined — the playerStats.hitPoints
+            // default leg is character data, finite); the post-rest commit computes
+            // Math.min(max, NaN + recoveredHp), which RETURNS NaN and writes it back to
+            // the bucket. The predicate's two-operand shape keeps the absent face on the
+            // legitimate class-data fallback. Refuse loudly naming the defect; the HP
+            // commit is SKIPPED (zero writes) while the rest of the short rest (resources,
+            // hit dice, recoveries, rest log) completes — the corrupt bucket is GM
+            // territory (no silent repair). No W13=A refusal row. Finite faces (numeric
+            // strings included) are untouched — this checks finiteness, not typeof.
+            const hpBucketCorrupt = isCorruptStoredHp(storedHp);
+            if (hpBucketCorrupt) {
+                console.error('[ShortRestModal] Refusing short-rest HP commit — stored currentHitPoints bucket is not a finite number:', playerStats.name, storedHp);
+            }
+            const hpBeforeRest = Number(storedHp ?? playerStats.hitPoints);
 
             // Apply base short rest logic (resource clearing, feature clearing, expiration)
             const restResult = await applyShortRest(playerStats, campaignName, { skipAutoRecovery: true });
@@ -823,13 +900,14 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
             // subtract exactly 1, floored at 0 (mirrors CharSpecialActions' distribute clamp —
             // a distributed-meal recipient with no refill must not go negative).
             if (mealConsumed) {
-                const mealsNow = Number(getRuntimeValue(playerStats.name, 'replenishingMeals', campaignName) ?? 0);
-                setRuntimeValue(playerStats.name, 'replenishingMeals', Math.max(0, mealsNow - 1), campaignName);
+                applyReplenishingMealSpend(playerStats, campaignName);
             }
 
             // Layer on UI-driven updates: hit dice healing
             let currentHp = hpBeforeRest + recoveredHp;
-            setRuntimeValue(playerStats.name, 'currentHitPoints', Math.min(playerStats.hitPoints, currentHp), campaignName);
+            if (!hpBucketCorrupt) {
+                setRuntimeValue(playerStats.name, 'currentHitPoints', Math.min(playerStats.hitPoints, currentHp), campaignName);
+            }
             setRuntimeValue(playerStats.name, 'shortRestHitDice', remainingHitDice, campaignName);
 
             const { arcaneRecoveryResult, naturalRecoveryApplied } = applyRequestedRestorations({

@@ -431,7 +431,10 @@ describe('collectAutomationFromFeatures – Healer feat two-row array (item-7)',
         // automationInfoBuilder/healing.test.js; here the claim is the
         // collector lane: buildAttackInfo non-null → routeAutomation → the
         // specialActions default (the bonus_healing/Replenishing Meal lane,
-        // mergeAutomationSpecialActions → CharSpecialActions).
+        // mergeAutomationSpecialActions → CharSpecialActions). The kit row's
+        // fingerprint carries the PP133 R1 display name ("Healer's Kit
+        // Stabilize") — distinct from the feat name, which is what keeps it
+        // past CharSpecialActions' name-collision filter downstream.
         const healerFeature = {
             name: 'Healer',
             automation: [
@@ -462,7 +465,7 @@ describe('collectAutomationFromFeatures – Healer feat two-row array (item-7)',
             actions: [{ type: 'healing', name: 'Healer' }],
             bonusActions: [],
             reactions: [],
-            specialActions: [{ type: 'kit_stabilize', name: 'Healer' }],
+            specialActions: [{ type: 'kit_stabilize', name: "Healer's Kit Stabilize" }],
             passives: [],
             autoEffects: [],
             saveModifiers: [],

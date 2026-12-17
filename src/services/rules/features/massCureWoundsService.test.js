@@ -479,6 +479,37 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(titanLog).toMatchObject({ delta: -10, currentHp: 50, maxHp: 50, timestamp: 0 });
     });
 
+    // NaN-GATE family PART 2(3) (log-accuracy dispatch 2026-12-16): a corrupt
+    // currentHitPoints bucket coerces to NaN through the stored-HP guard's
+    // Number() — pre-fix every downstream leg carried NaN prose (the hp_change
+    // delta/currentHp stamp; the `actualHeal > 0` HP write gate fail-closed,
+    // the LOG row did not; the returned healAmount poisoned totalHealed). The
+    // guard LOUD-SKIPS the target (prayerOfHealingService #1393 bad-row law):
+    // console.error, no roll, no write, no log row, no result/totalHealed
+    // contribution — the healthy ally still heals. FINITE faces byte-identical:
+    // the negative-delta quirk + string coercion + '' = full HP pins above are
+    // untouched (the guard fires on non-finite ONLY). Finiteness, not typeof.
+    it('corrupt storedHp bucket: loud-skip — no roll, no write, no log row; healthy ally still heals', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'CorruptAlly', maxHp: 100 },
+            { name: 'Ally', maxHp: 100 },
+        ]));
+        seedHp('CorruptAlly', 'abc');
+        seedHp('Ally', 50);
+        // ONE queued roll — a rolled skip would THROW past the queue (drift-proof).
+        roll('normal', 20, [4, 4, 4, 4, 4]);
+
+        const result = await trigger();
+
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping CorruptAlly: corrupt currentHitPoints bucket (stored="abc"). No roll, no write, no log row.');
+        expect(result.targets.map(t => t.targetName)).toEqual(['Ally']);
+        expect(result.totalHealed).toBe(20); // clamp(20, 100-50) — the corrupt target contributes NOTHING (never NaN)
+        expect(rollExpression).toHaveBeenCalledTimes(1);
+        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Ally', 20, CAMPAIGN);
+        expect(addEntry.mock.calls.map(c => c[1].targetName)).toEqual(['Ally']);
+    });
+
     it('dice routing: global maximization, per-target maximization, null-roll target skipped silently', async () => {
         getCombatContext.mockResolvedValue(cs([{ name: 'Goblin', maxHp: 7 }, { name: 'Orc', maxHp: 15 }]));
         seedHp('Goblin', 1);

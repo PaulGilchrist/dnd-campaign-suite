@@ -26,7 +26,21 @@ export function handleReroll(playerStats, campaignName, conditionEffects, reroll
             timestamp: Date.now(),
         }).catch((e) => { console.error('[CharSheet] Error logging Fanatical Focus reroll:', e); });
     } else if (conditionEffects.autoRerollCondition === 'disciplined_survivor') {
-        const currentFocus = Number(getRuntimeValue(playerStats.name, 'focusPoints', campaignName) ?? playerStats.focusPoints);
+        const storedFocus = getRuntimeValue(playerStats.name, 'focusPoints', campaignName);
+        const currentFocus = Number(storedFocus ?? playerStats.focusPoints);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt focusPoints bucket coerces to NaN through the ?? selector (which only
+        // catches null/undefined — the class-data default leg is finite, but 'abc'/{}
+        // sail past it), and `NaN <= 0` is FALSE — the gate below would PASS and spend
+        // NaN−1 into the bucket (the PP130 root-cause shape). Two-operand: the absent
+        // face legitimately falls back to class data. Refuse loudly naming the defect,
+        // the leg's own no-reroll shape (identical to the exhausted `return`), ZERO
+        // writes, no W13=A refusal row. Finite faces (numeric strings included)
+        // untouched — this checks finiteness, not typeof.
+        if (storedFocus != null && !Number.isFinite(currentFocus)) {
+            console.error('[CharSheet] Refusing reroll spend — stored focusPoints bucket is not a finite number:', playerStats.name, storedFocus);
+            return;
+        }
         if (currentFocus <= 0) {
             return;
         }
@@ -39,20 +53,42 @@ export function handleReroll(playerStats, campaignName, conditionEffects, reroll
             timestamp: Date.now(),
         }).catch((e) => { console.error('[CharSheet] Error logging Disciplined Survivor reroll:', e); });
     } else {
-        const current = Number(getRuntimeValue(playerStats.name, 'indomitableUses', campaignName) ?? 0);
-        const max = (playerStats.level || 0) >= 17 ? 3 : (playerStats.level || 0) >= 13 ? 2 : 1;
-        if (current >= max) {
-            return;
-        }
-        setRuntimeValue(playerStats.name, 'indomitableUses', current + 1, campaignName);
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerStats.name,
-            abilityName: 'Indomitable',
-            description: `${playerStats.name} used Indomitable to reroll a failed saving throw${rerollBonus ? ` (+${rerollBonus})` : ''}. Uses used: ${current + 1}/${max}.${rollDetail}`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[CharSheet] Error logging Indomitable reroll:', e); });
+        applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDetail);
     }
+}
+
+// Behavior-preserving extraction of handleReroll's Indomitable leg (the NaN-GATE
+// family complexity ratchet, #360/#361 precedent — the two corrupt-bucket guards
+// pushed handleReroll past the complexity:15 ceiling; the baseline is NEVER raised).
+// The leg's bytes — guard comment, guard, max ladder, exhaustion gate, write and
+// log row — moved verbatim; handleReroll's else branch is a plain call.
+function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDetail) {
+    const storedUses = getRuntimeValue(playerStats.name, 'indomitableUses', campaignName);
+    const current = Number(storedUses ?? 0);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+    // corrupt indomitableUses bucket coerces to NaN through the ?? 0 selector
+    // (which only catches null/undefined), and `NaN >= max` is FALSE — the
+    // exhaustion gate below would PASS and spend NaN+1 into the bucket (the #361
+    // illusorySelf shape). Single-operand: the ?? 0 default leg is provably finite,
+    // so non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+    // defect, the leg's own no-reroll shape (identical to the exhausted `return`),
+    // ZERO writes, no W13=A refusal row. Finite faces untouched.
+    if (!Number.isFinite(current)) {
+        console.error('[CharSheet] Refusing reroll spend — stored indomitableUses bucket is not a finite number:', playerStats.name, storedUses);
+        return;
+    }
+    const max = (playerStats.level || 0) >= 17 ? 3 : (playerStats.level || 0) >= 13 ? 2 : 1;
+    if (current >= max) {
+        return;
+    }
+    setRuntimeValue(playerStats.name, 'indomitableUses', current + 1, campaignName);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: 'Indomitable',
+        description: `${playerStats.name} used Indomitable to reroll a failed saving throw${rerollBonus ? ` (+${rerollBonus})` : ''}. Uses used: ${current + 1}/${max}.${rollDetail}`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[CharSheet] Error logging Indomitable reroll:', e); });
 }
 
 // Miss→hit conversions (FT-007 Boon of Combat Prowess, Stroke of Luck attack
@@ -489,7 +525,20 @@ export async function handleDarkOnesLuck(playerStats, campaignName, popupHtml) {
     const usesKey = 'darkOnesLuckUses';
     const chaMod = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
     const maxUses = Math.max(1, chaMod);
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? maxUses);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? maxUses);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
+    // darkOnesLuckUses bucket coerces to NaN through the ?? selector (which only catches
+    // null/undefined), and `NaN <= 0` is FALSE — the gate below would PASS and spend
+    // NaN−1 into the bucket (the PP130 root-cause shape). Single-operand: the default
+    // leg maxUses = Math.max(1, chaMod) is class-derived and provably finite, so
+    // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the defect,
+    // the leg's own no-use shape (identical to the exhausted `return`), ZERO writes, no
+    // W13=A refusal row. Finite faces (numeric strings included) untouched.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[CharSheet] Refusing uses spend — stored darkOnesLuckUses bucket is not a finite number:', playerName, storedUses);
+        return;
+    }
     if (currentUses <= 0) return;
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
     const { rollName, d20, bonus, luckValue } = darkOnesLuckRollInfo(popupHtml);

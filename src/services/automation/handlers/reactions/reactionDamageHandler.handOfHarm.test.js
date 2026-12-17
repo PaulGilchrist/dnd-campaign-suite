@@ -278,6 +278,39 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
+    // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+    // precedent, dispatch 2026-12-16): a corrupt stored _Hand_of_Harm_usedRound
+    // coerces to NaN through Number(), `NaN === currentRound` is FALSE and the
+    // once-per-round gate FAILS OPEN (same-round re-use). The guard FAILS CLOSED:
+    // loud console.error, defect-naming popup, ZERO writes (no FP spend, no latch
+    // stamp), NO hand_of_harm_refused row (a corrupt store is NOT an already-used
+    // row). The finite spent-face pin above stays byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+        hitAgainst();
+        armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: stored });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[reactionDamageHandler] Refusing holder-hit reaction — stored round latch is not a finite number:',
+                'Disciplined_Monk', '_Hand_of_Harm_usedRound',
+            );
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('re-arms on a new round after the round latch cleared', async () => {
         hitAgainst();
         armedState({ focusPoints: 19 });

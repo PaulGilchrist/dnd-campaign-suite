@@ -9,6 +9,21 @@ export function applyHealingDirectly(playerStats, targetName, amount, campaignNa
     const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
     const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
 
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
+    // currentHitPoints bucket coerces to NaN through the stored-truth selector above
+    // (it only catches null/''); the UNCONDITIONAL commit below (Math.min(maxHp,
+    // NaN + amount) RETURNS NaN) would write NaN back to the bucket — and an Infinity
+    // face would silently self-heal to maxHp. Two-operand: the absent/'' face
+    // legitimately falls back to maxHp (the thin-bucket shape), so only a PRESENT
+    // non-finite bucket refuses. Refuse loudly naming the defect, the blocked-leg
+    // shape ({ maxHp, newHp, actualHeal: 0 } — callers' `actualHeal > 0` gates fail
+    // closed), ZERO writes, no W13=A refusal row. Finite faces (numeric strings
+    // included) are untouched — this checks finiteness, not typeof.
+    if (storedHp != null && storedHp !== '' && !Number.isFinite(Number(storedHp))) {
+        console.error('[healingRoll] Refusing heal — stored currentHitPoints bucket is not a finite number:', targetName, storedHp);
+        return { maxHp, newHp: currentHp, actualHeal: 0 };
+    }
+
     if (isHealingBlocked(targetName, campaignName, amount)) {
         return { maxHp, newHp: currentHp, actualHeal: 0 };
     }

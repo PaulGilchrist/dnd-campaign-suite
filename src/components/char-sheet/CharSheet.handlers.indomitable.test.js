@@ -163,4 +163,73 @@ describe('handleReroll — reroll lane resource consumption (CLA-195)', () => {
     // Lane isolation: this lane never consumes Indomitable.
     expect(mockStore.get('EvasiveFighter:indomitableUses')).toBeUndefined();
   });
+
+  // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+  // validate-first guards in handleReroll / applyIndomitableReroll: pre-fix, a
+  // corrupt bucket coerced to NaN, the ordering gates (`NaN >= max` / `NaN <= 0`)
+  // were FALSE, and the spend legs wrote NaN±1 into the bucket.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('Indomitable: refuses loudly with zero writes when indomitableUses is %s', (_label, corrupt) => {
+    const stats = createFighter(18);
+    mockStore.set('EvasiveFighter:indomitableUses', corrupt);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      handleReroll(stats, campaignName, { autoRerollCondition: '', autoRerollBonus: 0 }, { roll: 14, total: 37 });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[CharSheet] Refusing reroll spend — stored indomitableUses bucket is not a finite number:',
+        'EvasiveFighter', corrupt,
+      );
+      // Zero-write census: the corrupt bucket is untouched (GM territory, no repair).
+      expect(mockStore.get('EvasiveFighter:indomitableUses')).toBe(corrupt);
+      // A corrupt store is NOT a W13 refusal row — no log row.
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('Disciplined Survivor: refuses loudly with zero writes when focusPoints is %s', (_label, corrupt) => {
+    const stats = createFighter(18);
+    mockStore.set('EvasiveFighter:focusPoints', corrupt);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      handleReroll(stats, campaignName, { autoRerollCondition: 'disciplined_survivor', autoRerollBonus: 0 }, { roll: 5, total: 9 });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[CharSheet] Refusing reroll spend — stored focusPoints bucket is not a finite number:',
+        'EvasiveFighter', corrupt,
+      );
+      expect(mockStore.get('EvasiveFighter:focusPoints')).toBe(corrupt);
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite numeric-string faces ride the historical spend path untouched', () => {
+    const stats = createFighter(18);
+    mockStore.set('EvasiveFighter:indomitableUses', '1');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      handleReroll(stats, campaignName, { autoRerollCondition: '', autoRerollBonus: 0 }, { roll: 14, total: 37 });
+
+      expect(mockStore.get('EvasiveFighter:indomitableUses')).toBe(2);
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });

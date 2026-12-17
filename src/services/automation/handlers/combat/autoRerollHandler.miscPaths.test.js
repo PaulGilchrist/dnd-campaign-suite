@@ -282,6 +282,119 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
             reason: 'no_channel_divinity_charges',
         }));
     });
+
+    // ── Corrupt resource buckets (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and the spend wrote NaN into the runtime store. Both
+    // consume* guards validate-first: loud console.error, the same refusal popup,
+    // ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A exhaustion
+    // row — the zero-charge legs' refusal rows do NOT ride here). Finite faces
+    // untouched.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when the stored channelDivinityCharges bucket is %s', async (_label, corrupt) => {
+        // Guided Strike shape (numeric bonus + channel_divinity): own fresh miss —
+        // the resource gate must refuse before any reroll work (the zero-charge
+        // pin above proves the same ordering).
+        mockRuntime({
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false },
+            'TestHero.channelDivinityCharges': corrupt,
+        });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', bonus: 10, resourceCost: 'channel_divinity', trigger: 'missed_attack_roll' },
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, makePlayerStats(), CAMPAIGN, 'map');
+
+            // consume* refusals title the popup with the player name, not the action name.
+            expect(result.payload.name).toBe('TestHero');
+            expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[autoRerollHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+                'TestHero', corrupt,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(getCombatContext).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when the stored focusPoints bucket is %s', async (_label, corrupt) => {
+        // Disciplined Survivor shape (target saving_throw + resourceCost focus_points).
+        mockRuntime({
+            lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' },
+            'TestHero.focusPoints': corrupt,
+        });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', target: 'saving_throw', resourceCost: 'focus_points', trigger: 'failed_saving_throw' },
+        });
+        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, focus_points: 5 }] } });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, stats, CAMPAIGN, 'map');
+
+            expect(result.payload.name).toBe('TestHero');
+            expect(result.payload.description).toBe('No Focus Points remaining.');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[autoRerollHandler] Refusing Focus Points spend — stored focusPoints is not a finite number:',
+                'TestHero', corrupt,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: numeric-string buckets still decrement by exactly one, silently', async () => {
+        // The guards check FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical path exactly (no over-refusal). Both consume* legs.
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            mockRuntime({
+                lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false },
+                'TestHero.channelDivinityCharges': '2',
+            });
+            await handle(
+                makeAction({ automation: { type: 'auto_reroll', bonus: 10, resourceCost: 'channel_divinity', trigger: 'missed_attack_roll' } }),
+                makePlayerStats(), CAMPAIGN, 'map',
+            );
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 1, CAMPAIGN);
+
+            mockRuntime({
+                lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' },
+                'TestHero.focusPoints': '2',
+            });
+            await handle(
+                makeAction({ automation: { type: 'auto_reroll', target: 'saving_throw', resourceCost: 'focus_points', trigger: 'failed_saving_throw' } }),
+                makePlayerStats({ class: { class_levels: [{ level: 1, focus_points: 5 }] } }),
+                CAMPAIGN, 'map',
+            );
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'focusPoints', 1, CAMPAIGN);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
 });
 
 describe('autoRerollHandler - handleAbilityCheck composition (numeric-bonus lane)', () => {

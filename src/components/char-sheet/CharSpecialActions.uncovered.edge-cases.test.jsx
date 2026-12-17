@@ -7,6 +7,9 @@
 //      off to this file by CharSpecialActions.test.jsx's header ("cross-list
 //      action filtering lives in uncovered.edge-cases.test.jsx"). Positive
 //      controls ("Control Action:") pin real filtering, not whole-list loss.
+//      Also pinned here: the PP133 R1 item-7 regression (the distinctly named
+//      kit_stabilize row renders clickable beside the colliding Healer actions
+//      row) — the fixed face of the same guard.
 //   2. useEffect cancelled-guard: unmount while loadFightingStyles is pending
 //      (ownership pointed here by CharSpecialActions.test.jsx header).
 //      React ignores post-unmount setState, so the guard is not DOM-observable
@@ -127,6 +130,36 @@ describe('CharSpecialActions - cross-list action filtering', () => {
     expect(screen.getByText('Stays visible.')).toBeInTheDocument();
     expect(screen.queryByText('Duplicated Name:')).not.toBeInTheDocument();
     expect(screen.queryByText('Shown elsewhere.')).not.toBeInTheDocument();
+  });
+
+  // PP133 R1 (item-7 F1+F2): the Healer-feat-shaped pressable surface. The
+  // kit row carries the builder's distinct display name while the feat's tend
+  // row ('Healer') occupies actions, so the collision guard above no longer
+  // drops it; the row renders AND stays clickable (kit_stabilize ∈
+  // INTERACTIVE_HANDLER_TYPES — mirrored by the shared mock, pinned for real
+  // by automationService.interactive.test.js). Pre-fix face: the kit row was
+  // named 'Healer' → filtered here → never rendered, pressable or not.
+  it('renders the distinctly-named kit_stabilize row clickable beside the colliding Healer actions row', () => {
+    const kitRow = {
+      name: "Healer's Kit Stabilize",
+      description: "Stabilize a dying creature with a Healer's Kit; it also regains 1 Hit Point.",
+      automation: { type: 'kit_stabilize', casting_time: '1 action', hasAutomation: true },
+      hasAutomation: true,
+    };
+    const playerStats = createPlayerStats({
+      specialActions: [kitRow],
+      actions: [{ name: 'Healer', description: 'Tend to a creature and restore 1d6 + 4 hit points.' }],
+    });
+    render(<CharSpecialActions playerStats={playerStats} campaignName="test" />);
+
+    // F1: the row survives the collision filter — its display name no longer
+    // matches the actions entry that dropped every 'Healer'-named row.
+    const label = screen.getByText("Healer's Kit Stabilize:");
+    expect(label).toBeInTheDocument();
+    // F2: the row is clickable and dispatches through executeHandler.
+    expect(label).toHaveClass('clickable');
+    fireEvent.click(label);
+    expect(executeHandler).toHaveBeenCalledWith(kitRow, playerStats, 'test', undefined, undefined);
   });
 
   it('keeps every special action when no name collides across the four populated lists', () => {

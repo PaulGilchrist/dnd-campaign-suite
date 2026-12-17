@@ -213,6 +213,39 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         expect(store['EvasiveFighter.superiorityDice']).toBe(5);
         combatData.getCurrentCombatRound.mockReturnValue(1);
     });
+
+    // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+    // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to NaN,
+    // `NaN === Number(currentRound)` is FALSE and the once-per-turn gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write). The guard FAILS
+    // CLOSED: loud console.error, defect-naming popup, ZERO writes, NO
+    // commanders_strike_refused row (a corrupt store is NOT an
+    // already_used_this_turn row). The finite spent-face pin above stays
+    // byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+        seedStore({ [`EvasiveFighter.${LATCH_KEY}`]: stored });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(result.logEntries).toBeUndefined();
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                "[executeActionManeuvers] Refusing Commander's Strike — stored round latch is not a finite number:",
+                'EvasiveFighter', '_Commanders_Strike_usedRound',
+            );
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
 });
 
 // ── executeManeuver delegation (CS-modal single-use lane rides the gates) ─

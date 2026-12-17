@@ -802,6 +802,57 @@ describe('handleDarkOnesLuck', () => {
     const { addEntry } = await import('../../services/ui/logService.js');
     expect(addEntry).not.toHaveBeenCalled();
   });
+
+  // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
+  // validate-first guard in handleDarkOnesLuck: pre-fix, a corrupt bucket coerced
+  // to NaN, `NaN <= 0` was FALSE, and the spend leg wrote NaN−1 into the bucket.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when darkOnesLuckUses is %s', async (_label, corrupt) => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(corrupt);
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await handleDarkOnesLuck(
+        mockPlayerStats,
+        mockCampaignName,
+        { name: 'Persuasion Check', rolls: [15], bonus: 3, darkOnesLuckValue: 7 }
+      );
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[CharSheet] Refusing uses spend — stored darkOnesLuckUses bucket is not a finite number:',
+        'Test Character', corrupt,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      // A corrupt store is NOT a W13 refusal row — no log row.
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite numeric-string face rides the historical spend path untouched', async () => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue('2');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await handleDarkOnesLuck(
+        mockPlayerStats,
+        mockCampaignName,
+        { name: 'Persuasion Check', rolls: [15], bonus: 3, darkOnesLuckValue: 7 }
+      );
+
+      expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'darkOnesLuckUses', 1, 'test-campaign');
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

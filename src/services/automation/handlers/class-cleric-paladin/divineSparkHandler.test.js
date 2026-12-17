@@ -193,6 +193,68 @@ describe('divineSparkHandler.handle', () => {
     });
   });
 
+  // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+  // fixpass#18 idiom (revivificationHandler run2#1831 precedent): resolveSparkCharges
+  // coerces a non-numeric bucket to NaN through Number(), `NaN <= 0` is FALSE —
+  // pre-fix the gate PASSED and the modal payload would carry NaN into
+  // DivineSparkModal's confirm spend. Validate-first: loud console.error, the
+  // exhaustion popup, ZERO writes. The handler is READ-ONLY (pay-at-CONFIRM), so
+  // the census is resolveTarget/addEntry NOT consulted + zero setRuntimeValue.
+  // A corrupt store is NOT a W13=A exhaustion row. Finite faces untouched.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(corrupt);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const action = makeAction();
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Divine Spark',
+          automationType: 'divine_spark',
+          description: 'No Channel Divinity charges remaining.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[divineSparkHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        'TestHero',
+      );
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      // Gate ORDER: the refusal short-circuits before the target seam is consulted.
+      expect(targetResolver.resolveTarget.mock.calls).toEqual([]);
+      // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+      expect(logService.addEntry.mock.calls).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string bucket still opens the modal, silently', async () => {
+    // The guard checks FINITENESS, not typeof — '2' coerces finite and must ride
+    // the historical path exactly (no over-refusal).
+    useRuntimeState.getRuntimeValue.mockReturnValue('2');
+    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('modal');
+      expect(result.payload.channelDivinityCharges).toBe(2);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   // Pay-at-CONFIRM (2026-11-05): the charge write + ability_use spend log live
   // in DivineSparkModal's branch-confirm. The happy-path handler commits
   // NOTHING — full modal payload plus exact zero censuses across every

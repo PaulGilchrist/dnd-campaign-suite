@@ -76,11 +76,17 @@ export const healingHandlers = {
     // here (the auto_effect envelope-drop idiom). No range: the disk row
     // authors none. Unlisted in automationRouter ROUTES → the specialActions
     // default fallback (the bonus_healing/Replenishing Meal lane).
+    // PP133 R1 (item-7 F1): `name` is DISPLAY COPY, not identity — the 5e
+    // Healer feat's tend row puts a 'Healer' entry in playerStats.actions,
+    // and buildUniqueSpecialActions drops every specialActions row whose name
+    // matches (both Healer rows were filtered; the surface never rendered).
+    // A distinct display name lets the kit row through; the 'kit_stabilize'
+    // type key stays byte-identical (registry-first effect keys).
     'kit_stabilize': (feature, _playerStats) => {
         const auto = feature.automation
         return {
             type: 'kit_stabilize',
-            name: feature.name,
+            name: "Healer's Kit Stabilize",
             casting_time: auto.casting_time || '1 action',
             hasAutomation: true
         }

@@ -78,6 +78,20 @@ export function maybeGrantThiefsReflexesSecondTurn(combatSummary, characterName,
     if (!auto) return false
     const resourceKey = auto.resourceKey || DEFAULT_RESOURCE_KEY
     const uses = remainingTurns(characterName, resourceKey, auto.uses || 1, campaignName)
+    // NaN-GATE family PART 2(5) WRITER-FEED guard (fixpass⚠#371 census —
+    // thiefsReflexesService.js:55 coercion feeds this gate): `NaN <= 0` is
+    // FALSE — the exhaustion gate below would PASS and the second-turn write
+    // (uses − 1) would stamp NaN into the runtime store (+Infinity likewise).
+    // Single-operand: remainingTurns already applied the default leg
+    // (auto.uses || 1 — provably finite unless the ROW itself is corrupt), so
+    // non-finite here is a corrupt face on either leg and the refusal is the
+    // same. Refuse loudly naming the defect + holder + bucket, the leg's own
+    // false refusal (no second turn), ZERO writes. Finiteness, not typeof;
+    // finite faces untouched.
+    if (!Number.isFinite(uses)) {
+        console.error('[thiefsReflexesService] Refusing second turn — stored uses bucket is not a finite number:', characterName, resourceKey, uses);
+        return false;
+    }
     if (uses <= 0) return false
 
     combatSummary.creatures.push({

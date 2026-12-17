@@ -549,6 +549,22 @@ async function triggerTacticalShift(playerStats, campaignName) {
 
 function gateHitDiceCost(action, playerStats, campaignName, hitDiceCost) {
     const storedHitDice = Number(getRuntimeValue(playerStats.name, 'shortRestHitDice', campaignName) ?? playerStats.level);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // healer-kit shortRestHitDice twin above): a corrupt shortRestHitDice
+    // bucket coerces to NaN through Number(), and `NaN >= hitDiceCost` is
+    // FALSE — the gate would refuse through the EXHAUSTION face: a W13=A
+    // 'insufficient_hit_dice' row + a "You have NaN remaining" popup. A
+    // corrupt store is NOT an exhaustion row (family law). FAIL CLOSED: loud
+    // console.error + defect-naming popup, ZERO writes, NO logFeatureRefusal
+    // row. The gate still REFUSES (spend blocked — #362's c1 verdict
+    // dependency is unchanged); only the attribution becomes honest.
+    // Two-source coercion: non-finite comes from a corrupt stored bucket OR
+    // a missing level default — both data defects; a non-finite hit-dice
+    // count can never be compared. Finiteness, not typeof.
+    if (!Number.isFinite(storedHitDice)) {
+        console.error('[healingHandler] Refusing hit-dice cost gate — stored shortRestHitDice is not a finite number:', playerStats.name);
+        return infoPopup(action, `${action.name} could not be used — its stored hit dice count is invalid. Nothing was spent.`);
+    }
     if (storedHitDice >= hitDiceCost) return null;
     // W13=A refusal row (popup kept): 'insufficient_hit_dice' — semantic token
     // (no fleet twin); why mirrors the popup. Before any spend.

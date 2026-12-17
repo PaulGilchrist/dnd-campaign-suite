@@ -190,6 +190,24 @@ function resolveTargetCurrentHp(combatSummary, resolvedTargetName, playerStats) 
     return stored != null && stored !== '' ? Number(stored) : playerStats.hitPoints;
 }
 
+// Behavior-preserving extraction from applyHeal (the NaN-GATE family complexity
+// ratchet, #360/#361 precedent — the per-directory baseline is NEVER raised): the
+// commit-time fresh-HP/max resolution moved verbatim. Returns the board creature
+// (null for the off-board/self lane) plus the freshly resolved current/max values.
+function resolveFreshHealTarget(combatSummary, resolvedTargetName, playerStats, fallbackCurrentHp) {
+    const targetCreature = combatSummary?.creatures?.find(c => c.name === resolvedTargetName);
+    if (targetCreature) {
+        const freshCurrentHp = resolveTargetCurrentHp(combatSummary, resolvedTargetName, playerStats);
+        const targetMax = targetCreature.type === 'player'
+            ? (getRuntimeValue(targetCreature.name, 'hitPoints') ?? 0)
+            : targetCreature.maxHp;
+        return { targetCreature, freshCurrentHp, targetMax };
+    }
+    const stored = getRuntimeValue(resolvedTargetName, 'currentHitPoints');
+    const freshCurrentHp = stored != null && stored !== '' ? Number(stored) : fallbackCurrentHp;
+    return { targetCreature: null, freshCurrentHp, targetMax: playerStats.hitPoints };
+}
+
 function resolveHealCapacity(targetMaxHp, targetCurrentHp, accumulatedTotal) {
     if (targetMaxHp <= 0) return null; // HP truth unavailable — keep the roll gate open
     return Math.max(0, targetMaxHp - targetCurrentHp - accumulatedTotal);
@@ -566,17 +584,21 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
         // dice commit (88daae2be), the HoH pre-spend gate (f3950317c) and the
         // single-cure refusal (615a7580a): a heal that can restore nothing
         // costs zero pool, writes zero HP and logs zero audit row.
-        const targetCreature = combatSummary?.creatures?.find(c => c.name === resolvedTargetName);
-        let freshCurrentHp, targetMax;
-        if (targetCreature) {
-            freshCurrentHp = resolveTargetCurrentHp(combatSummary, resolvedTargetName, playerStats);
-            targetMax = targetCreature.type === 'player'
-                ? (getRuntimeValue(targetCreature.name, 'hitPoints') ?? 0)
-                : targetCreature.maxHp;
-        } else {
-            const stored = getRuntimeValue(resolvedTargetName, 'currentHitPoints');
-            freshCurrentHp = stored != null && stored !== '' ? Number(stored) : targetCurrentHp;
-            targetMax = playerStats.hitPoints;
+        const { targetCreature, freshCurrentHp, targetMax } = resolveFreshHealTarget(combatSummary, resolvedTargetName, playerStats, targetCurrentHp);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt currentHitPoints bucket coerces to NaN through the stored-truth
+        // selectors above (they only catch null/''); the capacity gate below
+        // (`amount <= 0`) is an ordering comparison NaN PASSES (NaN <= 0 is false),
+        // and the off-board commit's Math.min(targetMax, NaN + amount) RETURNS NaN →
+        // NaN written to currentHitPoints. Refuse loudly naming the defect with the
+        // lane's own refusal shape (setHealRefusal + return — zero writes, zero pool
+        // spent, zero log rows), no W13=A refusal row. Covers BOTH lanes below (the
+        // on-board applyHealingToTarget route included — earliest choke point).
+        // Finite faces (numeric strings included) are untouched.
+        if (!Number.isFinite(freshCurrentHp)) {
+            console.error('[HealingPoolModal] Refusing heal — stored currentHitPoints bucket is not a finite number:', resolvedTargetName, freshCurrentHp);
+            setHealRefusal(`${resolvedTargetName}'s stored HP is invalid — heal refused, no pool spent.`);
+            return;
         }
         // Unknown HP truth (max <= 0) keeps the gate open — same stance as resolveHealCapacity.
         const amount = targetMax > 0 ? Math.min(requested, Math.max(0, targetMax - freshCurrentHp)) : requested;
@@ -660,6 +682,22 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
         // closure turned a "heal" into silent HP LOSS (stale 100 + rolls overwrote a
         // bucket another tab had already filled to max).
         const freshCurrentHp = resolveTargetCurrentHp(combatSummary, resolvedTargetName, playerStats);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt currentHitPoints bucket coerces to NaN; with an unresolvable max
+        // (targetMax <= 0) resolveDiceActualHeal returns the FINITE accumulatedTotal,
+        // the `actualHeal > 0` gate below then PASSES, and the commit's
+        // Math.min(targetMax, NaN + total) RETURNS NaN → NaN written to
+        // currentHitPoints. Refuse loudly naming the defect + refund the dice (the
+        // lane's own "dice that restore nothing" shape — pool returned, dice state
+        // reset, ZERO writes, zero log rows), no W13=A refusal row. Finite faces
+        // (numeric strings included) are untouched.
+        if (!Number.isFinite(freshCurrentHp)) {
+            console.error('[HealingPoolModal] Refusing dice heal — stored currentHitPoints bucket is not a finite number:', resolvedTargetName, freshCurrentHp);
+            setPoolRemaining(safePool + rolledFaces.length);
+            setAccumulatedTotal(0);
+            setRolledFaces([]);
+            return;
+        }
         const newHp = Math.min(targetMax, freshCurrentHp + accumulatedTotal);
         const actualHeal = resolveDiceActualHeal(targetMax, freshCurrentHp, newHp, accumulatedTotal);
         // Ledger honesty mirroring the amount lane's `result.actualHeal` and the monk

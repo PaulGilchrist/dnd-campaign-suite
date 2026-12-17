@@ -386,6 +386,36 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expect(writesFor('focusPoints')).toHaveLength(0);
   });
 
+  // NaN-GATE family PART 2(5) (fixpass⚠#371 census — SavePromptModal.jsx:528
+  // coercion feeds the DS availability gate + the spend legs): NaN faces
+  // already fail the `> 0` gate CLOSED, but +Infinity is the fail-OPEN face
+  // (Infinity > 0 is true) — pre-fix the spend would stamp Infinity − 1 =
+  // Infinity. The landed validate-first guard refuses loudly and fails CLOSED
+  // (NaN — the gate refuses, the DS lane never opens): zero writes, no button.
+  // Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('corrupt focusPoints (%s) keeps the DS lane closed — zero writes, loud refusal', async (_label, corrupt) => {
+    mockRuntime({ focusPoints: corrupt });
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await openFailedSave(makeCharacter({ classLevels: [{ focus_points: 3 }] }));
+
+      expect(rerollButtons()).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: 'Reroll Save (1 Focus Point)' })).not.toBeInTheDocument();
+      expect(writesFor('focusPoints')).toHaveLength(0);
+      expect(guard).toHaveBeenCalledWith(
+        '[SavePromptModal] Refusing focusPoints resolution — stored focusPoints is not a finite number:',
+        'testTarget', corrupt,
+      );
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
   // ── Guarded Mind ──
 
   it('converts a failed mental save to an automatic success without a second die, locking the feat until the next rest', async () => {

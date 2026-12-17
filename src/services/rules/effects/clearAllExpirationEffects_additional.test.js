@@ -445,6 +445,107 @@ describe('clearExpirationEffects via queue — max-HP buff reverts', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'heroesFeastHpMaxIncrease', 0, 'MyCampaign');
     expect(writesTo('Human', 'currentHitPoints').length).toBe(0);
   });
+
+  // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the two
+  // validate-first guards in revertHpMaxIncrease. FACE 1: a corrupt hpKey bucket —
+  // pre-fix, Infinity survived the `|| 0` fold and `Infinity <= 0` is FALSE, so the
+  // revert ZEROED a finite currentHitPoints bucket (corrupt-driven HP write); the
+  // unfolded-coercion guard now refuses ALL FOUR faces loudly with zero writes (the
+  // buff-removal leg is independent and still lands).
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('FACE 1: refuses the revert loudly with zero writes when the increase bucket is %s', (_label, corrupt) => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY && name === 'Goblin') return [
+        { target: 'Human', effects: [{ type: 'remove_heroes_feast_buff', buffName: 'HeroesFeast', hpKey: 'heroesFeastHpMaxIncrease' }], appliedRound: 1, until: 'combat' },
+      ];
+      if (key === KEY) return [];
+      if (name === 'Human' && key === 'activeBuffs') return [{ name: 'HeroesFeast', duration: 3 }];
+      if (name === 'Human' && key === 'heroesFeastHpMaxIncrease') return corrupt;
+      if (name === 'Human' && key === 'currentHitPoints') return 25;
+      return null;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      clearAllExpirationEffects('Goblin', 'MyCampaign');
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[clearExpirationEffects] Refusing HP-max revert — stored increase bucket is not a finite number:',
+        'Human', 'heroesFeastHpMaxIncrease', corrupt,
+      );
+      // Zero-write census on the revert leg — the finite HP bucket is NOT zeroed.
+      expect(writesTo('Human', 'currentHitPoints').length).toBe(0);
+      expect(writesTo('Human', 'heroesFeastHpMaxIncrease').length).toBe(0);
+      // The buff-removal leg is independent of the refused revert and still lands.
+      expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'activeBuffs', [], 'MyCampaign');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // FACE 2: a corrupt currentHitPoints bucket with a finite increase — pre-fix,
+  // Math.max(0, NaN − increase) RETURNED NaN and wrote it to currentHitPoints; the
+  // guard refuses the WHOLE revert (the hpKey reset rides the same leg — zero writes,
+  // no half-reverted state).
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('FACE 2: refuses the revert loudly with zero writes when currentHitPoints is %s', (_label, corrupt) => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY && name === 'Goblin') return [
+        { target: 'Human', effects: [{ type: 'remove_heroes_feast_buff', buffName: 'HeroesFeast', hpKey: 'heroesFeastHpMaxIncrease' }], appliedRound: 1, until: 'combat' },
+      ];
+      if (key === KEY) return [];
+      if (name === 'Human' && key === 'activeBuffs') return [{ name: 'HeroesFeast', duration: 3 }];
+      if (name === 'Human' && key === 'heroesFeastHpMaxIncrease') return 5;
+      if (name === 'Human' && key === 'currentHitPoints') return corrupt;
+      return null;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      clearAllExpirationEffects('Goblin', 'MyCampaign');
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[clearExpirationEffects] Refusing HP-max revert — stored currentHitPoints bucket is not a finite number:',
+        'Human', corrupt,
+      );
+      expect(writesTo('Human', 'currentHitPoints').length).toBe(0);
+      expect(writesTo('Human', 'heroesFeastHpMaxIncrease').length).toBe(0);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'activeBuffs', [], 'MyCampaign');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite numeric-string faces ride the historical revert path untouched', () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY && name === 'Goblin') return [
+        { target: 'Human', effects: [{ type: 'remove_heroes_feast_buff', buffName: 'HeroesFeast', hpKey: 'heroesFeastHpMaxIncrease' }], appliedRound: 1, until: 'combat' },
+      ];
+      if (key === KEY) return [];
+      if (name === 'Human' && key === 'activeBuffs') return [{ name: 'HeroesFeast', duration: 3 }];
+      if (name === 'Human' && key === 'heroesFeastHpMaxIncrease') return '5';
+      if (name === 'Human' && key === 'currentHitPoints') return '25';
+      return null;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      clearAllExpirationEffects('Goblin', 'MyCampaign');
+
+      expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'currentHitPoints', 20, 'MyCampaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'heroesFeastHpMaxIncrease', 0, 'MyCampaign');
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

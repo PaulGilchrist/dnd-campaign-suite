@@ -335,11 +335,41 @@ function handleAvengingAngelAura(_effect, targetName, attackerName, campaignName
 
 // Reduce max-HP buff increase and current HP back down on buff expiry.
 function revertHpMaxIncrease(targetName, hpKey, campaignName) {
-    const currentIncrease = Number(getRuntimeValue(targetName, hpKey, campaignName)) || 0;
+    const storedIncrease = getRuntimeValue(targetName, hpKey, campaignName);
+    const rawIncrease = Number(storedIncrease);
+    const currentIncrease = rawIncrease || 0;
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern) — face 1:
+    // a corrupt hpKey bucket. The guard checks the UNFOLDED coercion: the `|| 0` fold
+    // would silently swallow NaN/'abc'/{}  into 0 (the absent-bucket path — fail-closed
+    // but SILENT, and coercion hides the defect), while Infinity survives the fold
+    // (truthy) and `Infinity <= 0` is FALSE — the gate would PASS and the revert would
+    // then ZERO a finite currentHitPoints bucket (Math.max(0, finite − Infinity) = 0):
+    // a corrupt-driven HP write. Guarding the unfolded value makes ALL FOUR corrupt
+    // faces ('abc'/{} /NaN/Infinity) loud refusals. Two-operand:
+    // the absent face (storedIncrease == null → rawIncrease 0 → gate fails closed) is
+    // the legitimate no-increase shape. Refuse loudly naming the defect, ZERO writes
+    // (the corrupt bucket stays for the GM — no silent repair, no half-reverted
+    // state), no W13=A refusal row. Finite faces (numeric strings included) untouched.
+    if (storedIncrease != null && !Number.isFinite(rawIncrease)) {
+        console.error('[clearExpirationEffects] Refusing HP-max revert — stored increase bucket is not a finite number:', targetName, hpKey, storedIncrease);
+        return;
+    }
     if (currentIncrease <= 0) return;
     const storedCurrentHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
     if (storedCurrentHp != null) {
         const currentHp = Number(storedCurrentHp);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern) — face 2:
+        // a corrupt currentHitPoints bucket coerces to NaN/Infinity through the bare
+        // Number() (the `!= null` check only catches null); Math.max(0, NaN − increase)
+        // RETURNS NaN → NaN written to currentHitPoints. Single-operand: a present
+        // non-finite bucket can ONLY be corrupt (no default leg exists here). Refuse
+        // loudly naming the defect and skip the WHOLE revert (the hpKey reset rides the
+        // same leg — zero writes, no half-reverted state; the corrupt buckets are GM
+        // territory), no W13=A refusal row. Finite faces untouched.
+        if (!Number.isFinite(currentHp)) {
+            console.error('[clearExpirationEffects] Refusing HP-max revert — stored currentHitPoints bucket is not a finite number:', targetName, storedCurrentHp);
+            return;
+        }
         const newCurrentHp = Math.max(0, currentHp - currentIncrease);
         setRuntimeValue(targetName, 'currentHitPoints', newCurrentHp, campaignName);
     }

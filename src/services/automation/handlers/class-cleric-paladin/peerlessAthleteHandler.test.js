@@ -100,6 +100,63 @@ describe('peerlessAthleteHandler', () => {
         }));
     });
 
+    // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and the spend wrote NaN into the runtime store.
+    // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Finite
+    // faces untouched.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+        mockRuntime({ charges: corrupt });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Peerless Athlete',
+                    automationType: 'peerless_athlete',
+                    description: 'No Channel Divinity charges remaining.',
+                    automation: makeAction().automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[peerlessAthleteHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+                'TestCleric', corrupt,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical path exactly (no over-refusal).
+        mockRuntime({ charges: '2' });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 1, campaignName);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('spends a charge, appends the buff to existing activeBuffs, schedules expiration, and logs', async () => {
         mockRuntime({ activeBuffs: [{ name: 'Existing Buff', effect: 'existing' }] });
 

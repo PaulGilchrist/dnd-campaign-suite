@@ -386,6 +386,37 @@ describe('ShortRestModal', () => {
       expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'sorcerousRestorationUses', 0, mockCampaignName);
     });
 
+    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
+    // validate-first guard in applySorcerousRestorationState: pre-fix, a corrupt
+    // sorceryPoints bucket coerced to NaN and Math.min(maxSp, NaN + restore)
+    // RETURNED NaN into the bucket. The WHOLE leg refuses (both writes) — the
+    // feature stays armed for a re-rest after the GM repairs the bucket.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses the restoration loudly with zero writes when sorceryPoints is %s', async (_label, corrupt) => {
+      setupGetRuntimeValue({ sorceryPoints: corrupt, sorcerousRestorationUses: 1 });
+      renderModal(SORCERER);
+      fireEvent.click(screen.getByRole('button', { name: 'Regain 2 Sorcery Points' }));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        completeRest();
+        await flush();
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[ShortRestModal] Refusing Sorcerous Restoration — stored sorceryPoints bucket is not a finite number:',
+          'Thorin', corrupt,
+        );
+        // Zero-write census: BOTH leg writes refused — the feature stays armed.
+        expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'sorceryPoints')).toHaveLength(0);
+        expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'sorcerousRestorationUses')).toHaveLength(0);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('CLA-011: recovers slots and consumes the budget in ONE merged batch write', async () => {
       setupGetRuntimeValue({ arcaneRecoveryLevels: 3, spell_slots_level_1: 2 });
       renderModal(WIZARD_ARCANE);

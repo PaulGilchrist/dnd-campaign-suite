@@ -269,7 +269,24 @@ export function createSaves(deps) {
 
         const usesKey = 'gloriousDefenseUses';
         const usesMax = Math.max(1, chaBonus);
-        const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
+        const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+        const currentUses = Number(storedUses ?? usesMax);
+
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt gloriousDefenseUses bucket coerces to NaN through the ?? selector
+        // (which only catches null/undefined — the class-derived usesMax default leg
+        // is provably finite), and `NaN <= 0` is FALSE — the gate below would PASS
+        // and the spend would write NaN−1 into the bucket (the PP130 root-cause
+        // shape). Single-operand: non-finite can ONLY be a corrupt stored bucket.
+        // Refuse loudly naming the defect with the lane's own block-popup shape
+        // carrying DEFECT-NAMING copy (not the misleading "no uses remaining" row —
+        // a corrupt store is NOT an exhaustion face), ZERO writes, no W13=A row.
+        // Finite faces (numeric strings included) untouched.
+        if (!Number.isFinite(currentUses)) {
+            console.error('[useLoggedDiceRollSaves] Refusing Glorious Defense — stored gloriousDefenseUses bucket is not a finite number:', playerName, storedUses);
+            setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName}'s stored Glorious Defense uses are invalid — the counterattack is refused until a GM repairs the bucket.`));
+            return;
+        }
 
         if (currentUses <= 0) {
             setPopupHtml(buildGloriousDefenseBlockPopup(characterName, `${characterName} has no uses remaining for Glorious Defense. Recharges on a Long Rest.`));

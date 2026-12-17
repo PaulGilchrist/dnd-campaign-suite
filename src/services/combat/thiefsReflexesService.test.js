@@ -155,6 +155,35 @@ describe("Thief's Reflexes second-turn service", () => {
     }
   });
 
+  // NaN-GATE family PART 2(5) (fixpass⚠#371 census — thiefsReflexesService.js:55
+  // coercion feeds the grant gate): `NaN <= 0` is FALSE — pre-fix the gate
+  // PASSED and the grant wrote NaN − 1 into the store (this lane's fake store
+  // throws on non-numeric bytes — the leak would have detonated here). The
+  // landed validate-first guard refuses: no grant, no spend, loud console.error,
+  // corrupt face STAYS (no overwrite-repair). Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('corrupt uses bucket (%s) refuses the grant — zero writes, corrupt face stays', (_label, corrupt) => {
+    h.values.set(HOLDER, corrupt);
+    const cs = makeSummary();
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, makeCharacters())).toBe(false);
+      expect(cs.creatures.some(c => c.secondTurn)).toBe(false);
+      expect(guard).toHaveBeenCalledWith(
+        '[thiefsReflexesService] Refusing second turn — stored uses bucket is not a finite number:',
+        HOLDER, RESOURCE_KEY, Number(corrupt),
+      );
+      expect(h.values.get(HOLDER)).toBe(corrupt);
+      expect(h.logs).toHaveLength(0);
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
   // No resourceKey on the action -> DEFAULT byte fallback, which must equal the
   // shared uses-key derivation for the disk feature name.
   it('finds the feature under automation.specialActions and spends the default resource key', () => {

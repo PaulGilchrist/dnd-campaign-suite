@@ -430,6 +430,23 @@ export async function expendLegendaryUse({ monsterName, monster, actionName, cam
 
   const stored = getRV(monsterName, MONSTER_LEGENDARY_USES_KEY) || {};
   const used = (Number(stored.used) || 0) + cost;
+  // NaN-GATE family PART 2(5) WRITER-SIDE guard (fixpass⚠#371 census — the
+  // ||0-idiom ACCUMULATION WRITE leg, #375 recordProjectedWardDamage
+  // precedent): the ||0 fold squashes NaN faces ('abc'/{} → 0 + cost, finite —
+  // they ride through, per the #375 read) but a truthy NON-FINITE stored face
+  // passes through the fold AND the expend gate above (legendaryUsesRemaining
+  // clamps max − (−Infinity) to Infinity → 'allowed') — the accumulation would
+  // stamp −Infinity + cost = −Infinity into the runtime store. (+Infinity is
+  // caught by the gate's exhausted clamp first; this guard is the write-leg
+  // backstop.) Refuse loudly naming the defect + holder + stored face with the
+  // leg's own spent:false refusal — no popupHtml (the modal renders no popup
+  // for a falsy one), ZERO writes, ZERO W13=A rows (a corrupt store face is
+  // not an exhaustion row — PP143 lesson). Finiteness, not typeof; finite and
+  // numeric-string faces untouched.
+  if (!Number.isFinite(used)) {
+    console.error('[monsterLegendaryUses] Refusing expend — stored legendary uses face is not a finite number:', monsterName, stored.used);
+    return { spent: false, remaining: null, reason: 'corrupt-uses' };
+  }
   await setRV(monsterName, MONSTER_LEGENDARY_USES_KEY, { max: gate.max, used }, campaignName);
   await setRV(monsterName, MONSTER_LEGENDARY_LATCH_KEY, { round, activeCreature }, campaignName);
   await stampLegendaryCooldown({ action, actionName, monsterName, campaignName, round, used, cost, getRV, setRV });

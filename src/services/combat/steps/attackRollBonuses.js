@@ -322,7 +322,23 @@ function consumeWeaponHitUses(ctx, bonus, usedKey, round) {
   if (bonus.oncePerTurn) setRuntimeValue(ctx.playerStats.name, usedKey, round, ctx.campaignName);
   if (bonus.uses_expression && bonus.recharge) {
     const usesKey = `_${underscored(bonus.name)}_uses`;
-    const cur = Number(getRuntimeValue(ctx.playerStats.name, usesKey, ctx.campaignName) ?? bonus.usesMax);
+    const stored = getRuntimeValue(ctx.playerStats.name, usesKey, ctx.campaignName);
+    const cur = Number(stored ?? bonus.usesMax);
+    // NaN-GATE family PART 2(5) WRITER-SIDE guard (fixpass⚠#371 census —
+    // attackRollBonuses.js:325 coercion feeds the spend below): `NaN > 0` is
+    // FALSE so NaN faces already fail the gate closed, but +Infinity is the
+    // fail-OPEN face (Infinity > 0 is true) — the write would stamp
+    // Infinity − 1 = Infinity into the uses bucket (permanently). TWO-operand:
+    // the default leg (bonus.usesMax) may be absent for data-shape reasons —
+    // only a PRESENT corrupt stored bucket is refused here (#361 precedent);
+    // an absent-default NaN still fails the `cur > 0` gate closed. Refuse
+    // loudly naming the defect + holder + stored face, the leg's own skip,
+    // ZERO writes. Finiteness, not typeof; finite and numeric-string faces
+    // untouched.
+    if (stored != null && !Number.isFinite(cur)) {
+      console.error('[attackRollBonuses] Refusing weapon-hit uses spend — stored uses bucket is not a finite number:', ctx.playerStats.name, usesKey, stored);
+      return;
+    }
     if (cur > 0) setRuntimeValue(ctx.playerStats.name, usesKey, cur - 1, ctx.campaignName);
   }
 }

@@ -185,4 +185,38 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
         expect(result.homingStrikesUsed).toBe(false);
         expect(energyWrites()).toHaveLength(0);
     });
+
+    // NaN-GATE family PART 2(5) (fixpass⚠#371 census — hitResolution.js:176
+    // coercion feeds the spend): `NaN > 0` is FALSE so NaN faces already fail
+    // closed, but +Infinity is the fail-OPEN face (Infinity > 0 is true) —
+    // pre-fix the write would stamp Infinity − 1 = Infinity. The landed
+    // validate-first guard refuses ALL non-finite present faces: no spend, no
+    // hit-mark, no conversion log, loud console.error. Finiteness, not typeof.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt psionicEnergy (%s) refuses the spend — zero writes, stays a miss', async (_label, corrupt) => {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === characterName && key === 'psionicEnergy') return corrupt;
+            return null;
+        });
+        randomSpy.mockReturnValue(0.99); // d12 → 12; 8 + 8 + 12 = 28 ≥ AC 18 (would convert)
+        const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await callResolveHit(8);
+
+            expect(result.hit).toBe(false);
+            expect(result.homingStrikesUsed).toBe(false);
+            expect(energyWrites()).toHaveLength(0);
+            expect(guard).toHaveBeenCalledWith(
+                '[hitResolution] Refusing Homing Strikes spend — stored psionicEnergy is not a finite number:',
+                characterName, corrupt,
+            );
+            expect(logText()).not.toContain('turn a miss into a hit');
+        } finally {
+            guard.mockRestore();
+        }
+    });
 });

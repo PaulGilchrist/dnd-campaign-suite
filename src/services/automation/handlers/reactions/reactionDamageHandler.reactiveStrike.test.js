@@ -218,6 +218,37 @@ describe('FT-103 Reactive Strike lane', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, 2, campaignName);
     });
 
+    // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+    // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to NaN,
+    // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
+    // re-use — a DECISION leak, not a NaN write). The guard FAILS CLOSED: loud
+    // console.error, defect-naming popup, ZERO writes, NO reactive_strike_refused
+    // row (a corrupt store is NOT an already-used row). The finite spent-face pin
+    // above stays byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+        runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = stored;
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[reactionDamageHandler] Refusing Reactive Strike — stored round latch is not a finite number:',
+                'EvasiveFighter', '_Reactive_Strike_usedRound',
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     // Merged (test-trim 2026-10-15): the two identical-scimitar-rig refusals —
     // armed-state refusal legs + the FT-102 stale-polearm-lastAttack ignore —
     // exercise the same findEquippedPolearmAttack→null branch; kept as one test

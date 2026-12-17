@@ -73,7 +73,7 @@ vi.mock('../../../ui/logService.js', () => ({
 let resolveSave;
 let saveListenerCalls = [];
 vi.mock('../../../automation/common/savePrompt.js', () => ({
-    buildSaveDc: vi.fn((auto, playerStats) => 8 + playerStats.abilities.CHA + playerStats.proficiency),
+    buildSaveDc: vi.fn((auto, playerStats) => 8 + playerStats.abilities.find(a => a.name === 'Charisma').bonus + playerStats.proficiency),
     createSaveListener: vi.fn((campaignName, config) => {
         saveListenerCalls.push(config);
         return { promptId: 'p1', promise: new Promise(r => { resolveSave = r; }) };
@@ -92,7 +92,7 @@ const CAMPAIGN = 'test-campaign';
 
 const store = {};
 
-const STATS = { name: PLAYER, level: 18, proficiency: 6, abilities: { CHA: 5 }, rules: '2024' };
+const STATS = { name: PLAYER, level: 18, proficiency: 6, abilities: [{ name: 'Charisma', bonus: 5 }], rules: '2024' };
 const AUTO = {
     type: 'combat_superiority_commanding_presence_reaction',
     name: 'Commanding Presence (Reaction)',
@@ -243,5 +243,46 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         expect(use).toBeDefined();
         expect(use.description).toContain('DC 19');
         expect(use.description).toContain('WIS');
+    });
+
+    // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+    // precedent, dispatch 2026-12-16; the 9TH site filed by fixpass⚠#369):
+    // this lane read the latch with NO Number() coercion at all, so a corrupt
+    // stored bucket failed the `=== currentRound` comparison and the reaction
+    // latch FAILED OPEN (same-round re-use — a DECISION leak). The guard FAILS
+    // CLOSED: loud console.error, defect-naming popup in this lane's popup
+    // shape, ZERO writes, NO commanding_presence_refused row (a corrupt store
+    // is NOT an already_used_this_round row). The finite spent-face pin above
+    // stays byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+        seedStore({ [`${PLAYER}.${LATCH_KEY}`]: stored });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeCommandingPresenceReaction(
+                { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Commanding Presence (Reaction)');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeActionManeuvers] Refusing Commanding Presence — stored round latch is not a finite number:',
+                PLAYER, LATCH_KEY,
+            );
+            // Zero-write census: no stamp, no log row (commandingPresenceRefuse
+            // never runs on the corrupt face), no save prompt, no die activity.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(rollManeuverDie).not.toHaveBeenCalled();
+            expect(expendSuperiorityDie).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 });

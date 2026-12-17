@@ -241,3 +241,79 @@ describe('ArcaneWardRestoreModal', () => {
     expect(setRuntimeBatch).not.toHaveBeenCalled();
   });
 });
+
+// ── NaN-GATE family (fixpass⚠#374) — corrupt ward bucket refusal ──
+// The modal reads arcaneWardHp/arcaneWardMax RAW from the store (no guarded
+// caller), so a corrupt bucket must refuse: honest copy, disabled restore
+// action, ZERO setRuntimeBatch writes (neither the ward-HP arm nor the
+// slot-decrement arm), loud console.error naming the defect. Finiteness, not
+// typeof — numeric-string faces ride the untouched historical path.
+describe('ArcaneWardRestoreModal — corrupt ward bucket refusal', () => {
+  let errorSpy;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+    getRuntimeValue.mockReset();
+    setRuntimeBatch.mockReset();
+  });
+
+  it.each([
+    { label: 'NaN arcaneWardHp', wardHp: NaN, wardMax: 20 },
+    { label: "string 'abc' arcaneWardHp", wardHp: 'abc', wardMax: 20 },
+    { label: 'object arcaneWardHp', wardHp: {}, wardMax: 20 },
+    { label: 'Infinity arcaneWardHp', wardHp: Infinity, wardMax: 20 },
+    { label: 'NaN arcaneWardMax', wardHp: 10, wardMax: NaN },
+    { label: "string 'abc' arcaneWardMax", wardHp: 10, wardMax: 'abc' },
+    { label: 'object arcaneWardMax', wardHp: 10, wardMax: {} },
+  ])('refuses $label: honest copy, inert restore, ZERO writes, loud console.error', async ({ wardHp, wardMax }) => {
+    stubRuntime(wardHp, wardMax, { 1: 2 });
+    const props = makeProps();
+    render(<ArcaneWardRestoreModal {...props} />);
+
+    expect(await screen.findByText(/its stored HP is invalid/)).toBeInTheDocument();
+    // The slot grid and ward numbers are never shown on a corrupt face
+    expect(screen.queryByText(/Choose a spell slot level/)).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[ArcaneWardRestoreModal] Refusing ward restore — stored ward HP bucket is not a finite number:',
+      PLAYER
+    );
+
+    // ZERO-write census: the disabled Restore cannot reach either batch arm
+    const restoreButton = screen.getByRole('button', { name: 'Restore Ward' });
+    expect(restoreButton).toBeDisabled();
+    fireEvent.click(restoreButton);
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
+    expect(props.onConfirm).not.toHaveBeenCalled();
+
+    // Cancel stays the honest escape — closes exactly once, writes nothing
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
+  });
+
+  it('numeric-string ward buckets ride the normal path untouched (finiteness, not typeof)', async () => {
+    stubRuntime('7', '13', { 1: 2 });
+    const props = makeProps();
+    const { container } = render(<ArcaneWardRestoreModal {...props} />);
+    expect(await screen.findByText('7/13')).toBeInTheDocument();
+    expect(errorSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(slotOption(1));
+    expect(container.querySelector('.arcane-ward-preview').textContent).toContain('7 → 9/13');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Ward' }));
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatch).toHaveBeenCalledWith(
+      PLAYER,
+      { arcaneWardHp: 9, spell_slots_level_1: 1 },
+      CAMPAIGN
+    );
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+});

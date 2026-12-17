@@ -255,4 +255,83 @@ describe('HealingPoolModal - commit-time fresh HP read (stale-closure integrity)
     expect(store.CelestialWarlock.currentHitPoints).toBe(143);
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
   });
+
+  // ── NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) ──
+  // The two validate-first guards on the commit-time fresh HP read. Pre-fix, a
+  // corrupt currentHitPoints bucket coerced to NaN and the commits' Math.min
+  // RETURNED NaN into currentHitPoints (dice lane: reachable through the
+  // targetMax <= 0 legacy fallback where resolveDiceActualHeal returns the
+  // FINITE accumulatedTotal and the `actualHeal > 0` gate PASSES; amount lane:
+  // the `amount <= 0` capacity gate is an ordering comparison NaN passes).
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('dice lane: refuses loudly with zero writes and refunds the dice when currentHitPoints is corrupted mid-rest (%s)', async (_label, corrupt) => {
+    freezeRolls(6, [6, 4]);
+    await renderModal({}, { current: 21, max: 21 });
+
+    fireEvent.click(rollBtn());
+    fireEvent.click(rollBtn());
+
+    // Another writer corrupts the bucket AND zeroes the max while the modal dwells
+    // open — the targetMax <= 0 legacy fallback is the pre-fix NaN-write face.
+    store.CelestialWarlock.currentHitPoints = corrupt;
+    store.CelestialWarlock.hitPoints = 0;
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[HealingPoolModal] Refusing dice heal — stored currentHitPoints bucket is not a finite number:',
+        'CelestialWarlock', Number(corrupt),
+      );
+      // Zero HP writes — the corrupt bucket is untouched (GM territory, no repair).
+      expect(hpWrites()).toEqual([]);
+      expect(store.CelestialWarlock.currentHitPoints).toBe(corrupt);
+      // Dice refunded to the pool (the lane's own restore-nothing shape) and the
+      // dice state reset — NO ledger row on a corrupt face.
+      expect(poolUpdate.mock.calls).toEqual([[20], [19], [21]]);
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('amount lane (no-creature branch): refuses loudly with zero writes when currentHitPoints is corrupted mid-rest (%s)', async (_label, corrupt) => {
+    damageUtils.getCombatContext.mockResolvedValue(null); // no combat → else branch
+    await renderModal({ isDicePool: false, name: 'Lay On Hands' }, { current: 10, max: 10 });
+
+    const input = document.querySelector('input[type="number"]');
+    fireEvent.change(input, { target: { value: '5' } });
+
+    // Another writer corrupts the bucket while the modal dwells open.
+    store.CelestialWarlock.currentHitPoints = corrupt;
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Heal' }));
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[HealingPoolModal] Refusing heal — stored currentHitPoints bucket is not a finite number:',
+        'CelestialWarlock', Number(corrupt),
+      );
+      // Zero writes: no HP write, no pool spend, no log row (the lane's own
+      // refusal copy surfaces via setHealRefusal; the corrupt bucket is untouched).
+      expect(hpWrites()).toEqual([]);
+      expect(store.CelestialWarlock.currentHitPoints).toBe(corrupt);
+      expect(poolUpdate).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });

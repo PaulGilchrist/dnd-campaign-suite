@@ -278,6 +278,40 @@ describe('CharBonusActions - Interactive', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
       }
     });
+
+    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
+    // validate-first guard in handleEatBolsteringTreat: pre-fix, a corrupt
+    // treat-uses bucket coerced to NaN, `NaN <= 0` was FALSE, and the spend
+    // wrote NaN−1 (plus a temp-HP grant). Driven through the click-time FRESH
+    // read (the row renders from a finite pool; another writer corrupts the
+    // bucket before the click).
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('click: refuses loudly with zero writes when the treat bucket is corrupted before the click (%s)', async (_label, corrupt) => {
+      mockTreatCounts(2, 0); // the row renders visible from the finite pool
+      const stats = createStats({ proficiency: 3, bonusActions: [{ name: 'TestFeature', description: 'test' }] });
+      render(<CharBonusActions playerStats={stats} campaignName={CAMPAIGN} />);
+      // Another writer corrupts the bucket before the click.
+      vi.mocked(getRuntimeValue).mockImplementation((name, key) => (key === 'bolsteringTreat' ? corrupt : null));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.click(screen.getByText('Eat Bolstering Treat:'));
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[CharBonusActions] Refusing Bolstering Treat — stored uses bucket is not a finite number:',
+          'TestCharacter', 'bolsteringTreat', corrupt,
+        );
+        // Zero-write census: no temp-HP grant, no use spend, no slot charge, no log.
+        expect(setTempHp).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   describe('Apply Poison row', () => {
@@ -318,6 +352,54 @@ describe('CharBonusActions - Interactive', () => {
       });
       expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonedWeaponsActive', true, CAMPAIGN);
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'ability_use', abilityName: 'Apply Poison' }));
+    });
+
+    // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+    // validate-first guard in handleApplyPoison: pre-fix, a corrupt poisonDoses
+    // bucket coerced to NaN, `NaN <= 0` was FALSE (the gate PASSED), and the
+    // spend wrote NaN−1 into the bucket. Driven through the click-time FRESH
+    // read (the row renders from a finite pool; another writer corrupts the
+    // bucket before the click — the row's visibility gate fails closed on NaN,
+    // so the race is the reachability lane).
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('click: refuses loudly with zero writes when poisonDoses is corrupted before the click (%s)', async (_label, corrupt) => {
+      mockPoisonDoses(2); // the row renders visible from the finite pool
+      render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
+      // Another writer corrupts the bucket before the click.
+      vi.mocked(getRuntimeValue).mockImplementation((name, key) => (key === 'poisonDoses' ? corrupt : null));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.click(screen.getByText('Apply Poison:'));
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[CharBonusActions] Refusing Apply Poison — stored poisonDoses bucket is not a finite number:',
+          'PoisonCharacter', corrupt,
+        );
+        // Zero-write census: no dose spend, no slot charge, no weapon arm, no log.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite numeric-string dose face rides the historical spend path untouched', async () => {
+      mockPoisonDoses('2');
+      render(<CharBonusActions playerStats={poisonStats()} campaignName={CAMPAIGN} />);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.click(screen.getByText('Apply Poison:'));
+        await waitFor(() => {
+          expect(setRuntimeValue).toHaveBeenCalledWith('PoisonCharacter', 'poisonDoses', 1, CAMPAIGN);
+        });
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

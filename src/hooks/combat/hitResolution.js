@@ -173,8 +173,22 @@ function attemptHomingStrike(state, result, { characterName, campaignName, conte
     const newHit = homingAc != null ? (newTotal >= homingAc) : null;
     if (newHit === true) {
         const defaultMax = ps?._trackedResources?.psionicEnergy?.max || 0;
-        const currentEnergy = Number(getRuntimeValue(characterName, 'psionicEnergy', campaignName) ?? defaultMax);
-        if (currentEnergy > 0) {
+        const storedEnergy = getRuntimeValue(characterName, 'psionicEnergy', campaignName);
+        const currentEnergy = Number(storedEnergy ?? defaultMax);
+        // NaN-GATE family PART 2(5) WRITER-SIDE guard (fixpass⚠#371 census —
+        // hitResolution.js:176 coercion feeds the spend below): `NaN > 0` is
+        // FALSE so NaN faces already fail the gate closed, but +Infinity is
+        // the fail-OPEN face (Infinity > 0 is true) — the write would stamp
+        // Infinity − 1 = Infinity into the store (permanently; the gate never
+        // refuses again). TWO-operand: the default leg (|| 0) is provably
+        // finite, so non-finite is a corrupt stored bucket only. Refuse loudly
+        // naming the defect + holder + stored face, the leg's own skip (no
+        // spend, no hit-mark, no log row — a corrupt store is not an
+        // exhaustion row), ZERO writes. Finiteness, not typeof; finite and
+        // numeric-string faces untouched.
+        if (storedEnergy != null && !Number.isFinite(currentEnergy)) {
+            console.error('[hitResolution] Refusing Homing Strikes spend — stored psionicEnergy is not a finite number:', characterName, storedEnergy);
+        } else if (currentEnergy > 0) {
             setRuntimeValue(characterName, 'psionicEnergy', currentEnergy - 1, campaignName);
             state.hit = true;
             result.homingStrikesUsed = true;

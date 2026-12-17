@@ -2,7 +2,10 @@
 // Lane: handle() seam ONLY — not-active guard, arcane_ward_bonus_action →
 // 'arcaneWardRestore' modal routing, and the full projected_ward absorption lane
 // (no-combat / no-target / out-of-range / no-damage guards, absorption math,
-// damage-record consumption, target-HP rollback-skip).
+// damage-record consumption, target-HP rollback-skip, corrupt ward-bucket
+// refusal — NaN-GATE family, fixpass⚠#362-filed write leak — and the corrupt
+// projectedWardDamage rawDamage refusal, the fixpass⚠#366-filed same-lane
+// remainder).
 // Routing note: automation/index.js imports `handle` twice (as handleArcaneWard AND
 // handleArcaneWardBonusActionRestore) and maps all three keys arcane_ward /
 // projected_ward / arcane_ward_bonus_action to that SAME handle().
@@ -310,6 +313,250 @@ describe('arcaneWardHandler handle()', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'currentHitPoints', expect.any(Number), campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'arcaneWardHp', 3, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'projectedWardDamage', null, campaignName);
+        });
+    });
+
+    // NaN-GATE family (the fixpass⚠#362-filed projected-absorption WRITE leak):
+    // the projected_ward lane coerces arcaneWardHp / arcaneWardMax through
+    // Number(x ?? 0); a corrupt bucket → NaN, Math.min RETURNS NaN with a NaN
+    // argument, and the restoreProjectedTargetHp write is UNCONDITIONAL — the
+    // absorbed>0 gate sits AFTER it, so pre-fix NaN landed in the target's
+    // currentHitPoints. Both default legs are provably finite (?? 0), so
+    // non-finite is a corrupt bucket only. Refuse loudly, ZERO writes, static
+    // player-facing copy, no W13=A refusal row (a corrupt store is not an
+    // exhaustion row). The guard's `||` covers BOTH buckets (corrupting
+    // arcaneWardMax trips the same check). Finiteness, not typeof.
+    describe('projected ward corrupt ward buckets', () => {
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses the projected absorption loudly with zero writes when arcaneWardHp is %s', async (_label, wardHp) => {
+            setMocks(
+                wardRuntime('Goblin', wardHp, 13, { rawDamage: 7 }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Arcane Ward',
+                        automationType: 'projected_ward',
+                        description: 'Arcane Ward could not absorb — its stored HP is invalid. No damage was absorbed and no HP was restored.',
+                        automation: { type: 'projected_ward' },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[arcaneWardHandler] Refusing ward absorption — stored ward HP bucket is not a finite number:',
+                    'TestWizard',
+                );
+                // ZERO-write census: no target-HP restore (the leak), no ward
+                // write, no damage-record consumption, no log rows.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                // Validate-first: the guard fires before the combat read.
+                expect(getCombatSummary).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses the projected absorption loudly with zero writes when arcaneWardMax is %s', async (_label, wardMax) => {
+            setMocks(
+                wardRuntime('Goblin', 8, wardMax, { rawDamage: 7 }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Arcane Ward',
+                        automationType: 'projected_ward',
+                        description: 'Arcane Ward could not absorb — its stored HP is invalid. No damage was absorbed and no HP was restored.',
+                        automation: { type: 'projected_ward' },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[arcaneWardHandler] Refusing ward absorption — stored ward HP bucket is not a finite number:',
+                    'TestWizard',
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(getCombatSummary).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: numeric-string ward buckets still absorb exactly, silently', async () => {
+            // The guard checks FINITENESS, not typeof — '7'/'13' coerce finite
+            // and must ride the historical path exactly (no over-refusal).
+            setMocks(
+                wardRuntime('Goblin', '7', '13', { rawDamage: 5 }, 3, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result.type).toBe('popup');
+                // absorbed = min(5, 7) = 5 → target 3+5 = 8 (capped at max 10),
+                // ward 7-5 = 2, damage record consumed — exact write census.
+                expect(setRuntimeValue.mock.calls).toEqual([
+                    ['Goblin', 'currentHitPoints', 8, campaignName],
+                    ['TestWizard', 'arcaneWardHp', 2, campaignName],
+                    ['Goblin', 'projectedWardDamage', null, campaignName],
+                ]);
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+    });
+
+    // NaN-GATE family (the fixpass⚠#366-filed same-lane remainder — the
+    // UNGUARDED rawDamage face): the projected_ward lane reads
+    // latestDamage?.rawDamage with NO coercion; the `!rawDamage || rawDamage
+    // <= 0` gate ADMITS corrupt truthy faces ('abc', {}, Infinity — all
+    // truthy, `<= 0` false) → Math.min RETURNS NaN with a NaN argument and
+    // the restoreProjectedTargetHp write is UNCONDITIONAL (the absorbed>0
+    // gate sits AFTER it), so pre-fix NaN landed in the target's
+    // currentHitPoints; Infinity leaked into the log/popup prose as
+    // "Infinity remaining damage". The ward-bucket guard does NOT cover this
+    // face (rawDamage arrives after it). A literal NaN is falsy — it rides
+    // the no-damage gate and never reaches the refusal. Finiteness, not
+    // typeof.
+    describe('projected ward corrupt damage record', () => {
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['an infinite number', Infinity],
+        ])('refuses the projected absorption loudly with zero writes when rawDamage is %s', async (_label, rawDamage) => {
+            setMocks(
+                wardRuntime('Goblin', 8, 13, { rawDamage }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Arcane Ward',
+                        automationType: 'projected_ward',
+                        description: 'Arcane Ward could not absorb — its recorded damage is invalid. No damage was absorbed and no HP was restored.',
+                        automation: { type: 'projected_ward' },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[arcaneWardHandler] Refusing ward absorption — projectedWardDamage record is not a finite number:',
+                    'Goblin',
+                );
+                // ZERO-write census: no target-HP restore (the leak), no ward
+                // write, no damage-record consumption, no log rows. The
+                // Infinity prose leak ("Infinity remaining damage") dies
+                // with the refusal — no log/popup prose is built.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('a literal NaN rawDamage rides the falsy no-damage gate, writing nothing', async () => {
+            // NaN is falsy — the historical `!rawDamage` gate catches it BEFORE
+            // the finiteness guard, so it never rides the refusal lane. Pinned
+            // so a future tightening cannot silently turn it into a refusal.
+            setMocks(
+                wardRuntime('Goblin', 8, 13, { rawDamage: NaN }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('No recent damage detected');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string rawDamage still absorbs exactly, silently', async () => {
+            // The guard checks FINITENESS, not typeof — '7' coerces finite and
+            // must ride the historical path exactly (no over-refusal).
+            setMocks(
+                wardRuntime('Goblin', 8, 13, { rawDamage: '7' }, 5, 10),
+                combatContext('TestWizard', 'Goblin'),
+                { name: 'Goblin' },
+            );
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    projectedWardAction(),
+                    makeWizardStats('TestWizard', 5, 3),
+                    campaignName,
+                );
+
+                expect(result.type).toBe('popup');
+                // absorbed = min(7, 8) = 7 → target 5+7 = 12 (capped at max 10),
+                // ward 8-7 = 1, damage record consumed — exact write census.
+                expect(setRuntimeValue.mock.calls).toEqual([
+                    ['Goblin', 'currentHitPoints', 10, campaignName],
+                    ['TestWizard', 'arcaneWardHp', 1, campaignName],
+                    ['Goblin', 'projectedWardDamage', null, campaignName],
+                ]);
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });

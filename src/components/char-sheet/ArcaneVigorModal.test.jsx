@@ -129,6 +129,37 @@ describe('ArcaneVigorModal', () => {
     expect(mockRollDice).toHaveBeenCalledTimes(1);
   });
 
+  // NaN-GATE family PART 2(5) (fixpass⚠#371 census — ArcaneVigorModal.jsx:14
+  // coercion feeds the handleApplyHealing write): `NaN <= 0` is FALSE — the
+  // roll gate would PASS and the apply leg would stamp Math.max(0, NaN −
+  // consumed) = NaN into shortRestHitDice (+Infinity likewise). The landed
+  // validate-first guard refuses loudly and fails the availability leg CLOSED
+  // (0 — the roll gate returns, the button disables, the apply leg's zero-die
+  // guard holds): the write is unreachable, the corrupt face STAYS. ZERO
+  // writes. Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('corrupt hit-dice pool (%s) disables rolling — zero writes, loud refusal', (_label, corrupt) => {
+    withStoredHitDice(corrupt);
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderModal();
+      expect(guard).toHaveBeenCalledWith(
+        '[ArcaneVigorModal] Refusing hit-die pool — stored shortRestHitDice is not a finite number:',
+        PLAYER, corrupt,
+      );
+      expect(rollButton()).toBeDisabled();
+      fireEvent.click(rollButton()); // click on disabled button is ignored
+      expect(mockRollDice).not.toHaveBeenCalled();
+      expect(mockSetRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
   it('applies the projected healing, reports the clamped actual heal, consumes dice, locks actions, and completes once', async () => {
     const combatSummary = { creatures: [{ name: PLAYER, hp: 10, maxHp: 17 }] };
     mockGetCombatContext.mockResolvedValue(combatSummary);

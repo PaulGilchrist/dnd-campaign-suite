@@ -129,6 +129,38 @@ describe('CharSpecialActions - handleAutomationClick branches', () => {
         expect(executeHandler).not.toHaveBeenCalled();
       },
     );
+
+    // NaN-GATE family PART 2(5) (fixpass⚠#371 census — CharSpecialActions.jsx:276
+    // coercion feeds the gold write): `NaN < 50` is FALSE — pre-fix the
+    // insufficiency gate PASSED and the write stamped NaN − 50 = NaN into the
+    // gold bucket (+Infinity likewise: Infinity < 50 is false). The landed
+    // validate-first guard refuses: NO popup (the insufficient-gold copy would
+    // misattribute the defect), no log, ZERO writes, corrupt face stays.
+    // Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('corrupt gold (%s) refuses the brew — zero writes, no popup, no log', async (_label, corrupt) => {
+      Object.assign(mockRuntimeStore, { poisonDoses: 0, gold: corrupt });
+      const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        renderAndClick(brewPoisonStats({ equipped: [], backpack: KIT_BACKPACK }), 'Brew Poison');
+        await waitFor(() => {
+          expect(guard).toHaveBeenCalledWith(
+            '[charSpecialActions] Refusing Brew Poison — stored gold is not a finite number:',
+            'TestCharacter', corrupt,
+          );
+        });
+        expect(capturedPopup).toBeNull();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(executeHandler).not.toHaveBeenCalled();
+      } finally {
+        guard.mockRestore();
+      }
+    });
   });
 
   describe('executeHandler popup results', () => {

@@ -11,8 +11,26 @@ function ArcaneVigorModal({ hitDieSize, spellcastingAbility, spellcastingAbility
     const [totalHealing, setTotalHealing] = useState(0);
     const [healingApplied, setHealingApplied] = useState(false);
 
-    const storedHitDice = Number(getRuntimeValue(playerName, 'shortRestHitDice', campaignName) ?? diceCount);
-    const availableHitDice = Math.max(0, storedHitDice - rolledDice.length);
+    const storedHitDiceRaw = getRuntimeValue(playerName, 'shortRestHitDice', campaignName);
+    const storedHitDice = Number(storedHitDiceRaw ?? diceCount);
+    // NaN-GATE family PART 2(5) WRITER-FEED guard (fixpass⚠#371 census —
+    // ArcaneVigorModal.jsx:14 coercion feeds the handleApplyHealing write at
+    // :48): `NaN <= 0` is FALSE — the handleRollDie gate would PASS and the
+    // apply leg would stamp Math.max(0, NaN − consumed) = NaN into
+    // shortRestHitDice (+Infinity likewise: it passes the gate and
+    // Math.max(0, Infinity − n) = Infinity rides to the write). TWO-operand:
+    // the default leg (diceCount) is provably finite, so non-finite is a
+    // corrupt stored bucket only. Refuse loudly naming the defect + holder +
+    // stored face and fail the availability leg CLOSED (0 — the roll gate
+    // returns, the button disables, the apply leg's zero-die guard holds), so
+    // the :48 write is unreachable and the corrupt face STAYS (no
+    // overwrite-repair). ZERO writes. Finiteness, not typeof; finite faces
+    // untouched.
+    const corruptHitDice = storedHitDiceRaw != null && !Number.isFinite(storedHitDice);
+    if (corruptHitDice) {
+        console.error('[ArcaneVigorModal] Refusing hit-die pool — stored shortRestHitDice is not a finite number:', playerName, storedHitDiceRaw);
+    }
+    const availableHitDice = corruptHitDice ? 0 : Math.max(0, storedHitDice - rolledDice.length);
     // SP-007: the slot level caps dice (lv2 → max 2, lv3 → max 3) regardless of pool size.
     const diceCapReached = rolledDice.length >= diceCount;
 

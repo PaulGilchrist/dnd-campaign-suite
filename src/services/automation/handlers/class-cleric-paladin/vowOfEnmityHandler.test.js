@@ -94,6 +94,69 @@ describe('vowOfEnmityHandler.handle', () => {
         }));
     });
 
+    // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and activateVowOfEnmity wrote NaN into the runtime store.
+    // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Finite
+    // faces untouched. (The applyTargetChoice re-read guard is pinned in
+    // vowOfEnmityHandler.applyTargetChoice.test.js.)
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+        mockRuntimeValues({ channelDivinityCharges: corrupt });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Vow of Enmity',
+                    automationType: 'vow_of_enmity',
+                    description: 'No Channel Divinity charges remaining.',
+                    automation: makeAction().automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[vowOfEnmity] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+                'Paladin1', corrupt,
+            );
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical path exactly (no over-refusal).
+        mockRuntimeValues({ channelDivinityCharges: '2', activeBuffs: [] });
+        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
+            creatures: [{ name: 'Goblin' }],
+        });
+        vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue({ name: 'Goblin' });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'Paladin1', 'channelDivinityCharges', 1, campaignName,
+            );
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('authored channel_divinity: 0 is RESPECTED (?? not ||) — refuses with zero writes and never falls through to class_specific (disk-shaped 2024 Cleric L1 / Paladin L1-2)', async () => {
         // The `||` falsy quirk is FIXED: an authored 0 is no longer treated as
         // absent, so the 3-charge class_specific value does NOT win — the ?? chain

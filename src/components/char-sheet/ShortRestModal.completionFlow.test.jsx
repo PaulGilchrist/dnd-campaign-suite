@@ -301,6 +301,68 @@ describe('ShortRestModal - Completion Flow', () => {
     expect(message).toContain('Current HP: 30 → 45');
   });
 
+  // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+  // validate-first guards in handleComplete. Pre-fix, a corrupt currentHitPoints
+  // bucket coerced to NaN and the post-rest commit Math.min(max, NaN + recovered)
+  // RETURNED NaN and wrote it back; a corrupt replenishingMeals bucket wrote
+  // Math.max(0, NaN − 1) = NaN. The rest COMPLETES (finite legs land) — only the
+  // corrupt-driven commit is refused.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses the HP commit loudly with zero HP writes when currentHitPoints is %s', async (_label, corrupt) => {
+    setupGetRuntimeValue({ currentHitPoints: corrupt });
+    renderModal();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await completeRest();
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[ShortRestModal] Refusing short-rest HP commit — stored currentHitPoints bucket is not a finite number:',
+        'Thorin', corrupt,
+      );
+      // Zero HP writes — the corrupt bucket is untouched (GM territory, no repair).
+      expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'currentHitPoints')).toHaveLength(0);
+      // The rest completes: the hit-dice commit (finite local state) still lands.
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'shortRestHitDice', 5, mockCampaignName);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses the meal spend loudly with zero meal writes when replenishingMeals is corrupted mid-rest (%s)', async (_label, corrupt) => {
+    setupGetRuntimeValue({ replenishingMeals: 3, currentHitPoints: 30 });
+    renderModal({
+      automation: { passives: [{ type: 'passive_rule', effect: 'bonus_healing', name: 'Replenishing Meal' }] },
+    });
+    clickRollOne(); // the meal stages from the finite pool (hasMeal true at render)
+    // Another writer corrupts the bucket while the modal dwells open — the meal
+    // spend's FRESH end-of-rest read (run2#297 design) is the true reachability.
+    setupGetRuntimeValue({ replenishingMeals: corrupt, currentHitPoints: 30 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await completeRest();
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[ShortRestModal] Refusing Replenishing Meal spend — stored replenishingMeals bucket is not a finite number:',
+        'Thorin', corrupt,
+      );
+      // Zero meal writes — the corrupt bucket is untouched.
+      expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'replenishingMeals')).toHaveLength(0);
+      // The rest completes: the finite HP commit still lands (30 + the 10 HP staged roll).
+      expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 40, mockCampaignName);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   // ✅ FLIPPED from the no-latch HONEST PIN (re-entry face of the ShortRestModal
   // defect pair; family of run2#1976 long-rest double-refund, fixpass#33 idiom):
   // handleComplete now holds an in-flight latch from click until the flow settles.

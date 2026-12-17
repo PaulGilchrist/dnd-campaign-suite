@@ -294,6 +294,61 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
     });
 
+    // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): the shared
+    // resolveChannelDivinityCharges consumer coerces a non-numeric bucket to NaN
+    // through Number(), `NaN <= 0` is FALSE — pre-fix the gate PASSED and the
+    // healing-pool modal would open on a corrupt charge pool. Validate-first:
+    // loud console.error, the exhaustion popup, ZERO writes, no log row (a corrupt
+    // store is NOT an exhaustion row — the zero-charge leg's ability_use row does
+    // NOT ride here). Finite faces untouched.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+      mockRuntime({ charges: corrupt });
+
+      const result = await handle(preserveLifeAction, clericStats, campaignName, mapName);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Preserve Life',
+          automationType: 'healing_pool',
+          description: 'No Channel Divinity charges remaining.',
+          automation: preserveLifeAction.automation,
+        },
+      });
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        '[healingPoolHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        'Divine_Cleric',
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // Gate ORDER: the refusal short-circuits before the pool split/scan.
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+      // A corrupt store is NOT an exhaustion row — no campaign-log row.
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still opens the modal, silently', async () => {
+      // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+      // ride the historical path exactly (no over-refusal).
+      mockRuntime({ charges: '2' });
+
+      const result = await handle(preserveLifeAction, clericStats, campaignName, mapName);
+
+      expect(result.type).toBe('modal');
+      expect(result.payload.resourceCost).toBe('channel_divinity');
+      expect(result.payload.bloodiedOnly).toBe(true);
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(consoleError).not.toHaveBeenCalled();
+    });
+
     it('survives a rejected log write on the refusal path (console.error, still popup)', async () => {
       mockRuntime({ charges: 0 });
       logService.addEntry.mockRejectedValue(new Error('log down'));

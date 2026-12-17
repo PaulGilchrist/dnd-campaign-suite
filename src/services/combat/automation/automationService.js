@@ -95,6 +95,11 @@ const INTERACTIVE_HANDLER_TYPES = new Set([
     // → chooser reopens and confirmShapechangeTransform swaps forms free (RAW:
     // "an action to shape-shift into a different eligible form").
     'shapechange_form_change',
+    // PP133 R1 (item-7 F2): the Special Actions "Healer's Kit Stabilize:" row
+    // (5e Healer feat's kit_stabilize disk row — PP67 surface wiring) dispatches
+    // handleKitStabilize (HANDLER_MAP 'kit_stabilize'): kit gate + dying-target
+    // validation → Stable stamp + 1 HP rider + ability_use log + popup.
+    'kit_stabilize',
 ]);
 
 const INTERACTIVE_PASSIVE_EFFECTS = new Set([

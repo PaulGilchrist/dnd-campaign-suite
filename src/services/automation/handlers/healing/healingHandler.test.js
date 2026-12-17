@@ -414,6 +414,54 @@ describe('healingHandler self_healing', () => {
     }
   });
 
+  // ── NaN-GATE family PART 2(3) — gateHitDiceCost corrupt face ──────
+  // (log-accuracy dispatch 2026-12-16): a corrupt shortRestHitDice bucket
+  // coerces to NaN through Number(), and `NaN >= hitDiceCost` is FALSE —
+  // pre-fix the gate refused through the EXHAUSTION face: a W13=A
+  // 'insufficient_hit_dice' row + a "You have NaN remaining" popup. The
+  // guard FAILS CLOSED with the leg's own defect-naming popup + loud
+  // console.error + NO refusal-log row (a corrupt store is NOT an exhaustion
+  // row — contrast the refusal family above, which logs one). The gate still
+  // REFUSES (spend blocked — #362's c1 NOT-REPRODUCING verdict dependency
+  // unchanged); only the attribution is honest. Finite faces are covered by
+  // the refusal family it.each above (byte-identical). Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('NaN-GATE corrupt gateHitDiceCost (%s) refuses with the defect popup, zero writes, NO refusal row', async (_label, dice) => {
+    runtimeMap({ shortRestHitDice: dice });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(
+        makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 3 }),
+        makePlayerStats(),
+        campaignName,
+        null,
+      );
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Healing Touch',
+          automationType: 'self_healing',
+          description: 'Healing Touch could not be used — its stored hit dice count is invalid. Nothing was spent.',
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[healingHandler] Refusing hit-dice cost gate — stored shortRestHitDice is not a finite number:',
+        'TestHealer',
+      );
+      expect(diceRoller.rollExpression.mock.calls).toEqual([]);
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([]);
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   // ── Expression substitution ────────────────────────────────
 
   it("substitutes 'fighter level' with the 1 fallback when level is missing", async () => {

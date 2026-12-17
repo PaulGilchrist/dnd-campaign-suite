@@ -207,6 +207,38 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+    // precedent, dispatch 2026-12-16): a corrupt stored _Riposte_usedRound coerces
+    // to NaN, `NaN === currentRound` is FALSE and the round latch FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write). The guard FAILS
+    // CLOSED: loud console.error, defect-naming popup (this lane's refusals are
+    // popup-only — no roll, no spend, no stamp, no log), ZERO writes. The finite
+    // spent-face pin above stays byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes', async (_label, stored) => {
+        mockKeys({ _Riposte_usedRound: stored });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeReactionManeuver({ name: 'Riposte' }, makePlayerStats(), 'test-campaign', 'Riposte');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeActionManeuvers] Refusing Riposte — stored round latch is not a finite number:',
+                'EvasiveFighter', '_Riposte_usedRound',
+            );
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(setRuntimeBatch).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('re-arms on the next round (round latch cleared at round wrap)', async () => {
         getCombatContext.mockResolvedValue({ creatures: [], round: 2, activeCreatureName: 'Thug 1' });
         findLastAttack.mockResolvedValue({

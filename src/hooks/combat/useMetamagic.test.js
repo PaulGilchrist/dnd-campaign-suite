@@ -117,6 +117,51 @@ describe('spendSorceryPoints', () => {
   it('uses fallback when no stored value exists', () => {
     expect(spendSorceryPoints('UnknownCharacter', 2, CAMPAIGN, 10)).toBe(8);
   });
+
+  // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+  // validate-first guard at the app-wide sorceryPoints WRITE chokepoint (9 callers):
+  // a corrupt bucket refuses loudly with ZERO writes (the store keeps the corrupt
+  // face), the NaN return fails every caller comparison closed (no false "spend
+  // succeeded"), no event, no W13=A row.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when sorceryPoints is %s', (_label, corrupt) => {
+    setSorceryPoints('TestSorcerer', corrupt);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
+    try {
+      const remaining = spendSorceryPoints('TestSorcerer', 2, CAMPAIGN, 10);
+
+      expect(remaining).toBeNaN();
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[useMetamagic] Refusing sorcery-point spend — stored sorceryPoints bucket is not a finite number:',
+        'TestSorcerer', corrupt,
+      );
+      // Zero-write census: the store keeps the corrupt face verbatim.
+      expect(getStore('TestSorcerer').get('sorceryPoints')).toBe(corrupt);
+      // The refusal dispatches nothing — no sorcery-points-updated echo.
+      expect(dispatchSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+      dispatchSpy.mockRestore();
+    }
+  });
+
+  it('finite numeric-string face spends untouched', () => {
+    setSorceryPoints('TestSorcerer', '4');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(spendSorceryPoints('TestSorcerer', 1, CAMPAIGN)).toBe(3);
+      expect(getStore('TestSorcerer').get('sorceryPoints')).toBe(3);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });
 
 // ── getCurrentSorceryPoints ─────────────────────────────────────────────────

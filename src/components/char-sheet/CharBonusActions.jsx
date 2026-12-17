@@ -862,7 +862,21 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         // L5-001/RB-1115: cannotAct fed into the gate — blocked press pops the
         // shared reason (UI-only denial, zero dose/state writes, zero logs).
         if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'bonusAction', cannotAct, setPopupHtml, source: 'apply-poison' }).allowed) return;
-        const currentDoses = Number(getRuntimeValue(playerStats.name, 'poisonDoses', campaignName) ?? 0);
+        const storedDoses = getRuntimeValue(playerStats.name, 'poisonDoses', campaignName);
+        const currentDoses = Number(storedDoses ?? 0);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt poisonDoses bucket coerces to NaN through the ?? 0 selector (which
+        // only catches null/undefined), and `NaN <= 0` is FALSE — the gate below would
+        // PASS and the spend would write NaN−1 into the bucket (the PP130 root-cause
+        // shape). Single-operand: the ?? 0 default leg is provably finite, so
+        // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+        // defect, the leg's own no-press shape (identical to the exhausted `return` —
+        // zero dose/slot writes, zero logs), no W13=A refusal row. Finite faces
+        // (numeric strings included) untouched — this checks finiteness, not typeof.
+        if (!Number.isFinite(currentDoses)) {
+            console.error('[CharBonusActions] Refusing Apply Poison — stored poisonDoses bucket is not a finite number:', playerStats.name, storedDoses);
+            return;
+        }
         if (currentDoses <= 0) return;
         // L5-002: the poison is applied here — charge the bonus slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });
@@ -890,7 +904,21 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'bonusAction', cannotAct, setPopupHtml, source: 'eat-bolstering-treat' }).allowed) return;
         const isChef = hasChefBolsteringTreats;
         const usesKey = isChef ? 'chefBolsteringTreats' : 'bolsteringTreat';
-        const current = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? 0);
+        const storedTreats = getRuntimeValue(playerStats.name, usesKey, campaignName);
+        const current = Number(storedTreats ?? 0);
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a
+        // corrupt treat-uses bucket coerces to NaN through the ?? 0 selector (which
+        // only catches null/undefined), and `NaN <= 0` is FALSE — the gate below
+        // would PASS and the spend would write NaN−1 into the bucket (the PP130
+        // root-cause shape). Single-operand: the ?? 0 default leg is provably finite,
+        // so non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the
+        // defect, the leg's own no-press shape (identical to the exhausted `return` —
+        // zero temp-HP/slot writes, zero logs), no W13=A refusal row. Finite faces
+        // (numeric strings included) untouched — this checks finiteness, not typeof.
+        if (!Number.isFinite(current)) {
+            console.error('[CharBonusActions] Refusing Bolstering Treat — stored uses bucket is not a finite number:', playerStats.name, usesKey, storedTreats);
+            return;
+        }
         if (current <= 0) return;
         // L5-002: the treat is eaten here — charge the bonus slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });

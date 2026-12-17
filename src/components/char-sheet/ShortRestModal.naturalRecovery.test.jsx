@@ -264,6 +264,44 @@ describe('ShortRestModal - Natural Recovery', () => {
       expect(log.message).not.toContain('Natural Recovery:');
     });
 
+    // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
+    // validate-first guard in applyNaturalRecoverySelections, driven through its
+    // true reachability: the picker's canAdd gate (`selected < available`) fails
+    // CLOSED on a NaN available, so the corrupt bucket arrives via the mid-rest
+    // corruption race (the commit reads the slot buckets FRESH — the same lane the
+    // stale-apply test above drives). Pre-fix: Math.min(max, NaN + count) RETURNED
+    // NaN into the merged batch write.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses the whole batch loudly with zero writes when spell_slots_level_1 is corrupted mid-rest (%s)', async (_label, corrupt) => {
+      setupGetRuntimeValue({ spell_slots_level_1: 0, spell_slots_level_2: 1, spell_slots_level_3: 2, naturalRecoverySlots: 10 });
+      renderModal(landDruid);
+      tick(1, 2);
+      // Another writer corrupts the level-1 slot bucket between tick and Complete.
+      setupGetRuntimeValue({ spell_slots_level_1: corrupt, spell_slots_level_2: 1, spell_slots_level_3: 2, naturalRecoverySlots: 10 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.click(screen.getByText('Complete Short Rest'));
+        await act(async () => {});
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[ShortRestModal] Refusing Natural Recovery — stored slot bucket is not a finite number:',
+          'Thorin', 'spell_slots_level_1', corrupt,
+        );
+        // Zero-write census: the WHOLE merged batch refuses (feature stays armed).
+        expect(setRuntimeBatchMock).not.toHaveBeenCalled();
+        const slotWrites = setRuntimeValueMock.mock.calls.filter(
+          (call) => String(call[1]).startsWith('spell_slots_level_')
+        );
+        expect(slotWrites).toHaveLength(0);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     // run2#294 fold: the vacuous coverage.test.jsx:414 test ('allows completing short
     // rest without making Natural Recovery selections' — clicked Complete, asserted only
     // that the modal header was still mounted) was deleted in the pass #295 restructure;

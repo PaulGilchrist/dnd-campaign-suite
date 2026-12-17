@@ -38,6 +38,27 @@ function refuseHpMaxReduce({ attackName, target, attackerName, logEntry }) {
     });
 }
 
+// Corrupt-bucket face of the refuse-before-write leg (#362's writeHpMaxDrain
+// propagation): a corrupt PC HP bucket is NOT an unresolvable Hit Point
+// maximum — riding the existing "not resolvable" copy misattributes the
+// defect (log-accuracy dispatch 2026-12-16; family law: corrupt ≠
+// exhaustion/unresolvable row). This lane's refusal row IS its only surface
+// (advisory — no popup in this service), so the row stays (same
+// 'hp_max_reduce_refused' token) but names the actual defect. Zero writes +
+// no ledger stamp are already achieved by pcHpMaxDrainWrite's guard.
+function refuseHpMaxReduceCorruptBuckets({ attackName, target, attackerName, logEntry }) {
+    console.error(`[MA-1489] corrupt stored HP buckets for ${target.name} — HP max drain not applied`);
+    logEntry({
+        type: 'automation',
+        automationType: 'hp_max_reduce_refused',
+        characterName: attackerName,
+        abilityName: attackName,
+        targetName: target.name,
+        description: `${attackerName} ${attackName} landed, but ${target.name}'s stored HP buckets are corrupt (not finite numbers) — drain not applied, nothing was written (GM-enforced).`,
+        timestamp: Date.now(),
+    });
+}
+
 // EB-NPC victims: cs maxHp is the canonical monster HP truth (§17) —
 // mutate via the canonical storage.set combatSummary channel (applyDamage.
 // persistAndLogDamageOutcome twin) and stamp every HP variant the entry
@@ -189,6 +210,21 @@ async function writeHpMaxDrain({ target, combatSummary, damage, newMax, campaign
     return npcHpMaxDrainWrite({ target, combatSummary, newMax, campaignName });
 }
 
+// The write-refusal leg of applyHpMaxReduce (hoisted to hold the §45
+// complexity cap): writeHpMaxDrain's false leg is face-specific by target
+// type — a PC refusal is ONLY pcHpMaxDrainWrite's corrupt-bucket guard (its
+// sole false return — #362), an NPC refusal is ONLY npcHpMaxDrainWrite's
+// missing-cs-row check. A corrupt bucket is NOT an unresolvable max (family
+// law) — the PC face gets the defect-naming refusal; the NPC missing-row
+// face keeps the existing copy byte-identical.
+function refuseWriteHpMaxDrain({ attackName, target, attackerName, logEntry }) {
+    if (target.type === 'player') {
+        refuseHpMaxReduceCorruptBuckets({ attackName, target, attackerName, logEntry });
+    } else {
+        refuseHpMaxReduce({ attackName, target, attackerName, logEntry });
+    }
+}
+
 // MA-1489 (Specter Life Drain, attack-hit lane) + MA-1547 (Succubus Draining
 // Kiss, SAVE lane — §1096 save-path twin): the shared numeric HP-max-drain
 // core. On every resolved application the victim's max HP decreases by the
@@ -220,7 +256,7 @@ export async function applyHpMaxReduce({ attackName, target, damage, combatSumma
     const reduced = (Number(existing?.reduced) || 0) + amount;
     const newMax = baseMax - reduced;
     if (!await writeHpMaxDrain({ target, combatSummary, damage: amount, newMax, campaignName })) {
-        refuseHpMaxReduce({ attackName, target, attackerName, logEntry });
+        refuseWriteHpMaxDrain({ attackName, target, attackerName, logEntry });
         return null;
     }
     registerTargetEffect(campaignName, target.name, 'hp_max_reduce', attackerName, {

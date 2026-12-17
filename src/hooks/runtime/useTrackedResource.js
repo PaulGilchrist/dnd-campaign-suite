@@ -14,6 +14,11 @@ const CLAMP_EXEMPT_KEYS = ['currentHitPoints', 'hitPoints'];
 // `safePool - amount` arithmetic rewrites the bucket to a valid value the
 // first time it is spent. Non-numeric consumers (boolean latches like
 // 'hasInspiration', null-as-armed latches) ride their stored value untouched.
+//
+// The write side does NOT clamp: commit lanes own the arithmetic, and a
+// silent hook-side correction would mask a caller bug — so an over-max
+// update() write is loudly REFUSED instead (console.error + zero writes,
+// the corrupt-input idiom; see update() below).
 function clampToMax(storageKey, value, maxGetter) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return value;
   if (CLAMP_EXEMPT_KEYS.includes(storageKey)) return value;
@@ -34,18 +39,28 @@ function resolveCurrent(storageKey, playerName, playerStats, maxGetter, defaultV
 }
 
 function useTrackedResource({ storageKey, playerName, maxGetter, deps, campaignName, playerStats, defaultValue = null }) {
+  // Getter-identity stabilization: callers legitimately pass inline arrows, and
+  // a fresh identity every parent render would otherwise re-fire the resolve
+  // effect below — a store re-read that silently clobbers a just-committed
+  // update() value whenever the store lags the commit. The ref mirror keeps
+  // the LATEST closure reachable through a stable readMax, so the effect deps
+  // are immune to getter-identity churn.
+  const maxGetterRef = React.useRef(maxGetter);
+  maxGetterRef.current = maxGetter;
+  const readMax = React.useCallback(() => maxGetterRef.current(), []);
+
   const [current, setCurrent] = React.useState(() =>
-    resolveCurrent(storageKey, playerName, playerStats, maxGetter, defaultValue)
+    resolveCurrent(storageKey, playerName, playerStats, readMax, defaultValue)
   );
 
   React.useEffect(() => {
-    const resolved = resolveCurrent(storageKey, playerName, playerStats, maxGetter, defaultValue);
+    const resolved = resolveCurrent(storageKey, playerName, playerStats, readMax, defaultValue);
     setCurrent(resolved);
-  }, [deps, maxGetter, playerName, storageKey, campaignName, playerStats, defaultValue]);
+  }, [deps, readMax, playerName, storageKey, campaignName, playerStats, defaultValue]);
 
   React.useEffect(() => {
     const reReadHandler = () => {
-      const resolved = resolveCurrent(storageKey, playerName, playerStats, maxGetter, defaultValue);
+      const resolved = resolveCurrent(storageKey, playerName, playerStats, readMax, defaultValue);
       setCurrent(resolved);
     };
 
@@ -60,9 +75,27 @@ function useTrackedResource({ storageKey, playerName, maxGetter, deps, campaignN
       window.removeEventListener('innate-sorcery-updated', reReadHandler);
       removeListener();
      };
-  }, [playerName, storageKey, campaignName, maxGetter, playerStats, defaultValue]);
+  }, [playerName, storageKey, campaignName, readMax, playerStats, defaultValue]);
 
   const update = async (val) => {
+    // Over-max writes are corrupt input and are LOUDLY REFUSED: console.error
+    // + zero writes (no setRuntimeValue, no setCurrent). The hook never
+    // clamps silently — a silent correction masks the caller bug; the commit
+    // lanes own the arithmetic and must fix an over-max producer. The refusal
+    // mirrors clampToMax's scope: HP-family keys and non-numeric values /
+    // non-finite maxes ride their writes untouched.
+    const max = maxGetter();
+    if (!CLAMP_EXEMPT_KEYS.includes(storageKey)
+        && typeof val === 'number' && Number.isFinite(val)
+        && typeof max === 'number' && Number.isFinite(max)
+        && val > max) {
+      console.error(
+        `[useTrackedResource] Refusing over-max write: '${storageKey}' for ${playerName} ` +
+        `would set ${val} above max ${max}. Commit lanes own the arithmetic — the hook ` +
+        `does not clamp; fix the caller that produced ${val}.`
+      );
+      return;
+    }
     await setRuntimeValue(playerName, storageKey, val, campaignName);
     setCurrent(val);
   };

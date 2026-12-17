@@ -260,6 +260,55 @@ describe('initiativeHandler.handle', () => {
       }
     });
 
+    // NaN-GATE family PART 2(3) (log-accuracy dispatch 2026-12-16): the
+    // initiative-number branch's Number(creature.initiative) coercion — a
+    // corrupt stored initiative on a player row coerces to NaN, and
+    // String(NaN + bonusValue) would STAMP "NaN" prose into the persisted
+    // combatSummary (the initiative-tracker ordering face). The guard skips
+    // the corrupt ally (loud console.error, ZERO writes for it, no affected
+    // stamp) — the same shape as the tandem-footwork guard above; the finite
+    // ally still gets the bonus. The '' → null default leg takes the else
+    // branch, so non-finite here can ONLY be a corrupt stored initiative.
+    // Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('skips the corrupt ally with zero writes when the stored initiative is %s', async (_label, initiative) => {
+      const ps = makePlayerStats({ level: 3 });
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': 2,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
+      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+        { name: 'Ally1', type: 'player', initiative },
+        { name: 'Ally2', type: 'player', initiative: '12' },
+      ]));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await handle(action, ps, campaignName, null);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Skipping initiative bonus — stored initiative is not a finite number:',
+          'Ally1', initiative,
+        );
+        const saved = getSavedCombatSummary();
+        const ally1 = saved.creatures.find((c) => c.name === 'Ally1');
+        const ally2 = saved.creatures.find((c) => c.name === 'Ally2');
+        // The corrupt ally keeps its stored value verbatim (no "NaN" stamp,
+        // no bonus); the finite ally still gets +10.
+        expect(ally1.initiative).toBe(initiative);
+        expect(ally2.initiative).toBe('22');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+          'Ally1', 'tandemFootworkBonus', expect.anything(), campaignName,
+        );
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('finite coercion faces are untouched: a numeric-string tandemFootworkBonus still accumulates', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });

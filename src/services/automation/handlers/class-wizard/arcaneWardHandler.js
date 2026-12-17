@@ -48,10 +48,59 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     return projectWardAbsorption({ action, auto, playerName, campaignName });
 }
 
+// NaN-GATE family (the fixpass⚠#362-filed projected-absorption WRITE leak):
+// the validate-first finiteness predicate for the ward buckets, extracted to
+// hold projectWardAbsorption at the eslint complexity ceiling (the inline
+// family guard is +2; the predicate call is +1). Finiteness, not typeof —
+// numeric-string faces coerce finite and pass untouched.
+function isCorruptWardBucket(wardHp, maxHp) {
+    return !Number.isFinite(wardHp) || !Number.isFinite(maxHp);
+}
+
+// NaN-GATE family (the fixpass⚠#366-filed same-lane remainder — the UNGUARDED
+// rawDamage face of the projected-absorption WRITE leak): the finiteness
+// predicate for the projectedWardDamage record, sibling of isCorruptWardBucket
+// in the same predicate lane (module-level to hold projectWardAbsorption at
+// the eslint complexity ceiling). Coerces through Number() first, so
+// numeric-string faces coerce finite and pass untouched — Finiteness, not
+// typeof.
+function isCorruptProjectedDamage(rawDamage) {
+    return !Number.isFinite(Number(rawDamage));
+}
+
+// The remaining-damage prose shared by the absorption log entry and popup,
+// extracted (behavior-preserving) to hold projectWardAbsorption at the eslint
+// complexity ceiling — the rawDamage guard below costs it +1.
+function remainingDamageText(remainingDamage, targetName) {
+    return remainingDamage > 0 ? ` ${targetName} takes ${remainingDamage} remaining damage.` : ' All damage absorbed.';
+}
+
 // Projected Ward: find the most recent damage event on a creature within range
 async function projectWardAbsorption({ action, auto, playerName, campaignName }) {
     const wardHp = Number(getRuntimeValue(playerName, ARCAN_WARD_KEY, campaignName) ?? 0);
     const maxHp = Number(getRuntimeValue(playerName, ARCAN_WARD_MAX_KEY, campaignName) ?? 0);
+    // Validate-first guard (NaN-GATE family — the fixpass⚠#362-filed projected-
+    // absorption WRITE leak): a corrupt arcaneWardHp bucket coerces to NaN
+    // through Number(), and Math.min RETURNS NaN with a NaN argument — the
+    // restoreProjectedTargetHp call below is UNCONDITIONAL (the absorbed>0 gate
+    // sits AFTER it and does NOT protect the write), so NaN would land in the
+    // target's currentHitPoints. Both default legs are provably finite (?? 0),
+    // so non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming
+    // the defect, ZERO writes (no target-HP restore, no ward write, no log
+    // rows), static player-facing copy. Finiteness, not typeof.
+    if (isCorruptWardBucket(wardHp, maxHp)) {
+        console.error('[arcaneWardHandler] Refusing ward absorption — stored ward HP bucket is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'Arcane Ward could not absorb — its stored HP is invalid. No damage was absorbed and no HP was restored.',
+                automation: auto,
+            },
+        };
+    }
 
     const combatSummary = getCombatSummary(campaignName);
     if (!combatSummary) {
@@ -115,6 +164,33 @@ async function projectWardAbsorption({ action, auto, playerName, campaignName })
         };
     }
 
+    // Validate-first guard (NaN-GATE family — the fixpass⚠#366-filed same-lane
+    // remainder, the UNGUARDED rawDamage face): the gate above ADMITS corrupt
+    // truthy faces ('abc', {}, Infinity — all truthy, `<= 0` false), and
+    // Math.min RETURNS NaN with a NaN argument — the restoreProjectedTargetHp
+    // call below is UNCONDITIONAL (the absorbed>0 gate sits AFTER it and does
+    // NOT protect the write), so NaN would land in the target's
+    // currentHitPoints. Infinity cannot reach the HP write (absorbed is
+    // bounded by wardHp) but leaks into the log/popup prose as "Infinity
+    // remaining damage". A literal NaN is falsy and rides the gate above, so
+    // it never reaches this check. Refuse loudly naming the defect, ZERO
+    // writes (no target-HP restore, no ward write, no damage-record
+    // consumption, no log rows — a corrupt record is not an exhaustion row),
+    // static player-facing copy. Finiteness, not typeof.
+    if (isCorruptProjectedDamage(rawDamage)) {
+        console.error('[arcaneWardHandler] Refusing ward absorption — projectedWardDamage record is not a finite number:', targetName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: 'Arcane Ward could not absorb — its recorded damage is invalid. No damage was absorbed and no HP was restored.',
+                automation: auto,
+            },
+        };
+    }
+
     const damageAmount = latestDamage.rawDamage;
     const absorbed = Math.min(damageAmount, wardHp);
     const remainingDamage = damageAmount - absorbed;
@@ -131,7 +207,7 @@ async function projectWardAbsorption({ action, auto, playerName, campaignName })
     }
 
     // Log the reaction use
-    const remainingText = remainingDamage > 0 ? ` ${targetName} takes ${remainingDamage} remaining damage.` : ' All damage absorbed.';
+    const remainingText = remainingDamageText(remainingDamage, targetName);
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,

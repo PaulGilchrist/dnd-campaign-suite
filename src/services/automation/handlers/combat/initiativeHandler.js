@@ -17,6 +17,21 @@ async function applyInitiativeBonusToAllies(combatSummary, bonusValue, campaignN
         if (creature.type !== 'player') continue;
         const currentInit = creature.initiative !== '' ? Number(creature.initiative) : null;
         if (currentInit !== null) {
+            // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3)
+            // idiom, tandem-footwork twin below): a corrupt stored initiative
+            // coerces to NaN through Number(), and String(NaN + bonusValue)
+            // would STAMP "NaN" prose into the persisted combatSummary (the
+            // initiative-tracker ordering face). The '' → null default leg
+            // takes the else branch, so non-finite HERE can ONLY be a corrupt
+            // stored initiative (a missing value coerces to NaN — the same
+            // data-defect class). FAIL CLOSED: loud console.error + skip this
+            // ally (no bonus, no affected stamp, ZERO writes for it), no
+            // refusal-log row — the same shape as the tandem guard below.
+            // Finiteness, not typeof.
+            if (!Number.isFinite(currentInit)) {
+                console.error('[initiativeHandler] Skipping initiative bonus — stored initiative is not a finite number:', creature.name, creature.initiative);
+                continue;
+            }
             creature.initiative = String(currentInit + bonusValue);
             // Buff adjust is not a rejoin landing — void any leftover arrival
             // tie key (creaturePresence.js seam law, 2026-12-09).

@@ -97,6 +97,65 @@ describe('knowEnemyHandler', () => {
             expect(addEntry).not.toHaveBeenCalled();
         });
 
+        // ── Corrupt superiority-dice bucket (validate-first, NaN-GATE family face) ───
+        // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+        // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+        // the gate PASSED and spendSuperiorityOrRelentless wrote NaN into the
+        // runtime store (both the relentless and plain-decrement legs).
+        // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
+        // refusal-log row (a corrupt store is NOT a W13 row). Finite faces untouched.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when superiorityDice is %s', async (_label, corrupt) => {
+            getRuntimeValue.mockReturnValue(corrupt);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Know Enemy',
+                        description: 'Know Enemy: No Superiority Dice remaining. Recharges on a Short or Long Rest.',
+                        automation: makeAction().automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[knowEnemyHandler] Refusing Superiority Dice spend — stored bucket is not a finite number:',
+                    'TestFighter', 'superiorityDice', corrupt,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                // The guard short-circuits before the combat-context read.
+                expect(getCombatContext).not.toHaveBeenCalled();
+                // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite coercion faces are untouched: a numeric-string bucket still decrements by one, silently', async () => {
+            // The guard checks FINITENESS, not typeof — '1' coerces finite and must
+            // ride the historical path exactly (no over-refusal).
+            getRuntimeValue.mockReturnValue('1');
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 0, 'test-campaign');
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('proceeds when 1 superiority die available', async () => {
             getRuntimeValue.mockReturnValue(1);
 

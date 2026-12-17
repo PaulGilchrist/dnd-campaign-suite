@@ -238,4 +238,47 @@ describe('applyDamageToTarget — Arcane Ward self-absorb consumer seam', () => 
     expect(ally.newHp).toBe(10);
     expect(setRuntimeValue).not.toHaveBeenCalledWith('Mystra', 'arcaneWardHp', expect.any(Number));
   });
+
+  // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+  // validate-first guard at the absorbIntoArcaneWard coercion: pre-fix, a corrupt
+  // arcaneWardHp bucket coerced to NaN, `NaN <= 0` was FALSE (the gate PASSED), and
+  // BOTH the ward write and the returned damage carried NaN into the temp-HP/HP lanes.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses absorption loudly with zero ward writes when arcaneWardHp is %s', async (_label, corrupt) => {
+    stubRuntime({ 'Diviner.arcaneWardActive': true, 'Diviner.arcaneWardHp': corrupt, 'Diviner.currentHitPoints': 20 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyDamageToTarget(summary(playerCreature('Diviner', 20)), 'Diviner', 10, ['Fire'], { campaignName: CAMPAIGN, characters: [character('Diviner')] });
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[applyDamage] Refusing arcane-ward absorption — stored arcaneWardHp bucket is not a finite number:',
+        'Diviner', corrupt,
+      );
+      // Zero ward writes — the corrupt bucket is untouched (GM territory, no repair).
+      const wardWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'Diviner' && c[1] === 'arcaneWardHp');
+      expect(wardWrites.length).toBe(0);
+      // The damage rides the normal unabsorbed lane to HP (finite — no NaN propagation).
+      expect(result.newHp).toBe(10);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Diviner', 'currentHitPoints', 10, CAMPAIGN);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite numeric-string ward face rides the historical absorption path untouched', async () => {
+    stubRuntime({ 'Diviner.arcaneWardActive': true, 'Diviner.arcaneWardHp': '15', 'Diviner.currentHitPoints': 20 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await applyDamageToTarget(summary(playerCreature('Diviner', 20)), 'Diviner', 10, ['Fire'], { campaignName: CAMPAIGN, characters: [character('Diviner')] });
+      expect(setRuntimeValue).toHaveBeenCalledWith('Diviner', 'arcaneWardHp', 5, CAMPAIGN);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });

@@ -152,11 +152,11 @@ describe('useTrackedResource', () => {
       hasRuntimeValue.mockReturnValue(true);
       setRuntimeValue.mockResolvedValue(undefined);
 
-      // Stable getter identity: an inline arrow would re-fire the resolve
-      // effect on the update's own re-render and mask the write-through.
-      const maxGetter = () => 20;
+      // Inline-arrow getter: fresh identity every render. Post getter-identity
+      // stabilization the resolve effect no longer re-fires on that churn, so
+      // the write-through is observable without a stable-getter rig.
       const { result } = renderHook(() =>
-        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter, deps: 'dep1', campaignName })
+        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter: () => 20, deps: 'dep1', campaignName })
       );
 
       await act(async () => {
@@ -167,23 +167,72 @@ describe('useTrackedResource', () => {
       expect(result.current.current).toBe(7);
     });
 
-    it('writes any value unclamped (0, negative, above max) — commit lanes own the arithmetic', async () => {
+    it('writes in-range values (0, negative) and LOUDLY REFUSES an over-max write with zero writes — commit lanes own the arithmetic', async () => {
       getRuntimeValue.mockReturnValue(10);
       hasRuntimeValue.mockReturnValue(true);
       setRuntimeValue.mockResolvedValue(undefined);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const maxGetter = () => 20;
       const { result } = renderHook(() =>
         useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter, deps: 'dep1' })
       );
 
-      for (const val of [0, -3, 99]) {
+      for (const val of [0, -3]) {
         await act(async () => {
           await result.current.update(val);
         });
         expect(result.current.current).toBe(val);
         expect(setRuntimeValue).toHaveBeenLastCalledWith('Gandalf', 'hp', val, undefined);
       }
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      // Over-max (99 > 20): exact refusal — console.error naming the key, the
+      // values and the caller-owned-arithmetic contract; ZERO writes (the last
+      // setRuntimeValue call is still the -3 write); local current untouched.
+      await act(async () => {
+        await result.current.update(99);
+      });
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const refusal = errorSpy.mock.calls[0][0];
+      expect(refusal).toContain('hp');
+      expect(refusal).toContain('99');
+      expect(refusal).toContain('20');
+      expect(refusal).toContain('arithmetic');
+      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(setRuntimeValue).toHaveBeenLastCalledWith('Gandalf', 'hp', -3, undefined);
+      expect(result.current.current).toBe(-3);
+      errorSpy.mockRestore();
+    });
+
+    it('scopes the refusal like clampToMax: HP-family keys and non-numeric values write through above any max', async () => {
+      getRuntimeValue.mockReturnValue(10);
+      hasRuntimeValue.mockReturnValue(true);
+      setRuntimeValue.mockResolvedValue(undefined);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      // HP family rides its writes untouched (temp-HP semantics, separate ruling).
+      const { result: hpResult } = renderHook(() =>
+        useTrackedResource({ storageKey: 'currentHitPoints', playerName: 'Gandalf', maxGetter: () => 5, deps: 'dep1' })
+      );
+      await act(async () => {
+        await hpResult.current.update(999);
+      });
+      expect(setRuntimeValue).toHaveBeenLastCalledWith('Gandalf', 'currentHitPoints', 999, undefined);
+      expect(hpResult.current.current).toBe(999);
+
+      // Boolean latch (maxGetter yields a non-numeric): rides its write.
+      const { result: latchResult } = renderHook(() =>
+        useTrackedResource({ storageKey: 'hasInspiration', playerName: 'Gandalf', maxGetter: () => false, deps: 'dep1' })
+      );
+      await act(async () => {
+        await latchResult.current.update(true);
+      });
+      expect(setRuntimeValue).toHaveBeenLastCalledWith('Gandalf', 'hasInspiration', true, undefined);
+      expect(latchResult.current.current).toBe(true);
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
 
     it('propagates setRuntimeValue rejection and does NOT update local current', async () => {
@@ -257,6 +306,60 @@ describe('useTrackedResource', () => {
       rerender({ stats: { _trackedResources: { hp: { current: 30 } } } });
 
       expect(result.current.current).toBe(30);
+    });
+  });
+
+  describe('getter-identity stabilization', () => {
+    // Face A regression (PP133 R2): an inline-arrow maxGetter yields a fresh
+    // identity every parent render. The old deps list re-fired the resolve
+    // effect on that churn, and the store re-read silently clobbered a
+    // just-committed update() value whenever the store lagged the commit.
+    it('does not clobber a just-committed update() when a parent re-render hands the hook a fresh inline-arrow getter', async () => {
+      hasRuntimeValue.mockReturnValue(true);
+      // The store lags the commit: any re-read during the re-render would
+      // resolve back to the pre-commit value (10) and clobber the update.
+      getRuntimeValue.mockReturnValue(10);
+      setRuntimeValue.mockResolvedValue(undefined);
+
+      const { result, rerender } = renderHook(() =>
+        useTrackedResource({ storageKey: 'hp', playerName: 'Gandalf', maxGetter: () => 20, deps: 'dep1' })
+      );
+
+      await act(async () => {
+        await result.current.update(7);
+      });
+      expect(result.current.current).toBe(7);
+
+      // Parent re-render: new inline-arrow identity, same deps.
+      rerender();
+
+      expect(result.current.current).toBe(7);
+    });
+
+    it('still re-adopts the stored value when a REAL dep changes (stabilization does not mute the resolve effect)', async () => {
+      getRuntimeValue.mockReturnValue(10);
+      hasRuntimeValue.mockReturnValue(true);
+      setRuntimeValue.mockResolvedValue(undefined);
+
+      const { result, rerender } = renderHook(
+        (props) =>
+          useTrackedResource({
+            storageKey: 'hp',
+            playerName: 'Gandalf',
+            maxGetter: () => 20,
+            deps: props.deps,
+          }),
+        { initialProps: { deps: 'dep1' } }
+      );
+
+      await act(async () => {
+        await result.current.update(4);
+      });
+      expect(result.current.current).toBe(4);
+
+      rerender({ deps: 'dep2' });
+
+      expect(result.current.current).toBe(10);
     });
   });
 

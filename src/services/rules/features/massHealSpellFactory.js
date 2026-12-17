@@ -107,6 +107,24 @@ export function createMassHealSpellTrigger(config) {
         const maxHp = target.maxHp || playerStats.hitPoints || 0;
         const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
         const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // prayerOfHealingService #1393 loud-skip twin — same heal-family
+        // bad-row law): a non-numeric currentHitPoints bucket coerces to NaN
+        // through the Number() above, and every downstream leg would carry
+        // NaN prose — Math.min's actualHeal, the hp_change delta/currentHp
+        // stamp, the returned healAmount → totalHealed (the `actualHeal > 0`
+        // HP write gate fail-closes; the LOG row does not). TWO-source: the
+        // '' / null arm resolves to maxHp (target.maxHp ||
+        // playerStats.hitPoints || 0), itself not provably finite — a corrupt
+        // row ceiling is the same data-defect class. A non-finite HP value
+        // can never be healed or honestly stamped: LOUD-SKIP this target
+        // (console.error, return null — the loop continues; no roll, no
+        // write, no log row, no result/totalHealed contribution). Finiteness,
+        // not typeof.
+        if (!Number.isFinite(currentHp)) {
+            console.error(`${serviceTag} Skipping ${targetName}: corrupt currentHitPoints bucket (stored=${JSON.stringify(storedHp)}). No roll, no write, no log row.`);
+            return null;
+        }
         const targetMaximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
         const rollResult = targetMaximize || maximize ? rollExpressionMaximized(healExpression) : rollExpression(healExpression);
         if (!rollResult) return null;

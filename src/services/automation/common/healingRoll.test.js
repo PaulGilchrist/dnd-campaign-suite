@@ -145,6 +145,52 @@ describe('applyHealingDirectly', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', 25, campaignName);
         });
 
+        // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+        // validate-first guard at the coercion site: a PRESENT non-finite currentHitPoints
+        // bucket refuses with the blocked-leg shape (actualHeal 0 — callers' gates fail
+        // closed), ZERO writes, no W13=A row, and never reaches the block gates.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when currentHitPoints is %s', (_label, corrupt) => {
+            getRuntimeValue.mockReturnValue(corrupt);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = applyHealingDirectly(playerStats, targetName, 10, campaignName);
+
+                expect(result.actualHeal).toBe(0);
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[healingRoll] Refusing heal — stored currentHitPoints bucket is not a finite number:',
+                    targetName, corrupt,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // Validate-first placement: the corrupt face never reaches the gates.
+                expect(isHealingBlocked).not.toHaveBeenCalled();
+                expect(isDeadPlayerHealRefused).not.toHaveBeenCalled();
+                expect(removeInfernalWoundOnHeal).not.toHaveBeenCalled();
+                // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite numeric-string face rides the historical path untouched', () => {
+            getRuntimeValue.mockReturnValue('20');
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = applyHealingDirectly(playerStats, targetName, 7, campaignName);
+                expect(result).toEqual({ maxHp: 30, newHp: 27, actualHeal: 7 });
+                expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'currentHitPoints', 27, campaignName);
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('refuses a dead PC (bug-heal-lanes-revive-dead-creatures): zero-heal shape, no HP write', () => {
             getRuntimeValue.mockReturnValue(0);
             isDeadPlayerHealRefused.mockReturnValue(true);

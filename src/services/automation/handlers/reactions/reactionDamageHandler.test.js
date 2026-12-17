@@ -688,6 +688,41 @@ describe('reactionDamageHandler', () => {
             ]);
         });
 
+        // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+        // precedent, dispatch 2026-12-16): a corrupt stored _Retaliation_usedRound
+        // coerces to NaN, `NaN === currentRound` is FALSE and the once-per-round
+        // gate FAILS OPEN (same-round re-use — a DECISION leak, not a NaN write).
+        // The guard FAILS CLOSED: loud console.error, defect-naming popup, ZERO
+        // writes, NO retaliation_refused row (a corrupt store is NOT an
+        // already_used_this_round row). The finite spent-face pin above stays
+        // byte-identical.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            armTrigger();
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === RETALIATION_USED_ROUND_KEY ? stored : undefined);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeRetaliation(), makeHero(), 'test-campaign', null, []);
+
+                expect(result).toEqual(retaliationRefusal(
+                    'Retaliation could not be used — its stored round latch is invalid. Nothing was spent.',
+                ));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] Refusing adjacent-damage reaction — stored round latch is not a finite number:',
+                    'TestHero', '_Retaliation_usedRound',
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         // Gate-order census: every identity/damage check short-circuits BEFORE
         // isWithinRange and getCombatContext, and spends nothing. The
         // 'no recent attack' case rides the beforeEach empty lastAttack default.

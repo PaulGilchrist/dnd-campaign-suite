@@ -243,6 +243,35 @@ function useBolsteringTreats(playerStats, campaignName, cannotAct, characters, s
     return { bolsteringTreatsModal, setBolsteringTreatsModal, handleBolsteringTreatsClick, handleBolsteringTreatsConfirm };
 }
 
+// NaN-GATE family PART 2(5) — the Brew Poison gold leg EXTRACTED from
+// handleBrewPoisonClick to stay under the complexity ratchet (#295 law,
+// spellThiefHandler gateSpellThiefUses precedent): the validate-first guard
+// adds a refusal path the ratchet-capped handler cannot carry inline.
+// Returns { ok: true, existingGold } when the spend may proceed, or
+// { ok: false } after emitting the leg's own refusal — corrupt face: loud
+// console.error, NO popup (the insufficient-gold copy would misattribute the
+// defect), no log row; insufficient gold: the dedicated popup. ZERO writes on
+// either refusal. The `NaN < 50` gate is FALSE-open for NaN/+Infinity
+// (pre-fix the spend stamped NaN − 50 = NaN / Infinity − 50 = Infinity into
+// the gold bucket). TWO-operand: the default legs (inventory.gold ?? 0) are
+// sheet-data faces — a non-finite default is a data defect for its own line
+// (#361 precedent); only a PRESENT corrupt stored bucket is refused here.
+// Finiteness, not typeof; finite and numeric-string faces untouched.
+function gateBrewPoisonGold({ playerName, inventory, campaignName, setPopupHtml }) {
+    const storedGold = getRuntimeValue(playerName, 'gold', campaignName);
+    const existingGold = Number(storedGold ?? inventory?.gold ?? 0);
+    if (storedGold != null && !Number.isFinite(existingGold)) {
+        console.error('[charSpecialActions] Refusing Brew Poison — stored gold is not a finite number:', playerName, storedGold);
+        return { ok: false };
+    }
+    if (existingGold < 50) {
+        const html = `<b>Brew Poison</b><br/>You need at least 50 GP to brew poison. You have ${existingGold} GP.<br/><span class="dice-roll-hint">click to dismiss</span>`;
+        setPopupHtml(html);
+        return { ok: false };
+    }
+    return { ok: true, existingGold };
+}
+
 function useBrewPoison(playerStats, campaignName, cannotAct, setPopupHtml) {
     const hasPoisonerFeat = (playerStats.automation?.specialActions ?? []).some(
         p => p.type === 'brew_poison' && p.name === 'Brew Poison'
@@ -273,13 +302,9 @@ function useBrewPoison(playerStats, campaignName, cannotAct, setPopupHtml) {
             setPopupHtml(html);
             return;
         }
-        const existingGold = Number(getRuntimeValue(playerStats.name, 'gold', campaignName) ?? playerStats.inventory?.gold ?? 0);
-        if (existingGold < 50) {
-            const html = `<b>Brew Poison</b><br/>You need at least 50 GP to brew poison. You have ${existingGold} GP.<br/><span class="dice-roll-hint">click to dismiss</span>`;
-            setPopupHtml(html);
-            return;
-        }
-        setRuntimeValue(playerStats.name, 'gold', existingGold - 50, campaignName);
+        const goldGate = gateBrewPoisonGold({ playerName: playerStats.name, inventory: playerStats.inventory, campaignName, setPopupHtml });
+        if (!goldGate.ok) return;
+        setRuntimeValue(playerStats.name, 'gold', goldGate.existingGold - 50, campaignName);
         setRuntimeValue(playerStats.name, 'poisonDoses', max, campaignName);
         addEntry(campaignName, {
             type: 'ability_use',

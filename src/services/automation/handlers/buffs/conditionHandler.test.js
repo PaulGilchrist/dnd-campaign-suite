@@ -43,7 +43,7 @@ vi.mock('../../../ui/dataLoader.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './conditionHandler.js';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -178,6 +178,67 @@ describe('conditionHandler.handle', () => {
 
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('setCondition');
+    });
+
+    // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): the private
+    // resolver coerces a non-numeric bucket to NaN through Number(), `NaN <= 0`
+    // is FALSE — pre-fix the gate PASSED and the modal payload would carry NaN
+    // into SetConditionModal's confirm spend. Validate-first: loud console.error,
+    // the exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is
+    // NOT a W13=A exhaustion row). Finite faces untouched.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+      getRuntimeValue.mockReturnValue(corrupt);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeAction({});
+        const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Divine Smite',
+            automationType: 'channel_divinity',
+            description: 'No Channel Divinity charges remaining.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[conditionHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+          'TestHero',
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Gate ORDER: the refusal short-circuits before the combat-context read.
+        expect(getCombatContext).not.toHaveBeenCalled();
+        // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still opens the modal, silently', async () => {
+      // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+      // ride the historical path exactly (no over-refusal).
+      getRuntimeValue.mockReturnValue('2');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction({}), makePlayerStats(), CAMPAIGN_NAME, null);
+
+        expect(result.type).toBe('modal');
+        expect(result.modalName).toBe('setCondition');
+        expect(result.payload.channelDivinityCharges).toBe(2);
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('falls back to class charge data when no stored count exists (level-matched find())', async () => {

@@ -259,6 +259,63 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             }));
         });
 
+        // NaN-GATE family corrupt-face pins (fixpass#18 idiom, #361 pattern) — the
+        // validate-first guard in triggerGloriousDefenseCounterAttack: pre-fix, a
+        // corrupt gloriousDefenseUses bucket coerced to NaN, `NaN <= 0` was FALSE
+        // (the gate PASSED), and the spend wrote NaN−1 into the bucket. The refusal
+        // carries defect-naming copy — NOT the misleading "no uses remaining"
+        // exhaustion row (a corrupt store is NOT an exhaustion face) — zero writes,
+        // no W13=A row.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when gloriousDefenseUses is %s', async (_label, corrupt) => {
+            mockRuntime({
+                'TestFighter|gloriousDefenseUses': corrupt,
+                'campaign|lastAttack': lastAttack(9),
+            });
+            mockCreatures({
+                type: 'player',
+                name: 'TestFighter',
+                attacks: [{ name: 'Longsword', hitBonus: 5, range: 5 }],
+            });
+            const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await triggerGloriousDefenseCounterAttack();
+
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[useLoggedDiceRollSaves] Refusing Glorious Defense — stored gloriousDefenseUses bucket is not a finite number:',
+                    'TestFighter', corrupt,
+                );
+                // The lane's own block-popup shape with defect-naming copy.
+                expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                    popupMessage: expect.stringContaining('stored Glorious Defense uses are invalid'),
+                }));
+                // Zero-write census + no W13=A row + no counterattack dispatch.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(deps.logEntry).not.toHaveBeenCalled();
+                expect(deps.logAndShow).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('finite numeric-string face rides the historical spend path untouched', async () => {
+            mockCounterAttackSetup(9, '2');
+            const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await triggerGloriousDefenseCounterAttack();
+                expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'gloriousDefenseUses', 1, 'test-campaign');
+                expect(consoleErrorSpy).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('blocks when there is no last attack or it targeted someone else', async () => {
             const { triggerGloriousDefenseCounterAttack } = createSaves(deps);
 

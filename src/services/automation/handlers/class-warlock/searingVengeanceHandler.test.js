@@ -143,6 +143,70 @@ describe('searingVengeanceHandler.handle', () => {
     }));
   });
 
+  // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ───
+  // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+  // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+  // the gate PASSED and the confirm lane's `currentUses - 1` spend would write
+  // NaN into the runtime store. Validate-first: loud console.error, the
+  // exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is NOT
+  // a W13=A exhaustion row). Finite faces untouched. (The confirm lane's own
+  // re-read guard is pinned in searingVengeanceConfirmPath.test.js.)
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when searingVengeanceUses is %s', async (_label, corrupt) => {
+    mockRuntimeValues({ searingVengeanceUses: corrupt });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Searing Vengeance',
+          description: 'Searing Vengeance has no uses remaining. Must finish a Long Rest to regain.',
+          automation: makeAction().automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[searingVengeance] Refusing uses spend — stored uses bucket is not a finite number:',
+        'TestWarlock', 'searingVengeanceUses', corrupt,
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // Short-circuits before any combat read (same ordering as the exhaustion row).
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string bucket rides the historical path to the modal, silently', async () => {
+    // The guard checks FINITENESS, not typeof — '1' coerces finite and must ride
+    // the historical path exactly (no over-refusal). handle() itself never writes
+    // (the spend lives at confirm — the ConfirmPath lane pins that write census).
+    mockRuntimeValues({ searingVengeanceUses: '1' });
+    damageUtils.getCombatContext.mockResolvedValue({
+      creatures: [{ name: 'Ally', type: 'npc', currentHp: 0, maxHp: 50 }],
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('searingVengeance');
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   it('returns a popup when no combat is active', async () => {
     mockRuntimeValues({ searingVengeanceUses: 1 });
     damageUtils.getCombatContext.mockResolvedValue(null);

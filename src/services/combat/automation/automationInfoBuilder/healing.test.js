@@ -90,12 +90,15 @@ describe('healingHandlers.healing', () => {
 describe('healingHandlers.kit_stabilize', () => {
     // item-7 surface wiring (PP67 option (a)) — mirrors the spare_the_dying
     // pin contract (core-handlers.test.js): poison inputs (automation.type/
-    // name) prove the builder hardcodes type and reads name from feature.name;
-    // the custom casting_time discriminates vs the '1 action' default so a
-    // hardcoded field fails; the disk row's handler-side keys
-    // (healExpression/requiresHealersKit/action) are pinned as DROPPED via
-    // toEqual — the kit gate + heal logic live in kitStabilizeHandler.
-    it('reads casting_time from automation, hardcodes type, reads name from the feature, and drops the handler-side disk keys', () => {
+    // name) prove the builder hardcodes type AND the PP133 R1 display name
+    // (neither feature.name 'Real Name' nor automation.name 'poison_name' may
+    // leak into the envelope — the distinct display name is what keeps the row
+    // past CharSpecialActions' name-collision filter); the custom casting_time
+    // discriminates vs the '1 action' default so a hardcoded field fails; the
+    // disk row's handler-side keys (healExpression/requiresHealersKit/action)
+    // are pinned as DROPPED via toEqual — the kit gate + heal logic live in
+    // kitStabilizeHandler.
+    it('reads casting_time from automation, hardcodes type and the display name, and drops the handler-side disk keys', () => {
         const feature = makeFeature({
             type: 'poison_type',
             name: 'poison_name',
@@ -108,7 +111,7 @@ describe('healingHandlers.kit_stabilize', () => {
 
         expect(result).toEqual({
             type: 'kit_stabilize',
-            name: 'Real Name',
+            name: "Healer's Kit Stabilize",
             casting_time: '1 bonus action',
             hasAutomation: true
         })
@@ -120,7 +123,7 @@ describe('healingHandlers.kit_stabilize', () => {
 
         expect(result).toEqual({
             type: 'kit_stabilize',
-            name: 'Test Feature',
+            name: "Healer's Kit Stabilize",
             casting_time: '1 action',
             hasAutomation: true
         })

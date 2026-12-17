@@ -13,6 +13,8 @@ vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue({}),
 }));
 
+import { addEntry } from '../../../ui/logService.js';
+
 const campaignName = 'test-campaign';
 
 function makePlayerStats(overrides = {}) {
@@ -118,5 +120,67 @@ describe('vowOfEnmityHandler.applyTargetChoice', () => {
         expect(targetBuffsCall).toBeDefined();
         expect(targetBuffsCall[2][0].effect).toBe('vow_of_enmity');
         expect(targetBuffsCall[2][0].source).toBe('Paladin1');
+    });
+
+    // ── Corrupt channelDivinityCharges bucket (validate-first, NaN-GATE family face) ───
+    // The confirm lane RE-READS the store with no exhaustion gate of its own —
+    // fixpass#18 landed the same validate-first guard here (#360): a corrupt
+    // bucket would sail straight into activateVowOfEnmity's `currentCharges - 1`
+    // write. Loud console.error, the same refusal popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a W13=A exhaustion row). Finite
+    // faces untouched. (The handle() twin guard is pinned in
+    // vowOfEnmityHandler.test.js.)
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when channelDivinityCharges is %s', async (_label, corrupt) => {
+        mockRuntimeValues({ channelDivinityCharges: corrupt });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await applyTargetChoice(makeAction(), makePlayerStats(), campaignName, 'Orc');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Vow of Enmity',
+                    automationType: 'vow_of_enmity',
+                    description: 'No Channel Divinity charges remaining.',
+                    automation: makeAction().automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[vowOfEnmity] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+                'Paladin1', corrupt,
+            );
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical path exactly (no over-refusal).
+        mockRuntimeValues({ channelDivinityCharges: '2', activeBuffs: [] });
+        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
+            creatures: [{ name: 'Orc' }],
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await applyTargetChoice(makeAction(), makePlayerStats(), campaignName, 'Orc');
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'Paladin1', 'channelDivinityCharges', 1, campaignName,
+            );
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 });

@@ -180,6 +180,68 @@ describe('confirmSearingVengeance - confirm path', () => {
     });
   });
 
+  // ── Corrupt uses bucket at confirm (validate-first, NaN-GATE family face) ───
+  // The confirm lane RE-READS the store and spends with no exhaustion gate of its
+  // own — fixpass#18 landed the same validate-first guard here (#360): a corrupt
+  // bucket would write NaN-1 (NaN) straight into the runtime store. Loud
+  // console.error, the same refusal popup, ZERO writes, no refusal-log row (a
+  // corrupt store is NOT a W13=A exhaustion row). Finite faces untouched.
+  // (The handle() twin guard is pinned in searingVengeanceHandler.test.js.)
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when searingVengeanceUses is %s', async (_label, corrupt) => {
+    mockRuntimeValues({ searingVengeanceUses: corrupt, activeConditions: [] });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await runConfirm();
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Searing Vengeance',
+          description: 'Searing Vengeance has no uses remaining. Must finish a Long Rest to regain.',
+          automation: DEFAULT_AUTOMATION,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[searingVengeance] Refusing uses spend — stored uses bucket is not a finite number:',
+        'TestWarlock', 'searingVengeanceUses', corrupt,
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+    // The guard checks FINITENESS, not typeof — '1' coerces finite and must ride
+    // the historical path exactly (no over-refusal). The uses write is the FIRST
+    // entry of the confirm lane's ordered write census.
+    mockRuntimeValues({ searingVengeanceUses: '1', activeConditions: [] });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runConfirm();
+
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'TestWarlock', 'searingVengeanceUses', 0, campaignName,
+      );
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   describe('blinded condition dedupe and stored-conditions coercion', () => {
     it.each([
       { label: 'already-present blinded', stored: ['blinded'], expectedWrite: null },

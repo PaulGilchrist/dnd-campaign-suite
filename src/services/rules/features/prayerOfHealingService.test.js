@@ -724,4 +724,50 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
         expect(addEntry.mock.calls.filter(c => c[1].type === 'hp_change').map(c => c[1])).toEqual([hpLog('AllyOver', 0, 55, 50)]);
         expect(setRuntimeBatch).toHaveBeenCalledWith('AllyOver', batchUpdates(3), CAMPAIGN_NAME);
     });
+
+    it('NaN-GATE corrupt currentHitPoints bucket: loud-skip — no roll, no write, no log row, NO latch (skipped target stays eligible); healthy ally still heals', async () => {
+        // #1393 loud-skip twin for the corrupt-BUCKET face (that arm covers the
+        // unresolved-ceiling face): a non-numeric currentHitPoints coerces to
+        // NaN, Math.max(0, Math.min(...)) RETURNS NaN — pre-fix the hp_change
+        // row stamped delta/currentHp NaN prose, totalHealed went NaN, and the
+        // enforce latch/benefit leg (which does NOT fail closed) still stamped.
+        // POST-FIX (log-accuracy dispatch 2026-12-16): the guard skips the
+        // target before the roll — exactly like the #1393 arm: "No roll, no
+        // write, no log row, no latch: the skipped target stays eligible."
+        // The healthy ally still heals. Finiteness, not typeof.
+        const ctx = {
+            players: [{ name: 'Cleric', gridX: 1, gridY: 1 }, { name: 'CorruptAlly', gridX: 2, gridY: 1 }, { name: 'Ally1', gridX: 3, gridY: 1 }],
+            creatures: [{ name: 'CorruptAlly', maxHp: 50 }, { name: 'Ally1', maxHp: 50 }],
+            placedItems: [],
+            round: 3,
+        };
+        clearCalls();
+        getCombatContext.mockResolvedValue(ctx);
+        const reads = seedStore({ CorruptAlly: 'abc', Ally1: 10 });
+        rollExpression.mockImplementation(seedDice([{ total: 8, rolls: [4, 4] }])); // one roll only — a rolled skip would THROW past the queue
+
+        const partial = await triggerPrayerOfHealing(SPELL_2024, {}, CLERIC, CAMPAIGN_NAME, MAP_NAME);
+
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith('[prayerOfHealingService] Skipping CorruptAlly: corrupt currentHitPoints bucket (stored="abc"). No roll, no write, no log row, no latch: the skipped target stays eligible.');
+        expect(partial.targets.map(t => t.targetName)).toEqual(['Ally1']);
+        expect(partial.totalHealed).toBe(8); // never NaN — the corrupt target contributes nothing
+        expect(rollExpression).toHaveBeenCalledTimes(1);
+        expect(reads).toEqual([
+            ['CorruptAlly', LATCH], // the refuse check precedes the HP read
+            ['CorruptAlly', HP],    // the corrupt bucket IS read — then the guard skips
+            ['Ally1', LATCH], ['Ally1', HP],
+        ]);
+        expect(applyHealingToTarget.mock.calls).toEqual([[ctx, 'Ally1', 8, CAMPAIGN_NAME]]);
+        // The skip stamps NOTHING — the corrupt target's latch stays clear (it
+        // remains eligible for a later cast; pre-fix the enforce leg stamped
+        // it despite the NaN heal).
+        expect(setRuntimeBatch.mock.calls.map(c => c[0])).toEqual(['Ally1']);
+        expect(setRuntimeBatch).toHaveBeenCalledWith('Ally1', batchUpdates(3), CAMPAIGN_NAME);
+        expect(addEntry.mock.calls).toEqual([
+            [CAMPAIGN_NAME, shortRestLog('Ally1')],
+            [CAMPAIGN_NAME, hpLog('Ally1', 8, 18, 50)],
+            [CAMPAIGN_NAME, advisoryLog(['Ally1'])],
+        ]);
+    });
 });

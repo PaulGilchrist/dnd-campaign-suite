@@ -200,6 +200,69 @@ describe('MA-0021 expend / refuse / regain lifecycle (aboleth, uses:3)', () => {
   });
 });
 
+// NaN-GATE family PART 2(5) (fixpass⚠#371 census — the ||0-idiom ACCUMULATION
+// WRITE leg): expendLegendaryUse's `(Number(stored.used) || 0) + cost` fold let
+// truthy NON-FINITE stored faces through — pre-fix, −Infinity sailed the expend
+// gate (legendaryUsesRemaining clamps max − (−Infinity) to Infinity → 'allowed')
+// and the write stamped −Infinity + cost = −Infinity into the store. The landed
+// finiteness guard refuses loudly: spent:false with the leg's own vocabulary,
+// NO popupHtml (the modal renders none for a falsy one), ZERO writes, ZERO W13=A
+// rows (a corrupt store face is not an exhaustion row — PP143 lesson). The ||0
+// squash corner ('abc'/{} → 0 + cost, finite) is owner-ruling territory (PP142
+// obs 6 / PP146) — pinned honestly per the #375 read, never fixed.
+describe('NaN-GATE corrupt stored legendary-uses face at expend (PART 2(5))', () => {
+  it.each([
+    ['negative Infinity', -Infinity],
+    ['the -Infinity string face', '-Infinity'],
+  ])('%s stored face refuses the expend — zero writes, corrupt face stays, no log row', async (_label, corrupt) => {
+    store[`${M}.monsterLegendaryUses`] = { max: 3, used: corrupt };
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
+      expect(r).toEqual({ spent: false, remaining: null, reason: 'corrupt-uses' });
+      expect(r.popupHtml).toBeUndefined(); // no misattributed popup copy for a corrupt face
+      expect(guard).toHaveBeenCalledWith(
+        '[monsterLegendaryUses] Refusing expend — stored legendary uses face is not a finite number:',
+        M, corrupt,
+      );
+      expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+      expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: corrupt }); // corrupt face STAYS — no overwrite-repair
+      expect(store[`${M}._legendaryUses_usedRound`]).toBeUndefined();
+      expect(logs).toHaveLength(0); // no W13=A row on a corrupt face
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
+  it('positive Infinity never reaches the write leg — the gate exhausted-clamp catches it first (guard is the backstop)', async () => {
+    store[`${M}.monsterLegendaryUses`] = { max: 3, used: Infinity };
+    const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
+    expect(r).toMatchObject({ spent: false, reason: 'exhausted' });
+    expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: Infinity });
+    expect(logs.some(e => e.automationType === 'legendary_use_refused')).toBe(true);
+  });
+
+  it('the ||0 squash corner rides through — finite rewrite, guard silent (doctrine-tension REPORT-ONLY, per the #375 read)', async () => {
+    store[`${M}.monsterLegendaryUses`] = { max: 3, used: 'abc' };
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
+      expect(r).toEqual({ spent: true, remaining: 2, max: 3 });
+      expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 });
+      expect(guard).not.toHaveBeenCalled();
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
+  it('finite + numeric-string faces untouched — the guard is finiteness, not typeof', async () => {
+    store[`${M}.monsterLegendaryUses`] = { max: 3, used: '1' };
+    const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: 'Lash', campaignName: 'test-campaign', deps });
+    expect(r).toEqual({ spent: true, remaining: 1, max: 3 });
+    expect(store[`${M}.monsterLegendaryUses`]).toEqual({ max: 3, used: 2 });
+  });
+});
+
 describe('MA-0021 refusal vocabulary — exact bytes per generic gate reason', () => {
   // insufficost/no-spell-chosen copy is owned by @ma1883's lane (#1105/#1107).
   it.each([

@@ -87,14 +87,20 @@ describe('useTrackedResource — stored value clamps to derived max', () => {
     expect(result.current.current).toBe(78);
   });
 
-  it('does not raise values below max: 0 and negative stored values pass through verbatim', () => {
-    getRuntimeValue.mockReturnValue(0);
+  it.each([0, -3])('does not raise values below max: stored %s passes through the clamp verbatim', (stored) => {
+    // Distinct intent from useTrackedResource.test.js's storage-hit 0 row:
+    // that row pins the RESOLUTION branch (0 must not fall through to the
+    // derived-max fallback); this row pins the CLAMP MATH — Math.min must not
+    // RAISE a sub-max stored value. The negative row is the clamp-side face
+    // of "0 and negative pass through" (previously claimed in the title but
+    // never pinned).
+    getRuntimeValue.mockReturnValue(stored);
     hasRuntimeValue.mockReturnValue(true);
 
     const { result } = renderHook(() =>
       useTrackedResource({ storageKey: 'kiPoints', playerName: 'Monk', maxGetter: () => 10, deps: 'dep1' })
     );
-    expect(result.current.current).toBe(0);
+    expect(result.current.current).toBe(stored);
   });
 
   it('leaves non-numeric stored values (boolean latches) unclamped', () => {

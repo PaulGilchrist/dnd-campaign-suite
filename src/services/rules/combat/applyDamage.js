@@ -477,7 +477,23 @@ function applyFeatureDamageReduction({ creature, playerComputed, playerStats, da
 function absorbIntoArcaneWard(creature, wardDamage, campaignName) {
   const wardActive = getRuntimeValue(creature.name, 'arcaneWardActive', campaignName);
   if (!wardActive) return wardDamage;
-  const wardHp = Number(getRuntimeValue(creature.name, 'arcaneWardHp', campaignName) ?? 0);
+  const storedWardHp = getRuntimeValue(creature.name, 'arcaneWardHp', campaignName);
+  const wardHp = Number(storedWardHp ?? 0);
+  // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
+  // arcaneWardHp bucket coerces to NaN through the ?? 0 selector (which only catches
+  // null/undefined), and `NaN <= 0` is FALSE — the gate below would PASS, Math.min
+  // returns NaN, and BOTH the ward write and the returned damage would carry NaN into
+  // the temp-HP/HP lanes (absorbWithTempHp's `> 0` gate then re-stamps NaN tempHp).
+  // Single-operand: the `?? 0` default leg is provably finite, so non-finite can ONLY
+  // be a corrupt stored bucket. Refuse loudly naming the defect, the leg's own
+  // no-absorption shape (identical to the wardHp <= 0 early return — damage passes
+  // through unabsorbed), ZERO writes, no W13=A refusal row (a corrupt store is not a
+  // depleted-ward row). Finite faces (numeric strings included) are untouched — this
+  // checks finiteness, not typeof.
+  if (!Number.isFinite(wardHp)) {
+    console.error('[applyDamage] Refusing arcane-ward absorption — stored arcaneWardHp bucket is not a finite number:', creature.name, storedWardHp);
+    return wardDamage;
+  }
   if (wardHp <= 0) return wardDamage;
   const wardAbsorbed = Math.min(wardDamage, wardHp);
   const newWardHp = wardHp - wardAbsorbed;
@@ -639,12 +655,48 @@ function recordActualDamageInLastAttack(isSecondary, wardDamage, campaignName) {
 // Projected Ward: record recent damage on the damaged player so an Abjurer's
 // reaction (arcaneWardHandler) can roll back-absorb it. Mirrors the
 // bastionOfLawLastAttackDamage record mechanism (campaign lastAttack).
-function recordProjectedWardDamage({ creature, actualDamageTaken, isSecondary, attackerName, damageTypes, campaignName }) {
+// Exported for the record lane's DIRECT pins (applyDamage.test.js): the leg-(b)
+// corrupt face (non-finite actualDamageTaken) is UNREACHABLE end-to-end under
+// the current bytes — isUsableRawDamage gates rawDamage finite, applyPlayerHpDamage
+// validates oldHp through hpNumber, and the absorb lanes gate NaN with `> 0`
+// (#371) — so the choke-point guard below can only be pinned directly.
+export function recordProjectedWardDamage({ creature, actualDamageTaken, isSecondary, attackerName, damageTypes, campaignName }) {
   const damagedIsWarden = getRuntimeValue(creature.name, 'arcaneWardActive', campaignName);
-  if (damagedIsWarden || actualDamageTaken <= 0) return;
+  if (damagedIsWarden) return;
+  // NaN-GATE family WRITER-SIDE guard (fixpass⚠#367-filed remainder — this
+  // function is the AUTHOR of the record the arcaneWardHandler #366/#367 reader
+  // guards defend against; those stay the choke-point defense regardless of
+  // author). Leg (b): the admission gate `actualDamageTaken <= 0` does NOT fire
+  // for NaN (`NaN <= 0` is false), so a NaN actualDamageTaken would record
+  // `rawDamage: NaN` — benign at the handler seam (NaN is falsy → the no-damage
+  // path) but NON-FINITE on disk/store. Validate-first: loud refusal naming the
+  // defect, SKIP-RECORD (ZERO writes, no log row — a corrupt admission is not a
+  // damage_refused row). Consumer census: the sole reader (arcaneWardHandler.js
+  // :152-154) treats a MISSING record as a first-class no-damage path, and
+  // useInitiativeEffects.js:98 resets the key unconditionally at combat start —
+  // no consumer expects a record to exist, so skipping breaks no contract.
+  // Finiteness, not typeof.
+  if (!Number.isFinite(actualDamageTaken)) {
+    console.error('[applyDamage] Refusing projected-ward record — actualDamageTaken is not a finite number:', creature.name, actualDamageTaken);
+    return;
+  }
+  if (actualDamageTaken <= 0) return;
   const prevRecord = getRuntimeValue(creature.name, 'projectedWardDamage', campaignName);
   const sameSequence = isSecondary && prevRecord && attackerName && prevRecord.attackerName === attackerName;
-  const recordedDamage = actualDamageTaken + (sameSequence ? Number(prevRecord.rawDamage || 0) : 0);
+  const prevRawDamage = sameSequence ? Number(prevRecord.rawDamage || 0) : 0;
+  // Leg (a): the same-sequence accumulation propagated a non-finite previous
+  // record with NO finiteness check (`actual + Infinity` = Infinity poisons
+  // every subsequent accumulation; 'abc'/{} coerce NaN through Number()).
+  // SKIP-RECORD on a corrupt prev: the corrupt record STAYS in the store and
+  // keeps facing the handler's #366 reader refusal — the writer never repairs
+  // it by overwriting. A NaN prev coerces to 0 through the `|| 0` leg (falsy)
+  // — finite, rides through, record rewrites finite (per the read). Finite and
+  // numeric-string prevs are untouched.
+  if (!Number.isFinite(prevRawDamage)) {
+    console.error('[applyDamage] Refusing projected-ward accumulation — stored projectedWardDamage.rawDamage is not a finite number:', creature.name, prevRecord.rawDamage);
+    return;
+  }
+  const recordedDamage = actualDamageTaken + prevRawDamage;
   setRuntimeValue(creature.name, 'projectedWardDamage', {
     rawDamage: recordedDamage,
     damageType: damageTypes[0] || null,

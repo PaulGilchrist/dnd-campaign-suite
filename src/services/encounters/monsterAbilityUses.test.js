@@ -207,6 +207,70 @@ describe('MA-0020 spend at prompt-confirm — gate-reads-what-spend-wrote cycle 
   });
 });
 
+describe('NaN-GATE corrupt stored uses face at spend (PART 2(5) — fixpass⚠#371 census ||0-idiom accumulation leg)', () => {
+  const use = { useKey: 'Dominate Mind', maxUses: 2, actionName: 'Dominate Mind (2/Day)' };
+
+  // Pre-fix the `Number(stored[useKey]) || 0` fold let truthy NON-FINITE stored
+  // faces through: −Infinity sailed the double-spend gate (−Infinity >= maxUses
+  // is FALSE) and the write stamped −Infinity into the store — permanently
+  // (−Infinity + 1 = −Infinity, the gate never refuses again). +Infinity reached
+  // the exhaustion guard instead — an exhaustion vocabulary + W13=A row for a
+  // CORRUPT face (PP143 lesson). The landed finiteness guard refuses both first:
+  // loud console.error, the leg's own null refusal, ZERO writes, no log row.
+  it.each([
+    ['negative Infinity', -Infinity],
+    ['positive Infinity', Infinity],
+  ])('%s stored face refuses the spend — zero writes, corrupt face stays, no log row', async (_label, corrupt) => {
+    const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': corrupt } };
+    const { deps, writes, logs } = makeDeps(store);
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
+      expect(result).toBeNull();
+      expect(guard).toHaveBeenCalledWith(
+        '[monsterAbilityUses] Refusing spend — stored uses face is not a finite number:',
+        'Aboleth 1', 'Dominate Mind', corrupt,
+      );
+      expect(writes).toHaveLength(0);
+      expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': corrupt }); // corrupt face STAYS — no overwrite-repair
+      expect(logs).toHaveLength(0); // no W13=A row on a corrupt face
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
+  // The ||0 squash corner (PP142 obs 6 / PP146 — owner-ruling territory, NOT
+  // fix territory): 'abc'/{} /NaN coerce to 0 through the fold — finite, ride
+  // through, the spend rewrites finite (per the #375 read). Pinned honestly.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+  ])('%s stored face rides the ||0 squash — finite rewrite, guard silent', async (_label, corrupt) => {
+    const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': corrupt } };
+    const { deps, writes } = makeDeps(store);
+    const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const remaining = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'AberrantSorcerer', campaignName: 'test-campaign', deps });
+      expect(remaining).toBe(1); // 2 maxUses − 0 − 1
+      expect(writes).toHaveLength(1);
+      expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 1 });
+      expect(guard).not.toHaveBeenCalled();
+    } finally {
+      guard.mockRestore();
+    }
+  });
+
+  it('finite + numeric-string faces untouched — the guard is finiteness, not typeof', async () => {
+    const store = { 'Aboleth 1.monsterSpellUses': { 'Dominate Mind': '1' } };
+    const { deps, writes } = makeDeps(store);
+    const remaining = await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use, targetName: 'Other', campaignName: 'test-campaign', deps });
+    expect(remaining).toBe(0);
+    expect(writes).toHaveLength(1);
+    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 2 });
+  });
+});
+
 describe('MA-0020 duration note (CLA-325 advisory)', () => {
   it.each([
     ['aboleth until-clause extracted, GM-enforced tagged', dominate.save_effect, 'until the aboleth dies or is on a different plane of existence from the target (GM-enforced)'],

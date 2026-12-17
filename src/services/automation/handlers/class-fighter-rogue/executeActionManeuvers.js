@@ -229,6 +229,26 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
 
     const currentRound = getCurrentCombatRound(campaignName);
     const usedRound = Number(getRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === Number(currentRound)` is FALSE and the once-per-turn gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write — the stamp side writes
+    // the finite getCurrentCombatRound). The ?? 0 default leg is provably finite, so
+    // non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error
+    // + defect-naming popup, ZERO writes, NO commanders_strike_refused row (a corrupt
+    // store is NOT an already_used_this_turn row). Bounded: the round-wrap /
+    // initiative-roll clear lanes null this key unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[executeActionManeuvers] Refusing Commander\'s Strike — stored round latch is not a finite number:', playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: maneuver.name,
+                description: `${maneuver.name} could not be directed — its stored round latch is invalid. Nothing spent.`,
+            },
+        };
+    }
     if (usedRound === Number(currentRound)) {
         return commanderStrikeRefusal(
             maneuver,
@@ -490,6 +510,18 @@ async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     }
     const currentRound = combatContext?.round || 1;
     const usedRound = Number(getRuntimeValue(playerName, RIPOSTE_USED_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
+    // re-use — a DECISION leak, not a NaN write). The ?? 0 default leg is provably
+    // finite, so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud
+    // console.error + defect-naming popup (this lane's refusals are popup-only —
+    // no roll, no spend, no stamp, no log), ZERO writes. Bounded: the round-wrap /
+    // initiative-roll clear lanes null this key unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[executeActionManeuvers] Refusing Riposte — stored round latch is not a finite number:', playerName, RIPOSTE_USED_ROUND_KEY);
+        return { refusal: buildRiposteRefusalPopup(name, `${name} could not be used — its stored round latch is invalid. Nothing was spent.`) };
+    }
     if (usedRound === currentRound) {
         return { refusal: buildRiposteRefusalPopup(name, `You have already used ${name} this round — your Reaction is spent until your next turn.`) };
     }
@@ -594,6 +626,20 @@ async function gateParryReaction(maneuver, playerStats, campaignName) {
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRound = Number(getRuntimeValue(playerName, PARRY_USED_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
+    // re-use — a DECISION leak, not a NaN write). The ?? 0 default leg is provably
+    // finite, so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud
+    // console.error + defect-naming popup in the lane's popup shape but WITHOUT
+    // logEntries — a corrupt store is NOT an already_used_this_round row — ZERO
+    // writes (the gate precedes the die roll, spend and stamp). Bounded: the
+    // round-wrap / initiative-roll clear lanes null this key unconditionally.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[executeActionManeuvers] Refusing Parry — stored round latch is not a finite number:', playerName, PARRY_USED_ROUND_KEY);
+        return { refusal: { type: 'popup', payload: { type: 'automation_info', name: maneuver.name, description: `${maneuver.name} could not be used — its stored round latch is invalid. Nothing spent.` } } };
+    }
     if (usedRound === currentRound) {
         return { refusal: buildParryRefusal(maneuver, `You have already used ${maneuver.name} this round — your Reaction is spent until your next turn. Nothing spent.`, 'already_used_this_round') };
     }
@@ -884,7 +930,31 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
 
     const featureName = action.name || `${maneuver.name} (Reaction)`;
     const currentRound = getCurrentCombatRound(campaignName);
-    const usedRound = getRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, campaignName);
+    const usedRound = Number(getRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16; the 9TH site, filed by fixpass⚠#369):
+    // this lane read the latch with NO Number() coercion at all, so a corrupt
+    // stored bucket failed the `=== currentRound` comparison and the round latch
+    // FAILED OPEN (same-round re-use — a DECISION leak, not a NaN write). The
+    // ?? 0 default leg is provably finite, so non-finite can ONLY be a corrupt
+    // stored bucket. FAIL CLOSED: loud console.error + defect-naming popup in
+    // this lane's popup shape but WITHOUT commandingPresenceRefuse — a corrupt
+    // store is NOT an already_used_this_round row (no refusal log line). ZERO
+    // writes (the guard precedes the stamp, the save prompt and the log).
+    // Bounded: the round-wrap (PLAYER_ROUND_LATCH_KEYS → clearPlayerRoundLatches)
+    // and initiative-roll (clearPlayerRoundFlags) clear lanes null this key
+    // unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[executeActionManeuvers] Refusing Commanding Presence — stored round latch is not a finite number:', playerStats.name, COMMANDING_PRESENCE_LATCH_KEY);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its stored round latch is invalid. Nothing spent.`,
+            },
+        };
+    }
     if (usedRound === currentRound) {
         return commandingPresenceRefuse(playerStats, featureName, campaignName,
             `${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`,

@@ -110,6 +110,21 @@ async function gateCreatureHitHolder(action, auto, playerStats, campaignName) {
     const currentRound = combatContext?.round || 1;
     const latchKey = holderHitReactionLatchKey(action.name);
     const usedRound = Number(getRuntimeValue(playerName, latchKey, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PRECEDENT — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN
+    // through Number(), and `NaN === currentRound` is FALSE — the once-per-round
+    // gate FAILS OPEN and admits same-round re-use (a DECISION leak, not a NaN
+    // write — the stamp side writes a finite round). The ?? 0 default leg is
+    // provably finite, so non-finite can ONLY be a corrupt stored bucket. FAIL
+    // CLOSED: loud console.error + defect-naming popup, ZERO writes, NO
+    // refusal-log row (a corrupt store is NOT an already-used row). Bounded,
+    // never a brick: the round-wrap / initiative-roll clear lanes null this key
+    // unconditionally (PLAYER_ROUND_LATCH_KEYS / clearPlayerRoundFlags).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing holder-hit reaction — stored round latch is not a finite number:', playerName, latchKey);
+        return { refusal: refusalPopup(action, action.automation, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`) };
+    }
     if (usedRound === currentRound) {
         return { refusal: refuse(`You have already used ${action.name} this round — your Reaction is spent until your next turn.`) };
     }
@@ -179,6 +194,19 @@ async function gateAdjacentDamageReaction(action, auto, playerStats, lastAttackR
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRound = Number(getRuntimeValue(playerName, ADJACENT_DAMAGE_REACTION_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16, same lane shape as the holder-hit gate
+    // above): a corrupt stored latch coerces to NaN, `NaN === currentRound` is
+    // FALSE and the once-per-round gate FAILS OPEN (same-round re-use — a DECISION
+    // leak, not a NaN write). The ?? 0 default leg is provably finite, so non-finite
+    // can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // defect-naming popup, ZERO writes, NO logFeatureRefusal row (a corrupt store
+    // is NOT an already_used_this_round row). Bounded: the round-wrap /
+    // initiative-roll clear lanes null this key unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing adjacent-damage reaction — stored round latch is not a finite number:', playerName, ADJACENT_DAMAGE_REACTION_ROUND_KEY);
+        return refusalPopup(action, auto, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`);
+    }
     if (usedRound === currentRound) {
         // W13=A closure sweep (unlogged-refusal residue part (iii)): this round-latch
         // denial was popup-only — a divergence from the holder-hit lane's refuse()
@@ -520,6 +548,19 @@ async function gateReactiveStrike(action, auto, playerStats, campaignName) {
     const cs = await getCombatContext(campaignName);
     const currentRound = Number(cs?.round ?? 1);
     const usedRound = Number(getRuntimeValue(playerName, REACTIVE_STRIKE_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write). The ?? 0 default leg
+    // is provably finite, so non-finite can ONLY be a corrupt stored bucket. FAIL
+    // CLOSED: loud console.error + defect-naming popup, ZERO writes, NO
+    // reactive_strike_refused row (a corrupt store is NOT an already-used row).
+    // Bounded: the round-wrap / initiative-roll clear lanes null this key
+    // unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing Reactive Strike — stored round latch is not a finite number:', playerName, REACTIVE_STRIKE_ROUND_KEY);
+        return { refusal: refusalPopup(action, action.automation, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`) };
+    }
     if (usedRound === currentRound) {
         return { refusal: refuse(`You have already used ${action.name} this round — your Reaction is spent until your next turn.`) };
     }
@@ -665,6 +706,19 @@ async function gateThoughtShieldRoundLatch(action, cs, warlockName, campaignName
 
     const currentRound = cs.round || 1;
     const usedRound = Number(getRuntimeValue(warlockName, THOUGHT_SHIELD_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write). The ?? 0 default leg
+    // is provably finite, so non-finite can ONLY be a corrupt stored bucket. FAIL
+    // CLOSED: loud console.error + defect-naming popup in the lane's own popup
+    // shape, ZERO writes, NO thought_shield_refused row (a corrupt store is NOT an
+    // already-used row). Bounded: the round-wrap / initiative-roll clear lanes
+    // null this key unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[reactionDamageHandler] Refusing Thought Shield — stored round latch is not a finite number:', warlockName, THOUGHT_SHIELD_ROUND_KEY);
+        return { refusal: { type: 'popup', payload: { type: 'automation_info', name: action.name, description: `${action.name} could not reflect — its stored round latch is invalid. Nothing was spent.` } } };
+    }
     if (usedRound === currentRound) {
         return { refusal: refuse(`You have already used ${action.name} this round — your Reaction is spent until your next turn.`) };
     }

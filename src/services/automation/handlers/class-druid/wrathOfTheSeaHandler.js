@@ -231,6 +231,29 @@ function resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaign
 // CLA-393 gate 2 — turn gate: this Bonus Action fires only on the holder's turn.
 function checkWrathTurnGates(action, csFresh, currentRound, playerName, campaignName) {
     const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
+    // `NaN === currentRound` is FALSE and the once-per-turn gate FAILS OPEN
+    // (same-round re-use — a DECISION leak, not a NaN write — the stamp side writes
+    // the finite currentRound). The ?? 0 default leg is provably finite, so non-
+    // finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // defect-naming popup in the refusal() popup shape, ZERO writes, NO
+    // wrath_of_the_sea_refused row (a corrupt store is NOT an already-used row —
+    // same law as this file's wildShapeUses guard). Bounded: the round-wrap /
+    // initiative-roll clear lanes null this key unconditionally. Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[wrathOfTheSeaHandler] Refusing Wrath of the Sea attack — stored round latch is not a finite number:', playerName, USED_ROUND_KEY);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: action.automation?.type,
+                description: `${action.name}: the stored round latch is invalid — the attack could not be made. Nothing spent.`,
+                automation: action.automation,
+            },
+        };
+    }
     if (usedRound === currentRound) {
         return refusal(action, playerName, campaignName, 'Once per turn — the Wrath of the Sea attack has already been used this round.');
     }

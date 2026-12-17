@@ -161,6 +161,21 @@ async function healPrayerTarget(target, ctx) {
     }
     const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
     const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom —
+    // THIS FILE'S OWN #1393 loud-skip arm above, same bad-row law): a
+    // non-numeric currentHitPoints bucket coerces to NaN through Number(),
+    // and Math.max(0, Math.min(...)) RETURNS NaN — the hp_change row would
+    // stamp delta/currentHp NaN prose, the returned healAmount would poison
+    // totalHealed, and the enforce latch/benefit leg BELOW (which does NOT
+    // fail closed) would still stamp. maxHp is provably finite here
+    // (parseMaxHp + the null loud-skip above), so non-finite can ONLY be a
+    // corrupt stored bucket. LOUD-SKIP this target exactly like the #1393
+    // arm: console.error, return null — no roll, no write, no log row, no
+    // latch: the skipped target stays eligible. Finiteness, not typeof.
+    if (!Number.isFinite(currentHp)) {
+        console.error(`[prayerOfHealingService] Skipping ${targetName}: corrupt currentHitPoints bucket (stored=${JSON.stringify(storedHp)}). No roll, no write, no log row, no latch: the skipped target stays eligible.`);
+        return null;
+    }
     const targetMaximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
     const rollResult = targetMaximize || maximize ? rollExpressionMaximized(healExpression) : rollExpression(healExpression);
     if (!rollResult) return null;

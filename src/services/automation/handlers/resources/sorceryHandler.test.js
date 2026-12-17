@@ -156,6 +156,74 @@ describe('sorceryHandler.handle', () => {
       }));
     });
 
+    // ── Corrupt innateSorceryUses bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and `Math.max(0, NaN - 1)` (still NaN) would be written
+    // into the runtime store. Validate-first: loud console.error, the no-uses
+    // popup, ZERO writes, no refusal-log row (a corrupt store is NOT a W13 row).
+    // Finite faces untouched.
+    // REPORT-ONLY (PP130, no pin minted — no guard, no refusal at this leg): the
+    // sorcery_incarnate SP lane below coerces `remaining` UNGUARDED; a corrupt
+    // bucket FAILS CLOSED — `NaN > 0` is false, so the corrupt face bypasses the
+    // uses-refusal into the SP path, and the only write on that path is the
+    // LITERAL 0 (:145) — zero corrupt writes ever land. Design-exact per #360.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when innateSorceryUses is %s', async (_label, corrupt) => {
+      const action = makeAuraAction();
+      useRuntimeState.getRuntimeValue.mockReturnValue(corrupt);
+      classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 2 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Innate Sorcery',
+            automationType: 'sorcery_aura',
+            description: 'Innate Sorcery has no remaining uses. Recharges on a long rest.',
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[sorceryHandler] Refusing Innate Sorcery spend — stored innateSorceryUses is not a finite number:',
+          'Sorcerer', corrupt,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(buffService.setInnateSorceryActive).not.toHaveBeenCalled();
+        expect(useMetamagic.spendSorceryPoints).not.toHaveBeenCalled();
+        // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+      // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+      // ride the historical path exactly (no over-refusal).
+      const action = makeAuraAction();
+      useRuntimeState.getRuntimeValue.mockReturnValue('2');
+      classFeatures.getClassFeatures.mockReturnValue({ maxInnateSorcery: 3 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+
+        expect(result.payload.description).toBe('Innate Sorcery activated (1/3 uses remaining).');
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Sorcerer', 'innateSorceryUses', 1, campaignName);
+        expect(consoleErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
     it('activates sorcery and decrements uses when uses are available', async () => {
       const action = makeAuraAction();
       useRuntimeState.getRuntimeValue.mockReturnValue(2);

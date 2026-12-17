@@ -528,6 +528,42 @@ describe('wrathOfTheSeaHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, 'wildShapeUses', expect.any(Number), campaignName);
         });
 
+        // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
+        // precedent, dispatch 2026-12-16): a corrupt stored LATCH_KEY coerces to
+        // NaN, `NaN === currentRound` is FALSE and the once-per-turn gate FAILS
+        // OPEN (same-round re-use — a DECISION leak, not a NaN write). The guard
+        // FAILS CLOSED: loud console.error, defect-naming popup in the refusal()
+        // popup shape, ZERO writes, NO wrath_of_the_sea_refused row (a corrupt
+        // store is NOT an already-used row — same law as this file's
+        // wildShapeUses guard). The finite spent-face pin above stays
+        // byte-identical.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            setupArmedAttack(stored);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('stored round latch is invalid');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing Wrath of the Sea attack — stored round latch is not a finite number:',
+                    'Maribelle', '_Wrath_of_the_Sea_usedRound',
+                );
+                expect(rollD20).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(registerTargetEffect).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('refuses when it is not the holder\'s turn, spending nothing', async () => {
             setupArmedAttack();
             getCombatContext.mockResolvedValue({ round: 1, activeCreatureName: 'AasimarTest', creatures: [] });

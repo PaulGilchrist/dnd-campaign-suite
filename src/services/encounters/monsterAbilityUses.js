@@ -66,6 +66,23 @@ export async function spendMonsterAbilityUse({ monsterName, use, targetName, cam
   const log = deps.addEntry || addEntry;
   const stored = getRV(monsterName, MONSTER_SPELL_USES_KEY) || {};
   const used = Number(stored[use.useKey]) || 0;
+  // NaN-GATE family PART 2(5) WRITER-SIDE guard (fixpass⚠#371 census — the
+  // ||0-idiom accumulation leg, #375 recordProjectedWardDamage precedent): the
+  // ||0 fold squashes NaN faces ('abc'/{} → 0, finite — they ride through and
+  // the spend rewrites finite, per the #375 read) but a truthy NON-FINITE stored
+  // face passes through: −Infinity sails past the double-spend gate below
+  // (−Infinity >= maxUses is FALSE) and the setRV write would stamp −Infinity
+  // into the runtime store — permanently (−Infinity + 1 = −Infinity; the gate
+  // never refuses again). +Infinity never reached the write either, but it
+  // answered the EXHAUSTION vocabulary + W13=A row — a corrupt store face is not
+  // an exhaustion row (PP143 lesson), so the finiteness guard runs FIRST. Refuse
+  // loudly naming the defect + holder + stored face, the leg's own null refusal
+  // (every caller already handles the null path), ZERO writes, no log row.
+  // Finiteness, not typeof; finite and numeric-string faces untouched.
+  if (!Number.isFinite(used)) {
+    console.error('[monsterAbilityUses] Refusing spend — stored uses face is not a finite number:', monsterName, use.useKey, stored[use.useKey]);
+    return null;
+  }
   if (used >= use.maxUses) {
     console.error(`[monsterAbilityUses] Double-spend guard: ${monsterName} ${use.useKey} already at ${use.maxUses}/${use.maxUses} — no spend.`);
     await log(campaignName, buildAbilitySaveRefusalLog({ monsterName, useKey: use.useKey, maxUses: use.maxUses }));

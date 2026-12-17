@@ -107,6 +107,61 @@ describe('naturesVeilHandler', () => {
         }));
     });
 
+    // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and the decrement wrote NaN into the runtime store.
+    // Validate-first: loud console.error, the exhaustion popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a W13 row). Finite faces untouched.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when naturesVeilUses is %s', async (_label, corrupt) => {
+        mockStore({ uses: corrupt });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: NAME,
+                    description: `${NAME} has been used and cannot be used again until a Long Rest.`,
+                    automation: makeAction().automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[naturesVeilHandler] Refusing uses spend — stored uses bucket is not a finite number:',
+                'RangerGirl', 'naturesVeilUses', corrupt,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements, silently', async () => {
+        // The guard checks FINITENESS, not typeof — '3' coerces finite and must
+        // ride the historical path exactly (no over-refusal).
+        mockStore({ uses: '3' });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('spends a use, applies the Invisible condition and latch, returns the popup, and logs the use', async () => {
         const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 

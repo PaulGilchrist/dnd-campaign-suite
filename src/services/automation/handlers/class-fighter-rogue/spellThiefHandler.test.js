@@ -148,6 +148,64 @@ describe('spellThiefHandler', () => {
         expect(rollbackSpellEffects).not.toHaveBeenCalled();
     });
 
+    // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ───
+    // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
+    // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
+    // the gate PASSED and the decrement wrote NaN into the runtime store.
+    // Validate-first (gateSpellThiefUses, #360 extraction): loud console.error,
+    // the exhaustion popup, ZERO writes, no refusal-log row (a corrupt store is
+    // NOT a W13 row). Finite faces untouched.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when spellThiefUses is %s', async (_label, corrupt) => {
+        mockUses(corrupt);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Spell Thief',
+                    description: 'Spell Thief has no uses remaining. Recharges after a Long Rest.',
+                    automation: makeAction().automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[spellThiefHandler] Refusing uses spend — stored uses bucket is not a finite number:',
+                'FighterRogue', 'spellThiefUses', corrupt,
+            );
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(rollbackSpellEffects).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion faces are untouched: a numeric-string bucket still decrements by exactly one, silently', async () => {
+        // The guard checks FINITENESS, not typeof — '1' coerces finite and must
+        // ride the historical path exactly (no over-refusal).
+        mockUses('1');
+        buildSaveDc.mockReturnValue(13);
+        mockSave(SUCCESS_SAVE);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+            expect(setRuntimeValue.mock.calls).toEqual([[THIEF, 'spellThiefUses', 0, CAMPAIGN]]);
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     describe('CLA-325 trigger-gate refusals', () => {
         // Refusal family: each gate branch returns the refusal popup, logs exactly one
         // `automation`/`spell_thief_refused` entry, and touches no runtime write, no

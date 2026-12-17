@@ -512,6 +512,34 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_TB_uses', 1, 'test-campaign');
       });
+
+      // NaN-GATE family PART 2(5) (fixpass⚠#371 census — attackRollBonuses.js:325
+      // coercion feeds the spend): `NaN > 0` is FALSE so NaN faces already fail
+      // closed, but +Infinity is the fail-OPEN face (Infinity > 0 is true) —
+      // pre-fix the write would stamp Infinity − 1 = Infinity. The landed
+      // validate-first guard refuses ALL non-finite present faces: the bonus
+      // still applies, the spend leg skips, ZERO writes, loud console.error.
+      // Finiteness, not typeof.
+      it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+      ])('corrupt stored uses (%s) refuses the spend — bonus applies, zero writes', async (_label, corrupt) => {
+        gvImpl((_, p) => p === '_TB_uses' ? corrupt : null);
+        const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const r = await steps[11].handler(ctxWith([rider({ uses_expression: '1d4', recharge: true, usesMax: 3 })]));
+          expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [cold]', total: 14, rolls: [8, 3, 3] });
+          expect(setRuntimeValue).not.toHaveBeenCalled();
+          expect(guard).toHaveBeenCalledWith(
+            '[attackRollBonuses] Refusing weapon-hit uses spend — stored uses bucket is not a finite number:',
+            'TestChar', '_TB_uses', corrupt,
+          );
+        } finally {
+          guard.mockRestore();
+        }
+      });
       it('oncePerTurn stamps _OB_usedRound at the seam with the bonus applied', async () => {
         const r = await steps[11].handler(ctxWith([rider({ name: 'OB', oncePerTurn: true })]));
         expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [cold]', total: 14, rolls: [8, 3, 3] });
