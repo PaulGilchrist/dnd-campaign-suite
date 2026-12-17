@@ -4,7 +4,7 @@
 // generate anyway — the map landed at a different size than the hint promised
 // with no notice (TE backlog 2026-11-12). Both twins now BLOCK with a
 // persistent inline error, each aligned to its own real bounds (dungeon
-// 7–100, terrain 30–100). A cleared number input reads Number('') === 0
+// 7–100, terrain 30–150). A cleared number input reads Number('') === 0
 // (React-19 law), so blanks honestly hit the below-minimum gate too.
 
 // Returns { gridSize: <integer> } for an integer within [min, max],

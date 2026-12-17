@@ -5,13 +5,13 @@
 // collected into automation but silently dropped by keepSpellRow — the lv4 Fighter
 // half-caster fallback table (spellCalc2024.js HALF_CASTER_SLOTS) has only lv1 slots.
 // Fix shape (spellCalc2024.js): applyFreeSpellGrant stamps `_freeSpellGrantFreeCast` on
-// fresh rows (:276) AND on already-present rows (:256 — the exemption belongs to the
+// fresh rows (:293) AND on already-present rows (:273 — the exemption belongs to the
 // grant, not to how the row arrived); remapSpellRow carries the stamp across the detail
-// remap (:713); keepSpellRow exempts it (:754, CLA-356/CLA-234 exemption family,
+// remap (:749-750); keepSpellRow exempts it (:790, CLA-356/CLA-234 exemption family,
 // data-driven, not feat-name hardcoded). The full-row toEqual below is the non-masking
 // proof: the exemption is the FT-035 key alone — no `_telekineticMasterFreeCast`
-// (:748) or `_ritualOnly` (:745) bytes smuggled onto these rows (that lane is owned by
-// spellCalc2024-telekinetic-master.test.js:124, which asserts the converse).
+// (:742-743) or `_ritualOnly` (:781) bytes smuggled onto these rows (that lane is owned by
+// spellCalc2024-telekinetic-master.test.js:110, which asserts the converse).
 // Authorization/consumption stay in spellPreparationService latches.
 //
 // NOT covered here (owned elsewhere): array-grant injection onto a slot-bearing caster
@@ -111,7 +111,7 @@ describe('FT-035(a) free_spell automation row injection (spellCalc2024)', () => 
 
     const result = getSpellAbilities([diskSpell('Detect Magic'), diskSpell('Misty Step')], stats);
 
-    // lv1 slots present: the hasAnySlot bypass (keepSpellRow :762) cannot rescue the
+    // lv1 slots present: the hasAnySlot bypass (keepSpellRow :798) cannot rescue the
     // unstamped lv2 row — it is the missing FT-035 stamp that kills it.
     expect(result.spell_slots_level_1).toBeGreaterThan(0);
     expect(result.spell_slots_level_2).toBeUndefined();
@@ -120,7 +120,7 @@ describe('FT-035(a) free_spell automation row injection (spellCalc2024)', () => 
 
   it('stamps an already-present (disk-persisted) granted row so the exemption survives the filter', () => {
     // Row arrives via persisted spells BEFORE the automation grant: applyFreeSpellGrant
-    // must stamp :256, not just push-and-stamp :276 (control above shows the unstamped
+    // must stamp :273, not just push-and-stamp :293 (control above shows the unstamped
     // persisted lv2 row drops).
     const stats = makeFighterStats(
       { ...EMPTY_AUTOMATION(), actions: [diskFreeSpellAuto('fey-touched', 'Misty Step')] },

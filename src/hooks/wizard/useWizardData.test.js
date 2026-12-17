@@ -1,7 +1,10 @@
 // @maintained-by-ai 2026-11-26
 // Stable data-loading contract for the character wizard: deterministic mocked
 // fetch of static JSON paths with pure mapping to hook state. Update only if
-// the hook's URLs, output shape, or ruleset branches change.
+// the hook's URLs, output shape, or ruleset branches change. isDataLoading is
+// lifecycle-derived (in-flight/settled fetch counters), NOT data-length-
+// derived: failed and empty loads are terminal (settled false) since
+// owner ruling 2026-12-17 (backlog run2#1717).
 import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWizardData from './useWizardData.js';
@@ -162,7 +165,38 @@ describe('useWizardData', () => {
     for (const key of DATA_KEYS) {
       expect(result.current[key]).toEqual([]);
     }
+    // Regression pin — perpetual loading (owner ruling 2026-12-17,
+    // backlog run2#1717): a fully failed load is a TERMINAL state.
+    // isDataLoading must settle to false; the old length-derived flag
+    // stuck true forever here because the fail-loud []s were
+    // indistinguishable from "still loading".
+    await waitFor(() => {
+      expect(result.current.isDataLoading).toBe(false);
+    });
     consoleSpy.mockRestore();
+  });
+
+  it('settles to not-loading when every URL resolves with an empty array', async () => {
+    // "Loaded but empty" is terminal too — the run2#1717 defect class was
+    // that ANY zero-length outcome (failed OR legitimately empty) read as
+    // perpetual loading.
+    const fetchMock = createMockFetch({
+      '/data/races.json': createJsonResponse([]),
+      '/data/classes.json': createJsonResponse([]),
+      '/data/feats.json': createJsonResponse([]),
+      '/data/magic-items.json': createJsonResponse([]),
+    });
+    global.fetch = fetchMock;
+
+    const { result } = renderHook(() => useWizardData('5e'));
+
+    await waitFor(() => {
+      expect(result.current.isDataLoading).toBe(false);
+    });
+
+    for (const key of DATA_KEYS) {
+      expect(result.current[key]).toEqual([]);
+    }
   });
 
   it('reloads and swaps data when the ruleset changes from 5e to 2024', async () => {

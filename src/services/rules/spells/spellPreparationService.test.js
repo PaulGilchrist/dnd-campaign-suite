@@ -81,7 +81,7 @@
 //     load). Summon Aberration's exception is a SERVICE-side hardcode against
 //     a real disk concentration:true row — design, pinned honestly.
 //   case trails: every name gate is case-exact disk Title Case; the only
-//     case-insensitive gate in the family is Aura of Vitality (oracle :441,
+//     case-insensitive gate in the family is Aura of Vitality (oracle :374,
 //     cited). invocationCallOrder read-ledger pinned T2. arity census ->
 //     home resource-flow:427-428 (cited, not re-pinned).
 //   NO-CLOCK: zero timers in this lane; the only time-adjacent byte is the

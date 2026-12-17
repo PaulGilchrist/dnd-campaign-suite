@@ -12,7 +12,10 @@
  * - .npc-save.test.jsx        — NPC save math, live store writes, exact log rows, persistAndNotify
  *                                order, exact summary result-line text, Thunder dead-code pin.
  * - .player-save.test.jsx     — save prompt payloads, save-result event handling, listener lifecycle.
- * - .summary.test.jsx         — onClose invocation on Close, expiration log DESCRIPTION variants.
+ * - .summary.test.jsx         — expiration log DESCRIPTION variants. (onClose-on-Close is NOT
+ *                                delegated here: pinned by this lane's full-chain test ("onClose
+ *                                fires exactly once per tap") + .deactivation's duplicate-clock
+ *                                FLAG test — summary trimmed its arm-level onClose pin.)
  * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order,
  *                                exactly-once double-tap contract (payload side), inertness.
  * This lane owns ONLY the transitions: the full chain in one test with previous-control-gone

@@ -216,12 +216,26 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         setApplied(true);
     };
 
-    const handleSkip = () => {
+    const handleSkip = async () => {
+        // CLA-037: every resolution logs — the taunting/dreadful chooser-skip
+        // resolves the free cast exactly like handleFreeCastSkip, so it shares
+        // its §8.1 token-move seam and its every-resolution-logs row. Pre-fix
+        // this lane set the free-cast result prose only — no log row, no seam
+        // call (a resolution the log never saw; the claimed teleport never
+        // resolved through teleportService).
         // Label the feature actually being acted on: the skipped CHOICE
         // (handleSkip is only reachable from the taunting/dreadful choosers),
         // mirroring the hardcoded labels in handleTauntConfirm/handleDreadfulConfirm.
         const modeLabel = choice === 'dreadful' ? 'Dreadful Step' : 'Taunting Step';
-        const description = `${featureName}: Cast Misty Step without expending a spell slot (${newCount} remaining).<br/><br/><b>${modeLabel}:</b> No targets selected.`;
+        const move = await applyMistyStepTokenMove(featureName);
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: featureName,
+            description: `${playerName} cast Misty Step for free via ${featureName} — no spell slot consumed — ${mistyStepProse(move)}`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[stepsOfTheFey] Error logging chooser skip:', e); });
+        const description = `${featureName}: Cast Misty Step without expending a spell slot (${newCount} remaining).<br/><br/><b>${modeLabel}:</b> No targets selected.${move.moved ? ` ${movedClause(move)}` : ''}`;
         setResult({ description });
         setApplied(true);
     };

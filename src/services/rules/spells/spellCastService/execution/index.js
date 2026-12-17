@@ -336,13 +336,13 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // fix#296 (#1473): :279-era Fear arm DELETED — DOUBLE-DEAD, both legs vs REAL bytes.
         // Leg 1 (route): disk Fear carries automation.type 'fear' on BOTH rulesets and 'fear'
         // is ABSENT from SERVICE_HANDLED_SPELLS (triggerSpells.js:42), so every disk-byte Fear
-        // cast is consumed at :710 handleGenericAutomation -> DIRECT fearHandler route
-        // (automation/index.js:530 'fear: handleFear'; fearService deleted fix#294).
-        // Leg 2 (guard): the only shape surviving :710 is the lightweight :163 envelope
+        // cast is consumed at :1021 handleGenericAutomation -> DIRECT fearHandler route
+        // (automation/index.js:516 'fear: handleFear'; fearService deleted fix#294).
+        // Leg 2 (guard): the only shape surviving :1021 is the lightweight :163 envelope
         // ({name, level, baseLevel} — useActionSpellMetamagic.js:163) and it carries NO
-        // spell.dc, which modalSpells.handleFear's gate (name + spell.dc) requires -> DECLINE.
+        // spell.dc, which modalSpells.handleFear's gate (name + spell.dc) required -> DECLINE.
         // No byte-honest production envelope reaches this arm (#1455 fabrication ban); the
-        // route home modalSpells.handleFear stays byte-stable (owner constraint).
+        // route home modalSpells.handleFear was RETIRED in fix#308 (modalSpells.js:188 tombstone).
         () => passThrough(handleConjureVolley(spell, fullSpell)),
         async () => swallow(await handleSeeInvisibility(spell, metaCtx, playerStats, campaignName, mapName)),
         // LANE GZ (GX4=C 2026-11-30): True Seeing — hour-scale truesight buff
@@ -361,8 +361,8 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // never ride a hypnotic-named envelope — the fix#166 two-carrier face is ABSENT by
         // structure; both dc bytes share one identical shape {dc_type:'WIS',dc_success:'none'}
         // -> the shared dc-check is correct-by-data -> twins deleted. Live owner:
-        // earlyReturns-modal.test.js :603-era + noformula-services 'early chain ... twins
-        // never fire' pin. Route home modalSpells.handleConfusionEarly stays byte-stable.
+        // earlyReturns-modal.test.js :603-era + earlyReturns-noDamage DELETED_TWINS
+        // landmines. Route home modalSpells.handleConfusionEarly stays byte-stable.
         async () => swallow(await handleMaze({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         async () => passThrough(await handlePowerWordStun({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         // fix#296 (#1473): :288-era Hypnotic Pattern twin DELETED — same merged-dc-gate

@@ -14,7 +14,13 @@
  *    movement-budget enforcement), so the panel surfaces "move up to X ft."
  *    and the GM drags. Programmatic token pathing is §16 parked.
  *  - pass/talk   → plain campaign log entries (mutate nothing).
- * Nothing here runs unconfirmed in suggest mode; every outcome is logged.
+ * Nothing here runs unconfirmed in suggest mode. Audit contract (exact): any
+ * intent passing the guard below audit-logs exactly one ai_director_applied
+ * row — confirmed, advisory (move), or refused (unknown intent, failed stamp).
+ * Empty/null and needs_human intents are dismissal-only by design (the panel
+ * gates the needs_human card to Dismiss — no Confirm exists): the guard
+ * returns BEFORE audit() — nothing was proposed and nothing applied, so no
+ * row is written to any lane.
  */
 import { addEntry } from '../ui/logService.js'
 import { applyFailureDetail } from './applyFailureCopy.js'

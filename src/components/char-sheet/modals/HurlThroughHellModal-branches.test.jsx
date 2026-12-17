@@ -27,11 +27,16 @@
  * - falsifier arms: each drops exactly one :21 conjunct → only that arm re-renders the
  *   pact CTA, so all three legs are mutant-discriminating (recharge=false / slotLevel=0 /
  *   slotsAvailable=false).
- * - roll-matrix legs (#458 re-cut): the null-roll leg MOVED OUT to the refusal test (a null
- *   roll now refuses before any spend — no save-resolution to matrix). Three legs remain:
- *   (a) the roll row logs the ROLLED total, not finalDamage (flag 8 fixed); (b) a legitimate
- *   total-0 proceeds honestly (flag 6 fixed); (c) applyDamage null falls back to the rolled
- *   total via ??.
+ * - roll-matrix legs (#458 re-cut, #460 follow-on 2 re-cut): the null-roll leg MOVED OUT to
+ *   the refusal test (a null roll now refuses before any spend — no save-resolution to
+ *   matrix). Legs: (a) the roll row logs the ROLLED total, not finalDamage (flag 8 fixed);
+ *   (b) a legitimate total-0 proceeds honestly (flag 6 fixed); (c) applyDamage NULL — the
+ *   popup makes NO damage claim and the refusal is loud (the old `?? rolledTotal` silent
+ *   fallback claimed a number the engine never applied — flipped, #460 follow-on 2);
+ *   (d)+(e) the zero-HP INTERCEPT shapes — the popup carries the intercept result's
+ *   damageDealt (the fleet resolveAppliedDamage contract), NOT its interceptor-row
+ *   finalDamage: 0 (sync interceptors: RE/Undying Sentinel/Death Ward/Boon of Recovery)
+ *   nor the rolled total (Relentless Rage's awaitingSave shape, no finalDamage key).
  * - seed matrix: (a) missing cell pins `|| []` :144, (b) non-array pins the Array.isArray
  *   falsifier (never char-spread), (c) array pins verbatim append. The campaign-cell
  *   append is the dedicated identity test (dead `effects` param removed from the matrix).
@@ -91,6 +96,18 @@
  *    synchronously in the same act flush as the click — click 2 has no target (pinned in the
  *    null-interim test).
  *
+ * Follow-on adjudication (#460 follow-on 2, 2026-12-17) — the SILENT-FALLBACK face
+ * (`dmgResult?.finalDamage ?? actualDamageTotal`, old :137): the matrix apply-null leg was
+ * a DEFECT-DESCRIPTIVE pin (mechanism-citing, zero contract cite — unlike legs (a)/(b))
+ * and is FLIPPED: a null engine result (target-not-found / HP-leg refusal / absent board)
+ * now yields a NO-CLAIM popup + a loud console refusal. The trace also corrected the
+ * filing's framing on the intercept legs: the sync interceptors' engine result CARRIES
+ * `finalDamage: 0` (interceptor death-save framing — `??` kept the 0, so the popup
+ * under-reported a hit that landed), and only Relentless Rage lacks the key (the old
+ * fallback claimed the ROLLED total there). The fix mirrors the fleet consumption
+ * contract (damageHandlerUtils.resolveAppliedDamage): intercepted → damageDealt, else
+ * finalDamage; null → no claim. Both intercept shapes are now matrix legs.
+ *
  * Anti-vacuity: LIVE runtime store (writes land in cells and are read back by identity;
  * a never-issued write is a missing cell, not a call echo); default roll FIXED to 31 ≠
  * damageTotal 22 so every rolled-vs-prop pin bites; Date.now frozen (FROZEN_TS) — verified:
@@ -149,7 +166,9 @@ vi.mock('../../../services/ui/logService.js', () => ({
 }));
 
 vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn(() => ({ finalDamage: 31 })),
+  // ASYNC contract (applyDamage.js:1286) — the component awaits the engine call
+  // (fixpass#458 follow-on 1); a sync return here was the artifact masking the race.
+  applyDamageToTarget: vi.fn(() => Promise.resolve({ finalDamage: 31 })),
 }));
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
@@ -313,7 +332,7 @@ function armDefaults() {
   setRuntimeValue.mockImplementation(write);
   addEntry.mockResolvedValue(undefined);
   createSaveListener.mockImplementation(() => ({ promptId: `branch-prompt-${++promptSeq}` }));
-  applyDamageToTarget.mockReturnValue(Object.freeze({ finalDamage: 31 }));
+  applyDamageToTarget.mockResolvedValue(Object.freeze({ finalDamage: 31 }));
   getCombatSummary.mockReturnValue(SUMMARY);
   getCurrentCombatRound.mockReturnValue(5);
   rollExpression.mockReturnValue(ROLL_OK);
@@ -594,7 +613,12 @@ describe('HurlThroughHellModal — branch lane', () => {
   // refuses before any spend, so there is no save-resolution to matrix). The
   // remaining legs are mutant-distinct: (a) the roll row logs the ROLLED total
   // (flag 8 fixed), (b) a legitimate total-0 proceeds honestly (flag 6 fixed),
-  // (c) a null engine result falls back to the rolled total via ??. ──
+  // (c) a NULL engine result — NO damage claim in the popup + a loud console
+  // refusal (the old `?? rolledTotal` silent fallback flipped, #460 follow-on
+  // 2), (d)+(e) the zero-HP intercept shapes — the popup carries the intercept
+  // result's damageDealt (the fleet resolveAppliedDamage contract), not its
+  // interceptor-row finalDamage: 0 (sync) nor the rolled total (Relentless
+  // Rage's absent finalDamage key). ──
 
   it.each([
     {
@@ -602,10 +626,10 @@ describe('HurlThroughHellModal — branch lane', () => {
       roll: ROLL_OK, apply: Object.freeze({ finalDamage: 11 }),
       appliedTotal: 31,
       // The roll row's total is the rolled total (31), matching its rolls
-      // [8,7,9,7] + formula 4d10 — NOT finalDamage (11). The popup keeps
-      // actualDamage (finalDamage ?? rolled = 11 under this sync mock; the real
-      // engine is async + un-awaited, so production always equals the rolled
-      // total). The roll-row-vs-popup split is the #414 log-honesty shape.
+      // [8,7,9,7] + formula 4d10 — NOT finalDamage (11). The popup carries the
+      // resolved finalDamage (11) — the engine call is AWAITED (fixpass#458
+      // follow-on 1), so production populates it too. The roll-row-vs-popup
+      // split (roll-row=roll, popup=final) is the #414 log-honesty shape.
       row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',
     },
@@ -614,21 +638,54 @@ describe('HurlThroughHellModal — branch lane', () => {
       roll: Object.freeze({ total: 0, rolls: Object.freeze([1, 1]) }), apply: Object.freeze({ finalDamage: 22 }),
       appliedTotal: 0,
       // A legitimate zero is no longer conflated with a missing roll: the engine
-      // receives 0 and the roll row logs 0. The popup keeps actualDamage (22
-      // under this sync mock; production = the rolled total 0).
+      // receives 0 and the roll row logs 0. The popup carries the resolved
+      // finalDamage (22 — awaited engine call, fixpass#458 follow-on 1, so this
+      // is what production shows too: a resistance/ward outcome above the roll).
       row: rollRow(0, 'Goblin1 takes 0 Psychic damage from Hurl Through Hell.', [1, 1]),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 22 Psychic damage.',
     },
     {
-      case: 'applyDamage NULL falls back to the rolled total via ??',
+      case: 'applyDamage NULL — no damage applied: the popup makes NO damage claim and the refusal is loud (no-fallback constitution, #460 follow-on 2)',
       roll: ROLL_OK, apply: null,
       appliedTotal: 31,
+      // The roll row still logs the roll that HAPPENED (flag 8 split:
+      // roll-row=roll); the popup states the hurl only — never a damage number
+      // the engine never applied (the old `?? rolledTotal` claimed 31 here,
+      // target-not-found or not). Suppressing the popup entirely is the
+      // separately-filed #396 claim question (backlog :2486) — not this leg.
       row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
-      popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 31 Psychic damage.',
+      popupText: 'Goblin1 failed WIS save — hurled through the lower planes.',
+    },
+    {
+      case: 'zero-HP sync intercept (Relentless Endurance shape) — the popup carries damageDealt, NOT the interceptor-row finalDamage: 0',
+      roll: ROLL_OK,
+      // Faithful engine return (applyDamage.js:852 spreads the interceptor's
+      // { intercepted: true, finalDamage: 0, newHp: 1 }): damageDealt IS the
+      // applied damage; finalDamage: 0 is the death-save framing the sync
+      // interceptors stamp for their own rows. The old `finalDamage ??
+      // rolledTotal` showed 0 here (?? keeps 0) — under-reporting a hit that
+      // landed and then got intercepted. Fleet contract: resolveAppliedDamage
+      // (damageHandlerUtils.js:14-17) reads damageDealt when intercepted.
+      apply: Object.freeze({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 11, oldHp: 15, interceptedFeature: 'Relentless Endurance' }),
+      appliedTotal: 31,
+      row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
+      popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',
+    },
+    {
+      case: 'zero-HP Relentless-Rage intercept (awaitingSave, NO finalDamage key) — the popup carries damageDealt, not the rolled total',
+      roll: ROLL_OK,
+      // checkRelentlessRage returns { intercepted: true, awaitingSave: true } —
+      // no finalDamage key, so :852's spread leaves damageDealt as the only
+      // damage number. The old fallback claimed the ROLLED total (31) here.
+      apply: Object.freeze({ newHp: 0, intercepted: true, awaitingSave: true, damageDealt: 11, oldHp: 15, interceptedFeature: 'Relentless Rage' }),
+      appliedTotal: 31,
+      row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
+      popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',
     },
   ])('save-resolve matrix — $case', async ({ roll, apply, appliedTotal, row, popupText }) => {
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     rollExpression.mockReturnValue(roll);
-    applyDamageToTarget.mockReturnValue(apply);
+    applyDamageToTarget.mockResolvedValue(apply);
     render(<HurlThroughHellModal {...makeProps()} />);
     const pid = await confirmModal();
     await dispatchSave(saveResultDetail(pid));
@@ -639,6 +696,13 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(addEntry.mock.calls).toHaveLength(3);
     expect(addEntry.mock.calls[2]).toStrictEqual([CAMPAIGN, row]);
     expect(popups[0].detail).toStrictEqual(popupOf(popupText, { rolls: row.rolls, formula: '4d10' }));
+    // The null leg refuses loudly (no-fallback constitution); the resolved
+    // and intercept legs never touch console.error.
+    if (apply === null) {
+      expect(errSpy).toHaveBeenCalledWith('[hurlThroughHell] Engine applied no damage to', TARGET, '— the popup omits the damage claim');
+    } else {
+      expect(errSpy).not.toHaveBeenCalled();
+    }
   });
 
   it('null rollExpression refuses before any spend — loud console, info screen intact, zero writes/prompts/rows (flag 6, fixpass#458)', async () => {
@@ -677,6 +741,11 @@ describe('HurlThroughHellModal — branch lane', () => {
     // The caller claims persist per the landed canon (claim-suppression is the
     // separately-filed #396 follow-on 1 lane-canon question, backlog :2486).
     expect(addEntry.mock.calls).toHaveLength(3); // trigger + save_result + roll rows
+    // The absent-board leg reaches the SAME no-claim popup face (dmgResult
+    // stays null — #460 follow-on 2): the popup states the hurl only, never a
+    // fabricated damage number (the old `?? rolledTotal` claimed 31 here).
+    expect(popups).toHaveLength(1);
+    expect(popups[0].detail.popupText).toBe('Goblin1 failed WIS save — hurled through the lower planes.');
     expect(screen.getByText('Goblin1 failed WIS save — hurled through the lower planes.')).toBeInTheDocument();
   });
 

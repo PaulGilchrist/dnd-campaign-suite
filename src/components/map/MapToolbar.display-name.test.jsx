@@ -9,7 +9,7 @@ import MapToolbar from './MapToolbar.jsx';
 // Pins only the three distinct title bytes of MapToolbar.jsx's
 // `displayName || formatMapName(mapName) || 'Map'` expression that
 // siblings do not cover. Split with MapToolbar.test.jsx:
-//   - undefined-displayName formatMapName path ('dungeon-map.json' → 'Dungeon Map') → MapToolbar.test.jsx "should render the map name formatted correctly" (skip here)
+//   - undefined-displayName formatMapName path ('dungeon-map.json' → 'Dungeon Map') → MapToolbar.test.jsx "formats the map name when no displayName is provided" (skip here)
 //   - displayName precedence, acronym preservation, and negative slug byte → this file
 //   - empty-string displayName falsy byte → this file (sibling never passes '')
 //   - 'Map' final fallback when both props absent → this file (sibling always passes mapName)

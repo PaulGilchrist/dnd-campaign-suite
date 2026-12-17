@@ -13,7 +13,7 @@ export function applyMaxHpPassives(playerStats, hitPoints) {
     // declared neutral is pass-through of hitPoints (`|| []` below, pinned by
     // applyMaxHpPassives({}, 100) === 100); absent automation ≡ absent passives ≡
     // absent playerStats — all fold to "no known passives". Mirrors hasPassiveEffect
-    // (automationPassives.js:19) and greatWeaponFightingApplies (greatWeaponFighting.js:42).
+    // (automationPassives.js:19).
     // Consumers (abilityCalc(2024).getHitPoints) deref playerStats upstream — pre-gated.
     if (!playerStats) return hitPoints;
     const passives = playerStats.automation?.passives || [];

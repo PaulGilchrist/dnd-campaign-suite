@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-11-28
 // Dreadful Step lane only: subview copy + confirm gating, exact save-dispatch
-// payloads (incl. saveDc/featureName pass-through), the skip result copy, and
-// the save-resolution damage seam — owned solely here (no sibling dispatches
+// payloads (incl. saveDc/featureName pass-through), the skip resolution (exact
+// result bytes + the exact CLA-037 log row), and the save-resolution damage seam
+// — owned solely here (no sibling dispatches
 // save-result or touches applyDamageToTarget). Choice-step copy lives in
 // render.test.jsx, overlay/close seams and the free-cast skip in
 // integration.test.jsx, no-uses blocking in noUses.test.jsx, unmount drain in
@@ -9,7 +10,7 @@
 // moved-clause prose in tokenMove.test.jsx.
 // handleSkip derives its modeLabel from the user's choice (fix: was derived
 // from the modal's mode, mislabeling this lane "Taunting Step" in normal
-// mode); the skip result copy is pinned here to exact bytes.
+// mode); the skip resolution is pinned here to exact bytes + exact log row.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StepsOfTheFeyTauntModal from './StepsOfTheFeyTauntModal.jsx';
@@ -126,7 +127,7 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         expect(createSaveListener).not.toHaveBeenCalled();
     });
 
-    it('skip resolves to the no-targets result without dispatching saves or logs and leaves uses intact', async () => {
+    it('skip resolves the free cast — exact CLA-037 log row — to the no-targets result, no saves, uses intact', async () => {
         render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 3 })} />);
         openDreadfulSelection();
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
@@ -147,10 +148,21 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         expect(body.innerHTML).toBe(
             'Steps of the Fey: Cast Misty Step without expending a spell slot (3 remaining).<br><br><b>Dreadful Step:</b> No targets selected.'
         );
+        // CLA-037 (every resolution logs — the chooser-skip resolution IS a
+        // resolution): handleSkip emits the handleFreeCastSkip idiom row.
+        // This lane's seam degrades (no armed target ⇒ "(GM-positioned)"
+        // prose), so the free-cast log is the only row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'FeyTrickster',
+            abilityName: 'Steps of the Fey',
+            description: 'FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned).',
+        }));
         // "Leaves uses intact" backed by real writes, not just the (3) text:
-        // no save dispatched, no log row, no counter decrement.
+        // no save dispatched, no counter decrement (free-cast-only canon —
+        // the skip resolution consumes no use).
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 

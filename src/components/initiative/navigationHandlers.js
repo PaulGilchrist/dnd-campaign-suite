@@ -142,6 +142,16 @@ const PLAYER_ROUND_LATCH_KEYS = [
     // belt-and-suspenders pair re-arms it at both seams, and the Board-Clear
     // /round$/i census is the third eviction face.
     '_Counterspell_usedRound',
+    // fixpass#402 follow-on 1: Guardian reaction round latch
+    // (reactionDamageHandler.js GUARDIAN_ALLY_DEFENSE_ROUND_KEY,
+    // _Guardian_usedRound — the #402 gate's landed latch) — the IDENTICAL
+    // cross-combat same-round collision face as Mage Slayer/Counterspell
+    // above: the gateGuardianAllyDefense === reader cannot distinguish "this
+    // round" from a REUSED round number, so a combat-A round-1 survivor reads
+    // as SPENT at round 1 of combat B; the belt-and-suspenders pair re-arms it
+    // at both seams, and the Board-Clear /round$/i census is the third eviction
+    // face.
+    '_Guardian_usedRound',
 ]
 
 function clearPlayerRoundLatches(creatureName, campaignName) {

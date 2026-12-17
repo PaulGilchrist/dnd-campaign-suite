@@ -125,11 +125,39 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             // (backlog :2486) — not this guard's job.
             let dmgResult = null;
             if (combatSummary) {
-                dmgResult = applyDamageToTarget(combatSummary, targetName, actualDamageTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+                // AWAITED (fixpass#458 follow-on 1 — the missing-await race):
+                // applyDamageToTarget is async (applyDamage.js:1286). Un-awaited,
+                // dmgResult was a Promise — finalDamage never populated in prod
+                // and the rows/popup logged before the HP write completed. The
+                // await makes the popup reflect true post-resistance damage.
+                dmgResult = await applyDamageToTarget(combatSummary, targetName, actualDamageTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+                if (dmgResult == null) {
+                    // No-fallback constitution (#460 follow-on 2): the engine
+                    // REFUSED (target not on the board applyDamage.js:1290,
+                    // HP-leg refusal :1324, unusable raw :1288) — NO damage
+                    // was applied. Loud here; the popup below makes no damage
+                    // claim (the old `?? rolledTotal` asserted one anyway).
+                    console.error('[hurlThroughHell] Engine applied no damage to', targetName, '— the popup omits the damage claim');
+                }
             } else {
                 console.error('[hurlThroughHell] No combat summary at save resolution — damage not applied to', targetName);
             }
-            const actualDamage = dmgResult?.finalDamage ?? actualDamageTotal;
+            // The honest applied-damage value — the fleet consumption contract
+            // (damageHandlerUtils.resolveAppliedDamage, both damage-handler
+            // call sites): an INTERCEPTED result (applyDamage.js:852 — a
+            // zero-HP interceptor short-circuited the kill; the engine returns
+            // it verbatim) carries the applied damage under damageDealt, and
+            // its interceptor-row finalDamage: 0 (Relentless Endurance, Undying
+            // Sentinel, Death Ward, Boon of Recovery) or ABSENT key (Relentless
+            // Rage's awaitingSave shape) is the DEATH-SAVE framing, not the
+            // damage lane's number — the old `finalDamage ?? rolledTotal`
+            // showed 0 on the sync intercepts and the ROLLED total on the
+            // Relentless-Rage/null legs, claiming damage the engine never
+            // applied. Null result (or absent board): no damage was applied,
+            // so the popup makes no damage claim.
+            const appliedDamage = dmgResult
+                ? (dmgResult.intercepted ? dmgResult.damageDealt : dmgResult.finalDamage)
+                : null;
 
             await addEntry(campaignName, {
                 type: 'save_result',
@@ -157,22 +185,30 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                 // fleet idiom): the roll row's total is the ROLLED total — it
                 // must agree with the rolls/formula this row logs. The old
                 // `actualDamage` (finalDamage ?? rolled) contradicted the row's
-                // own rolls under a resolved finalDamage; production never
-                // populated it (the engine call is not awaited — a follow-on),
-                // so this is behavior-identical in prod and honest under any
-                // resolved result. The description follows the same value so
-                // the row is internally coherent.
+                // own rolls under a resolved finalDamage. The engine call above
+                // is now AWAITED (fixpass#458 follow-on 1 — the missing-await
+                // race that kept finalDamage unpopulated in prod), so the
+                // resolved finalDamage reaches only the popup: the honest split
+                // is roll-row=roll, popup=final. The description follows the
+                // rolled value so the row is internally coherent.
                 total: actualDamageTotal,
                 description: `${targetName} takes ${actualDamageTotal} ${damageType} damage from ${featureName}.`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[hurlThroughHell] Error:", e); });
 
+            // The no-claim leg (engine null / absent board): the roll row above
+            // still logs the roll that happened, and the popup states the hurl
+            // only — never a damage number the engine never applied. Popup
+            // SUPPRESSION is the separately-filed #396 claim question (backlog
+            // :2486, the face-6 canon); this copy fix is not suppression.
             window.dispatchEvent(new CustomEvent('damage-popup', {
                 detail: {
                     targetName,
                     sourceName: playerName,
                     spellName: featureName,
-                    popupText: `${targetName} failed ${saveType} save — hurled through the lower planes and takes ${actualDamage} ${damageType} damage.`,
+                    popupText: appliedDamage != null
+                        ? `${targetName} failed ${saveType} save — hurled through the lower planes and takes ${appliedDamage} ${damageType} damage.`
+                        : `${targetName} failed ${saveType} save — hurled through the lower planes.`,
                     damageType,
                     rolls: actualDieRoll.rolls,
                     formula: damageExpression,

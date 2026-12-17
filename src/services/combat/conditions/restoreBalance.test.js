@@ -25,7 +25,7 @@
 //  #998 VERIFIED — (1,0)/(0,1) RB=false contrast legs were byte-equivalent to
 //       conditionEffects.test.js's (1,0)/(0,1) getNet rows (cut there in the
 //       2026-12-11 audit) → removed with cite. Old collector-bucket
-//       block (:60-103) wholly redundant: automationCollector.types.test.js:116 routes
+//       block (:60-103) wholly redundant: automationCollector.types.test.js:161 routes
 //       restore_balance "reactions only" across a full nine-bucket envelope, and the
 //       collector null row is owned by automationService.collection.test.js:82-83 → removed.
 //  #1000 VERIFIED — absent→false trio folded into one compute it.each with the

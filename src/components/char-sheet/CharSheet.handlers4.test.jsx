@@ -11,13 +11,14 @@
 // higher-arm fold, +2 it.each blocks closing the named handoff legs):
 //   - Puncture "higher-arm" folded into the main lane test (same >0 branch;
 //     it now additionally pins applyHealingToTarget untouched).
-//   - ADDED the #1933 handoff legs: damageTypes absent (fallback fires,
-//     reading popupHtml.damageType — contradicted fixture vs the baked
-//     defaults) and damageTypes: [] (the upstream builder's
-//     `damageType ? [damageType] : []` leg, DiceRollResult.handlers.js:103/
-//     149/213/233 — truthy, so `damageTypes ||` does NOT fall back and []
-//     dispatches verbatim). One it.each per consumer branch
-//     (settleRerollDelta:268 via puncture, handleSavageAttackerChoice:389).
+//   - #1933 handoff legs, re-aimed 2026-12-17 (run2#1971): the consumer legs
+//     now length-check (`damageTypes?.length ? damageTypes : [popupHtml's
+//     damageType, else the lane default]`), so BOTH the absent shape and the
+//     builder's `[]` no-type shape (DiceRollResult.handlers.js `damageType ?
+//     [damageType] : []`) fire the fallback — the old `||` never did ([] is
+//     truthy) and dispatched [] into applyDamageToTarget, which throws
+//     'damageTypes is required' on an empty array. One it.each per consumer
+//     branch (settleRerollDelta via puncture, handleSavageAttackerChoice).
 //   - ADDED the natural-20 refusal arm of Tactical Mind's fail-gate
 //     (handlers.js:450 `success === true || d20 === 20` — second leg was
 //     unexercised; refusal tier is this lane's ownership per featureRiders).
@@ -248,17 +249,19 @@ describe('handlePuncture', () => {
     expect(applyHealingToTarget).not.toHaveBeenCalled();
   });
 
-  // #1933 handoff: the upstream payload builder emits
-  // `damageTypes: damageType ? [damageType] : []` (DiceRollResult.handlers.js:103),
-  // so the consumer's `damageTypes || [popupHtml?.damageType || 'Piercing']`
-  // (CharSheet.handlers.js:268) sees either a non-empty array (pinned above),
-  // an ABSENT value (fallback must fire and read popupHtml.damageType —
-  // contradicted fixture 'Cold' vs the baked 'Piercing' default), or [] which
-  // is TRUTHY: no fallback, [] dispatches verbatim. A `?.length` "fix" mutates
-  // arm 2 and must fail here, not in silent resistance math.
+  // #1933 handoff, re-aimed (run2#1971): the upstream payload builder emits
+  // `damageTypes: damageType ? [damageType] : []`, so the consumer's length
+  // check `damageTypes?.length ? damageTypes : [popupHtml?.damageType ||
+  // 'Piercing']` (settleRerollDelta) sees either a non-empty array (pinned
+  // above), an ABSENT value, or the builder's [] no-type shape — BOTH empty
+  // faces fire the fallback and read popupHtml.damageType (contradicted
+  // fixture 'Cold' vs the baked 'Piercing' default, so the pin proves the
+  // popup leg, not the default). The old `||` never fell back on [] (truthy)
+  // and dispatched it verbatim into applyDamageToTarget, which throws on an
+  // empty array ('damageTypes is required').
   it.each([
     { label: 'omitted damageTypes fall back to popupHtml.damageType', damageTypes: undefined, expected: ['Cold'] },
-    { label: 'empty damageTypes array dispatches verbatim (truthy, no fallback)', damageTypes: [], expected: [] },
+    { label: 'empty damageTypes array fires the fallback (builder no-type shape)', damageTypes: [], expected: ['Cold'] },
   ])('settleRerollDelta damageTypes leg: $label', async ({ damageTypes, expected }) => {
     const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');
@@ -505,17 +508,18 @@ describe('handleSavageAttacker', () => {
     expect(result).toEqual({ kept: 'reroll', damageDifference: 2 });
   });
 
-  // #1933 handoff (re-aimed): the once-per-turn CLICK handler destructures
-  // only targetName/originalRolls/newRolls (CharSheet.handlers.js:329) and
-  // ignores damageTypes entirely — a fixture variant on the click tests would
-  // pin nothing. The damageTypes branch lives in the CHOICE dispatch
-  // (CharSheet.handlers.js:389), mirrored here from the puncture it.each:
-  // absent → read popupHtml.damageType (contradicted vs the baked 'Slashing'
-  // default); [] (the upstream `damageType ? [damageType] : []` leg) → truthy,
-  // dispatched verbatim with no fallback.
+  // #1933 handoff (re-aimed again, run2#1971): the once-per-turn CLICK handler
+  // destructures only targetName/originalRolls/newRolls and ignores
+  // damageTypes entirely — a fixture variant on the click tests would pin
+  // nothing. The damageTypes branch lives in the CHOICE dispatch, mirrored
+  // here from the puncture it.each: absent AND the builder's `[]` no-type
+  // shape both fire the length-check fallback and read popupHtml.damageType
+  // (contradicted 'Piercing' vs the baked 'Slashing' default). The old `||`
+  // never fell back on [] (truthy) — it dispatched [] verbatim into the
+  // damage lane, which throws on an empty array.
   it.each([
     { label: 'omitted damageTypes fall back to popupHtml.damageType', damageTypes: undefined, expected: ['Piercing'] },
-    { label: 'empty damageTypes array dispatches verbatim (truthy, no fallback)', damageTypes: [], expected: [] },
+    { label: 'empty damageTypes array fires the fallback (builder no-type shape)', damageTypes: [], expected: ['Piercing'] },
   ])('keep-reroll damageTypes leg: $label', async ({ damageTypes, expected }) => {
     const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
     const { getCombatContext } = await import('../../services/rules/combat/damageUtils.js');

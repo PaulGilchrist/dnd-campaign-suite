@@ -24,10 +24,11 @@
 //     featIncrease/resistances mutation + #2017 reset seam). No accumulation across
 //     calls — pinned below alongside the no-cache-mutation guard: the rows selected
 //     here (Observant passive_buff / Heavily Armored none / Dungeon Delver + Alert
-//     conditional_advantage|passive_buff) never enter the L613-629 resolvers, so the
-//     SPA-cache row-mutation quirk (L626-627, featBuffService.computeAllFeatBuffs
-//     .resilient #2021) is not triggered on this lane. Resilient/ritual feats stay
-//     out of these fixtures for that reason.
+//     conditional_advantage|passive_buff) never enter the L613-638 resolvers, so the
+//     SPA-cache row-mutation quirk (old L626-627, FIXED 2026-11-29 to a fresh copy
+//     at L635-636 — featBuffService.computeAllFeatBuffs.resilient #2021) is not
+//     triggered on this lane. Resilient/ritual feats stay out of these fixtures
+//     for that reason.
 //   - findFeat is intentionally NOT mocked (featFinder.js is a pure lookup over the
 //     passed allFeats — no internal disk cache). Fixtures are verbatim rows from
 //     public/data/feats.json; expected envelopes are actual observed outputs of the

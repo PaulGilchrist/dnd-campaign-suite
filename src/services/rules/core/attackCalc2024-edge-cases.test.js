@@ -18,7 +18,7 @@
 // - Nick / Dual Wielder → attackCalc2024-nick-dual-wielder.test.js, .wm003-nick.test.js
 // - Archery / Dueling / Thrown Weapon Fighting → attackCalc2024-fighting-styles.test.js
 // - Ability select & ranged+melee combination → attackCalc2024.test.js
-//   ('includes both ranged and melee weapon attacks when both are equipped' :331
+//   ('includes both ranged and melee weapon attacks when both are equipped' :193-215
 //   subsumes the retired stub-echo 'combines multiple attack sources' count)
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
@@ -105,7 +105,7 @@ describe('attackCalc2024 - proficiency ladder (real builder output)', () => {
 // spells passed but ignored (no spell rows in 2024), empty abilities array,
 // negative STR formatting. Guard falsifier fire side: EVERY row below is the
 // zero/negative-mod fallback row — any throw or wrong byte fails the pin.
-// Positive-STR no-weapon baseline lives in attackCalc2024.test.js:101-108;
+// Positive-STR no-weapon baseline lives in attackCalc2024.test.js:111-121;
 // Blessed Warrior + negative STR lives in class-features' 'Blessed Warrior
 // fighting style on fallback unarmed strikes' describe.
 // ---------------------------------------------------------------------------

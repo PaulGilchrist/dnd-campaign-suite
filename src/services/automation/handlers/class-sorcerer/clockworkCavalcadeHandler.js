@@ -139,13 +139,28 @@ export async function consumeUse(action, playerStats, campaignName) {
     };
 }
 
-// PC combatSummary entries are 1/1 placeholders (campaign-select re-seed); player HP truth
-// is the runtime 'hitPoints'/'currentHitPoints' keys — mirror MassHealModal.jsx / hpModifier.js.
-function resolveCubeTargetMaxHp(creature, targetName, playerStats, campaignName) {
-    if (creature && creature.type !== 'player') return Number(creature.maxHp) || 0;
+// PC combatSummary entries are 1/1 placeholders (campaign-select re-seed); player max HP
+// truth is the runtime 'hitPoints' key — mirror MassHealModal.jsx / hpModifier.js.
+// No-fallback law (fixpass#473 census adjudication — the SIXTH landing of the
+// #378/#397 tail idiom; byte-twin of regenerateHandler.js resolveRegenerateMaxHp #473
+// and massHealHandler.js resolveTargetMaxHp CLA-055): when the target carries no max
+// ANYWHERE (no runtime bucket, no row max) the resolver returns undefined and
+// healCubeTarget's validate-first guard refuses loudly. The retired tails —
+// `Number(playerStats.hitPoints) || (creature ? ... : 0)` (player leg) and the
+// `Number(creature.maxHp) || 0` coercion (monster leg) — fabricated a FINITE ceiling
+// for a bucket-less/corrupt row: the caster's own HP frame became the target's max
+// (the #397 healer-frame shape exactly — FINITE, so the #361 finite guard PASSED it →
+// finite-but-wrong clamped writes + lying hp_change rows stamped with the caster's HP),
+// or a 0-ceiling delta-0 log row. The raw row-max faces (creature.maxHp — the
+// canonical monsters.json bake / the CLA-055 player placeholder) are the
+// adjudicated-correct legs and stay; only the tails are deleted. playerStats is no
+// longer read by this resolver at all (signature drops it — prayerOfHealingService
+// #1393 precedent).
+function resolveCubeTargetMaxHp(creature, targetName, campaignName) {
+    if (creature && creature.type !== 'player') return creature.maxHp || undefined;
     const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
     if (storedMax != null && storedMax !== '') return Number(storedMax);
-    return Number(playerStats.hitPoints) || (creature ? Number(creature.maxHp) || 0 : 0);
+    return (creature && creature.maxHp) || undefined;
 }
 
 function resolveCubeTargetCurrentHp(creature, targetName, maxHp, campaignName) {
@@ -154,26 +169,39 @@ function resolveCubeTargetCurrentHp(creature, targetName, maxHp, campaignName) {
     return storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
 }
 
-async function healCubeTarget({ combatSummary, playerStats, campaignName, featureName, playerName, targetName, userAmount, remainingPool }) {
+async function healCubeTarget({ combatSummary, campaignName, featureName, playerName, targetName, userAmount, remainingPool }) {
     const amount = Number(userAmount) || 0;
     if (amount <= 0) return null;
 
     const creatures = combatSummary && combatSummary.creatures ? combatSummary.creatures : [];
     const creature = creatures.find(c => c.name === targetName);
-    const maxHp = resolveCubeTargetMaxHp(creature, targetName, playerStats, campaignName);
+    const maxHp = resolveCubeTargetMaxHp(creature, targetName, campaignName);
+    // No-fallback law validate-first guard (fixpass#473 census — the SIXTH landing
+    // of the #378/#397 idiom; byte-twin of regenerateHandler.js #473 /
+    // massHealSpellFactory.js #470 / massHealHandler.js CLA-055): the retired
+    // playerStats.hitPoints tail resolved a bucket-less/corrupt row to the CASTER's
+    // frame — FINITE, so the #361 guard passed it (the #397 shape). The resolver now
+    // returns undefined when the target carries no max ANYWHERE; this guard refuses
+    // loudly — ZERO writes for this target (null is this function's own inert-skip
+    // refusal, the caller `continue`s; the closing popup reports the healed targets
+    // honestly). Undefined (no row max, no runtime bucket) and corrupt values ('abc'
+    // survives the resolver legs, the Number() kills it; an INFINITE stored max makes
+    // missingHp Infinity so a real uncapped heal fired) all refuse; numeric-string
+    // bucket faces pass (finiteness of the VALUE, not typeof). Max face ONLY — do
+    // NOT re-touch consumeUse's #361 uses guard.
+    if (!Number.isFinite(Number(maxHp))) {
+        console.error(`[clockworkCavalcade] refusing cube heal of ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=${JSON.stringify(getRuntimeValue(targetName, 'hitPoints', campaignName))}, no combatSummary row max). No clamp, no write, no log row.`);
+        return null;
+    }
     const currentHp = resolveCubeTargetCurrentHp(creature, targetName, maxHp, campaignName);
-    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): the
-    // cube-target resolvers return RAW Number(storedMax/storedHp) with NO cap for
-    // player targets — a corrupt bucket yields NaN, and `NaN > 0` below is FALSE
-    // (the heal is skipped) but the NaN still flows UNGATED into the hp_change
-    // log row, the returned healAmount → totalHealed → the ability_use row and
-    // the popup; an INFINITE stored max makes missingHp Infinity so a real
-    // (uncapped) heal fires. The resolver default legs are capped (|| 0) or fall
-    // back to maxHp, so non-finite can ONLY be a corrupt stored bucket. Refuse
-    // loudly, ZERO writes for this target — null is this function's own inert-skip
-    // refusal (the caller `continue`s). Finiteness, not typeof. This is the HP
-    // frame ONLY — do NOT re-touch consumeUse's #361 uses guard.
-    if (!Number.isFinite(maxHp) || !Number.isFinite(currentHp)) {
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom — the
+    // landed lane guard, currentHp face only since the max face moved into its own
+    // dedicated guard above): the ceiling is pre-validated finite and the resolver's
+    // default legs fall back to it, so a non-finite currentHp can ONLY be a corrupt
+    // stored currentHitPoints bucket — pre-fix the NaN still flowed UNGATED into the
+    // hp_change log row + the returned healAmount → totalHealed. Refuse loudly,
+    // ZERO writes for this target. Finiteness, not typeof.
+    if (!Number.isFinite(currentHp)) {
         console.error('[clockworkCavalcade] Refusing cube heal — stored HP bucket is not a finite number:', targetName);
         return null;
     }
@@ -214,7 +242,7 @@ export async function confirmClockworkCavalcadeHeal(action, playerStats, campaig
     let remainingPool = totalPool;
 
     for (const [targetName, userAmount] of Object.entries(distribution || {})) {
-        const healed = await healCubeTarget({ combatSummary, playerStats, campaignName, featureName, playerName, targetName, userAmount, remainingPool });
+        const healed = await healCubeTarget({ combatSummary, campaignName, featureName, playerName, targetName, userAmount, remainingPool });
         if (!healed) continue;
         remainingPool = healed.remainingPool;
         results.push(healed.entry);

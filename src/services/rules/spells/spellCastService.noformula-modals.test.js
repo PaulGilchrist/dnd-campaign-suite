@@ -66,8 +66,8 @@ import * as rider from './postCastRiderService.js'
 /*  No-clock policy: modals here are pure payload returns — nothing   */
 /*  auto-dismisses; the prompt waits indefinitely per repo mandate.    */
 /*                                                                    */
-/*  Cited-by: spellCastService.execute.test.js:38/:335 delegates the  */
-/*  silence-refuse popup/log payload bytes to THIS lane — the gate    */
+/*  Cited-by: spellCastService.execute.test.js FOLDED the silence-    */
+/*  refuse popup/log payload bytes out to THIS lane — the gate        */
 /*  describe below keeps that ownership. Zone membership itself is    */
 /*  owned by features/silenceService.test.js (#1413 zone lane);       */
 /*  save-prompt modal consumption lives in the createRollCondition-    */
@@ -458,8 +458,8 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
 
   // ------------------------------------------------------------------
   // Silence verbal-component gate (SP-106) — popup + log payload bytes
-  // owned by THIS lane per spellCastService.execute.test.js:38/:335;
-  // that lane keeps the gate-ORDER pin. Cantrip-level refusal here:
+  // owned by THIS lane (execute.test.js folded out); ORDER pin ->
+  // execution-early-resolutions fix#126. Cantrip-level refusal here:
   // slotLevel 0 with the REAL disk damage bytes still present proves
   // the gate (index.js:935 → checkSilenceBlock :177-199) fires before
   // lookupFullSpell (:941), the cast log (:953) and any dice.

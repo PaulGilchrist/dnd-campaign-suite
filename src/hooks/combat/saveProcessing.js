@@ -925,10 +925,12 @@ async function applySaveOutcome({ context, characterName, campaignName, attacker
 // rounds) carrying the until:'combat' sweep marker (expirationQueue.js:7-22;
 // clauseDurationClock canonical; maturity OR sweep, whichever seam
 // hits first). `rounds: Infinity` is RETIRED — never emitted here. A row
-// that authors NO numeric duration (Homunculus "until the end of the
-// homunculus's next turn" prose; the duration-less fallback) has no count to
-// convert — never fabricate one (MA-1215): the until:'combat' sweeper owns
-// its boundary, so it rides a marker-bearing clock with NO finite count.
+// that authors NO numeric duration (the duration-less fallback — note the
+// Homunculus bite is NOT one: its duration-less save_effect prose is
+// superseded by the description's "for 1 minute", which parseSaveMarginClause
+// harvests via the fallback into a FINITE clock) has no count to convert —
+// never fabricate one (MA-1215): the until:'combat' sweeper owns its
+// boundary, so it rides a marker-bearing clock with NO finite count.
 // The former owner-ruling-2026-11-10 minutes×10/hours×600-CEILING and the
 // 2026-10 Infinity sentinel are both superseded: the count is the authored
 // duration converted at the law rate, not a ceiling or a sentinel. The grant

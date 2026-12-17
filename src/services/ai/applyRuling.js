@@ -16,8 +16,13 @@
  *  - automation   → NEVER auto-executed in P3 (surfaced, referee runs it
  *                    on the existing automation lanes) — §16 parked
  *
- * Nothing here runs unconfirmed in suggest mode, nothing fabricates state,
- * and every outcome (applied/refused) is audit-logged as ai_ruling_applied.
+ * Nothing here runs unconfirmed in suggest mode and nothing fabricates state.
+ * Audit contract (exact): any ruling passing the guard below audit-logs as
+ * ai_ruling_applied — applied or refused; the refusal-type appliers log too
+ * (automation, needs_human, unknown effect keys, HP-less targets). Null /
+ * missing-type rulings and unknown ruling types return BEFORE audit() — no
+ * adjudicable payload, no row. (needs_human is console-gated to Dismiss like
+ * its siblings; its applier is a defensive second guard that still logs.)
  */
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../ui/logService.js'

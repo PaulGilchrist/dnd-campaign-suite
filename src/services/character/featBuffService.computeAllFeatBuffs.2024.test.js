@@ -24,9 +24,10 @@
 // single-feat multi-benefit parsing → #2022 computeFeatBuffs.2024 (its `ASI Feat`/
 // `Prof Feat`/Feat A-B fabricated fixtures were also near-clones of this lane's old
 // body — now replaced by disk-verbatim rows). Empty-formData envelope + not-found
-// null tolerance → #2020 edge-cases. saveType resolution + SPA-cache mutation quirk
-// (featBuffService.js:626-627 mutates rows only for automation.type ===
-// 'save_proficiency' with fallbackTypes) → #2021 resilient; the rows selected here
+// null tolerance → #2020 edge-cases. saveType resolution + the SPA-cache mutation
+// quirk (#2021: featBuffService.js old :626-627 mutated rows in place for
+// automation.type === 'save_proficiency' with fallbackTypes — FIXED 2026-11-29,
+// fresh copy at :635-636; owned by .resilient) — the rows selected here
 // (free_spell/passive/utility/proficiency/bonus_action) deliberately never enter that
 // resolver, so no cache mutation is triggered or sanitized in this lane.
 //

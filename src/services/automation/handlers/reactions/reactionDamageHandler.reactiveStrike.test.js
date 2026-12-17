@@ -11,11 +11,11 @@
 // (test-trim audit 2026-10-15): handOfHarm.test.js owns the holder-hit save
 // trigger (distinct trigger/gate/latch — zero overlap verified); the MAIN
 // reactionDamageHandler.test.js owns the generic save/no-save paths, energy
-// redirection, Thought Shield and CLA-297 Retaliation. Flag TO the main lane:
-// its 'returns popup when isPolearmWeapon returns false' re-pins this file's
-// holding-refusal contract but never reaches isPolearmWeapon (rig has no
-// inventory — it is really the empty-equipped leg); merge/trim candidate there,
-// full-pin home stays HERE. The component row/dispatch seam lives in
+// redirection, Thought Shield and CLA-297 Retaliation. The holding-refusal
+// full-pin home stays HERE — the main lane's former
+// 'returns popup when isPolearmWeapon returns false' duplicate has since
+// been removed, so no merge/trim candidate remains. The component
+// row/dispatch seam lives in
 // CharReactions.reactiveStrike.test.jsx with executeHandler mocked — no
 // handler-internals overlap.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

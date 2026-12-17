@@ -75,7 +75,8 @@ export default function SilenceModal({
         // gated at zero: button `disabled={selected.length === 0}`
         // (shared/CreatureSelectionModal.jsx:153; picker lane pins it in
         // shared/CreatureSelectionModal.test.jsx, modal lane in SilenceModal.test.jsx
-        // "nothing castable until a target is picked") and
+        // "forwards the Silence config to the picker … a confirm gated at zero" —
+        // its confirmButton(0).toBeDisabled() assertion) and
         // `if (selected.length === 0) return;` before onConfirm(selected) (:67-68).
         // The user's cancel path is Skip -> handleSkip (close-only, no runtime writes —
         // pinned by "closes via Skip without touching any runtime state"). Zone teardown

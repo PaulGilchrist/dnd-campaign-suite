@@ -15,10 +15,10 @@
 //   #1982 .ResolveMaxCR  — canonical resolveTruePolymorphMaxCR math + CR parsing
 //   #1983 .apply         — applyTruePolymorph gate/payload-builder (spell-name gate,
 //                          handler dispatch, DC fallback, throw-catch)
-//   #1984 .queries       — NO test file in repo: the four getActive*/getCaster query
-//                          exports it would cover have ZERO prod consumers
-//                          (grep-verified 2026-12-11). summonCreatureFromObject is
-//                          exported but consumed only in-module (service :142).
+//   #1984 .queries       — RETIRED (lane deleted): the four getActive*/getCaster query
+//                          exports it would cover are GONE from the service
+//                          (grep-verified 2026-12-17); everything the service still
+//                          exports is #1985's territory.
 //   #1985 .summon-revert — summonCreatureFromObject + revertTruePolymorph (+object
 //                          revert internals)
 //   #1986 .transforms    — confirmTruePolymorphTransform + applyObjectTransform

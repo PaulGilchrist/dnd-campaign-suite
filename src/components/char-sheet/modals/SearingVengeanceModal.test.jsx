@@ -45,7 +45,7 @@ describe('SearingVengeanceModal', () => {
       'Select creatures within 30 feet to unleash radiant energy upon.'
     )).toBeInTheDocument();
     expect(screen.getByText(
-      'Each selected creature takes 2d8 + Charisma modifier Radiant damage and is Blinded until end of your turn.'
+      'Each selected creature takes 2d8 + Charisma modifier Radiant damage and is Blinded until end of the current turn.'
     )).toBeInTheDocument();
     ['Enemy1', 'Enemy2', 'Enemy3'].forEach((name) => {
       expect(checkbox(name)).toBeInTheDocument();

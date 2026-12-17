@@ -23,7 +23,11 @@
 //   home, dataset-census-verified), plus the fixpass#402 Sentinel Guardian
 //   ally-defense trigger gate (creature_disengages_or_hits_other_within_5ft —
 //   sole handler home, dataset-census-verified; the 2024 Sentinel row is the
-//   ONLY carrier of the token in any dataset).
+//   ONLY carrier of the token in any dataset) + the fixpass#402 follow-on 1
+//   Guardian once-per-round latch (the #398→#399 class on this face — the
+//   Mage Slayer latch lane below is the exact sibling idiom; the clear-lane
+//   registration rides navigationHandlers.crosscombat-same-round-latch.test.js
+//   + initiative-init-rolled-handler.test.jsx).
 // - reactionDamageHandler.reactiveStrike.test.js owns FT-103
 //   creature_enters_reach_while_holding_polearm: full gate lane there, incl.
 //   the honest empty-equipped holding refusal — this file keeps only the two
@@ -863,6 +867,12 @@ describe('reactionDamageHandler', () => {
     // fixpass#399: the once-per-round LATCH face (#398 follow-on 1) — the
     // trigger gate re-fired on repeated same-round presses while enforcement
     // was off; the latch rows below mirror the CLA-297 Retaliation latch lane.
+    // PP170 filing 2 (#399 follow-on 2): the fire-path ability_use row — the
+    // constitution-class logging gap (all five sibling reactions —
+    // Retaliation/Reactive Strike/Thought Shield/Hand of Harm/Counterspell —
+    // log an ability_use row on fire; Mage Slayer logged nothing about the
+    // reaction itself). The fire pins below carry the full row census (the
+    // Retaliation fire-pin idiom — the exact sibling lane).
     describe('creature_within_5ft_casts_spell gate (Mage Slayer, fixpass#398)', () => {
         const MAGE_SLAYER_USED_ROUND_KEY = '_Mage_Slayer_usedRound';
         const MAGE_SLAYER_AUTO = {
@@ -902,7 +912,7 @@ describe('reactionDamageHandler', () => {
             payload: { type: 'automation_info', name: 'Mage Slayer', description, automation: MAGE_SLAYER_AUTO },
         });
 
-        it('a nearby spell cast fires the reaction against the caster — attack_roll, stamps the round latch once', async () => {
+        it('a nearby spell cast fires the reaction against the caster — attack_roll, stamps the round latch once, and logs the full ability_use row', async () => {
             armCast();
 
             const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
@@ -918,6 +928,20 @@ describe('reactionDamageHandler', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 1, 'test-campaign'],
             ]);
+            // PP170 filing 2 (#399 follow-on 2): the fire-path ability_use row —
+            // the Retaliation fire-pin census idiom (the exact sibling lane),
+            // the row's trigger clause naming the trigger event (the spell cast)
+            // per the trigger token creature_within_5ft_casts_spell.
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Mage Slayer',
+                    description: 'TestHero used Mage Slayer (Reaction) — melee attack against Cultist in response to their spell cast.',
+                    targetName: 'Cultist',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
         });
 
         it('a monster spell-attack cast (damageSchool stamp — the MA-0245 Fire Bolt shape) also fires', async () => {
@@ -937,6 +961,18 @@ describe('reactionDamageHandler', () => {
                 type: 'attack_roll',
                 payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
             });
+            // PP170 filing 2 (#399 follow-on 2): the same fire-path ability_use
+            // census — the row shape is stamp-shape-agnostic (player + target).
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Mage Slayer',
+                    description: 'TestHero used Mage Slayer (Reaction) — melee attack against Cultist in response to their spell cast.',
+                    targetName: 'Cultist',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
         });
 
         // Gate-order census: existence → self → spell-origin all short-circuit
@@ -1079,6 +1115,7 @@ describe('reactionDamageHandler', () => {
     });
 
     describe('creature_disengages_or_hits_other_within_5ft gate (Sentinel Guardian, fixpass#402)', () => {
+        const GUARDIAN_USED_ROUND_KEY = '_Guardian_usedRound';
         const GUARDIAN_AUTO = {
             type: 'reaction_damage',
             trigger: 'creature_disengages_or_hits_other_within_5ft',
@@ -1120,7 +1157,7 @@ describe('reactionDamageHandler', () => {
             payload: { type: 'automation_info', name: 'Guardian', description, automation: GUARDIAN_AUTO },
         });
 
-        it('a nearby creature hitting a target other than the holder fires the reaction against it — attack_roll, zero writes (no latch yet: the filed follow-on)', async () => {
+        it('a nearby creature hitting a target other than the holder fires the reaction against it — attack_roll, stamps the round latch once, and logs the full ability_use row', async () => {
             armAllyHit();
 
             const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
@@ -1132,13 +1169,102 @@ describe('reactionDamageHandler', () => {
             // The row's '5_ft' range parses to 5 (rangeToFeet) — the §42
             // gridless-lenient adjacency check runs holder → attacker.
             expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Goblin 1', 5]]);
-            // fixpass#402: NO round latch on this face yet (the filed follow-on —
-            // the clear-lane registration lanes are a separate dispatch), so the
-            // fire path reads no combat context and spends/logs nothing at offer
-            // time (the generic OA-lane census).
-            expect(getCombatContext.mock.calls).toEqual([]);
+            // fixpass#402 follow-on 1: the gate reads cs for the latch, then
+            // the stamp block re-reads it for a FRESH round (the Mage Slayer
+            // fire-pin census — the exact sibling lane). fixpass#402 follow-on
+            // 3 (ride-along with #472 — the PP170 filing 2 twin): the fire-path
+            // ability_use row lands — the Retaliation/Mage Slayer fire-pin
+            // census idiom, the row's trigger clause naming the trigger event
+            // (the attack on a target other than the holder) per the trigger
+            // token creature_disengages_or_hits_other_within_5ft.
+            expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign']]);
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, 1, 'test-campaign'],
+            ]);
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Guardian',
+                    description: 'TestHero used Guardian (Reaction) — melee attack against Goblin 1 in response to their attack on a target other than you.',
+                    targetName: 'Goblin 1',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
+        });
+
+        // fixpass#402 follow-on 1: the once-per-round LATCH face — the filed
+        // gap (#402 follow-on 1, the #398→#399 class on this face): repeated
+        // same-round presses re-fired while enforcement was off (the
+        // enforcement layer is a no-op there — the assertCanAct fast path —
+        // and never consults per-feature keys). The Mage Slayer latch lane
+        // above is the exact sibling idiom: a second same-round press refuses
+        // with the fleet 'already_used_this_round' token, the stamp re-arms
+        // when the round advances (the === comparison self-re-arms), and a
+        // corrupt stored latch fails CLOSED (#369/#373 shape law — loud
+        // console.error, zero writes, NO refusal row).
+        it('refuses a second use in the same round (round-keyed latch) with a zero-spend census', async () => {
+            armAllyHit();
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === GUARDIAN_USED_ROUND_KEY ? 1 : undefined);
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(guardianRefusal(
+                'You have already used Guardian this round — your Reaction is spent until your next turn.',
+            ));
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'guardian_refused',
+                reason: 'already_used_this_round',
+                characterName: 'TestHero',
+                abilityName: 'Guardian',
+                description: 'Guardian refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
+        });
+
+        it('re-arms on the next round and re-stamps the latch at the fresh round', async () => {
+            armAllyHit();
+            getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === GUARDIAN_USED_ROUND_KEY ? 1 : undefined);
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result.type).toBe('attack_roll');
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, 2, 'test-campaign'],
+            ]);
+        });
+
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            armAllyHit();
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === GUARDIAN_USED_ROUND_KEY ? stored : undefined);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+                expect(result).toEqual(guardianRefusal(
+                    'Guardian could not be used — its stored round latch is invalid. Nothing was spent.',
+                ));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] Refusing Guardian — stored round latch is not a finite number:',
+                    'TestHero', GUARDIAN_USED_ROUND_KEY,
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         // Gate-order census: existence → self → holder-targeted → hit all

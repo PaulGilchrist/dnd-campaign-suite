@@ -7,7 +7,8 @@
 // here mirrors the map-lane fail-fast-4xx posture: a NAMED refusal rolls the
 // ghost back by id and surfaces the server's own copy via onWriteRejected
 // (Map.jsx wires the shared map-notice toast); a transport failure keeps the
-// row (the pinned keep-optimistic law in useSpellOverlay.test.js) and shows
+// row (the pinned keep-optimistic law — pinned by the transport-failure test
+// below; useSpellOverlay.test.js trimmed its subset copy 2026-12-13) and shows
 // no notice. Sibling seams: POST bytes/debounce/SSE adoption stay in
 // useSpellOverlay.test.js; the input-lane clamp that prevents falsy rows is
 // pinned in SpellOverlayControls.test.jsx.

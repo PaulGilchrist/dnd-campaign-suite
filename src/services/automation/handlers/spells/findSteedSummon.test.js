@@ -18,8 +18,8 @@
 //   - removed '5e chooser e2e' (same call the sibling's own trim log made for the
 //     Fey chooser): every leg is composition-covered — modal dispatch + zero-write
 //     (sibling T1), confirm-spawn mechanics (sibling), scale:false verbatim
-//     (sibling SP-114), Instantaneous zero clock (cla138 + cast test), '1_minute'
-//     marker (cast test + sibling thrall), summonName=typeLabel (sibling census),
+//     (sibling SP-114), Instantaneous zero clock (cla138 + cast test), no-duration
+//     marker (Instantaneous claim — run2#1972), summonName=typeLabel (sibling census),
 //     variant data (5e routing test).
 //   - removed 'unpaid-slot refusal': sibling SP-005 $-matrix pins the refusal
 //     branch exhaustively with STRONGER zero-write pins (getCombatSummary and
@@ -202,15 +202,16 @@ describe('CLA-130 Find Steed summon lane (defect b)', () => {
             // Caster-fold lane: null attack_bonus backfills spell attack +11.
             expect(steed.actions.find(a => a.name === 'Hooves').attack_bonus).toBe(11);
 
-            // te written exactly once, exact payload. '1_minute' is the shared-lane
-            // marker literal for non-Concentration summons (zero duration consumers).
+            // te written exactly once, exact payload. run2#1972: the disk stamp
+            // is 'Instantaneous' ⇒ the marker claims NO duration (key omitted) —
+            // the pre-fix '1_minute' literal was a hardcode regardless of the
+            // stamp (zero duration consumers either way).
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
                 target: 'Otherworldly Steed 1',
                 source: 'ElderPaladin',
                 effect: 'summoned',
                 summonSource: 'spell',
-                duration: '1_minute',
             }], CAMPAIGN);
 
             // Non-Concentration RAW (disk auto.noConcentration — the only test

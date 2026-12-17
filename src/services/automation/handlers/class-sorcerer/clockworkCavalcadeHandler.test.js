@@ -302,24 +302,26 @@ describe('clockworkCavalcadeHandler', () => {
             expect(enemyLog).toEqual(expect.objectContaining({ delta: 10, currentHp: 40, maxHp: 40, isHealing: true }));
         });
 
-        // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): the HP-frame leg.
-        // resolveCubeTargetMaxHp/CurrentHp return RAW Number(storedMax/storedHp)
-        // with NO cap for PLAYER targets — a corrupt bucket yields NaN, and while
-        // `NaN > 0` skips the heal, the NaN still flows UNGATED into the hp_change
-        // log row + the returned healAmount → totalHealed → the ability_use row and
-        // popup; an INFINITE stored max makes missingHp Infinity so a real (uncapped)
-        // heal fires. The guard refuses with this function's own inert-`null` skip
-        // (the caller `continue`s): loud console.error, ZERO heal writes, NO hp_change
-        // row for the corrupt target. (The use is already consumed by consumeUse's
-        // #361-guarded spend before the loop — pre-existing structure.) All four
-        // faces reach the guard (the player maxHp branch has no `|| 0` coercion).
-        // The finite heal face is pinned by the test above. Finiteness, not typeof.
+        // No-fallback law (fixpass#473 census — the player-leg max face; the #361
+        // PART 2(3) remainder): resolveCubeTargetMaxHp returns RAW Number(storedMax)
+        // for PLAYER targets — a corrupt bucket yields NaN, and while `NaN > 0` skips
+        // the heal, the NaN still flows UNGATED into the hp_change log row + the
+        // returned healAmount → totalHealed → the ability_use row and popup; an
+        // INFINITE stored max makes missingHp Infinity so a real (uncapped) heal
+        // fires. Pre-#473 the retired playerStats.hitPoints tail could ALSO have
+        // shadowed these faces with the caster's finite frame (the #397 shape) — dead
+        // since the tail retirement. The dedicated max-face guard refuses with this
+        // function's own inert-`null` skip (the caller `continue`s): loud
+        // console.error naming the runtime bucket, ZERO heal writes, NO hp_change row
+        // for the corrupt target. (The use is already consumed by consumeUse's
+        // #361-guarded spend before the loop — pre-existing structure.) The finite
+        // heal face is pinned by the test above. Finiteness, not typeof.
         it.each([
-            ['a non-numeric string', 'abc'],
-            ['an object', {}],
-            ['a literal NaN', NaN],
-            ['an infinite number', Infinity],
-        ])('refuses the cube heal with zero heal writes when the player target hitPoints is %s', async (_label, corrupt) => {
+            ['a non-numeric string', 'abc', '"abc"'],
+            ['an object', {}, '{}'],
+            ['a literal NaN', NaN, 'null'],
+            ['an infinite number', Infinity, 'null'],
+        ])('refuses the cube heal with zero heal writes when the player target hitPoints is %s', async (_label, corrupt, jsonBody) => {
             useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
                 if (key === USES_KEY) return '1';
                 if (name === 'Ally' && key === 'hitPoints') return corrupt;
@@ -333,8 +335,7 @@ describe('clockworkCavalcadeHandler', () => {
             try {
                 await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ally: 30 }, 100);
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[clockworkCavalcade] Refusing cube heal — stored HP bucket is not a finite number:',
-                    'Ally',
+                    `[clockworkCavalcade] refusing cube heal of Ally — unresolvable target maxHp (runtime 'hitPoints'=${jsonBody}, no combatSummary row max). No clamp, no write, no log row.`
                 );
                 // THE FIX: no heal applied, no hp_change row for the corrupt target.
                 expect(applyHealingToTarget).not.toHaveBeenCalled();
@@ -438,6 +439,121 @@ describe('clockworkCavalcadeHandler', () => {
                 'Clockwork Cavalcade (Heal) restored 100 HP across 2 creature(s) in the Cube: AasimarTest (+63 HP), FeyRanger (+37 HP).'
             );
             expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 0, CAMPAIGN]]);
+        });
+    });
+
+    // fixpass#473 census (healer-frame tail retirement — the #378/#397 idiom applied
+    // to this lane, the SIXTH landing): resolveCubeTargetMaxHp's retired
+    // `Number(playerStats.hitPoints) || (creature ? ... : 0)` tail (player leg) and
+    // `Number(creature.maxHp) || 0` coercion (monster leg) fabricated a FINITE
+    // ceiling for a bucket-less/corrupt row — the caster's 60 became the target's max
+    // (the #397 healer-frame shape: the #361 guard PASSED → a real clamped heal at
+    // the caster's ceiling + a lying hp_change row stamped maxHp 60), or a 0-ceiling
+    // delta-0 row. The tails are deleted; an unresolvable max returns undefined into
+    // the dedicated max-face guard: loud console.error, ZERO heal writes. The
+    // bucket-seeded faces are pinned above; the restored row-max fallback (never the
+    // caster frame) and the kept currentHp-face guard are pinned below.
+    describe('unresolvable maxHp refusal (healer-frame tail retirement)', () => {
+        it('refuses a bucket-less player target with no row max: loud console.error, zero heal writes, honest zero popup (the census face)', async () => {
+            // 'Ghost' is absent from combatSummary AND has no runtime 'hitPoints'
+            // bucket — pre-fix the tail fabricated the caster's 60 as its ceiling and
+            // a real heal fired at that frame (currentHitPoints 10 → 50 missing).
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === USES_KEY) return '1';
+                if (name === 'Ghost' && key === 'currentHitPoints') return 10;
+                return null;
+            });
+            getCombatContext.mockResolvedValue(makeCombatSummary([]));
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ghost: 30 }, 100);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    "[clockworkCavalcade] refusing cube heal of Ghost — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No clamp, no write, no log row."
+                );
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(hpChangeLogs()).toEqual([]);
+                expect(result.payload.description).toBe(
+                    'Clockwork Cavalcade (Heal) restored 0 HP across 0 creature(s) in the Cube: none.'
+                );
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it.each([
+            ['a corrupt string maxHp', 'abc'],
+            ['a missing maxHp', undefined],
+        ])('refuses a monster row with %s: loud console.error, zero heal writes (monster leg)', async (_label, corruptMax) => {
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === USES_KEY) return '1';
+                return null;
+            });
+            getCombatContext.mockResolvedValue(makeCombatSummary([
+                { name: 'Golem', type: 'npc', currentHp: 20, maxHp: corruptMax },
+            ]));
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Golem: 30 }, 100);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    "[clockworkCavalcade] refusing cube heal of Golem — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No clamp, no write, no log row."
+                );
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(hpChangeLogs()).toEqual([]);
+                expect(result.payload.description).toBe(
+                    'Clockwork Cavalcade (Heal) restored 0 HP across 0 creature(s) in the Cube: none.'
+                );
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('refuses a corrupt currentHitPoints bucket with the lane guard message and zero heal writes (currentHp face)', async () => {
+            // The max face is pre-validated finite (bucket 50) — the surviving
+            // #361 PART 2(3) face is the corrupt stored currentHitPoints bucket.
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === USES_KEY) return '1';
+                if (name === 'Ally' && key === 'hitPoints') return 50;
+                if (name === 'Ally' && key === 'currentHitPoints') return 'abc';
+                return null;
+            });
+            getCombatContext.mockResolvedValue(makeCombatSummary([
+                { name: 'Ally', type: 'player', currentHp: 20, maxHp: 50 },
+            ]));
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ally: 30 }, 100);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[clockworkCavalcade] Refusing cube heal — stored HP bucket is not a finite number:',
+                    'Ally',
+                );
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(hpChangeLogs()).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it('falls back to the player row max — never the caster frame — when the runtime bucket is absent (CLA-055)', async () => {
+            // Ally has a combatSummary row (maxHp 50) but NO runtime 'hitPoints'
+            // bucket: pre-fix the tail shadowed the row with the caster's 60 (the log
+            // row would stamp maxHp 60). Post-fix the row max is the ceiling.
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (key === USES_KEY) return '1';
+                if (name === 'Ally' && key === 'currentHitPoints') return 20;
+                return null;
+            });
+            getCombatContext.mockResolvedValue(makeCombatSummary([
+                { name: 'Ally', type: 'player', currentHp: 20, maxHp: 50 },
+            ]));
+
+            const result = await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ally: 30 }, 100);
+
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Ally', 30, CAMPAIGN);
+            const allyLog = hpChangeLogs().find(l => l.targetName === 'Ally');
+            expect(allyLog).toEqual(expect.objectContaining({ delta: 30, currentHp: 50, maxHp: 50, isHealing: true }));
+            expect(result.payload.description).toBe(
+                'Clockwork Cavalcade (Heal) restored 30 HP across 1 creature(s) in the Cube: Ally (+30 HP).'
+            );
         });
     });
 

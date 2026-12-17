@@ -189,8 +189,8 @@ function handleShapechange({ fullSpell, metaCtx, playerStats, campaignName, mapN
 // handleFear RETIRED — zero production importers post-#296 (execution/index.js:31 omits
 // it; its :279-era hub arm was deleted double-dead). Fresh whole-repo census found NO
 // remaining emitter of modalName:'fear': the live fear route is disk automation.type
-// 'fear' (spells.json BOTH rulesets) -> :710 handleGenericAutomation -> DIRECT
-// fearHandler (automation/index.js:530; fearService deleted fix#294). Tombstone pins:
+// 'fear' (spells.json BOTH rulesets) -> :1021 handleGenericAutomation -> DIRECT
+// fearHandler (automation/index.js:516; fearService deleted fix#294). Tombstone pins:
 // earlyReturns-noDamage.test.js :651-era zero-dispatch tripwire + noformula-modals
 // 'fear — direct generic route'. Coordinated cluster: executor consumer key
 // (useSpellCastExecutor.js fear:'fearModal'), SecondaryModals fearModal mount lane,

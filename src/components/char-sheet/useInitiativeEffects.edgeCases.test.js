@@ -35,9 +35,11 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 //     regenerate lane including both exact fixtures (empty getAllStoreKeys,
 //     ['ValidCreature', 123, null, ...]).
 //   - automation undefined safety .not.toThrow() → activeStateClearing.test.js
-//     (#346) covers automation null/{passives,actions:undefined} with real
-//     completion assertions; `.not.toThrow()` around dispatchEvent is vacuous
-//     anyway (jsdom reports listener exceptions instead of rethrowing them).
+//     (#346) covers automation null with real completion assertions (the
+//     {passives,actions:undefined} variant was consolidated into the null leg
+//     in run2#3455 — identical code path); `.not.toThrow()` around
+//     dispatchEvent is vacuous anyway (jsdom reports listener exceptions
+//     instead of rethrowing them).
 // Fixed + pinned 2026-10-22: restoreCalmEmotions multi-condition clobber
 // (useInitiativeEffects.js, function restoreCalmEmotions) — one merged write
 // per effect-target now; multi-suppressedConditions byte pins live in

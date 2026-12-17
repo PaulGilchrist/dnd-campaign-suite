@@ -187,7 +187,7 @@ function makePlayerStats(overrides = {}) {
     proficiency: 4,
     // Producer truth: spellAbilities rows carry cached builder values; no
     // spellCastingAbility key so computeSpellStats takes its cached-saveDc
-    // branch (index.js:194-202 — arithmetic owned by spellStats.test.js).
+    // branch (index.js:235-244 — arithmetic owned by spellStats.test.js).
     spellAbilities: { toHit: 9, saveDc: 13, modifier: 5 },
     abilities: [{ name: 'Intelligence', bonus: 5 }],
     hitPoints: 100,
@@ -366,7 +366,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   describe('overchannel (via hub)', () => {
     // Roller formula ('2d10 [Overchannel Maximize]' through the maximized
     // roller, plain-roll denial) + the hub 0→1 write census:
-    // aoeHealingSpecial.test.js:655/:674; compute arithmetic + deny table:
+    // aoeHealingSpecial.test.js:664; compute arithmetic + deny table:
     // damageCalculation.test.js:355; consumer context key-set:
     // savePath-single-target.test.js:227. This row keeps ONLY the hub-seam
     // contract: stored 2→3 single write BEFORE the damage roll, and the

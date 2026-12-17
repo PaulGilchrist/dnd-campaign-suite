@@ -8,7 +8,12 @@
  *  - quest_draft → the normal quests CRUD lane (loadQuests → append →
  *    saveQuests, exactly what the Quest Manager does), stamped as
  *    AI-drafted so provenance is visible in the ledger
- * Nothing here runs unconfirmed; every outcome is audit-logged.
+ * Nothing here runs unconfirmed. Audit contract (exact): any proposal passing
+ * the guard below audit-logs as ai_world_applied — applied or refused (unknown
+ * kinds refuse WITH a row). Null/missing-kind and needs_human proposals are
+ * dismissal-only by design (the console gates the needs_human card to Dismiss —
+ * no Confirm exists): they return BEFORE audit() — nothing was proposed and
+ * nothing applied, so no row is written to any lane.
  */
 import { addEntry } from '../ui/logService.js'
 import { loadQuests, saveQuests } from '../campaign/questsService.js'

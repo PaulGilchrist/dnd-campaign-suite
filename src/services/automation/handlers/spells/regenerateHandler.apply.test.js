@@ -23,9 +23,11 @@
 //   forward-contract pin for the key. Strengthened to an exact one-write table.
 //
 // abilities-ARRAY audit: honest verdict — no bug class in this subject.
-//   applyRegenerateEffect reads only playerStats.name and playerStats.hitPoints
-//   (resolveRegenerateMaxHp fallback) and forwards the object untouched to the
-//   mocked evaluateAutoExpression; the array fixture is inert here.
+//   applyRegenerateEffect reads only playerStats.name (the resolver's
+//   playerStats.hitPoints fallback tails were RETIRED by the healer-frame
+//   census fix — resolveRegenerateMaxHp no longer reads playerStats at all)
+//   and forwards the object untouched to the mocked evaluateAutoExpression;
+//   the array fixture is inert here.
 // diceRoller is un-mocked but unreachable: every evaluateAutoExpression mock in
 // this file returns a number, so rollInitialHeal never calls rollExpression.
 //
@@ -333,13 +335,83 @@ describe('applyRegenerateEffect', () => {
             expect(result.payload.description).toBe(EXPECTED_POPUP_TEXT);
         });
 
-        it('should not call applyHealingToTarget when combatSummary is null', async () => {
+        // Flipped to the strongest form by the healer-frame census fix: combatSummary
+        // null leaves no row to resolve the target against — the retired tails healed
+        // against the caster's fabricated frame ("Already at full HP" lie over a target
+        // that was never evaluated); the landed guard now refuses loudly, zero writes.
+        it('refuses with the unresolvable-maxHp popup and zero writes when combatSummary is null', async () => {
             getCombatSummary.mockReturnValue(null);
             getRuntimeValue.mockReturnValue(null);
             evaluateAutoExpression.mockReturnValue(10);
-            const result = await applyRegenerateEffect(makeAction(), makeCaster(), campaignName, null, 'Goblin');
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(result.type).toBe('popup');
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyRegenerateEffect(makeAction(), makeCaster(), campaignName, null, 'Goblin');
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe("[regenerate] refusing Regenerate on Goblin — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No heal, no regenerateActive, no effect stamp, no log row.");
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Regenerate',
+                        description: "Regenerate: cannot resolve Goblin's maximum HP — no runtime 'hitPoints' bucket and no combatSummary row max. No healing applied, no effect stamped.",
+                    },
+                });
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(addEntry.mock.calls).toEqual([]);
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+    });
+
+    // fixpass census (healer-frame tail retirement — the #378/#397 idiom applied to
+    // this lane): the resolver's `|| playerStats.hitPoints || 0` (monster leg) and
+    // `?? playerStats.hitPoints ?? 0` (player leg) tails fabricated the CASTER's 50
+    // as a corrupt row's ceiling — FINITE, so the heal sailed with a wrong clamp +
+    // lying hp_change row + an effect stamp on an unadjudicated target (the #397
+    // shape). The tails are deleted; an unresolvable max returns undefined into the
+    // validate-first guard: loud console.error, ZERO writes. The sane-row faces are
+    // pinned above (row max wins) and in #1948 (PC placeholder precedence).
+    describe('unresolvable maxHp refusal (healer-frame tail retirement)', () => {
+        it('refuses a corrupt maxHp-less monster row: loud console.error, zero writes (monster leg — the census face)', async () => {
+            getCombatSummary.mockReturnValue({
+                creatures: [{ name: 'Goblin', type: 'monster' }, { name: casterName, type: 'player', maxHp: 50, currentHp: 25 }],
+            });
+            getRuntimeValue.mockReturnValue(null);
+            evaluateAutoExpression.mockReturnValue(10);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyRegenerateEffect(makeAction(), makeCaster(), campaignName, null, 'Goblin');
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe("[regenerate] refusing Regenerate on Goblin — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No heal, no regenerateActive, no effect stamp, no log row.");
+                expect(result.payload.description).toBe("Regenerate: cannot resolve Goblin's maximum HP — no runtime 'hitPoints' bucket and no combatSummary row max. No healing applied, no effect stamped.");
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(addEntry.mock.calls).toEqual([]);
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+            } finally {
+                errorSpy.mockRestore();
+            }
+        });
+
+        it('refuses a player row with no maxHp and no runtime hitPoints bucket: loud console.error, zero writes (player leg)', async () => {
+            getCombatSummary.mockReturnValue({
+                creatures: [{ name: 'BlightedAlly', type: 'player' }, { name: casterName, type: 'player', maxHp: 50, currentHp: 25 }],
+            });
+            getRuntimeValue.mockReturnValue(null);
+            evaluateAutoExpression.mockReturnValue(10);
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await applyRegenerateEffect(makeAction(), makeCaster(), campaignName, null, 'BlightedAlly');
+                expect(errorSpy).toHaveBeenCalledTimes(1);
+                expect(errorSpy.mock.calls[0][0]).toBe("[regenerate] refusing Regenerate on BlightedAlly — unresolvable target maxHp (runtime 'hitPoints'=null, no combatSummary row max). No heal, no regenerateActive, no effect stamp, no log row.");
+                expect(result.payload.description).toBe("Regenerate: cannot resolve BlightedAlly's maximum HP — no runtime 'hitPoints' bucket and no combatSummary row max. No healing applied, no effect stamped.");
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(addEntry.mock.calls).toEqual([]);
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+            } finally {
+                errorSpy.mockRestore();
+            }
         });
     });
 });

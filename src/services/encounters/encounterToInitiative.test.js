@@ -9,7 +9,8 @@
 //
 // Sibling lanes own these — do NOT re-prove them here:
 //   • join naming / species-series law → encounterToInitiative.series-renumber.test.js
-//   • roll-row honesty + dangling-row census → encounterToInitiative.join-log-honesty.test.js
+//   • roll-row honesty (negative-bonus sign formatting + qty-numbered
+//     descriptions) → encounterToInitiative.join-log-honesty.test.js
 //   • torn-window companion transport (rows ride the board POST) → joined-row-ack-window
 //   • guarded writers / 409 races / strict reads → join-race + join-write-failure
 //   • initiative-rolled dispatch + pending-OA drop → pending-oa-drop.test.js
@@ -271,7 +272,9 @@ describe('loadEncounterToInitiative', () => {
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', expectedNames[0], 'TestCampaign');
     expect(rollD20).toHaveBeenCalledTimes(monsters.length); // one die per NPC, none for players
     // Rows riding the board POST companion (and zero separate per-row POSTs)
-    // are pinned by joined-row-ack-window.test.js for rosters that carry rows.
+    // are pinned by encounter-seam.test.js (join-lane trio order +
+    // stamp-funnel census) and party-fanout.test.js (party-disclosure row)
+    // for rosters that carry rows.
     expect(addEntry).not.toHaveBeenCalled();
   });
 

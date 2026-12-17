@@ -4,6 +4,10 @@
 //
 // Coverage ownership (CharSummary family delegation):
 //   OWNED HERE (unique behavioral coverage — no sibling covers these):
+//   - XP modal open via the clickable suffix + "Current:" total display
+//     (openXpModal's spinbutton lookup doubles as the modal-opened
+//     assertion; the pristine-open test pins the Current: line —
+//     FixtureContract explicitly delegates both here)
 //   - XP modal preview calculation (hidden until a valid number is typed,
 //     positive delta, clamped-to-zero delta)
 //   - XP modal Apply → full chain: displayed XP updates, clamped to 0, modal
@@ -17,9 +21,9 @@
 //     active/bonus gating, and its contribution to the AC total
 //
 // NOT owned here (delegated — do not re-add):
-//   - XP modal open via the clickable suffix + "Current:" display and
-//     milestone-checkbox mutation isolation of the shared fixture
-//     → CharSummary-FixtureContract.test.jsx
+//   - Milestone-checkbox mutation isolation of the shared fixture (the
+//     toggle mutates the handed-in object in place, so consumers must hand
+//     in a spread copy) → CharSummary-FixtureContract.test.jsx
 //   - XP subtitle rerender on playerStats.xp prop change, window events
 //     → CharSummary-EventHandlers.test.jsx
 //   - "(milestone)" subtitle row content → CharSummary-Display.test.jsx

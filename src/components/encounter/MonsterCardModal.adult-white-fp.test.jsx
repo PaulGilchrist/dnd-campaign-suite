@@ -8,7 +8,8 @@
 // Lane canon: chip render 'DC 14 Charisma' + gated spend + cooldown + spend log
 // → MonsterCardModal.legendary-uses.test.jsx:1467,1513-1530; service arming +
 // turn-end repeat-save + 24h immunity grant on this row →
-// frightfulPresenceService.test.js:147-172; gate truth table →
+// frightfulPresenceService.test.js (trackFrightfulPresence arm-lane describe +
+// applyFrightfulPresenceTurnEnd repeat-save/immunity describes); gate truth table →
 // MonsterCardHelpers.gaze-immunity.test.js:41-50. This file keeps ONLY the
 // two seams pinned nowhere else: the disk row's full-service shape
 // (dc_success none, zero damage, exact repeat_save/success_immunity objects,

@@ -176,7 +176,7 @@ function clearVowOfEnmity(playerName, campaignName) {
     setRuntimeValue(playerName, 'vowOfEnmityCostPaid', null, campaignName);
     if (vowTarget) {
         // Only-if-changed guard (run2#346 warn, mirrors sibling
-        // clearActiveBuffsWhere :123-129): this lane used to re-stamp the
+        // clearActiveBuffsWhere :147-153): this lane used to re-stamp the
         // target's filtered activeBuffs on EVERY own initiative roll — a
         // byte-identical array when no vow_of_enmity buff was present,
         // i.e. pure SSE churn plus a stale-copy clobber window for any
@@ -467,7 +467,7 @@ export default function useInitiativeEffects(playerStats, campaignName, rollDama
             // Regain Bardic Inspiration on initiative (Bard level 18/20 Superior Inspiration)
             regainBardicInspiration(playerStats, campaignName);
 
-            // Always fires: buildInitiativeUpdates (:69) unconditionally sets 9
+            // Always fires: buildInitiativeUpdates (:93) unconditionally sets 9
             // keys; the batch payload is pinned byte-exact by batchResets.test.js.
             setRuntimeBatch(playerStats.name, updates, campaignName);
         };

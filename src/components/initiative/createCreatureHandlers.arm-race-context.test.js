@@ -9,11 +9,12 @@
 // pinned by campaigns-changedata.combatsummary-stale-arm.test.js). Rows with NO
 // delegated controller keep the exact legacy payload bytes — the blessed first-
 // time-assign face (an existing arm survives the assign) stays merge-permissive.
-// Scope split: the player-row legacy-bytes face (arm/clear/overlay exact patch
-// bytes) is pinned by createCreatureHandlers.test.jsx, unknown-row inertness by
-// createCreatureHandlers.target-ownership.test.js, swap/release write semantics +
-// audits by createCreatureHandlers.control.test.js, the friendly-fire gate itself
-// by createCreatureHandlers.friendly-fire.test.js, and the container-level modal
+// Scope split: the player-row legacy-bytes face — ARM exact patch bytes pinned by
+// createCreatureHandlers.test.jsx; the clear-transition + overlay-hit bytes moved
+// to createCreatureHandlers.target-ownership.test.js (run2#3464 — which also owns
+// unknown-row inertness); swap/release write semantics + audits by
+// createCreatureHandlers.control.test.js, the friendly-fire gate itself by
+// createCreatureHandlers.friendly-fire.test.js, and the container-level modal
 // arm wiring by Initiative.modal-target-arm.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';

@@ -62,7 +62,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn(() => ({ finalDamage: 22 })),
+  // ASYNC contract (applyDamage.js:1286) — the component awaits the engine call
+  // (fixpass#458 follow-on 1), so the mock must resolve. The old sync object was
+  // the artifact that masked the missing-await race; finalDamage 11 ≠ the rolled
+  // 22 so the popup's final-damage face bites (roll-row pin stays 22).
+  applyDamageToTarget: vi.fn(() => Promise.resolve({ finalDamage: 11 })),
 }));
 
 vi.mock('../../../services/encounters/combatData.js', () => {
@@ -244,7 +248,7 @@ describe('HurlThroughHellModal save resolution', () => {
       formula: '4d10',
       popupText: expect.stringContaining('failed WIS save'),
     }));
-    expect(popups[0].popupText).toContain('22 Psychic damage');
+    expect(popups[0].popupText).toContain('11 Psychic damage');
   });
 
   it('failed save (fiend): still incapacitated, hurled, and scheduled to return — but never damaged', async () => {

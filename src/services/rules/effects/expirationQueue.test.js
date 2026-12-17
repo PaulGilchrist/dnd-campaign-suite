@@ -14,7 +14,10 @@
 //  • authored-duration parsing + sweep wrapper gates/log copy —
 //    zoneDurationClock.test.js
 //  • until:'combat' seam wiring at initiative/rest —
-//    MonsterCardModal.paralyzing-breath.test.jsx
+//    createCreatureHandlers.test.jsx / initiative.test.jsx / restRules-*
+//    (per the zoneDurationClock.test.js + paralyzing-breath headers — the
+//    old defer to MonsterCardModal.paralyzing-breath.test.jsx was never
+//    honored; it pins the staged contract, not the seams)
 //  • per-type clear bytes — clearExpirationEffects*.test.js; hurl queue seam —
 //    clearExpirationEffects-hurlThroughHell.test.js
 //  • law-ladder DERIVATION off real disk shapes — parkedSitesG3DrainMatrix /

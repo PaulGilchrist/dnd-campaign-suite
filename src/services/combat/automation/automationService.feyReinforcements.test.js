@@ -13,8 +13,8 @@
 //     confirm internals, free-cast latch, popup-vs-modal bytes (CLA-138 owner).
 //   • services/rules/spells/spellPreparationService.cla138-fey-reinforcements.test.js
 //     — no-Concentration choice + free-cast consumption (CLA-138 owner).
-//   • FeyReinforcementsModal.test.jsx — modal UI; automationCollector.types.test.js:67
-//     — router bucket routing for this type.
+//   • FeyReinforcementsModal.test.jsx — modal UI; automationCollector.types.test.js:97-98
+//     — casting_time bonus-or-action roster routes this type to actions only.
 //   • Generic isInteractiveAutomation mechanics (array .some scan, absent-automation
 //     guard) owned by automationService.interactive.test.js (#961) — only the
 //     fey-specific halves are pinned here.

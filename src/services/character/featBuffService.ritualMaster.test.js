@@ -19,12 +19,13 @@
 //      NOTHING — benefits are objects (string-guard skips them) and disk Ritual Master
 //      carries NO feat-level automation (verified), so the feat.automation attach
 //      (L563-573) stays silent. ritual_spells rides the 2024 path ONLY.
-//   3. Aggregate resolver branch L613-619: spellCastingAbility resolved via
+//   3. Aggregate resolver branch L613-618: spellCastingAbility resolved via
 //      resolveFeatChosenAbility (shared/abilityLookup.js:34-42) — ladder:
 //      key startsWith(featName) → value {assignment} → plain-string value → null;
-//      on non-null AND differing, automation is REPLACED via spread (L617) —
-//      NON-mutating, unlike the saveType branch's in-place write (L626-627, #2021's
-//      SPA-cache flag). Disk cached rows therefore stay intact through this lane.
+//      on non-null AND differing, automation is REPLACED via spread (L616) —
+//      NON-mutating. The saveType branch was #2021's in-place-write SPA-cache
+//      defect (old L626-627) — FIXED 2026-11-29 to a fresh-copy rebuild
+//      (L635-636), so both branches now leave disk cached rows intact.
 //   4. Collector-side: threaded feature → collectAutomationFromFeatures (real, no
 //      mocks) → automationInfoBuilder passiveHandlers.ritual_spells (passive.js:136-147,
 //      normalizes quickRitual/chosenSpells via !! and spellCastingAbility via ''-fallback)
@@ -171,8 +172,9 @@ describe('FT-068 Ritual Master — ritual_spells automation threading (lane #9/9
     });
 
     it('is NON-mutating: spread-replacement (L617) never writes spellCastingAbility back onto the cached feat row', () => {
-      // Unlike the saveType branch's in-place L626-627 write (#2021's SPA-cache flag),
-      // this branch clones. rules.js:255 feeds findFeat from the SPA-cached feats.json
+      // The saveType branch's in-place L626-627 write (#2021's SPA-cache defect)
+      // was fixed 2026-11-29 to a fresh copy (L635-636); this branch clones too.
+      // rules.js:255 feeds findFeat from the SPA-cached feats.json
       // module, so a mutating ritual branch would poison every later consumer.
       const feat = pickFeat('Ritual Master');
       const snapshot = cloneDeep(feat);

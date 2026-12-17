@@ -322,6 +322,70 @@ describe('useModalHandlers - open hand from flurry', () => {
             expect(deps.setModalState).not.toHaveBeenCalled();
             expect(deps.setPopupHtml).not.toHaveBeenCalled();
         });
+
+        // fixpass#481 sibling 2 — HOST-LANE re-dispatch: the modal's own
+        // dispatchedRef is bypassed on this lane (OpenHandTechniqueModal's
+        // handleApply returns early through the onConfirm prop path), so the
+        // host latch (openHandFromFlurryInFlight, keyed on the lane state
+        // object) is the only guard. A re-click during the host-side await
+        // must not dispatch a second technique against the same target.
+        it('blocks a re-click during the host-side await — one dispatch per confirm', async () => {
+            let resolveApply;
+            applyOpenHandTechnique.mockImplementation(() => new Promise((resolve) => { resolveApply = resolve; }));
+            const state = queue({ targets: [queue().targets[0]] });
+            const deps = createDeps({ openHandFromFlurry: state });
+            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
+
+            const first = handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
+            const second = handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
+            resolveApply({ type: 'popup', payload: 'Open Hand pushed!' });
+            await Promise.all([first, second]);
+
+            expect(applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+            expect(deps.setModalState).toHaveBeenCalledTimes(1);
+            expect(deps.setModalState).toHaveBeenCalledWith({ openHandFromFlurry: null });
+        });
+
+        it('releases the latch on resolve — the next target dispatches freely (the modal re-renders in place)', async () => {
+            applyOpenHandTechnique.mockResolvedValue({ type: 'popup', payload: 'Open Hand pushed!' });
+            const state = queue();
+            const deps = createDeps({ openHandFromFlurry: state });
+            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
+            await handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
+
+            // The host's advance writes a NEW state object (currentIndex+1) —
+            // the next generation's confirm reads it and is NOT latched.
+            const advancedDeps = createDeps({ openHandFromFlurry: { ...state, currentIndex: 1 } });
+            const { handleOpenHandFromFlurryConfirm: confirmNext } = useModalHandlers(advancedDeps);
+            await confirmNext({ optionName: 'Push' });
+
+            expect(applyOpenHandTechnique).toHaveBeenCalledTimes(2);
+            expect(applyOpenHandTechnique).toHaveBeenLastCalledWith({
+                action: OH_ACTION,
+                playerStats: { name: 'TestMonk' },
+                campaignName: 'test-campaign',
+                targetName: 'Orc',
+                selectedOptionName: 'Push',
+                saveDc: 15,
+            });
+        });
+
+        it('releases the latch on reject — the same target stays retryable, never wedged', async () => {
+            applyOpenHandTechnique.mockRejectedValueOnce(new Error('handler error'));
+            const state = queue({ targets: [queue().targets[0]] });
+            const deps = createDeps({ openHandFromFlurry: state });
+            const { handleOpenHandFromFlurryConfirm } = useModalHandlers(deps);
+
+            await expect(handleOpenHandFromFlurryConfirm({ optionName: 'Push' })).rejects.toThrow('handler error');
+            // The failed dispatch committed nothing — a retry on the same
+            // target dispatches again (honest unlatch, #481/#485 doctrine).
+            applyOpenHandTechnique.mockResolvedValue({ type: 'popup', payload: 'Open Hand pushed!' });
+            await handleOpenHandFromFlurryConfirm({ optionName: 'Push' });
+
+            expect(applyOpenHandTechnique).toHaveBeenCalledTimes(2);
+            expect(deps.setModalState).toHaveBeenCalledTimes(1);
+            expect(deps.setModalState).toHaveBeenCalledWith({ openHandFromFlurry: null });
+        });
     });
 
     describe('handleOpenHandFromFlurrySkip', () => {

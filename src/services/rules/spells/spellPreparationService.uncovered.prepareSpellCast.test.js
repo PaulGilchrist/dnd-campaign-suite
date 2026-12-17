@@ -129,6 +129,11 @@ const instanceRow = {
 // mem missing byte = null (the REAL useRuntimeState store face).
 // ---------------------------------------------------------------------------
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
+  // INTENTIONAL OMISSION: claimOncePerRoundLatch is deliberately NOT provided —
+  // the LIST-backed free-cast lane must never claim, so the claim-skip is pinned
+  // implicitly (a stray claim TypeErrors against this mock). If this mock is
+  // ever "completed", add an explicit
+  // expect(claimOncePerRoundLatch).not.toHaveBeenCalled() to the free-cast tests.
   const mem = new Map();
   return {
     getRuntimeValue: vi.fn((name, key) => (mem.has(`${name}|${key}`) ? mem.get(`${name}|${key}`) : null)),

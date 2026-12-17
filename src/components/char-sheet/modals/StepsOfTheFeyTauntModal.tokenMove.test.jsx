@@ -172,6 +172,17 @@ const movedLegs = [
         drive: () => fireEvent.click(screen.getByRole('button', { name: 'Skip' })),
         logsAbilityUseWithClause: true,
     },
+    {
+        name: 'Taunting-chooser skip (no targets)',
+        open: 'taunting',
+        // handleSkip (taunting/dreadful chooser → Skip) resolves the free cast
+        // like handleFreeCastSkip — CLA-037 row + shared seam. The move is the
+        // free cast's (the step never fired: no targets), so it is labelled with
+        // the feature name, mirroring the 'Misty-Step-only skip' leg.
+        moveLogName: 'Steps of the Fey',
+        drive: () => fireEvent.click(screen.getByRole('button', { name: 'Skip' })),
+        logsAbilityUseWithClause: true,
+    },
 ];
 
 describe('StepsOfTheFeyTauntModal - §8.1 teleport token-move seam', () => {

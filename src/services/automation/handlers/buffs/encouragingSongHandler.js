@@ -59,6 +59,11 @@ export async function confirmEncouragingSong(action, playerStats, campaignName, 
     const playerName = playerStats.name;
 
     const maxUses = auto.usesMax ?? 0;
+    // Slice BEFORE the uses gate: the latch below stamps only on a NON-EMPTY
+    // slice, so a zero-target confirm spends nothing (owner ruling
+    // 2026-12-17; FT-046 slice-then-latch idiom from the sibling
+    // confirmBolsteringPerformance in tempHpBuffHandler.js).
+    const finalTargets = (selectedTargets || []).slice(0, playerStats.proficiency || 0);
 
     if (maxUses > 0) {
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
@@ -82,10 +87,10 @@ export async function confirmEncouragingSong(action, playerStats, campaignName, 
                 },
             };
         }
-        await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+        if (finalTargets.length > 0) {
+            await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+        }
     }
-
-    const finalTargets = (selectedTargets || []).slice(0, playerStats.proficiency || 0);
 
     for (const targetName of finalTargets) {
         await setRuntimeValue(targetName, 'hasInspiration', true, campaignName);

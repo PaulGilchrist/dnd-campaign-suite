@@ -6,7 +6,7 @@
 // promotion is the behavior under test; sort semantics belong to
 // brutalStrikeSelection.test.js), and (2) the terminal confirms name the
 // rider from the chooser's choice payload — the CUSTOM riderName branch of
-// `riderName || 'Brutal Strike'` (source :256/:311).
+// `riderName || 'Brutal Strike'` (source :311/:358).
 // Scope note: the default 'Brutal Strike' fallback log is owned by
 // useCharActionsAttackHandlers-2.test.js (it passes riderName-less choices
 // and pins the full sticky/spend/roll/finally lane); CLA-044 gate semantics
@@ -154,8 +154,8 @@ describe('CLA-182: Improved Brutal Strike selection → chooser payload & log na
         expect(deps.rollAttack).not.toHaveBeenCalled();
     });
 
-    // The riderName naming branch is duplicated at source :256 (full chooser)
-    // and :311 (brutalOnly chooser) — one it.each pins both. The choice
+    // The riderName naming branch is duplicated at source :311 (full chooser)
+    // and :358 (brutalOnly chooser) — one it.each pins both. The choice
     // payload carries exactly the riderName the chooser above stamped.
     it.each([
         ['full chooser (handleRecklessAttackConfirm)', (h, attack, choice) => h.handleRecklessAttackConfirm(attack, choice)],

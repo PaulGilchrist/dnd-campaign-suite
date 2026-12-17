@@ -37,8 +37,9 @@
  * Sibling coverage (NOT duplicated here): sweepClassForRounds ladder
  * boundaries + entryDrainsAtSweepSeam class×seam matrix + processExpirationList
  * maturity truth table → expirationQueue.test.js; bare-form clauseDurationClock
- * parsing + indefinite refusal → zoneDurationClock.test.js; sub-minute class-1
- * no-seam controls → parkedSitesG3DrainMatrix.test.js.
+ * parsing + indefinite refusal → zoneDurationClock.test.js. Sub-minute class-1
+ * no-seam controls are pinned HERE (the Lane G2 facet-doctrine test below) —
+ * the trimmed parkedSitesG3DrainMatrix.test.js defers its D7 control to this lane.
  */
 import { describe, it, expect, vi } from 'vitest';
 

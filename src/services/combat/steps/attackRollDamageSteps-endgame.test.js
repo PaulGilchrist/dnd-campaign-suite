@@ -27,6 +27,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //   proceed condition x5              → condition truth table (1)
 //   'calls proceedWithDamage...' + 'returns _done' → one exact-handoff test (#951)
 // Added (CANON, own lane): poisoned-weapons save fail/save/miss arms.
+// Added (run2#2266): poison dose roll null-face refusal pin (no-fallback law —
+// the '|| 7' fabrication site now refuses loudly; zero damage writes).
+// Added (fixpass#483): poison immune-face honest-claim pin (the `0 ||`
+// falsy-conflation row claimed the raw rolled dose while the >0 gate skipped
+// the HP write; the row now claims 0 Poison — resisted, exact bytes +
+// zero-damage-write census; the unconditional condition leg still applies and
+// is still claimed honestly).
 
 // ── Strict runtime store (#2205-#2209): only this lane's real traffic ──────
 // Reads: (playerName, poisonedWeaponsActive), (campaign, lastAttack) x2,
@@ -182,10 +189,12 @@ function makeCtx(overrides = {}) {
 // Arms the poisoned-weapons feature on the strict store: dose active, last
 // attack recorded, save listener resolving to `saveSucceeds`. `currentHp`
 // overrides the goblin fixture's entry face (default 30 — the finite monster
-// leg; the #384 corrupt-face rows seed non-finite bytes). Returns the target
-// creature so tests can observe HP after the handler runs.
-function armPoison({ hit = true, saveSucceeds = false, currentHp = 30 } = {}) {
-  const goblin = { name: 'Goblin', currentHp };
+// leg; the #384 corrupt-face rows seed non-finite bytes). `immunities` adds
+// the defense face (fixpass#483: ['Poison'] resolves the dose to 0 — the
+// immune face); absent = no key, every pre-existing fixture stays byte-identical.
+// Returns the target creature so tests can observe HP after the handler runs.
+function armPoison({ hit = true, saveSucceeds = false, currentHp = 30, immunities } = {}) {
+  const goblin = immunities ? { name: 'Goblin', currentHp, immunities } : { name: 'Goblin', currentHp };
   runtimeStore.set('TestChar|poisonedWeaponsActive', true);
   runtimeStore.set('campaign|lastAttack', {
     hit,
@@ -477,12 +486,14 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
 
     it('poison armed, hit, failed save → exact CON prompt (DC 13), dose spent, 2d8 Poison secondary, HP 30→20, Poisoned applied', async () => {
       const goblin = armPoison({ saveSucceeds: false });
+      const setPopupHtml = vi.fn();
       const ctx = makeCtx({
         formula: '1d8+2',
         total: 11,
         rolls: [5, 6],
         modifier: 2,
         playerStats: poisonStats,
+        setPopupHtml,
       });
 
       const result = await steps[17].handler(ctx);
@@ -531,7 +542,77 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11 slashing damage) and gained Poisoned condition.',
         targetName: 'Goblin',
       });
+      // The popup claim still fires on the PRESENT face — the follow-on-1
+      // suppression is absent-face-scoped only (full bytes per the lane law).
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name: 'Poisoned Weapons',
+        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11 slashing</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
+      });
       expect(ctx.proceedWithDamage.mock.invocationCallOrder[0]).toBeLessThan(addCondition.mock.invocationCallOrder[0]);
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
+    // fixpass#483 (immune-face honesty — the no-fallback law's falsy-conflation
+    // class): the IMMUNE face of the dose. The target carries Poison immunity,
+    // so computePoisonDamageVsDefenses resolves actualPoisonDamage = 0 and the
+    // `actualPoisonDamage > 0` gate SKIPS both the HP write and the lastAttack
+    // secondary stamp. The old `took ${actualPoisonDamage || poisonDamage}` row
+    // fell through `0 || 10` to the RAW rolled dose — claiming damage the engine
+    // never dealt (log-honesty violation). The honest row now claims 0 Poison —
+    // resisted, never the raw 2d8. The Poisoned condition still applies (the
+    // condition leg is unconditional, the creature is present), so the row still
+    // claims it. Strongest form: exact row bytes + zero-damage-write census +
+    // the already-honest popup bytes.
+    it('poison armed, hit, failed save, target POISON-IMMUNE → row claims 0 Poison (resisted), NEVER the raw 2d8 dose; HP untouched, no secondary stamp, Poisoned condition still applied', async () => {
+      const goblin = armPoison({ saveSucceeds: false, immunities: ['Poison'] });
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
+
+      const result = await steps[17].handler(ctx);
+
+      // The dose WAS rolled (adjudicated) and resolved to 0 against immunity —
+      // this is NOT a refusal face (the roll succeeded; the defense zeroed it).
+      expect(rollExpression).toHaveBeenCalledTimes(1);
+      expect(rollExpression).toHaveBeenCalledWith('2d8');
+      // Zero-damage-write census: HP untouched (the >0 gate skipped the write),
+      // no lastAttack secondary stamp (the dose is never consumed into the
+      // campaign record). The dose-clear is the ONLY write.
+      expect(goblin.currentHp).toBe(30);
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
+      expect(setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign')).toEqual([]);
+      // The condition leg still runs (unconditional, creature present) — so the
+      // row's "gained Poisoned condition" claim is TRUE and stays.
+      expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Goblin' }));
+      // Exact rows: prompt row + the honest ability_use row (0 Poison — resisted).
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
+        type: 'save_result',
+        characterName: 'TestChar',
+        targetName: 'Goblin',
+        saveType: 'CON',
+        saveDc: 13,
+        description: 'Poisoned weapon: Goblin must make a DC 13 CON save or take slashing damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.',
+        success: null,
+      });
+      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Poisoned Weapons',
+        description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 0 Poison damage — resisted (plus 11 slashing damage) and gained Poisoned condition.',
+        targetName: 'Goblin',
+      });
+      // The popup was already honest on this face (it claims actualPoisonDamage,
+      // never the raw dose) — pinned to prove the 0-Poison total.
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name: 'Poisoned Weapons',
+        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11 slashing</strong> + <strong>0 Poison</strong> = <strong>11 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
+      });
+      // The arming legs are upstream of the roll (requestPoisonedWeaponsSave) —
+      // untouched on this face, same shape as the absent/null faces.
+      expect(ctx.autoDamageSecondaryName).toBe('Poison');
       expect(result).toEqual({ data: { _done: true } });
     });
 
@@ -722,15 +803,19 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(setRuntimeValue).toHaveBeenCalledTimes(2); // dose-clear + secondary record — HP rides the entry, not the store
     });
 
-    // fixpass#396: the ABSENT-entry face of the monster leg — targetName not on
-    // the board (SP-114 summon vanish after the main damage killed it, or a
-    // mid-save board edit). The lookup optional-chains, so `creature` arrives
-    // undefined and the leg used to THROW a TypeError that stalled the pipeline
-    // (actionPipeline has no try/catch). The honest shape: loud refusal, no
-    // throw, the step completes; the caller's dose/record/condition legs still
-    // run (the #377/#384 refusal shape — addCondition's own absence handling
-    // covers the condition leg).
-    it('monster leg, absent target (name not on the board) → loud refusal, no TypeError, step completes; dose/record/condition legs still run', async () => {
+    // fixpass#396 + follow-on 1 (lane canon adjudicated): the ABSENT-entry face
+    // of the monster leg — targetName not on the board (SP-114 summon vanish
+    // after the main damage killed it, or a mid-save board edit). The lookup
+    // optional-chains, so `creature` arrives undefined and the leg used to
+    // THROW a TypeError that stalled the pipeline (actionPipeline has no
+    // try/catch). The honest shape: loud refusal, no throw, the step completes;
+    // AND the caller's CLAIM legs are suppressed on this face — the corrupt-
+    // VALUE faces' "dose/record/condition legs still run" shape does NOT extend
+    // here (no target → no defense resolution, no condition applied, no HP
+    // written: the popup/log/record claims would be falsehoods). The loud
+    // refusal (applyPoisonHpDamage's own absence fence) stays the trace; ONE
+    // honest row replaces the claims.
+    it('monster leg, absent target (name not on the board) → loud refusal, no TypeError, step completes; claims SUPPRESSED — dose-clear-only write, no condition attempt, no popup, honest refusal row', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       runtimeStore.set('TestChar|poisonedWeaponsActive', true);
       runtimeStore.set('campaign|lastAttack', {
@@ -748,7 +833,8 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         promise: Promise.resolve({ success: false }),
       }));
       loadCombatSummary.mockResolvedValue({ creatures: [] }); // the board carries no Goblin
-      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
 
       const result = await steps[17].handler(ctx);
 
@@ -756,17 +842,87 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(errSpy.mock.calls[0][0]).toContain('Refusing poison HP damage');
       expect(errSpy.mock.calls[0][0]).toContain('combatSummary entry absent');
       expect(errSpy.mock.calls[0][1]).toBe('Goblin');
+      // The dose WAS rolled (adjudicated) and then refused — not skipped.
+      expect(rollExpression).toHaveBeenCalledWith('2d8');
       // The step's honest outcome: it completes — the chain continues (no
       // unhandled TypeError stalling the mastery tail).
       expect(result).toEqual({ data: { _done: true } });
-      // The caller's dose/record/condition legs still run: dose-clear +
-      // lastAttack secondary record are the only writes; the condition leg
-      // rides (its own absence handling no-ops on the empty board).
-      expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+      // Claims SUPPRESSED on the absent face: the dose-clear is the ONLY write
+      // (no lastAttack secondary stamp — the dose is never silently consumed
+      // into the campaign record), no condition attempt, no popup claim.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', lastAttackAfterPoison, 'test-campaign');
-      expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Goblin' }));
+      expect(setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign')).toEqual([]);
+      expect(addCondition).not.toHaveBeenCalled();
+      expect(setPopupHtml).not.toHaveBeenCalled();
+      // ONE honest row replaces the claims: prompt row + refusal row, nothing else.
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Poisoned Weapons',
+        description: 'Poison dose on Goblin — target failed CON save (DC 13) but Goblin is absent from combatSummary; poison dose refused — no poison damage dealt, no Poisoned condition applied.',
+        targetName: 'Goblin',
+      });
       expect(ctx.autoDamageSecondaryName).toBe('Poison');
+    });
+
+    // run2#2266 (no-fallback law): the dose roll's NULL face — the site carried
+    // `rollResult?.total || 7`, a fabricated default asserting 7 poison damage
+    // that was never rolled (dead default today: the formula is a hardcoded
+    // '2d8' literal parseExpression always accepts — but ANY null face would
+    // claim a phantom dose: HP write + lastAttack stamp + ability_use row +
+    // popup). Honest shape (absent-face canon, #396/#469): loud refusal at the
+    // roll site + ONE honest row replacing the claims, zero damage writes. The
+    // target is PRESENT here — isolating the roll face from the absent face.
+    it('poison dose roll null → loud refusal at the roll site, NO fabricated 7: dose-clear-only write, HP untouched, no condition, no popup, honest refusal row', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const goblin = armPoison({ saveSucceeds: false });
+      rollExpression.mockImplementationOnce(() => null); // '2d8' dose roll fails
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
+
+      const result = await steps[17].handler(ctx);
+
+      // Loud refusal tuple at the roll site — names the defect and the holder.
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('Refusing poison dose');
+      expect(errSpy.mock.calls[0][0]).toContain('2d8 dose roll returned null');
+      expect(errSpy.mock.calls[0][1]).toBe('Goblin');
+      expect(rollExpression).toHaveBeenCalledTimes(1);
+      expect(rollExpression).toHaveBeenCalledWith('2d8');
+      // Zero damage writes: the dose-clear is the ONLY write (spent upstream by
+      // requestPoisonedWeaponsSave), no lastAttack secondary stamp — no dose
+      // (fabricated 7 included) is silently consumed into the campaign record.
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', 'poisonedWeaponsActive', null, 'test-campaign');
+      expect(setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign')).toEqual([]);
+      expect(goblin.currentHp).toBe(30); // never touched — no fabricated 7, no real dose
+      // Claims SUPPRESSED on the null-roll face: no condition attempt, no popup.
+      expect(addCondition).not.toHaveBeenCalled();
+      expect(setPopupHtml).not.toHaveBeenCalled();
+      // ONE honest row replaces the claims: prompt row + refusal row, nothing else.
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
+        type: 'save_result',
+        characterName: 'TestChar',
+        targetName: 'Goblin',
+        saveType: 'CON',
+        saveDc: 13,
+        description: 'Poisoned weapon: Goblin must make a DC 13 CON save or take slashing damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.',
+        success: null,
+      });
+      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Poisoned Weapons',
+        description: 'Poison dose on Goblin — target failed CON save (DC 13) but the 2d8 dose roll failed; poison dose refused — no poison damage dealt, no Poisoned condition applied.',
+        targetName: 'Goblin',
+      });
+      // The arming legs are upstream of the roll (requestPoisonedWeaponsSave) —
+      // untouched on this face, same adjudicated shape as the absent face.
+      expect(ctx.autoDamageSecondaryName).toBe('Poison');
+      expect(result).toEqual({ data: { _done: true } });
     });
   });
 });

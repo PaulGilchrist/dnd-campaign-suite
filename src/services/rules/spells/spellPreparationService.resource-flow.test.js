@@ -81,6 +81,11 @@ if (!psionicFeature || psionicFeature.level !== 6
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   // Campaign-agnostic per-character Maps — the REAL store shape (useRuntimeState.js:72-75):
   // getRuntimeValue is declared arity-2 and its missing byte is NULL, not undefined.
+  // INTENTIONAL OMISSION: claimOncePerRoundLatch is deliberately NOT provided —
+  // the LIST-backed free-cast lane must never claim, so the claim-skip is pinned
+  // implicitly (a stray claim TypeErrors against this mock). If this mock is
+  // ever "completed", add an explicit
+  // expect(claimOncePerRoundLatch).not.toHaveBeenCalled() to the free-cast tests.
   const stores = new Map();
   const storeFor = (characterKey) => {
     if (!stores.has(characterKey)) stores.set(characterKey, new Map());

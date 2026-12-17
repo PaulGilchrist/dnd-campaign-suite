@@ -2,8 +2,9 @@
 // Single owner of the loud `.mc-no-target-refusal` lane (MA-0049 save-chip
 // precedent, TA-1116 attack-chip parity, 2026-11-18 sheet-attack improve).
 // The two builders were lifted out of MonsterCardHelpers.js — the chip
-// default copy stays byte-identical (pinned by MonsterCardHelpers.usage
-// .test.js via the re-export) — and the predicate + composite refusal front
+// default copy stays byte-identical (byte pins OWNED by noTargetRefusal
+// .test.js — MonsterCardHelpers.usage.test.js pins only the re-export
+// wiring + slug-normalization) — and the predicate + composite refusal front
 // the PC sheet lane: a weapon ATTACK row pressed while the character's
 // combatSummary row carries NO targetName refuses LOUD with ZERO roll, ZERO
 // dice popup and NOTHING spent (it never reaches the roll-time consumes:

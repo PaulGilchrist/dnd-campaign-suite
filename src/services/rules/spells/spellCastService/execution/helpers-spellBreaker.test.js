@@ -121,7 +121,7 @@ describe('helpers.js:102 refundSpellBreakerSlot — direct slot refund', () => {
   it('refunds the slot at the ACTUAL cast level: reads spell_slots_level_<level> exactly once with 2 args, writes stored+1 once with the exact 4-arg tuple, returns undefined', () => {
     expect(refundSpellBreakerSlot.length).toBe(3);
 
-    // Arms: canonical 2->3 at lv3 (delegated by spellCastService.test.js:235),
+    // Arms: canonical 2->3 at lv3 (delegated by spellCastService.test.js:248),
     // lv5 stored-0 zero-boundary + slot-key interpolation (dispel upcast seam —
     // twin runs REAL gates there, this face is gate-free by contract), lv9 kills
     // hardcoded level and off-by-one +1 mutants with distinct numerics.

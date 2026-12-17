@@ -60,8 +60,7 @@
 //     stateful store, hpWrites toEqual [13]) + L284+ (flag-false zero-write leg).
 //   • turn seam, flat-1 fallback tick (cast lanes stamp the flag without a
 //     typed row — helpers.js:538, regenerateHandler.js:154):
-//     expirations_additional.test.js L268-282 (exactly one +1 census) and
-//     applyTurnStartEffects.test.js L250-272 (heal + count pin).
+//     expirations_additional.test.js L262-267 (exactly one +1 census).
 //   • initiative seam: useInitiativeEffects.invisibilityRegen.test.js L140+
 //     (per-creature restore, other creatures' regen survives — owner ruling
 //     2026-11-10).

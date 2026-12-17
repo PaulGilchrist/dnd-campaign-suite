@@ -648,6 +648,9 @@ describe('summonSpiritHandler', () => {
                 // THP = warlock level + CHA mod (absent here -> 0) = 5.
                 expect(setTempHpOnKey).toHaveBeenCalledWith('Aberrant Spirit (Mind Flayer) 1', 'tempHp', 5, mockCampaignName);
 
+                // run2#1972: the marker's duration CLAIMS THE STAMPED duration —
+                // the thrall's feature-law "Duration becomes 1 minute" IS its
+                // effective stamp, so '1_minute' here is derived, not hardcoded.
                 expect(getRuntimeValue('campaign', 'targetEffects')).toEqual([{
                     target: 'Aberrant Spirit (Mind Flayer) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: '1_minute',
                 }]);

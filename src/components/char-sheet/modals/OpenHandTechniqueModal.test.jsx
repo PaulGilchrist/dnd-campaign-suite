@@ -198,8 +198,9 @@ describe('OpenHandTechniqueModal', () => {
     expect(screen.getByText(/Choose an effect/)).toBeInTheDocument();
     expect(screen.getByRole('button', APPLY_BUTTON)).toBeEnabled();
 
-    // Contract breach is recoverable: the error branch latches nothing — a
-    // re-selection flows through with the NEW option (no stale selection).
+    // Contract breach is recoverable: the error branch releases the committed
+    // latch — a re-selection flows through with the NEW option (no stale
+    // selection).
     await applyOption('Seal Fates');
     expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(2);
     expect(openHandHandler.applyOpenHandTechnique.mock.calls[1][0].selectedOptionName).toBe('Seal Fates');
@@ -219,6 +220,67 @@ describe('OpenHandTechniqueModal', () => {
     expect(openHandHandler.applyOpenHandTechnique).not.toHaveBeenCalled();
     // The confirm-routing branch must not also close the modal.
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // ── Committed latch during the pending save wait (fixpass#481 / run2#1983):
+  // applyOpenHandTechnique arms the save listener and awaits it INDEFINITELY
+  // (adjudication law — no timers, no auto-resolve) behind the still-open
+  // chooser. Before the latch, Apply stayed clickable through that window and
+  // a re-click double-dispatched (double save-prompt + double log). Fleet
+  // idiom: the AttackRiderModal committed latch — state drives the footer's
+  // disabled faces, the ref guards same-tick re-entry. The null contract-breach
+  // face is the one honest unlatch (its own recovery test above — the handler
+  // returns null BEFORE any write/log, so nothing was committed).
+  describe('Committed latch during the pending save wait', () => {
+    // Deferred applyOpenHandTechnique: models the real pending window — the
+    // save listener is armed and the await has NOT resolved.
+    function deferred() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('pins times(1)-during-pending: re-clicks never arm a second save listener', async () => {
+      const { promise, resolve } = deferred();
+      openHandHandler.applyOpenHandTechnique.mockReturnValue(promise);
+      renderModal();
+      fireEvent.click(screen.getByRole('radio', { name: /Knock Down/ }));
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      await act(async () => {
+        const applyBtn = screen.getByRole('button', APPLY_BUTTON);
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+
+      // committed latch: both footer faces inert for the whole pending window;
+      // the family committed-note shows; the decline hatch explains itself
+      // (exact title bytes are the shared footer's — pinned in
+      // ChooserModalFooter.labels.test.jsx, cite-don't-restate).
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeDisabled();
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      expect(cancel).toBeDisabled();
+      expect(cancel.getAttribute('title')).not.toBeNull();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending wait — still no second dispatch.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
+      });
+      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the save result: the chooser flips to the result
+      // overlay — still exactly one dispatch for the whole cycle.
+      await act(async () => {
+        resolve({ payload: { description: 'Goblin failed the save. Knock Down applied.' } });
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ── Cat-1 injection faces (fixpass⚠#11 Wave A #6/#7): TWO intentional

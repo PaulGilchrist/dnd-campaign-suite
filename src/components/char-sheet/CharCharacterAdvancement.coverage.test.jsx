@@ -5,9 +5,9 @@
 //       missing-data edge cases. All mocks sanitizeHtml/sanitize off.
 //   .options.test.jsx   — automation.options rendering (string/object/mixed),
 //       click → setRuntimeValue('_Choose_option') + buffs-updated event,
-//       null/undefined automation and campaignName. Gaps for that audit: current
-//       option highlight (runtime value → bold/underline), options.length === 1
-//       hides the Choice row, multi-word names → "_Name_With_Underscores_option".
+//       null/undefined automation and campaignName. The audit gaps once listed
+//       here (current-option highlight, single-item-list Choice-row hiding,
+//       underscore-collapsed multi-word read keys) all landed in that lane.
 //   .coverage.test.jsx  — THIS FILE: the live sanitizeHtml integration. Siblings
 //       all mock sanitize as identity, so the dangerouslySetInnerHTML XSS guard
 //       wiring is verified here, unmocked. Service internals stay in sanitize.test.js.

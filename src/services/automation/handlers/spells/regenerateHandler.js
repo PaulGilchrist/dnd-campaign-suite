@@ -89,19 +89,29 @@ function rollInitialHeal(expression, playerStats) {
     return { total: roll.total, rolls: roll.rolls };
 }
 
-// PC max HP truth is runtime/change-data `hitPoints` — combatSummary player
-// entries are 1/1 placeholders (hpModifier.js canonical pattern); monsters
-// carry real HP on the combatSummary entry.
-function resolveRegenerateMaxHp({ creature, targetName, playerStats, campaignName }) {
-    if (creature?.type === 'player') {
-        return getRuntimeValue(targetName, 'hitPoints', campaignName) ?? creature?.maxHp ?? playerStats.hitPoints ?? 0;
-    }
-    return creature?.maxHp || playerStats.hitPoints || 0;
+// No-fallback law (fixpass#378/#397 resolver idiom — byte-twin of the
+// massHealUtils.js/massHealHandler.js resolveTargetMaxHp; prayerOfHealingService
+// #1393 precedent): PC combatSummary entries are 1/1 placeholders
+// (campaign-select re-seed); player max HP truth is the runtime 'hitPoints' key —
+// mirror MassHealModal.jsx / hpModifier.js; monsters carry real HP on the row.
+// When the target carries no max ANYWHERE (no row max, no runtime bucket) the
+// resolver returns undefined and applyRegenerateEffect's validate-first guard
+// refuses loudly. The retired tails — `?? playerStats.hitPoints ?? 0` (player
+// leg) and `|| playerStats.hitPoints || 0` (monster leg, the census face) —
+// fabricated the CASTER's frame as the target's ceiling (wrong clamps + lying
+// hp_change rows; FINITE, so a corrupt row sailed — the #397 shape). The row
+// legs stay byte-identical; only the tails are deleted. playerStats is no longer
+// read by this resolver at all (signature drops it).
+function resolveRegenerateMaxHp({ creature, targetName, campaignName }) {
+    if (creature && creature.type !== 'player') return creature.maxHp || undefined;
+    const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
+    if (storedMax != null && storedMax !== '') return Number(storedMax);
+    return (creature && creature.maxHp) || undefined;
 }
 
-function resolveRegenerateHp({ combatSummary, targetName, playerStats, campaignName }) {
+function resolveRegenerateHp({ combatSummary, targetName, campaignName }) {
     const creature = combatSummary?.creatures?.find(c => c.name === targetName);
-    const maxHp = resolveRegenerateMaxHp({ creature, targetName, playerStats, campaignName });
+    const maxHp = resolveRegenerateMaxHp({ creature, targetName, campaignName });
     const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
     const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : (creature?.currentHp ?? maxHp);
     return { maxHp, currentHp };
@@ -122,7 +132,24 @@ export async function applyRegenerateEffect(action, playerStats, campaignName, m
 
     // Get creature max HP / current HP
     const combatSummary = getCombatSummary(campaignName);
-    const { maxHp, currentHp } = resolveRegenerateHp({ combatSummary, targetName, playerStats, campaignName });
+    const { maxHp, currentHp } = resolveRegenerateHp({ combatSummary, targetName, campaignName });
+    // Validate-first guard (fixpass#378/#397 no-fallback idiom — massHealHandler.js
+    // twin): an unresolvable target max REFUSES this cast — loud console.error, ZERO
+    // writes (no heal, no regenerateActive, no effect stamp, no log row). The retired
+    // healer-frame tails resolved a corrupt row to the CASTER's max, which is FINITE —
+    // wrong clamps + lying hp_change rows sailed (the #397 shape). Number() coercion
+    // keeps numeric-string faces untouched (finiteness of the VALUE, not typeof).
+    if (!Number.isFinite(Number(maxHp))) {
+        console.error(`[regenerate] refusing Regenerate on ${targetName} — unresolvable target maxHp (runtime 'hitPoints'=${JSON.stringify(getRuntimeValue(targetName, 'hitPoints', campaignName))}, no combatSummary row max). No heal, no regenerateActive, no effect stamp, no log row.`);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `Regenerate: cannot resolve ${targetName}'s maximum HP — no runtime 'hitPoints' bucket and no combatSummary row max. No healing applied, no effect stamped.`,
+            },
+        };
+    }
     const actualHeal = Math.max(0, Math.min(healAmount, maxHp - currentHp));
 
     // Apply initial healing through the canonical heal path

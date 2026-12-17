@@ -21,7 +21,7 @@
 // the wholesale attackCalc.js stubbing is retired: the old stub-echo legs asserted
 // the mock's own output (buildWeaponAttackStub call args and echoed bytes) and are
 // deleted citing their owners:
-// - base ability select & ranged+melee combination → attackCalc2024.test.js:110-149
+// - base ability select & ranged+melee combination → attackCalc2024.test.js:123-142
 //   ('selects Dexterity for ranged weapon attacks' pins Dexterity/abilityBonus/Action)
 // - Archery on light ranged → attackCalc2024-fighting-styles.test.js:98-123 and
 //   :241-251 (full-row toEqual truth table; Archery is applied by the SAME

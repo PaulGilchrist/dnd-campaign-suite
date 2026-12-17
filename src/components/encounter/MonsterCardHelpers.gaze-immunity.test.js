@@ -12,8 +12,10 @@
 //     saveProcessing.chilling-gaze-immunity.test.js mirrors the live grant seam
 //     off real disk rows and defers its null arms to the parse exit here).
 //   • gazeImmunityActive miss-cause truth table — FP siblings (smaug/tiamat)
-//     fold their absent-te arms into the armed leg owned here and only pin the
-//     armed leg for their own distinct disk FP rows.
+//     fold their absent-te arms into the armed leg owned here; only the Smaug
+//     twin pins the armed leg for its own distinct disk FP row (the Tiamat
+//     mirror was retired as byte-identical — Tiamat's armed-leg gate defers
+//     to the ma1997-smaug file).
 //   • buildGazeImmunityRefusalLog zero-spend wording (only lane).
 // gaze_immunity registry lookup is cite-skipped: targetEffectDefinitions.test.js
 // shape+lookup-loops every definition. Consumer click-path echoes

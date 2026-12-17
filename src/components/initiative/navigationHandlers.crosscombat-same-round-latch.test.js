@@ -30,6 +30,15 @@
 //     un-stamped read is pinned UNMODIFIED in
 //     counterSpellHandler.spellBreaker.test.js ("stamps the reaction-spent
 //     latch when triggered in a fresh round" runs off the null mark).
+//   _Guardian_usedRound (reactionDamageHandler.js GUARDIAN_ALLY_DEFENSE_ROUND_KEY,
+//     the #402 gate's landed latch, registered fixpass#402 follow-on 1) — the
+//     2024 Sentinel Guardian's once-per-round reaction latch
+//     (creature_disengages_or_hits_other_within_5ft trigger), bare-numeric
+//     stamp; the IDENTICAL collision through the === leg of
+//     gateGuardianAllyDefense (a combat-A round-1 survivor reads as SPENT at
+//     round 1 of combat B); the FRESH un-stamped read is pinned UNMODIFIED in
+//     reactionDamageHandler.test.js ("a nearby creature hitting a target other
+//     than the holder fires the reaction…" runs off the absent latch).
 // Owned here — the WRAP half of the belt-and-suspenders pair:
 //   register: PLAYER_ROUND_LATCH_KEYS lists every family key (navigationHandlers.js)
 //   clear:    clearPlayerRoundLatches() nulls every family key (plus
@@ -42,7 +51,8 @@
 // round 1) is pinned in initiative-init-rolled-handler.test.jsx
 // (clearPlayerRoundFlags) — its #340 pin covers the pair above; the #400 key's
 // roll-lane null rides the same clearPlayerRoundFlags batch (a per-key pin in
-// that lane is a follow-on — outside fixpass#400's fence).
+// that lane is a follow-on — outside fixpass#400's fence); fixpass#402
+// follow-on 1 landed that per-key pin for _Guardian_usedRound.
 // Turn-based mandate: the re-arm rides the forward round-wrap seam ONLY — never a clock.
 // 2026-12-17 pass (fixpass#400): 2 → 2 — extended IN PLACE (no new tests):
 // _Mage_Slayer_usedRound (the fixpass#399 Mage Slayer latch, registered at
@@ -52,6 +62,10 @@
 // _Counterspell_usedRound (the CLA-322 Counterspell latch, registered at
 // #401 — the identical cross-combat same-round face through the inverted
 // !== reader) joined both rows.
+// 2026-12-17 pass (fixpass#402 follow-on 1): 2 → 2 — extended IN PLACE (no
+// new tests): _Guardian_usedRound (the #402 gate's landed Guardian latch,
+// registered at the latch's own dispatch — the IDENTICAL cross-combat
+// same-round face through the === reader) joined both rows.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNextCreatureHandler } from './navigationHandlers.js';
 import * as initiativeService from '../../services/encounters/initiativeService.js';
@@ -77,7 +91,7 @@ vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
 
-describe('fixpass#340/#400/#401 cross-combat same-round latches re-arm at round wrap (Interception reaction + Extra Attack grant + Mage Slayer reaction + Counterspell reaction)', () => {
+describe('fixpass#340/#400/#401/#402 cross-combat same-round latches re-arm at round wrap (Interception reaction + Extra Attack grant + Mage Slayer reaction + Counterspell reaction + Guardian reaction)', () => {
     const campaignName = 'test-campaign';
     let combatSummaryRef, roundRef, lastAppliedTurnStartCreatureRef;
 
@@ -95,12 +109,13 @@ describe('fixpass#340/#400/#401 cross-combat same-round latches re-arm at round 
     // write (any creature, any value, any count) fails — the exact-byte equality
     // pins the clear byte null, falsifiably distinct from the survivor stamp the
     // handlers write ({round, activeCreature, …} / {round, activeCreature} /
-    // bare numeric round for _Mage_Slayer_usedRound and
-    // _Counterspell_usedRound).
+    // bare numeric round for _Mage_Slayer_usedRound,
+    // _Counterspell_usedRound and _Guardian_usedRound).
     const interceptionWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === 'interceptionUsedRound');
     const extraAttackWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_extraAttackGrantedTurn');
     const mageSlayerWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Mage_Slayer_usedRound');
     const counterspellWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Counterspell_usedRound');
+    const guardianWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Guardian_usedRound');
 
     beforeEach(() => {
         vi.clearAllMocks();
@@ -148,6 +163,7 @@ describe('fixpass#340/#400/#401 cross-combat same-round latches re-arm at round 
         expect(extraAttackWrites()).toEqual([['EvasiveFighter', '_extraAttackGrantedTurn', null, campaignName]]);
         expect(mageSlayerWrites()).toEqual([['EvasiveFighter', '_Mage_Slayer_usedRound', null, campaignName]]);
         expect(counterspellWrites()).toEqual([['EvasiveFighter', '_Counterspell_usedRound', null, campaignName]]);
+        expect(guardianWrites()).toEqual([['EvasiveFighter', '_Guardian_usedRound', null, campaignName]]);
         // Whole-function guard, not just these keys: the companion reset of
         // clearPlayerRoundLatches targets the player alone (mn013 twin).
         expect(runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_cunningStrikeCostUsed'))
@@ -165,5 +181,6 @@ describe('fixpass#340/#400/#401 cross-combat same-round latches re-arm at round 
         expect(extraAttackWrites()).toEqual([]);
         expect(mageSlayerWrites()).toEqual([]);
         expect(counterspellWrites()).toEqual([]);
+        expect(guardianWrites()).toEqual([]);
     });
 });

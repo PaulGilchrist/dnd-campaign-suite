@@ -3,7 +3,8 @@
 // spanning choice→result (non-interactive copy hosts are asserted, never clicked —
 // pass #261 rec), the null freeCastCountKey guard on the decrement lane (text renders
 // no count when no write lands — pass #258), and the taunting chooser→skip→result
-// flow (skip bytes; the dreadful twin lives in dreadfulStep.test.jsx).
+// flow (skip bytes + the exact CLA-037 log row; the dreadful twin lives in
+// dreadfulStep.test.jsx).
 // The mistyEscape free-cast skip seam is NOT re-pinned here: handleFreeCastSkip is
 // mode-agnostic (only the caller's label differs) — resolution + exact log are owned
 // by noUses.test.jsx's zero-use Skip test, mode→label rendering by render.test.jsx.
@@ -141,7 +142,7 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         expect(body.textContent).not.toContain('remaining');
     });
 
-    it('skip from the taunting chooser resolves to a no-targets Taunting result without dispatching saves, writes, or logs', async () => {
+    it('skip from the taunting chooser resolves the free cast — exact CLA-037 log row, no-targets result bytes, no saves, no counter write', async () => {
         render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 5 })} />);
 
         // Cross-step seam: choice → taunting target chooser.
@@ -166,11 +167,21 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         expect(body.innerHTML).toBe(
             'Steps of the Fey: Cast Misty Step without expending a spell slot (5 remaining).<br><br><b>Taunting Step:</b> No targets selected.'
         );
+        // CLA-037 (every resolution logs — the chooser-skip resolution IS a
+        // resolution): handleSkip now emits the handleFreeCastSkip idiom row.
+        // This lane's seam degrades (no armed target ⇒ "(GM-positioned)"
+        // prose), so the free-cast log is the only row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'FeyTrickster',
+            abilityName: 'Steps of the Fey',
+            description: 'FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned).',
+        }));
         expect(createSaveListener).not.toHaveBeenCalled();
+        // Free-cast-only canon: the skip resolution consumes no use — the
+        // '(5 remaining)' copy is backed by NO counter write (mirrors the
+        // handleFreeCastSkip pin in noUses.test.jsx).
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // The chooser-skip is a pure result-text resolution (handleSkip,
-        // StepsOfTheFeyTauntModal.jsx:217-224): unlike handleFreeCastSkip it logs
-        // nothing — pinned so a future edit cannot silently start double-logging.
-        expect(addEntry).not.toHaveBeenCalled();
     });
 });

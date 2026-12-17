@@ -8,7 +8,8 @@
 //   - hypnoticPatternService.test.js — break internals (per-creature charm/targetEffect release, logging)
 //   - applyDamage.hypnotic-break.test.js — pipeline damage wake
 //   - createCreatureHandlers.test.jsx — per-lane HP store writes, death-save resets, max-edit
-//     persistence, delta-0 zero-writes; hp-clamp.test.js — clamps + hp_change audit shape
+//     persistence; createCreatureHandlers.hp-clamp.test.js — clamps + hp_change audit shape
+//     + delta-0 zero-writes (zero writes AND zero log — took the law 2026-12-12)
 // Mock set bisected to the four modules this path actually reaches (the former
 // savePrompt/initiativeService/thiefsReflexes/summonedCreature factories are never
 // touched by handleCreatureHpChange lanes without a 0-crossing or spawn).

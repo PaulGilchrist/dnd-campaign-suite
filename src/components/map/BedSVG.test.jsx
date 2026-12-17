@@ -4,8 +4,9 @@
 // (2) element census + inert-click static-art guard, (3) authored path
 // bytes pinned verbatim once, (4) all 13 rect boxes + key strokes verbatim.
 // No authored interactive variants (no handlers/state/orientation props in
-// BedSVG.jsx); rotation lives in PlacedItems' <use href="#bed"> transform,
-// pinned by PlacedItems.test.jsx — not duplicated here. ItemsPanel.test.jsx
+// BedSVG.jsx); rotation lives in PlacedItems' prop-lane <image> sprite
+// transform (rotate about the footprint center), pinned by
+// PlacedItems.test.jsx — not duplicated here. ItemsPanel.test.jsx
 // mocks this leaf. Family map: map/*SVG.test.jsx (Altar #890,
 // ArrowSlitWall #891, Barrel #892).
 import React from 'react';

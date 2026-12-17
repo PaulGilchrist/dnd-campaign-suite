@@ -1038,9 +1038,14 @@ function psionicCorruptPoolRefusal({ isFreeUse, poolBefore, featureName, auto, p
 // raised): the activation commit tail (cost/link copy, ability_use row, popup)
 // moved out byte-for-byte.
 async function commitPsychicWhispersActivation({ isFreeUse, poolBefore, defaultMax, dieSize, dieRoll, hours, finalTargets, playerName, featureName, auto, campaignName }) {
-    const costText = isFreeUse
-        ? 'Free first use after Long Rest — no Psionic Energy Die expended.'
-        : `Expended 1 Psionic Energy Die. Psionic Energy: ${poolBefore - 1}/${defaultMax}.`;
+    // Zero-target face (owner ruling 2026-12-17, #466 sibling): the spend gates
+    // on the non-empty slice, so the honest cost record is 'nothing expended' —
+    // never a die-expenditure or free-use claim.
+    const costText = finalTargets.length === 0
+        ? 'No targets selected — nothing expended.'
+        : isFreeUse
+            ? 'Free first use after Long Rest — no Psionic Energy Die expended.'
+            : `Expended 1 Psionic Energy Die. Psionic Energy: ${poolBefore - 1}/${defaultMax}.`;
     const linkText = finalTargets.length > 0
         ? `${finalTargets.join(', ')} can speak telepathically with ${playerName}`
         : 'no creatures were linked';
@@ -1112,21 +1117,31 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
     const dieRoll = Math.floor(Math.random() * dieSize) + 1;
     const hours = dieRoll;
 
-    if (isFreeUse) {
-        await setRuntimeValue(playerName, PSYCHIC_WHISPERS_FREE_KEY, true, campaignName);
-    } else {
-        await setRuntimeValue(playerName, 'psionicEnergy', poolBefore - 1, campaignName);
+    // FT-046 slice-then-latch idiom (owner ruling 2026-12-17, #466 sibling
+    // confirmEncouragingSong; shape precedent confirmBolsteringPerformance in
+    // tempHpBuffHandler.js): the ENTIRE mutation commit gates on a NON-EMPTY
+    // target slice — BOTH spend faces (the free-use flag stamp AND the
+    // psionicEnergy decrement), the relink grant, and the stored-link write.
+    // A zero-target confirm spends nothing, grants nothing, revokes nothing;
+    // only the honest ability_use row + popup commit (linkText 'no creatures
+    // were linked', costText 'nothing expended').
+    if (finalTargets.length > 0) {
+        if (isFreeUse) {
+            await setRuntimeValue(playerName, PSYCHIC_WHISPERS_FREE_KEY, true, campaignName);
+        } else {
+            await setRuntimeValue(playerName, 'psionicEnergy', poolBefore - 1, campaignName);
+        }
+
+        const buffAuto = {
+            effect: 'telepathic_speech',
+            duration: hoursLabel(hours),
+            casting_time: auto?.casting_time || '1 action',
+        };
+
+        relinkTelepathicTargets(playerName, featureName, buffAuto, finalTargets, campaignName);
+
+        await setRuntimeValue(playerName, PSYCHIC_WHISPERS_TARGETS_KEY, [...finalTargets], campaignName);
     }
-
-    const buffAuto = {
-        effect: 'telepathic_speech',
-        duration: hoursLabel(hours),
-        casting_time: auto?.casting_time || '1 action',
-    };
-
-    relinkTelepathicTargets(playerName, featureName, buffAuto, finalTargets, campaignName);
-
-    await setRuntimeValue(playerName, PSYCHIC_WHISPERS_TARGETS_KEY, [...finalTargets], campaignName);
 
     return commitPsychicWhispersActivation({ isFreeUse, poolBefore, defaultMax, dieSize, dieRoll, hours, finalTargets, playerName, featureName, auto, campaignName });
 }

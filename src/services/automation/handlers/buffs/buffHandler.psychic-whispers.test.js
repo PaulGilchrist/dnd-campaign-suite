@@ -4,8 +4,9 @@
 // Pins the psychic-whispers lane of buffHandler: multiTarget routing to the
 // psychicWhispersTarget picker (cap = proficiency, dieSize from psionic
 // expression), confirm-time cost ledger (free first use / die expenditure /
-// empty-pool refusal), stale-target relink, the target-cap grant slice, and
-// the psychicWhispersFreeUsed long-rest latch registration. Fully mocked;
+// empty-pool refusal), the zero-target spend-free no-op (owner ruling
+// 2026-12-17, #466 sibling), stale-target relink, the target-cap grant slice,
+// and the psychicWhispersFreeUsed long-rest latch registration. Fully mocked;
 // Math.random spied only where a die roll is asserted.
 // Single-target telepathic siblings (no multiTarget) route to the
 // telepathicSpeech modal — that lane's pin lives in
@@ -274,6 +275,66 @@ describe('CLA-276 Psychic Whispers', () => {
       // target is linked, the 7th never sees toggleBuff.
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Extra4', 'Psychic Whispers', expect.objectContaining({ effect: 'telepathic_speech' }), campaignName);
       expect(buffToggle.toggleBuff).not.toHaveBeenCalledWith('Extra5', 'Psychic Whispers', expect.anything(), campaignName);
+    });
+
+    // Owner ruling 2026-12-17 (#466 sibling, FT-046 slice-then-latch idiom —
+    // confirmEncouragingSong / confirmBolsteringPerformance): the mutation
+    // commit gates on the NON-EMPTY target slice, so a zero-target confirm
+    // spends NOTHING — neither spend face (the psionicEnergy decrement OR the
+    // free-use latch stamp) — grants nothing (no relink, no self-buff) and
+    // revokes nothing. The confirm still logs its honest ability_use row
+    // (the sibling logs unconditionally with the zero-target tail).
+    it.each([
+      ['empty array', []],
+      ['undefined', undefined],
+    ])('a confirm with %s selected targets spends nothing and grants nothing — paid face (die intact)', async (_label, selected) => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.25); // d10 → 3
+      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: true, psychicWhispersTargets: [], psionicEnergy: 7 });
+
+      const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, selected);
+
+      // Write census: the gated commit runs ZERO setRuntimeValue calls (no
+      // psionicEnergy decrement, no free-flag stamp, no targets-key write) and
+      // ZERO toggleBuff calls (no self-buff grant, no stale-link revoke).
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'AasimarTest',
+        abilityName: 'Psychic Whispers',
+        description: 'AasimarTest activated Psychic Whispers: Rolled d10 for 3 hours — no creatures were linked (within 35 feet). No targets selected — nothing expended.',
+        timestamp: expect.any(Number),
+      });
+      expect(result.payload.description).toBe(
+        'Psychic Whispers activated: no creatures were linked for 3 hours (Rolled d10: 3). No targets selected — nothing expended.',
+      );
+    });
+
+    it.each([
+      ['empty array', []],
+      ['undefined', undefined],
+    ])('a confirm with %s selected targets spends nothing and grants nothing — free face (free latch stays unspent)', async (_label, selected) => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.25); // d10 → 3
+      stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: null, psychicWhispersTargets: [], psionicEnergy: null });
+
+      const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, selected);
+
+      // The free-use latch IS the free face's spend: it must NOT stamp on a
+      // zero-target confirm — the first use after the Long Rest stays free.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'AasimarTest',
+        abilityName: 'Psychic Whispers',
+        description: 'AasimarTest activated Psychic Whispers: Rolled d10 for 3 hours — no creatures were linked (within 35 feet). No targets selected — nothing expended.',
+        timestamp: expect.any(Number),
+      });
+      expect(result.payload.description).toBe(
+        'Psychic Whispers activated: no creatures were linked for 3 hours (Rolled d10: 3). No targets selected — nothing expended.',
+      );
     });
   });
 

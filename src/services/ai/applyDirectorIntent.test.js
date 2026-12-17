@@ -83,15 +83,21 @@ describe('applyDirectorIntent', () => {
         expect(onStampTarget).toHaveBeenCalledWith('Goblin 1', 'Rakan');
     });
 
-    it('needs_human, unknown and empty intents are refused; refused outcomes still audit', async () => {
+    // Docstring contract (family audit fix 2026-12-17): dismissal-only intents
+    // (needs_human / empty / null) short-circuit BEFORE audit() — zero rows —
+    // while any intent passing the guard audit-logs, refusals included.
+    it('needs_human / empty / null are dismissal-only (zero audit rows); unknown intents refuse WITH an audit row', async () => {
         const nh = await applyDirectorIntent({ campaignName: CN, intent: { intent: 'needs_human', creatureName: 'Goblin 1', text: 'GM decides' } });
         expect(nh.applied).toBe(false);
         expect((await applyDirectorIntent({ campaignName: CN, intent: {} })).applied).toBe(false);
         expect((await applyDirectorIntent({ campaignName: CN, intent: null })).applied).toBe(false);
+        // Silent short-circuit: nothing written to any lane, not even the audit row.
+        expect(addEntry).not.toHaveBeenCalled();
 
         const unknown = await applyDirectorIntent({ campaignName: CN, intent: { intent: 'mind_blast' } });
         expect(unknown.applied).toBe(false);
         expect(unknown.detail).toContain('mind_blast');
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(auditRow().description).toContain('AI director refused: mind_blast');
     });
 

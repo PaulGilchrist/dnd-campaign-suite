@@ -11,16 +11,16 @@
 // trims reported only):
 //   trackedResources.secondWind.test.js -> computeSecondWindMax + the
 //     secondWindUses seed lane (5e canon 1, 2024 disk table verbatim, gate arms)
-//   trackedResourcesAdditional.test.js  -> tranceOfOrder(never seeded, CLA-364),
-//     adrenalineRush, darkOnesLuck, gloriousDefense, naturalRecovery, arcaneWard,
-//     mysticArcanum PRESENCE, healinglight, favoredEnemy, moonlightStep,
-//     cosmicomen, featsOfChaos, invocation contract, purity
+//   trackedResourcesAdditional.test.js  -> adrenalineRush, darkOnesLuck,
+//     gloriousDefense, naturalRecovery, arcaneWard, mysticArcanum PRESENCE,
+//     healinglight, favoredEnemy, moonlightStep, cosmicomen, featsOfChaos,
+//     invocation contract, purity
 //   trackedResourcesSubclass.test.js    -> _Star_Map, _Steps_of_the_Fey, tireless,
 //     naturesVeil, stonecunning, stonesEndurance, stormsThunder, preserveLife,
 //     applyServerOverride EXTRA arms (registry adds, null-for-new-key, unknown,
 //     non-object, purity identity asserts)
 //   trackedResourcesOwnership.test.js   -> non-owner bucket census, case-dup
-//     collapse (retired twins), handler-owned latch classification
+//     collapse (retired twins), handler-owned latch classification, tranceOfOrder
 //   psionicStrikeHandler.thrustRestGate.test.js -> telekineticThrustUses seed
 //   restRules-shortRest.superiorityFs010.test.js -> superiority short-rest byte;
 //     its header delegates the max-count computation HERE

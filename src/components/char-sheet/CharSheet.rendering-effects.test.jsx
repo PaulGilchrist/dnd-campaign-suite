@@ -288,6 +288,49 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
     }
   });
 
+  // Warding Bond save-expression stamp (#450 family — the char-sheet save-
+  // expression face of the same gate family #450 fixed in SavePromptModal):
+  // computeWardingBondBonuses sums ALL warding_bond saveBonus values, negatives
+  // included (a dialled/GM-stamped bond can be negative), and the roll readers
+  // fold ANY truthy saveBonus — so the sheet must render a negative sum into
+  // saveBonusExpression (truthy gate), never hide it behind a >0 gate. The
+  // '+ -N' shape is the established grammar (the ungated save_bonus lane in
+  // conditionEffectsInternal.js produces the same; CharAbilities getSaveBonus
+  // parses it). Zero stays hidden — matching the roll readers' truthy fold.
+  it.each([
+    {
+      label: 'a negative saveBonus is rendered honestly into the expression',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -3 }],
+      expected: '0 + -3',
+    },
+    {
+      label: 'two negative bonds sum and the negative total is still rendered',
+      buffs: [
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -1 },
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', saveBonus: -2 },
+      ],
+      expected: '0 + -3',
+    },
+    {
+      label: 'a positive saveBonus keeps the existing append grammar',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: 1 }],
+      expected: '0 + 1',
+    },
+    {
+      label: 'a bond without saveBonus stamps nothing (zero stays hidden — the roll readers fold only truthy values)',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric' }],
+      expected: undefined,
+    },
+  ])('warding bond save expression — $label', async ({ buffs, expected }) => {
+    mockStore.set('Test Character:activeBuffs', buffs);
+    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
+    computeConditionEffects.mockReturnValue({});
+
+    const effects = await renderSheet();
+
+    expect(effects.saveBonusExpression).toBe(expected);
+  });
+
   // CharSheet.jsx lucky flags: luckyAdvantageActive adds a save advantage and
   // overrides the net attack mode for actions AND spells; luckyDisadvantageActive
   // stamps luckyDisadvantage. The compute mock never stamps these itself.

@@ -13,9 +13,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /* (runMarkedTargetSpell :869-877, castHex :722-732 as the SOLE hex   */
 /* writer — the dead :747-749 post-cast call is deleted).             */
 /* FOLDED OUT (owners cited, never re-grown): silence popup/log bytes */
-/* + no-V guard -> spellCastService.execute.test.js:341-377 +         */
-/* noformula-modals.test.js:484-531 (SP-106); corrupt activeConditions */
-/* ABORT bytes -> spellCastService.test.js:452-470; modal arms + the  */
+/* + no-V guard -> noformula-modals.test.js:484-531 (SP-106); corrupt */
+/* activeConditions ABORT bytes -> featureTriggers.test.js:400 +      */
+/* spellCastService.test.js:408 slim fold row; modal arms + the       */
 /* confusion-await Promise quirk (:954-1001, :966-975) ->             */
 /* earlyReturns-modal (#1471); :985 generic bypass ->                 */
 /* earlyReturns-generic (#1470); hub gate order ->                    */
@@ -321,7 +321,7 @@ function runCast(spell, playerStats = makePlayerStats(), metaCtx = { targetName:
 
 /* Exact refusal bytes (index.js checkSilenceBlock :181-197) — identity
    of the exit point is pinned here; the silence lane's own ownership of
-   these bytes lives in execute.test.js:341-377 / noformula-modals:484-531. */
+   these bytes lives in noformula-modals:484-531 (SP-106). */
 const SILENCE_POPUP = {
   automationPopup: {
     type: 'popup',
@@ -441,7 +441,7 @@ describe('executeSpellCast — early resolutions', () => {
 
         // A pre-chain abort would have rejected; instead the cast reached the
         // silence gate and returned its refusal (the refusal bytes themselves
-        // are owned by execute.test.js:341-377 — the identity of the exit
+        // are owned by noformula-modals SP-106 — the identity of the exit
         // point is all this lane needs).
         expect(result).toStrictEqual(SILENCE_POPUP);
         // Exact read census: teleport gate + antimagic (empty cages

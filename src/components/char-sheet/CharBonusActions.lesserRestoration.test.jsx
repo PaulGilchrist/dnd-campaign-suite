@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
 // Full shape of the mocked useSpellMetamagicFlow return — every key the
-// component destructures at CharBonusActions.jsx:884. Tests override only what
+// component destructures at CharBonusActions.jsx:963. Tests override only what
 // they assert; a per-mount flow object is kept so assertions read the very
 // handlers this render received (no stale cross-test spies).
 const { flowShape } = vi.hoisted(() => ({

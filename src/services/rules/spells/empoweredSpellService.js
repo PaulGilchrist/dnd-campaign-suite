@@ -5,6 +5,12 @@ import { applyDamageToTarget } from '../combat/applyDamage.js';
 import { applyHealingToTarget } from '../combat/applyHealing.js';
 import { endInvisibilityOnHostileAction } from '../features/invisibilityService.js';
 
+// fix#464: the builder emits damageTypes [] when the damage popup carries no
+// type (DiceRollResult.handlers.js:112); ?.length covers absent AND empty.
+function hasDamageTypes(lastEvent) {
+    return lastEvent.damageTypes?.length > 0;
+}
+
 export async function executeEmpoweredReroll({ campaignName, playerStats, lastEvent, chaMod, characters }) {
     const parsed = parseExpression(lastEvent.damageFormula);
     if (!parsed) return null;
@@ -23,6 +29,27 @@ export async function executeEmpoweredReroll({ campaignName, playerStats, lastEv
                 lastEvent,
                 chaMod,
                 error: 'Not enough sorcery points. Empowered Spell costs 1 SP.',
+            },
+        };
+    }
+
+    // fix#464: owner ruling 2026-12-17 — pre-spend refusal replaces the dead []
+    // fallback: the builder emits damageTypes [] when the damage popup carries no
+    // type (DiceRollResult.handlers.js:112), and the old truthy check let [] pass
+    // into applyDamageToTarget, which throws 'damageTypes is required'
+    // (applyDamage.js:81) AFTER the SP spend + lastAttack stamp. Refuse in the
+    // lane's existing refusal idiom; NO fabricated default type (ruling +
+    // anti-fabrication precedent #310).
+    if (!hasDamageTypes(lastEvent)) {
+        return {
+            popupState: {
+                type: 'empowered_spell',
+                name: 'Metamagic - Empowered Spell',
+                currentSP,
+                maxSP,
+                lastEvent,
+                chaMod,
+                error: 'No damage type found. Cannot reapply damage.',
             },
         };
     }
@@ -107,7 +134,7 @@ export async function executeEmpoweredReroll({ campaignName, playerStats, lastEv
     if (damageDifference > 0) {
         // fix#345: HIGHER reroll = extra damage owed. Route the POSITIVE delta to
         // the damage lane (mirror choose-higher sibling CharSheet.handlers.js:325).
-        const applyResult = await applyDamageToTarget(combatSummary, lastEvent.targetName, damageDifference, lastEvent.damageTypes ? lastEvent.damageTypes : [], { campaignName, characters: characters, ignoreResistance: false, attackerName: name });
+        const applyResult = await applyDamageToTarget(combatSummary, lastEvent.targetName, damageDifference, lastEvent.damageTypes, { campaignName, characters: characters, ignoreResistance: false, attackerName: name });
 
         if (applyResult && applyResult.finalDamage > 0) {
             endInvisibilityOnHostileAction(name, campaignName);

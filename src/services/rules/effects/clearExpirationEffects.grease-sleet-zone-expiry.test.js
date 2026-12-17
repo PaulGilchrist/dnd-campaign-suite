@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-11-18
 // SP-056 WIRE IT lock (owner decision 2026-11-19): the grease/sleet zone
-// clocks (greaseAreaSaveHandler.handle.js:76 / sleetStormHandler.handle
-// .js:74 producers) must reach a real EXPIRATION_HANDLERS consumer — both
+// clocks (greaseAreaSaveHandler.js:144 / sleetStormHandler.js:94 producers)
+// must reach a real EXPIRATION_HANDLERS consumer — both
 // types were silently skipped (unknown types fall through :644), leaving the
 // `_grease_<caster>` / `_sleetStorm_<caster>` tracking keys as ghosts forever.
 // Direct-handler contract of the inline 'remove_grease_area' and

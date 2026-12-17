@@ -12,6 +12,11 @@
 //     (until null); 'Instantaneous' ⇒ ZERO clock; unparseable ⇒ LOUD console.error
 //     refusal with NO fabricated default (fix#351(b) deleted the `|| 10`);
 //   • the free-cast / no-Concentration log label (Bug C kill).
+//   • the te marker + cast label state the STAMPED duration (run2#1972 —
+//     pre-fix BOTH hardcoded '1_minute'/'1 minute' regardless of the stamp):
+//     '1 minute' ⇒ '1_minute', 'Up to 10 minutes' ⇒ '10_minutes',
+//     '2 rounds' ⇒ '2_rounds'; Instantaneous/unparseable ⇒ NO duration key
+//     (the claim rides the same parser verdict as the clock).
 // Fix commit 7f73b4a1b reverted-bug surface (A/B/C) is killed by the tests below.
 // Scope boundaries (siblings read-only, homes honored — do NOT restate here):
 //   • default (unstamped) lane — concentration + finite clock + slot log — is the
@@ -137,7 +142,8 @@ function summonLogCalls() {
 }
 
 // CLA-138 label face (buildSummonCastLabel): free-cast pay truth + no-Conc
-// prose with the producer-contract '1 minute' literal.
+// prose carrying the STAMPED duration clause (run2#1972 — derived from the
+// stamp, never hardcoded; this row stamps '1 minute').
 const CLA138_LABEL = `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration (duration 1 minute).`;
 
 function teWrites() {
@@ -215,7 +221,9 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
             until: 'combat',
         });
 
-        // Exact-key pin: one targetEffects write carrying the 1_minute marker.
+        // Exact-key pin: one targetEffects write carrying the stamped
+        // '1 minute' clause ('1_minute' token — run2#1972 derived; byte-stable
+        // with the pre-fix literal on THIS face because the stamp reads '1 minute').
         expect(teWrites()).toHaveLength(1);
         expect(teWrites()[0][2]).toEqual([
             { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: '1_minute' },
@@ -241,9 +249,9 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
     });
 
     it.each([
-        { label: '≥1 minute scales (10 minutes ⇒ 100 rounds — not a hardcoded 10)', duration: 'Up to 10 minutes', rounds: 100, until: 'combat' },
-        { label: 'sub-minute stays a finite rounds:N clock (until null, no marker)', duration: '2 rounds', rounds: 2, until: null },
-    ])('stamped no-Conc finite duration — $label', async ({ duration, rounds, until }) => {
+        { label: '≥1 minute scales (10 minutes ⇒ 100 rounds — not a hardcoded 10)', duration: 'Up to 10 minutes', rounds: 100, until: 'combat', marker: '10_minutes', clause: '10 minutes' },
+        { label: 'sub-minute stays a finite rounds:N clock (until null, no marker)', duration: '2 rounds', rounds: 2, until: null, marker: '2_rounds', clause: '2 rounds' },
+    ])('stamped no-Conc finite duration — $label', async ({ duration, rounds, until, marker, clause }) => {
         const action = summonFeyAction(
             { concentration: false, duration, _noConcentrationChoice: true },
             { freeCastUsed: true }
@@ -261,13 +269,19 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
             rounds,
             until,
         });
-        // The te marker is the CLA-138 producer-contract '1_minute' literal for
-        // the no-Conc lane REGARDLESS of the stamp's own duration text — the
-        // clock and the marker are independent writes; neither borrows the other.
+        // run2#1972: the te marker's duration CLAIMS THE STAMPED clause — the
+        // pre-fix hardcoded '1_minute' regardless of the stamp is dead here.
+        // Marker, label, and clock all derive from the same stamped duration.
         expect(teWrites()).toHaveLength(1);
         expect(teWrites()[0][2]).toEqual([
-            { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: '1_minute' },
+            { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: marker },
         ]);
+        // Label face: the prose claims the stamped clause too.
+        const summonLogs = summonLogCalls();
+        expect(summonLogs).toHaveLength(1);
+        expect(summonLogs[0][1].description).toBe(
+            `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration (duration ${clause}).`
+        );
     });
 
     it('_noConcentrationChoice with an instantaneous stamped duration: ZERO clock, board still commits (#351(b) guard)', async () => {
@@ -285,10 +299,18 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(result.type).toBe('popup');
         expect(addConcentration).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
+        // run2#1972: Instantaneous claims NO duration — the marker carries no
+        // duration key at all (pre-fix it hardcoded '1_minute' here too) and
+        // the label prose carries no parenthetical.
         expect(teWrites()).toHaveLength(1);
         expect(teWrites()[0][2]).toEqual([
-            { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell', duration: '1_minute' },
+            { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell' },
         ]);
+        const summonLogs = summonLogCalls();
+        expect(summonLogs).toHaveLength(1);
+        expect(summonLogs[0][1].description).toBe(
+            `${CASTER} casts Summon Fey (free cast — no spell slot consumed), summoning ${VARIANT} (30/30 HP) — does not require Concentration.`
+        );
     });
 
     it('_noConcentrationChoice with an unparseable stamped duration: LOUD refusal, no clock, no fabricated default (fix#351(b))', async () => {
@@ -310,6 +332,11 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         expect(result.type).toBe('popup');
         expect(addConcentration).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
+        // run2#1972: a refused clock claims nothing — the marker carries no
+        // duration key (the pre-fix '1_minute' hardcode is dead here too).
         expect(teWrites()).toHaveLength(1);
+        expect(teWrites()[0][2]).toEqual([
+            { target: DISPLAY, source: CASTER, effect: 'summoned', summonSource: 'spell' },
+        ]);
     });
 });

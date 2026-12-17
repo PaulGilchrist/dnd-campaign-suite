@@ -104,7 +104,8 @@ async function clickNextWhenEnabled() {
 
 // 5e create flow: nothing selected yet — the ruleset card applies directly
 // (no choices can vanish, no modal arms), then a name unlocks the walk to
-// the Feats step (canonical 7 on the 5e ladder).
+// the Feats step (canonical step 8 on the 5e ladder, displayed as "Step 7" —
+// 5e skips Background).
 async function walkToFeats5e() {
   renderWizard();
   fireEvent.click(screen.getByTestId('rules-option-5e'));

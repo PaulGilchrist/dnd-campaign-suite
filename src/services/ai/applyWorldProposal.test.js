@@ -107,9 +107,10 @@ describe('applyWorldProposal', () => {
         expect(r2.detail).toContain('ledger locked');
     });
 
-    // Source quirk pinned honestly: the docstring promises every-outcome-
-    // logged, but needs_human/null short-circuit BEFORE audit() — silently
-    // refused, nothing written to any lane. Unknown kinds do audit-refuse.
+    // Docstring contract (family audit fix 2026-12-17): needs_human/null are
+    // dismissal-only — they short-circuit BEFORE audit(), nothing is written
+    // to any lane. A proposal passing the guard always audit-logs, refusals
+    // (unknown kinds) included.
     it('needs_human / garbage never write; unknown kinds refuse with an audit trail', async () => {
         const nh = await applyWorldProposal({ campaignName: CN, proposal: { kind: 'needs_human', text: 'GM decides' } });
         expect(nh.applied).toBe(false);

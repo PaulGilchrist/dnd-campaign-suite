@@ -191,10 +191,12 @@ describe('useZoomPan', () => {
         // No stored view (fresh-doc lane): resetView answers the legacy
         // default zoom, grid centered.
         // Golden: clamped centered pan for a 10x10 grid at VIEW_RESET_ZOOM —
-        // the horizontal bracket is INVERTED there (the whole grid span fits
-        // the view), so the board centers; the old min-of-max saturated at the
-        // right edge, which is what parked top/left POIs off-screen (mount-fit
-        // improve 2026-11-16).
+        // the horizontal bracket is NORMAL there (at zoom 2 the view spans
+        // half the board width, so max > min), and centerHexView's centered
+        // candidate (centerX − viewW/2 = offsetX + width/4) lands inside it
+        // unclamped: these bytes are its exact output. (The inverted-bracket /
+        // min-of-max right-edge stick is the mount-fit zoom regime — pinned in
+        // hexViewMath.test.js, mount-fit improve 2026-11-16.)
         act(() => { result.current.resetView(); });
         expect(hostRef.zoom).toBe(VIEW_RESET_ZOOM);
         expect(hostRef.panX).toBeCloseTo(110.4182, 3);

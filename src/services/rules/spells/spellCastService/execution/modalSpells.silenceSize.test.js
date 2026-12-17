@@ -5,7 +5,7 @@
 /*  REAL unit, injected fake                                           */
 /*                                                                     */
 /*  Boundary: noformula-modals owns the silenceTargetSelection hub   */
-/*  PAYLOAD bytes (its :428 disk-coincident-constants row) and        */
+/*  PAYLOAD bytes (its :410 disk-coincident-constants row) and        */
 /*  silenceService.test.js owns the #1413 zone lane. THIS face is    */
 /*  modalSpells' OWN range/aoe parsing in isolation — the fix#107    */
 /*  residual twin (ledger :1199: 'modalSpells.js:234-239 handleSilence*/

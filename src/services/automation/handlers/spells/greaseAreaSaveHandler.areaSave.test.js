@@ -43,9 +43,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   campaignName threaded (write-side threading is real); the real addCondition
 //   callee's 2-arg activeConditions read routes through the same mocked getter.
 // Duration policy: this lane stores NO durations/expirations (handle-lane
-//   owns those). Divergence noted cross-file only: handle's '1_minute'→10
-//   rounds minutes×10 encoding (greaseAreaSaveHandler.js:106-112) predates the
-//   ≥1min-combat-scoped canon — handle.test.js should cite #1822 precedent.
+//   owns those). Cross-file note (superseded — no divergence remains):
+//   handle's '1_minute'→10 encoding (greaseAreaSaveHandler.js:31-37) IS the
+//   2026-11-29 owner-law shape (minutes×10 + the ladder's 'combat' class at
+//   10 rounds); the old #1822 'predates canon' framing died with the Q7 disk
+//   fix (both Grease rows now author '1_minute').
 // Notes: processGreaseAreaSave never touches placedItems/players or loadMapData
 //   (position lives behind isWithinRange); the mapsService/expirations mocks
 //   remain only to isolate module-import side effects of the paired handle()

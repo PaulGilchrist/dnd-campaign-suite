@@ -1413,7 +1413,7 @@ export async function prepareSpellCast(spell, metaCtx, { playerName, playerStats
 
   // fix#341(a): payment authority is the INTERSECTION of the caller's flag and the
   // authorized lists — full byte-evidence comment lives on resolveFreeCastPayment
-  // (:344). A refuted flag is LOUD and pays normally; never fail toward free-casting.
+  // (:600). A refuted flag is LOUD and pays normally; never fail toward free-casting.
   // The cross-client AoV latch claim (see claimFreeCastLatchIfNeeded) is awaited
   // here, BEFORE the heal commits — a lost same-round claim demotes to the paid lane.
   const isFreeCast = await claimFreeCastLatchIfNeeded(spell,

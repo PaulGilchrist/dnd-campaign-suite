@@ -8,6 +8,24 @@ import { applyFlurryOfBlows } from '../../services/automation/handlers/combat/bo
 import { applyOpenHandTechnique } from '../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js';
 import { buildSaveDc } from '../../services/automation/common/savePrompt.js';
 
+// Host-side committed latch for the flurry open-hand confirm lane — the fleet
+// dispatchedRef idiom (fixpass#481/#485: set-before-await, block-re-entry,
+// release-on-settle) adapted to this lane's two constraints:
+// (1) The latch belongs to the HOST, not the modal: OpenHandTechniqueModal
+// re-renders IN PLACE as currentIndex advances through a multi-target flurry,
+// so a modal-side latch would freeze target 2 (#481's report). The modal's own
+// dispatchedRef is bypassed on this lane anyway — its handleApply returns
+// early through the onConfirm prop path — so nothing else guarded the dispatch.
+// (2) The carrier cannot be a useRef: this hook is called as a plain function
+// (all five useModalHandlers-*.test.js files invoke it outside a React render,
+// where useRef throws). The lane's state object IS the per-lane-instance key:
+// a re-render during the await still reads the SAME object (setModalState has
+// not fired yet), so every handler generation sees the latch; advancing to the
+// next target builds a NEW object (currentIndex+1), free by construction.
+// Entries are deleted on settle (the handler's finally), so the map never
+// accumulates and a reject leaves the same target retryable, never wedged.
+const openHandFromFlurryInFlight = new WeakMap();
+
 export default function useModalHandlers({
     playerStats, campaignName,
     _rollDamage, proceedWithDamage,
@@ -357,28 +375,41 @@ export default function useModalHandlers({
         const currentTarget = targets[currentIndex];
         if (!currentTarget) return;
 
-        const { action, playerStats: ps, campaignName: cn } = currentTarget;
+        // Host latch (fixpass#481 sibling 2): a re-click during the host-side
+        // await below must not re-dispatch against the same target (double
+        // effect rows + double save prompt + double log). Set before the await;
+        // the finally deletes it on settle — resolve OR reject (honest unlatch,
+        // #481/#485 doctrine): the progression after a resolve is unchanged,
+        // and a reject leaves this same target retryable.
+        if (openHandFromFlurryInFlight.has(openHandState)) return;
+        openHandFromFlurryInFlight.set(openHandState, true);
 
-        const applyRes = await applyOpenHandTechnique({
-            action, playerStats: ps, campaignName: cn,
-            targetName: currentTarget.targetName, selectedOptionName: result.optionName, saveDc,
-        });
+        try {
+            const { action, playerStats: ps, campaignName: cn } = currentTarget;
 
-        const nextIndex = currentIndex + 1;
-        if (nextIndex < targets.length) {
-            setModalState({
-                openHandFromFlurry: {
-                    targets,
-                    saveDc,
-                    currentIndex: nextIndex,
-                    popupHtml,
-                },
+            const applyRes = await applyOpenHandTechnique({
+                action, playerStats: ps, campaignName: cn,
+                targetName: currentTarget.targetName, selectedOptionName: result.optionName, saveDc,
             });
-        } else {
-            setModalState({ openHandFromFlurry: null });
-            if (applyRes?.type === 'popup') {
-                setPopupHtml(applyRes.payload);
+
+            const nextIndex = currentIndex + 1;
+            if (nextIndex < targets.length) {
+                setModalState({
+                    openHandFromFlurry: {
+                        targets,
+                        saveDc,
+                        currentIndex: nextIndex,
+                        popupHtml,
+                    },
+                });
+            } else {
+                setModalState({ openHandFromFlurry: null });
+                if (applyRes?.type === 'popup') {
+                    setPopupHtml(applyRes.payload);
+                }
             }
+        } finally {
+            openHandFromFlurryInFlight.delete(openHandState);
         }
     };
 

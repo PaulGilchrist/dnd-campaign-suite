@@ -250,15 +250,25 @@ describe('encouragingSongHandler', () => {
     it.each([
       ['empty array', []],
       ['undefined', undefined],
-    ])('a confirm with %s selected targets still consumes a use and grants nothing', async (_label, selected) => {
+    ])('a confirm with %s selected targets spends nothing and grants nothing', async (_label, selected) => {
       runtimeState.getRuntimeValue.mockReturnValue(1);
 
       const result = await confirmEncouragingSong(makeAction(), makePlayerStats(), campaignName, selected);
 
-      // The uses latch fires before target processing — an empty commit is not free.
-      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-        ['Bard', 'encouragingSongUses', 0, campaignName],
-      ]);
+      // Owner ruling 2026-12-17: the uses latch stamps ONLY on a non-empty
+      // target slice (FT-046 idiom) — a zero-target confirm is free. The
+      // confirm event still logs its ability_use row (sibling
+      // confirmBolsteringPerformance logs unconditionally with the
+      // 'no targets selected' tail); the write census proves nothing spent.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'Bard',
+        abilityName: 'Encouraging Song',
+        description: 'Bard used Encouraging Song to grant Heroic Inspiration to 0 allies: no targets selected.',
+        timestamp: expect.any(Number),
+      });
       expect(result.payload.description).toBe(
         'Encouraging Song: Granted Heroic Inspiration to 0 allies (no targets selected).');
     });

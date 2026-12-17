@@ -299,14 +299,43 @@ function resolveThrallHexBonus(playerStats) {
 // carrying until:'rest' (expirationQueue.js, zoneDurationClock.js canonical).
 // The 2026-10
 // rounds: Infinity sentinel is RETIRED — never emitted or shadowed here.
-// Indefinite/unparseable ⇒ null (MA-1215: never invent a clock).
+// Indefinite/unparseable ⇒ null (MA-1215: never invent a clock). The verdict
+// also carries `clause` — the authored display time-word ('1 minute',
+// '10 minutes', '2 rounds') for the marker/label duration claim (run2#1972):
+// the claim exists exactly when the clock does, from the same parse.
 function summonDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
-    if (rounds != null) return { rounds, until: null };
+    if (rounds != null) return { rounds, until: null, clause: `${rounds} round${rounds === 1 ? '' : 's'}` };
     const combatScoped = clauseDurationClock(lower);
-    if (combatScoped) return combatScoped;
+    if (combatScoped) {
+        // Display clause = the authored count+unit as stamped ('10 minutes');
+        // the clock arms the law-converted count. Same pattern
+        // clauseDurationClock just matched (zoneDurationClock.js read-only).
+        const clause = lower.match(/(\d+)\s*_?\s*(minute|hour)/);
+        return { ...combatScoped, clause: `${clause[1]} ${clause[2]}${clause[1] === '1' ? '' : 's'}` };
+    }
     return null;
+}
+
+// run2#1972 honest duration claim: the no-Concentration te marker and the cast
+// log label must state the STAMPED duration — never a hardcoded '1_minute'
+// (pre-fix, 10-minute AND Instantaneous casts also wrote '1_minute'). The
+// claim rides the SAME parser verdict as the expiry clock
+// (summonDurationExpiry): a duration the clock refuses gets NO claim either —
+// 'Instantaneous' (the spell ends as cast; disk Find Steed) and unparseable
+// text (the LOUD-refusal seam) both fall out of the parser, no-fallback law.
+// CLA-066 Create Thrall rides the feature-law override ("Duration becomes
+// 1 minute", 2024 classes.json) exactly as the clock branch does. The
+// Concentration face keeps the canonical 'concentration' latch (the one live
+// duration consumer — concentrationService filters on it verbatim).
+function resolveSummonDurationClaim({ noConcentration, createThrall, durationText }) {
+    if (!noConcentration) return { marker: 'concentration', clause: null };
+    const effective = createThrall ? '1 minute' : String(durationText || '');
+    const expiry = summonDurationExpiry(effective);
+    return expiry
+        ? { marker: expiry.clause.replace(/\s+/g, '_'), clause: expiry.clause }
+        : { marker: undefined, clause: null };
 }
 
 function resolveSummonFlags(playerStats, action) {
@@ -330,14 +359,18 @@ function applyThrallTempHp(creature, playerStats, campaignName) {
 // summons (all sharing the bare variant name), emptying te across multi-cast.
 // SP-004 mirrors this: unique name first, then a FRESH marker array appended
 // with spread (never mutated in place — dirty-check new===old skips the POST).
-function buildSummonedMarker(creatureName, casterName, noConcentration) {
-    return {
+// The duration token rides the stamped-duration claim (run2#1972 —
+// resolveSummonDurationClaim); an Instantaneous or refused cast claims NO
+// duration and the key is omitted.
+function buildSummonedMarker(creatureName, casterName, durationMarker) {
+    const marker = {
         target: creatureName,
         source: casterName,
         effect: 'summoned',
         summonSource: 'spell',
-        duration: noConcentration ? '1_minute' : 'concentration',
     };
+    if (durationMarker !== undefined) marker.duration = durationMarker;
+    return marker;
 }
 
 // SP-005 defect A: a leveled summon whose slot could NOT be paid (popup
@@ -466,14 +499,18 @@ async function logCreateThrallApplied({ createThrall, campaignName, casterName, 
     }).catch((e) => { console.error("[summonSpiritHandler:thrall-log-error]", e); });
 }
 
-// CLA-138: a no-Concentration feature free cast logs its payment truth and
-// 1-minute duration (runtime + log parity). Unstamped lanes stay byte-identical.
-function buildSummonCastLabel({ casterName, action, variant, creature, isPhantasmalFreeCast, featureNoConcentration, slotLevel }) {
+// CLA-138: a no-Concentration feature free cast logs its payment truth and the
+// STAMPED duration clause (runtime + log parity; run2#1972 — the prose claims
+// what was actually stamped, never a hardcoded '1 minute'). Unstamped lanes
+// stay byte-identical.
+function buildSummonCastLabel({ casterName, action, variant, creature, isPhantasmalFreeCast, featureNoConcentration, durationClause, slotLevel }) {
     if (isPhantasmalFreeCast) {
         return `${casterName} casts ${action.name} — Phantasmal Creatures free cast (spectral, half HP), summoning ${variant.name} (${creature.maxHp}/${creature.maxHp} HP).`;
     }
     const payLabel = featureNoConcentration ? 'free cast — no spell slot consumed' : `slot level ${slotLevel}`;
-    const noConcLabel = featureNoConcentration ? ' — does not require Concentration (duration 1 minute)' : '';
+    const noConcLabel = featureNoConcentration
+        ? ` — does not require Concentration${durationClause ? ` (duration ${durationClause})` : ''}`
+        : '';
     return `${casterName} casts ${action.name} (${payLabel}), summoning ${variant.name} (${creature.maxHp}/${creature.maxHp} HP)${noConcLabel}.`;
 }
 
@@ -506,6 +543,11 @@ async function performSummon(action, playerStats, campaignName, variant) {
     const createThrall = hasCreateThrallFor(playerStats, action.name);
     const featureNoConcentration = action.spell?._noConcentrationChoice === true;
     const noConcentration = !!auto.noConcentration || createThrall || featureNoConcentration;
+    // run2#1972: ONE honest duration claim for the whole cast — the te marker's
+    // duration token and the cast label's duration prose both ride the STAMPED
+    // duration (the same parser verdict the expiry clock arms); an
+    // Instantaneous or refused cast claims none.
+    const durationClaim = resolveSummonDurationClaim({ noConcentration, createThrall, durationText: action.spell?.duration });
     const initiativeValue = getCasterInitiativeValue(combatSummary, casterName);
 
     const { isPhantasmalFreeCast, halveHp } = resolveSummonFlags(playerStats, action);
@@ -523,7 +565,7 @@ async function performSummon(action, playerStats, campaignName, variant) {
 
     const thrallTempHp = createThrall ? applyThrallTempHp(creature, playerStats, campaignName) : 0;
 
-    const targetEffects = [...getTargetEffects(), buildSummonedMarker(creature.name, casterName, noConcentration)];
+    const targetEffects = [...getTargetEffects(), buildSummonedMarker(creature.name, casterName, durationClaim.marker)];
 
     combatSummary.creatures.sort((a, b) => {
         const aInit = a.initiative === '' || a.initiative === undefined ? 0 : Number(a.initiative);
@@ -539,7 +581,7 @@ async function performSummon(action, playerStats, campaignName, variant) {
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));
 
     const summonLabel = auto.typeLabel || variant.name;
-    const castLabel = buildSummonCastLabel({ casterName, action, variant, creature, isPhantasmalFreeCast, featureNoConcentration, slotLevel });
+    const castLabel = buildSummonCastLabel({ casterName, action, variant, creature, isPhantasmalFreeCast, featureNoConcentration, durationClause: durationClaim.clause, slotLevel });
 
     await addEntry(campaignName, {
         type: 'summons',

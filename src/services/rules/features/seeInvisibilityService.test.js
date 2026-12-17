@@ -17,7 +17,7 @@
 // passWithoutTraceService.test.js #1391 group fan-out — none consume this lane's exports.
 // Caller boundary: triggerSpells.js handleSeeInvisibility (:70-76) PRE-GATES the same
 // lowercase name, spreads the full 5 args, and DISCARDS the result ({ handled: true }) —
-// caller result-discard already pinned by earlyReturns-noDamage.test.js:318; the
+// caller result-discard already pinned by earlyReturns-noDamage.test.js; the
 // spellCastService.* specs mock this module away (dispatch only). Our negative/case rows
 // are therefore drift-detector pins for the double-gate (#1391 form).
 // DISK IDENTITY, both rulesets, read programmatically (#1365/#1362 — nothing invented):

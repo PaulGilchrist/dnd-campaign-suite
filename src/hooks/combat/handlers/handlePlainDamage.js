@@ -795,11 +795,16 @@ function applyGrappleOngoingDamageClause({ hitClause, target, attackerName, camp
         timestamp: Date.now(),
     });
 }
-// determined by rolling 1d4: 1 Charmed; 2 Frightened; 3 Poisoned; 4
-// Incapacitated" until the slaad's next turn). Rolls the authored die via
-// the existing rollExpression seam on the resolved hit, logs the die value
-// transparently, and returns the chosen standard condition (no fabricated
-// per-condition mechanics — grant is stamp + meta source + log only).
+// MA-0913 Gray Slaad Chaos Claw condition rider (disk data-lock:
+// handlePlainDamage.ma0913-gray-slaad-chaos-claw.test.js; lane-generic
+// runtime mechanics: handlePlainDamage.hitConditionRoll.test.js). The disk
+// clause authors the face table verbatim — "Until the start of the slaad's
+// next turn, the target has a condition determined by rolling 1d4: on a 1,
+// Charmed; on a 2, Frightened; on a 3, Poisoned; or on a 4, Incapacitated."
+// Rolls the authored die via the existing rollExpression seam on the
+// resolved hit, logs the die value transparently, and returns the chosen
+// standard condition (no fabricated per-condition mechanics — grant is
+// stamp + meta source + log only).
 function rollHitConditionChoice({ hitClause, targetName, logEntry, attackerName }) {
     const { die, conditions } = hitClause.conditionRoll;
     const roll = rollExpression(`1d${die}`);

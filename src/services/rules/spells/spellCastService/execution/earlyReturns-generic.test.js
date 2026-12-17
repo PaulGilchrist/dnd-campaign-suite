@@ -13,7 +13,7 @@
 /*     tuple + 4-key action envelope (direct lane, "direct owner")     */
 /*   - index.generic-metaCtx.test.js — :680/:933 fold, env boundary,   */
 /*     falsy-collapse, caller purity (mocked gate)                     */
-/*   - earlyReturns-modal.test.js — per-arm (:702-:709) envelopes AND  */
+/*   - earlyReturns-modal.test.js — per-arm (:391-:739) envelopes AND  */
 /*     per-arm post-cast-block-once (expectNoPostCastOrPaths, all 8    */
 /*     arms); arm payload precedence rides the shared merge            */
 /*   - execution-post-cast-lanes.cla389.test.js — merged rider block   */

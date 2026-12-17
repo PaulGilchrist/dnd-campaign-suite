@@ -17,8 +17,9 @@
 // - Apply(0) gating, Done payloads, hold-until-Done, rolled Next Save
 //   advancement ................................. .actions.test.jsx (#1935)
 // - chooser row tick/untick UX, Apply-count copy, overlay modal inertness,
-//   confirm-closes-chooser-leaves-save-PENDING, external-clear/dismiss
-//   advancement .................................. .coverage.test.jsx
+//   confirm-closes-chooser-leaves-save-PENDING, external-clear
+//   (savePromptCleared) advancement .............. .coverage.test.jsx
+// - dismissed-unrolled-prompt advancement (head-by-head) ... .dismiss-hygiene.test.jsx
 // - Evasion NOTE display branches (shared/own/incapacitated, cross-prompt
 //   stamp inertness) ............... .evasion-note-selection.test.jsx
 // - adjudication-lane folding via isLeadingEvasionSelected

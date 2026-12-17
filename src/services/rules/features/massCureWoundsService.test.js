@@ -53,15 +53,20 @@
  *  - Slot chain swallows :0 (metaCtx.slotLevel||spell.level||default) and
  *    prof||0 / level||1 coercion (#1374 — coerce, not NaN, not throw);
  *    stored-HP `!= null && !== ''` guard (stored 0 heals; '' = full HP;
- *    numeric strings coerce via Number); maxHp falls back to numeric
- *    playerStats.hitPoints. Fortified-Health latch arms only with heal > 0
- *    AND 'Fortified Health' in details — both branches pinned.
+ *    numeric strings coerce via Number); maxHp resolves per the landed
+ *    resolver split (fixpass#470, the #378/#397 idiom): monster rows take
+ *    the row max, player rows the runtime 'hitPoints' bucket (1/1
+ *    placeholder rows never clamp — CLA-055); an unresolvable max refuses
+ *    loudly (the healer-frame tail `|| playerStats.hitPoints || 0` is
+ *    retired). Fortified-Health latch arms only with heal > 0 AND
+ *    'Fortified Health' in details — both branches pinned.
  *
  * No clocks: heals are instantaneous; Date.now() stamps log payloads only,
  * frozen at 0 by fake timers; no expiry stored.
  *
- * Store audit: getRuntimeValue reads ONLY key 'currentHitPoints' per target
- * (#1371 canonical pair) at CAMPAIGN — strict fake throws on any other
+ * Store audit: getRuntimeValue reads 'currentHitPoints' per target (#1371
+ * canonical pair) + 'hitPoints' on player-type rows (fixpass#470, the landed
+ * CLA-055 resolution) at CAMPAIGN — strict fake throws on any other
  * key/campaign. ZERO setRuntimeValue / setRuntimeObject calls: the mocked
  * useRuntimeState module exports getRuntimeValue only, so any write attempt is
  * a machine-checked TypeError. Dice is a fixed-stub single queue asserting
@@ -210,8 +215,10 @@ beforeEach(() => {
     rollExpression.mockImplementation(() => pop('normal'));
     rollExpressionMaximized.mockImplementation(() => pop('max'));
     getRuntimeValue.mockImplementation((entity, key, campaign) => {
-        if (key !== 'currentHitPoints') {
-            throw new Error(`unexpected store key read: ${key} (massCure reads only currentHitPoints)`);
+        // fixpass#470: 'currentHitPoints' per target (#1371 pair) + 'hitPoints'
+        // on player-type rows (the landed CLA-055 resolution) — anything else throws.
+        if (key !== 'currentHitPoints' && key !== 'hitPoints') {
+            throw new Error(`unexpected store key read: ${key} (massCure reads currentHitPoints + player-row hitPoints only)`);
         }
         if (campaign !== CAMPAIGN) {
             throw new Error(`unexpected store read campaign: ${campaign}`);
@@ -522,25 +529,134 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(events.map(e => e.type)).toEqual(['combat-summary-updated']);
     });
 
-    it('maxHp falls back to numeric playerStats.hitPoints; stored HP above max yields negative delta quirk (apply skipped, log + totals unclamped)', async () => {
-        // creature without maxHp borrows numeric playerStats.hitPoints (50);
-        // Titan stored above max -> heal clamps negative, apply skipped, log still written
+    // fixpass#470 (⚠ :398 — the fifth landing of the #378/#397 tail idiom):
+    // the healer-frame tail `|| playerStats.hitPoints || 0` is RETIRED — a
+    // maxHp-less row no longer borrows the caster's 50 as its ceiling. Armor
+    // (no row max, finite stored 40) refuses LOUDLY on the max face BEFORE any
+    // store read or roll — the finite-storedHp arm can no longer smuggle the
+    // frame past the #361 currentHp guard into wrong clamped writes. Titan's
+    // row-max negative-delta quirk stays byte-identical (the row leg is the
+    // canonical face); the old totalHealed 0 was the fabricated Armor +10
+    // cancelling the quirk — the honest sum now surfaces the -10 uncancelled.
+    it('maxHp-less row refuses loudly — no healer-frame borrow, zero writes/reads/rolls; row-max negative delta quirk untouched (fixpass#470)', async () => {
         const combatCtx = cs([{ name: 'Armor' }, { name: 'Titan', maxHp: 50 }]);
         getCombatContext.mockResolvedValue(combatCtx);
         seedHp('Armor', 40);
         seedHp('Titan', '60');
-        roll('normal', 25, [5, 20]);
+        // ONE queued roll — Armor refuses before the dice; had it rolled, the
+        // queue would drift (Titan's roll finds it empty and throws).
         roll('normal', 10, [10]);
         const q = await trigger(mcw5e, { slotLevel: 5 });
-        expect(q.targets).toEqual([
-            { targetName: 'Armor', healAmount: 10, rolls: [5, 20], rawTotal: 25 },
-            { targetName: 'Titan', healAmount: -10, rolls: [10], rawTotal: 10 },
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Armor: unresolvable target maxHp (row maxHp=undefined). No roll, no write, no log row.');
+        expect(reads).toEqual(['Titan|currentHitPoints']); // the max guard precedes the storedHp read
+        expect(q).toEqual({
+            targets: [{ targetName: 'Titan', healAmount: -10, rolls: [10], rawTotal: 10 }],
+            formula: '3d8 + 4',
+            totalHealed: -10,
+            rolls: [10],
+            rawTotal: 10,
+        });
+        expect(applyHealingToTarget).not.toHaveBeenCalled(); // Armor refused; Titan -10 fails the >0 gate
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1]).toEqual({
+            type: 'hp_change',
+            targetName: 'Titan',
+            delta: -10,
+            currentHp: 50,
+            maxHp: 50,
+            isHealing: false,
+            sourceName: 'Cleric',
+            note: 'Mass Cure Wounds',
+            formula: '3d8 + 4',
+            bonusDetails: undefined,
+            timestamp: 0,
+        });
+    });
+
+    // Aggravator (a) as filed (⚠ :398): the #361 guard checks currentHp, and
+    // the ''/null-currentHp arm falls back to maxHp — pre-fix that fallback WAS
+    // the healer frame for a corrupt row (finite → the guard PASSED → delta-0
+    // lying hp_change row stamped with the caster's ceiling). Post-fix the max
+    // face validates FIRST, so the '' arm can no longer route anywhere. Second
+    // row: a corrupt (non-finite VALUE) row max — the free-write-lane corrupt
+    // face #397 proved reachable — dies in the same guard ('abc' survives
+    // `|| undefined`; the Number() kills it).
+    it('maxHp-less row with empty stored HP + corrupt row-max value: both refuse on the max face before any read or roll (fixpass#470)', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'Ghost' },                 // missing row max, stored '' — the filed ''/null arm
+            { name: 'Rotted', maxHp: 'abc' },   // corrupt (non-finite VALUE) row max
+        ]));
+        seedHp('Ghost', ''); // the face is pinned by reads=[] below: the storedHp read never happens
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Ghost: unresolvable target maxHp (row maxHp=undefined). No roll, no write, no log row.');
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Rotted: unresolvable target maxHp (row maxHp="abc"). No roll, no write, no log row.');
+        expect(reads).toEqual([]); // the max guard precedes the storedHp read for BOTH rows
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(result).toEqual({ targets: [], formula: '3d8 + 4', totalHealed: 0, rolls: [], rawTotal: 0 });
+        expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // CLA-038 gate stays closed
+    });
+
+    // Aggravator (b) as filed (⚠ :398): selectLawfulTargets does NO
+    // player/monster type split, so 1/1 placeholder player rows (App.jsx
+    // campaign-select re-seed) resolved maxHp: 1 — a healed party member
+    // clamped to the placeholder with a lying maxHp: 1 log row, while the
+    // write chokepoint (hpModifier.js:132-135) resolved the player truth from
+    // the runtime 'hitPoints' bucket. The landed CLA-055 canon
+    // (massHealHandler.test.js 'heals player targets from runtime HP buckets
+    // despite combatSummary stub maxHp:1') is the adjudicated shape, mirrored
+    // here. The caster's hitPoints (50 — the retired tail's frame) appears
+    // nowhere in the math.
+    it('player row resolves max from the runtime hitPoints bucket, not the 1/1 placeholder (CLA-055 / fixpass#470)', async () => {
+        const combatCtx = cs([
+            { name: 'AasimarTest', type: 'player', maxHp: 1, currentHp: 1 },
         ]);
-        expect(q.totalHealed).toBe(0);
-        expect(applyHealingToTarget).toHaveBeenLastCalledWith(combatCtx, 'Armor', 10, CAMPAIGN);
-        expect(applyHealingToTarget.mock.calls.filter(c => c[1] === 'Titan')).toEqual([]);
-        const titanLog = addEntry.mock.calls.find(c => c[1].targetName === 'Titan')[1];
-        expect(titanLog).toMatchObject({ delta: -10, currentHp: 50, maxHp: 50, timestamp: 0 });
+        getCombatContext.mockResolvedValue(combatCtx);
+        getRuntimeValue.mockImplementation((entity, key, campaign) => {
+            if (key !== 'currentHitPoints' && key !== 'hitPoints') {
+                throw new Error(`unexpected store key read: ${key}`);
+            }
+            if (campaign !== CAMPAIGN) {
+                throw new Error(`unexpected store read campaign: ${campaign}`);
+            }
+            reads.push(`${entity}|${key}`);
+            if (key === 'hitPoints') return 33; // the player's real max — never the row's 1
+            return 5;                           // currentHitPoints
+        });
+        roll('normal', 20, [4, 4, 4, 4, 4]);
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(reads).toEqual(['AasimarTest|hitPoints', 'AasimarTest|currentHitPoints']);
+        // headroom 33-5 = 28 ≥ roll 20 → heals in full against the runtime max
+        expect(applyHealingToTarget).toHaveBeenCalledWith(combatCtx, 'AasimarTest', 20, CAMPAIGN);
+        expect(addEntry.mock.calls[0][1]).toMatchObject({
+            type: 'hp_change',
+            targetName: 'AasimarTest',
+            delta: 20,
+            currentHp: 25,
+            maxHp: 33,
+            isHealing: true,
+            sourceName: 'Cleric',
+            note: 'Mass Cure Wounds',
+            timestamp: 0,
+        });
+        expect(result.totalHealed).toBe(20);
+    });
+
+    it('player row with no max anywhere refuses loudly — no placeholder-1 clamp, no healer frame (fixpass#470)', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'Nobody', type: 'player' }, // placeholder row stripped of BOTH sources
+        ]));
+        // default strict fake: both reads return undefined (unseeded store)
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWoundsService] Skipping Nobody: unresolvable target maxHp (runtime \'hitPoints\'=undefined, row maxHp=undefined). No roll, no write, no log row.');
+        expect(reads).toEqual(['Nobody|hitPoints']); // the player branch reads hitPoints; the currentHp read never happens
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(result).toEqual({ targets: [], formula: '3d8 + 4', totalHealed: 0, rolls: [], rawTotal: 0 });
     });
 
     // NaN-GATE family PART 2(3) (log-accuracy dispatch 2026-12-16): a corrupt

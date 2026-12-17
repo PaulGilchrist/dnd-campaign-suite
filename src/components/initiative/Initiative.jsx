@@ -229,6 +229,12 @@ function clearPlayerRoundFlags(creatureName, campaignName) {
     // `usedRound !== currentRound` reader of counterspellRoundRefusal; re-arm
     // on initiative roll (per-creature seam law).
     setRuntimeValue(creatureName, '_Counterspell_usedRound', null, campaignName)
+    // fixpass#402 follow-on 1: Guardian reaction round latch (the #402 gate's
+    // landed latch, _Guardian_usedRound) joins the #340/#400/#401
+    // belt-and-suspenders pair — a combat-A round-1 survivor aliases the new
+    // combat's round 1 through the gateGuardianAllyDefense === reader; re-arm
+    // on initiative roll (per-creature seam law).
+    setRuntimeValue(creatureName, '_Guardian_usedRound', null, campaignName)
 }
 
 function clearDominatedExpirations(creature, campaignName) {

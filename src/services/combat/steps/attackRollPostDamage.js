@@ -341,9 +341,10 @@ function applyPoisonHpDamage(targetName, actualPoisonDamage, isPlayer, creature,
     // damage seam, it never assumes it. Honest shape per the NaN-GATE family:
     // loud refusal naming the defect and the holder, BEFORE any read/write
     // (ZERO writes — an absent entry has nothing to stamp; the dose is never
-    // silently consumed), no log row. The caller's dose/record/condition legs
-    // still run — the #377/#384 refusal shape; the condition leg's own absence
-    // handling covers the empty-board case.
+    // silently consumed), no log row. The caller's claim legs are SUPPRESSED on
+    // this face (#396 follow-on 1 — adjudicated): applyFailedPoisonSaveOutcome's
+    // absent branch keeps THIS loud refusal as the trace and replaces the claims
+    // with one honest row; the corrupt-VALUE faces keep the #377/#384 shape.
     if (!creature) {
       console.error('[attackRollPostDamage] Refusing poison HP damage — combatSummary entry absent for target:', targetName);
       return;
@@ -413,7 +414,26 @@ function buildPoisonOutcomeDescription(targetName, saveDc, primaryDmg, primaryTy
 
 function rollAndResolvePoisonDamage(cs, targetName, campaignName) {
   const rollResult = rollExpression('2d8');
-  const poisonDamage = rollResult?.total || 7;
+  // run2#2266 no-fallback refusal (no-fallback constitution / #1044 loud-refusal
+  // idiom): this site carried `rollResult?.total || 7` — a fabricated default
+  // asserting 7 poison damage that was never rolled. Reachability trace: the
+  // formula is a hardcoded '2d8' literal and parseExpression always accepts it
+  // (sides >= 1, no modifier), so the null face is unreachable in production
+  // today — the `|| 7` leg was a dead default. It is still the defect class the
+  // no-fallback law forbids: ANY null face (a future data-driven formula, a
+  // mutated roller) would convert into a fabricated 7-damage claim — HP write,
+  // lastAttack secondary stamp, ability_use row and popup all asserting damage
+  // that was never rolled (log honesty: a log row must not claim a falsehood).
+  // The falsy-total face went the same way: an honest 0 total (legal for
+  // '0d8'-shaped formulas — diceRoller's zero-count dice stay legal) would ALSO
+  // have been replaced by 7. Refuse loudly at the roll site and return the
+  // abort shape — the caller replaces the claims with ONE honest row
+  // (absent-face canon, fixpass#396/#469), zero damage writes.
+  if (!rollResult) {
+    console.error('[attackRollPostDamage] Refusing poison dose — 2d8 dose roll returned null (no fabricated default):', targetName);
+    return null;
+  }
+  const poisonDamage = rollResult.total;
   const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
   const creature = cs?.creatures?.find(c => c.name === targetName);
   const isPlayer = creature?.type === 'player';
@@ -428,7 +448,59 @@ async function applyFailedPoisonSaveOutcome(ctx, saveDc) {
   if (!targetName) return;
 
   const cs = await loadCombatSummary(ctx.campaignName);
-  const { creature, isPlayer, poisonDamage, actualPoisonDamage } = rollAndResolvePoisonDamage(cs, targetName, ctx.campaignName);
+  const poison = rollAndResolvePoisonDamage(cs, targetName, ctx.campaignName);
+
+  // run2#2266 null-roll face — claims SUPPRESSED (absent-face canon, #396
+  // follow-on 1): the dose was never rolled, so there is nothing honest to
+  // write, stamp, condition or claim. The roll site's loud refusal stays the
+  // trace (console.error, zero writes) and ONE honest row replaces the claims.
+  // The dose-clear already happened upstream (requestPoisonedWeaponsSave spent
+  // the feature when the save resolved) — it is the only write on this face.
+  // The corrupt-VALUE faces keep the landed #377/#384 shape untouched.
+  if (!poison) {
+    addEntry(ctx.campaignName, {
+      type: 'ability_use',
+      characterName: ctx.playerStats.name,
+      abilityName: 'Poisoned Weapons',
+      description: `Poison dose on ${targetName} — target failed CON save (DC ${saveDc}) but the 2d8 dose roll failed; poison dose refused — no poison damage dealt, no Poisoned condition applied.`,
+      targetName: targetName,
+    }).catch((e) => { console.error("[attackRollPostDamage:log-error]", e); });
+    return;
+  }
+
+  const { creature, isPlayer, actualPoisonDamage } = poison;
+
+  // fixpass#396 follow-on 1 (lane canon, adjudicated at dispatch): the ABSENT
+  // face — the caller's CLAIM legs must not claim against a target that is not
+  // on the board. The landed #377/#384 refusal shape keeps the caller's legs
+  // when the HP-write leg refuses on a CORRUPT-VALUE face because there the
+  // arithmetic was meaningful: the target is present, the save was genuinely
+  // adjudicated, the dose resolved against the entry's real
+  // resistances/immunities, and the condition leg actually applies (the entry
+  // exists). The absent face is a different class: the lookup optional-chains
+  // to undefined, defenses resolve against empty arrays, the HP-write leg
+  // refuses (nothing dealt), and addCondition's own absence handling no-ops
+  // (nothing gained) — yet the popup + ability_use row would still claim "took
+  // X Poison damage … and gained Poisoned condition," and
+  // recordPoisonSecondaryDamage would stamp the dose onto lastAttack: the dose
+  // silently consumed into the campaign record — the very thing the refusal
+  // shape exists to prevent (the stamp is read by damageRollback's
+  // counter-spell heal leg and Superior Hunter's Defense's secondary-type
+  // selection). Log-honesty law: a log row must not claim a falsehood.
+  // Suppression: applyPoisonHpDamage's own absence fence stays the loud trace
+  // (console.error, zero writes) and ONE honest row replaces the claims. The
+  // corrupt-VALUE faces keep the landed #377/#384 shape untouched.
+  if (!creature) {
+    applyPoisonHpDamage(targetName, actualPoisonDamage, isPlayer, creature, ctx.campaignName);
+    addEntry(ctx.campaignName, {
+      type: 'ability_use',
+      characterName: ctx.playerStats.name,
+      abilityName: 'Poisoned Weapons',
+      description: `Poison dose on ${targetName} — target failed CON save (DC ${saveDc}) but ${targetName} is absent from combatSummary; poison dose refused — no poison damage dealt, no Poisoned condition applied.`,
+      targetName: targetName,
+    }).catch((e) => { console.error("[attackRollPostDamage:log-error]", e); });
+    return;
+  }
 
   if (actualPoisonDamage > 0) {
     applyPoisonHpDamage(targetName, actualPoisonDamage, isPlayer, creature, ctx.campaignName);
@@ -446,11 +518,31 @@ async function applyFailedPoisonSaveOutcome(ctx, saveDc) {
     description: buildPoisonOutcomeDescription(targetName, saveDc, primaryDmg, primaryType, actualPoisonDamage),
   });
 
+  // fixpass#483 (immune-face honesty — the no-fallback law's falsy-conflation
+  // class, the significant sibling of #480's `|| 7` fabrication and #469's
+  // absent-face suppression): this row carried `took ${actualPoisonDamage ||
+  // poisonDamage} Poison damage`. On the IMMUNE face (actualPoisonDamage = 0 —
+  // computePoisonDamageVsDefenses returns 0 for a Poison-immune target;
+  // immunity is a core mechanic, REACHABLE) `0 || poisonDamage` falls through
+  // to the RAW rolled dose: the row claimed a dose the engine never dealt —
+  // the HP write and the lastAttack secondary stamp are BOTH gated by
+  // `actualPoisonDamage > 0` and SKIP on this face. Log-honesty law: a log row
+  // must not claim a falsehood. The normal (damage-dealt) face stays
+  // byte-identical (actualPoisonDamage > 0 ⇒ the `||` leg never fired). The
+  // zero-actual face now claims what ACTUALLY happened — 0 poison damage,
+  // resisted — while still claiming the Poisoned condition, which addCondition
+  // DOES apply here (the condition leg is unconditional and the #469 absent
+  // fence already returned above). The popup was already honest (it claims
+  // actualPoisonDamage, never the raw dose).
+  const poisonDamageClaim = actualPoisonDamage > 0
+    ? `${actualPoisonDamage} Poison damage`
+    : '0 Poison damage — resisted';
+
   addEntry(ctx.campaignName, {
     type: 'ability_use',
     characterName: ctx.playerStats.name,
     abilityName: 'Poisoned Weapons',
-    description: `Poison dose triggered on ${targetName} — target failed CON save (DC ${saveDc}), took ${actualPoisonDamage || poisonDamage} Poison damage (plus ${primaryDmg} ${primaryType} damage) and gained Poisoned condition.`,
+    description: `Poison dose triggered on ${targetName} — target failed CON save (DC ${saveDc}), took ${poisonDamageClaim} (plus ${primaryDmg} ${primaryType} damage) and gained Poisoned condition.`,
     targetName: targetName,
   }).catch((e) => { console.error("[attackRollPostDamage:log-error]", e); });
 }
@@ -875,11 +967,11 @@ export function buildToppleMasteryStep() {
 export function buildMasteryDoneStep() {
   return {
     name: 'masteryDone',
-    // Mastery tail rides 'mastery:done' — emitted by toppleMastery (:667), the chain's
+    // Mastery tail rides 'mastery:done' — emitted by toppleMastery (:817), the chain's
     // last mastery handler — so pipeline:complete is guaranteed strictly AFTER mastery
     // resolution. The old 'cleave:check' subscription was unreachable: the single-path
     // runner (actionPipeline.run → steps.find) routes 'cleave:check' to cleaveMastery
-    // (:520) and never returns to it, so the marker never fired at all.
+    // (:671) and never returns to it, so the marker never fired at all.
     subscribe: 'mastery:done',
     emit: 'pipeline:complete',
     condition: () => true,

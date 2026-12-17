@@ -266,7 +266,7 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         fireEvent.click(closeBtn);
 
         // Exact full four-arg writes through the store (its write lane IS the cells
-        // map; the committed-state view is pinned by .phase-flow.test.jsx:300-301).
+        // map; the committed-state view is pinned by .phase-flow.test.jsx:351-352).
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementElement', 'Fire', CAMPAIGN);
 

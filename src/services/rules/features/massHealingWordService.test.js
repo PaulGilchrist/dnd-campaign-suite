@@ -35,16 +35,20 @@
  * spellAbilities path, modifier fallback, zero, unresolved-MOD leak), bonus-ctx
  * coercion census (prof||0/level||1, once-per-cast), dice routing (global/
  * per-target maximization, null-roll skip), Fortified-Health latch arming,
- * cap-6 slice on lawful pool, maxHp fallback to playerStats.hitPoints,
- * single-target out-of-range noTargets edge, maxTargets override-vs-default.
+ * cap-6 slice on lawful pool, maxHp resolution (row max for monster rows /
+ * runtime 'hitPoints' for player rows — fixpass#470 retired the
+ * playerStats.hitPoints healer-frame tail), single-target out-of-range
+ * noTargets edge, maxTargets override-vs-default.
  *
  * LIVE export: triggerMassHealingWord — sole export; live caller
  * triggerSpells.js handleMassHealingWord (imports this module; caller lanes
  * aoeHealingSpecial/aoeSpells/noformula-* mock this module and own routing —
  * not re-pinned here).
  *
- * Store audit: getRuntimeValue reads ONLY key 'currentHitPoints' per target at
- * CAMPAIGN — strict fake throws on any other key/campaign. ZERO writes: the
+ * Store audit: getRuntimeValue reads 'currentHitPoints' per target at CAMPAIGN
+ * — strict fake throws on any other key/campaign (the shared factory also
+ * reads 'hitPoints' on player-type rows, fixpass#470; these pins exercise
+ * monster rows only). ZERO writes: the
  * mocked useRuntimeState exports getRuntimeValue ONLY, so any
  * setRuntimeValue/setRuntimeObject attempt is a machine-checked TypeError.
  * Dice is a fixed-stub single queue asserting routing order; unstubbed dice

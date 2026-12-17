@@ -601,7 +601,7 @@ export async function loadSkills() {
     // skills:list (str 1, dex 3, con 0, int 5, wis 5, cha 4 = 18 pairs); the constant fallback
     // at :303-309 likewise. The remaining body was pure local compute. The deleted constant was
     // byte-equivalent output in different order, reachable only via the fake catch. Offline lanes
-    // derive normally through loadAbilityScores' fallback (dataLoader.test.js:462-470 pins head
+    // derive normally through loadAbilityScores' fallback (dataLoader.test.js:418-436 pins head
     // Athletics/Strength — the derived head, proving the constant never executed).
     const abilities = await loadAbilityScores();
     const skills = [];

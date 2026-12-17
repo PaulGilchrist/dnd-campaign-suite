@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-11-28
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ShieldBashChoiceModal from './ShieldBashChoiceModal.jsx';
 
@@ -131,6 +131,10 @@ describe('ShieldBashChoiceModal', () => {
     // selection retained, so the player can retry
     expect(screen.getByRole('radio', { name: 'Push Orc' })).toBeChecked();
     expect(screen.getByRole('button', { name: /Apply Effect/ })).not.toBeDisabled();
+    // The null face releases the committed latch (nothing was written — the
+    // handler returns null only for the skip leg), so the committed-note is
+    // gone with it and the retained selection flows through a fresh dispatch.
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
   });
 
   it('shows an inline error and keeps the selection retryable when apply rejects', async () => {
@@ -147,7 +151,74 @@ describe('ShieldBashChoiceModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Push Orc' })).toBeChecked();
     expect(screen.getByRole('button', { name: /Apply Effect/ })).not.toBeDisabled();
+    // The failed dispatch releases the committed latch — the error face stays
+    // retryable, not wedged behind a committed footer.
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
     consoleError.mockRestore();
+  });
+
+  // ── Committed latch during the pending apply (fixpass#481 sibling, the
+  // third ChooserModalFooter consumer): applyShieldBashEffect writes the
+  // effect rows + ability_use log before resolving. The STR save already
+  // resolved UPSTREAM in the attack pipeline (the rider handler awaits it
+  // before the modal opens — no indefinite save-listener wait here, contrast
+  // Open Hand), so the exposure is the short apply await, where a double-click
+  // double-dispatched (double effect rows + double log). Fleet idiom: the
+  // AttackRiderModal committed latch — state drives the footer's disabled
+  // faces, the ref guards same-tick re-entry. The null/error faces release the
+  // latch (pinned above: nothing written ⇒ retryable). handleSkip keeps its
+  // own idiom (fire-and-forget + immediate close, no shared await — and the
+  // committed footer disables it for the whole pending window anyway).
+  describe('Committed latch during the pending apply', () => {
+    // Deferred applyShieldBashEffect: models the real pending window — the
+    // effect/log writes have dispatched and the await has NOT resolved.
+    function deferred() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('pins times(1)-during-pending: re-clicks never double-write effect rows', async () => {
+      const { promise, resolve } = deferred();
+      shieldBash.applyShieldBashEffect.mockReturnValue(promise);
+      render(<ShieldBashChoiceModal {...makeProps()} />);
+      fireEvent.click(screen.getByRole('radio', { name: 'Push Orc' }));
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      await act(async () => {
+        const applyBtn = screen.getByRole('button', { name: /Apply Effect/ });
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(shieldBash.applyShieldBashEffect).toHaveBeenCalledTimes(1);
+
+      // committed latch: both footer faces inert for the whole pending window;
+      // the family committed-note shows; the decline hatch explains itself
+      // (exact title bytes are the shared footer's — pinned in
+      // ChooserModalFooter.labels.test.jsx, cite-don't-restate).
+      expect(screen.getByRole('button', { name: /Apply Effect/ })).toBeDisabled();
+      const skip = screen.getByRole('button', { name: /Skip \(do not consume use\)/ });
+      expect(skip).toBeDisabled();
+      expect(skip.getAttribute('title')).not.toBeNull();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second dispatch.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Apply Effect/ }));
+      });
+      expect(shieldBash.applyShieldBashEffect).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the handler result: the chooser flips to the result
+      // view — still exactly one dispatch for the whole cycle.
+      await act(async () => {
+        resolve({ type: 'popup', payload: { description: 'Shield Bash: Orc pushed 5 ft.' } });
+      });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      expect(shieldBash.applyShieldBashEffect).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('is not dismissed by clicking the overlay backdrop or the modal body', () => {

@@ -3,8 +3,8 @@
 // (seam map: index.mistyWanderer.test.js header #1995, closed KEEP law; siblings
 // #1996 psychic route / #1997 index.test.js MAIN mechanics / #1998 implosion
 // fingerprint. Registry-thin lane: dispatch + registration identity ONLY — ALL
-// handler internals live in the closed webAreaSaveHandler quintet, 48 tests:
-// .areaSave #1989 (19) / .edgeCases #1990 (7) / .errors #1991 (5) /
+// handler internals live in the closed webAreaSaveHandler quintet, 47 tests:
+// .areaSave #1989 (18) / .edgeCases #1990 (7) / .errors #1991 (5) /
 // .test main #1992 (11) / .zone #1993 (6).)
 //
 // SP-126 regression: the Web live confirmer (useSimpleSpellHandlers) stamped

@@ -52,6 +52,11 @@
 // stamp {round:1} EQUALS combat B's round 1 and read as SPENT pre-fix. The
 // wrap-lane twin of the belt-and-suspenders pair is pinned in
 // navigationHandlers.crosscombat-same-round-latch.test.js.
+// 2026-12-17 pass (fixpass#402 follow-on 1): 8 → 8 — extended IN PLACE (no
+// new mounts): _Guardian_usedRound (the #402 gate's landed Guardian latch,
+// registered at the latch's own dispatch — the #340/#400/#401 belt-and-
+// suspenders pair extended) joined the cross-combat pin; the per-key
+// roll-lane pin is the follow-on #400's header note deferred.
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -231,7 +236,13 @@ describe('Initiative - initiative-rolled seam', () => {
     // zero writes). The FRESH consumer reads of the post-reset null are pinned
     // UNMODIFIED in interceptionHandler.consumption.test.js and
     // useExtraAttackChain.test.jsx.
-    it('re-arms the Interception reaction + Extra Attack turn latches for the rolling player only (cross-combat same-round survivor)', async () => {
+    // fixpass#402 follow-on 1: _Guardian_usedRound (the #402 gate's landed
+    // Guardian latch — the IDENTICAL collision through the === leg of
+    // gateGuardianAllyDefense) joined the same batch; the per-key roll-lane
+    // pin is the follow-on #400's header note deferred, landed HERE with the
+    // latch's own dispatch (the wrap-lane twin is pinned in
+    // navigationHandlers.crosscombat-same-round-latch.test.js).
+    it('re-arms the Interception reaction + Extra Attack turn + Guardian reaction latches for the rolling player only (cross-combat same-round survivor)', async () => {
         const { runtimeAfter } = await mountAndBaseline({
             round: 1,
             creatures: [
@@ -247,8 +258,11 @@ describe('Initiative - initiative-rolled seam', () => {
         expect(runtimeAfter.filter(c => c[1] === '_extraAttackGrantedTurn')).toEqual([
             ['Alice', '_extraAttackGrantedTurn', null, 'test-campaign'],
         ]);
+        expect(runtimeAfter.filter(c => c[1] === '_Guardian_usedRound')).toEqual([
+            ['Alice', '_Guardian_usedRound', null, 'test-campaign'],
+        ]);
         // Per-creature seam law (owner ruling 2026-11-10): the non-rolling
-        // player and the NPC never ride the two new keys.
+        // player and the NPC never ride the new keys.
         expect(runtimeAfter.filter(c => c[0] === 'Bob')).toEqual([]);
         expect(runtimeAfter.filter(c => c[0] === 'Goblin')).toEqual([]);
     });

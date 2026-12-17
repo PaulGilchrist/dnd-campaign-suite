@@ -19,9 +19,11 @@
 //      EXACTLY ONE app console line, with the service as sole logger for the
 //      class only it can see (the plain-HTTP-rejection line was the #94
 //      observability gap: zero loggers at any layer pre-fix).
-// The false-throw itself, the companion { logEntries } shape, ack-publish and
-// the happy-path join are pinned in join-race / joined-row-ack-window /
-// encounterToInitiative.test.js / pending-oa-drop.test.js — not re-pinned here.
+// The false-throw itself (party-fanout / join-race), the companion
+// { logEntries } trio order (encounter-seam) + party-disclosure row
+// (party-fanout), ack-publish (joined-row-ack-window) and the happy-path join
+// (encounterToInitiative.test.js / pending-oa-drop.test.js) are pinned by
+// siblings — not re-pinned here.
 // Mock setup mirrors sibling encounterToInitiative.empty-summary.test.js.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

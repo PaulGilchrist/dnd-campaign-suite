@@ -135,6 +135,40 @@ export function createMassHealSpellTrigger(config) {
         return formulaParts.join(' + ');
     }
 
+    // Max-HP resolution + validate-first guard — no-fallback law (fixpass#470,
+    // ⚠ :398 — the FIFTH landing of the #378/#397 tail idiom): the retired
+    // tail `|| playerStats.hitPoints || 0` fabricated the HEALER's frame as
+    // the target's ceiling on a maxHp-less/corrupt row — FINITE, so the #361
+    // currentHp guard in healMassTarget PASSED it (its '' / null arm resolves
+    // to this value) → finite-but-wrong clamped writes + lying hp_change rows
+    // stamped with the caster's HP. The tail is deleted; an unresolvable max
+    // refuses loudly here (no roll, no write, no log row — the caller's loop
+    // continues). The type split mirrors the landed resolver
+    // (massHealHandler.js resolveTargetMaxHp / CLA-055 pin): PC combatSummary
+    // rows are 1/1 placeholders (App.jsx campaign-select re-seed), so the
+    // player max-HP truth is the runtime 'hitPoints' key — the same source the
+    // write chokepoint (hpModifier.js:132-135) resolves — with the row max as
+    // final fallback; monster rows keep the canonical row max (the
+    // monsters.json bake). The guard demands a provably-finite ceiling BEFORE
+    // any roll — undefined (no row max, no runtime bucket) and corrupt values
+    // ('abc' survives `|| undefined`, the Number() kills it; 0 is not a
+    // provable ceiling) all refuse; finiteness of the VALUE, not typeof —
+    // numeric-string faces pass byte-identical. playerStats.hitPoints is no
+    // longer read anywhere in this lane.
+    function resolveValidatedMaxHp(target, campaignName) {
+        const targetName = target.name;
+        const isPlayerRow = target.type === 'player';
+        const storedMax = isPlayerRow ? getRuntimeValue(targetName, 'hitPoints', campaignName) : undefined;
+        const maxHp = isPlayerRow
+            ? (storedMax != null && storedMax !== '' ? Number(storedMax) : (target.maxHp || undefined))
+            : (target.maxHp || undefined);
+        if (!Number.isFinite(Number(maxHp))) {
+            console.error(`${serviceTag} Skipping ${targetName}: unresolvable target maxHp (${isPlayerRow ? `runtime 'hitPoints'=${JSON.stringify(storedMax)}, ` : ''}row maxHp=${JSON.stringify(target.maxHp)}). No roll, no write, no log row.`);
+            return null;
+        }
+        return maxHp;
+    }
+
     // Shared quirks pinned by both suites: stored-HP `!= null && !== ''` guard
     // ('' / null mean full HP, numeric strings coerce via Number), heal-apply
     // strictly before log, delta-0 over-log for full-HP creatures, and
@@ -142,7 +176,10 @@ export function createMassHealSpellTrigger(config) {
     function healMassTarget(combatSummary, target, ctx) {
         const { playerStats, campaignName, casterName, healExpression, bonusHeal, bonusDetails, maximize } = ctx;
         const targetName = target.name;
-        const maxHp = target.maxHp || playerStats.hitPoints || 0;
+        // fixpass#470: the max face resolves + validates first; null = the loud
+        // refusal already logged (zero writes, no reads past the max face).
+        const maxHp = resolveValidatedMaxHp(target, campaignName);
+        if (maxHp === null) return null;
         const storedHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
         const currentHp = storedHp != null && storedHp !== '' ? Number(storedHp) : maxHp;
         // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
@@ -151,14 +188,13 @@ export function createMassHealSpellTrigger(config) {
         // through the Number() above, and every downstream leg would carry
         // NaN prose — Math.min's actualHeal, the hp_change delta/currentHp
         // stamp, the returned healAmount → totalHealed (the `actualHeal > 0`
-        // HP write gate fail-closes; the LOG row does not). TWO-source: the
-        // '' / null arm resolves to maxHp (target.maxHp ||
-        // playerStats.hitPoints || 0), itself not provably finite — a corrupt
-        // row ceiling is the same data-defect class. A non-finite HP value
-        // can never be healed or honestly stamped: LOUD-SKIP this target
-        // (console.error, return null — the loop continues; no roll, no
-        // write, no log row, no result/totalHealed contribution). Finiteness,
-        // not typeof.
+        // HP write gate fail-closes; the LOG row does not). The '' / null arm
+        // resolves to maxHp — fixpass#470 pre-validates that ceiling finite
+        // above, so this guard's live face is the corrupt storedHp bucket
+        // itself. A non-finite HP value can never be healed or honestly
+        // stamped: LOUD-SKIP this target (console.error, return null — the
+        // loop continues; no roll, no write, no log row, no result/
+        // totalHealed contribution). Finiteness, not typeof.
         if (!Number.isFinite(currentHp)) {
             console.error(`${serviceTag} Skipping ${targetName}: corrupt currentHitPoints bucket (stored=${JSON.stringify(storedHp)}). No roll, no write, no log row.`);
             return null;

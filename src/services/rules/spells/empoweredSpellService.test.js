@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-17
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -156,6 +156,43 @@ describe('executeEmpoweredReroll refusals never spend sorcery points', () => {
     expect(spendSorceryPoints).not.toHaveBeenCalled();
     expect(logMetamagicUse).not.toHaveBeenCalled();
     expect(Math.random).not.toHaveBeenCalled();
+  });
+
+  // fix#464 regression pin: the builder emits damageTypes [] when the damage
+  // popup carries no type (DiceRollResult.handlers.js:112). The old truthy check
+  // passed [] into applyDamageToTarget, which throws mid-settlement AFTER the SP
+  // spend. Owner ruling 2026-12-17: refuse pre-spend, never fabricate a type.
+  it.each([
+    ['damageTypes [] (the builder no-type emission)', []],
+    ['damageTypes absent', undefined],
+  ])('%s: exact refusal popup before any spend — no phantom spend, no log, no dice, no reapply', async (_label, damageTypes) => {
+    const lastEvent = makeEvent({ damageTypes });
+    parseExpression.mockReturnValue({ count: 3, sides: 6, modifier: 2 });
+    getMaxSorceryPoints.mockReturnValue(5);
+    getCurrentSorceryPoints.mockReturnValue(3);
+
+    const result = await executeEmpoweredReroll({
+      campaignName: CAMPAIGN,
+      playerStats: makePlayerStats(),
+      lastEvent,
+      chaMod: 3,
+    });
+
+    expect(result.popupState).toEqual({
+      type: 'empowered_spell',
+      name: 'Metamagic - Empowered Spell',
+      currentSP: 3,
+      maxSP: 5,
+      lastEvent,
+      chaMod: 3,
+      error: 'No damage type found. Cannot reapply damage.',
+    });
+    expect(result.logEntries).toBeUndefined();
+    expect(spendSorceryPoints).not.toHaveBeenCalled();
+    expect(logMetamagicUse).not.toHaveBeenCalled();
+    expect(Math.random).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(applyHealingToTarget).not.toHaveBeenCalled();
   });
 
   it.each([

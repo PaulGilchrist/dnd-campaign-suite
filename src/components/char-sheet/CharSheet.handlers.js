@@ -302,7 +302,11 @@ export async function handleEmpoweredSpell(playerStats, campaignName, characters
 // Zero stays a verbatim no-op (fix#143 zero-preserved contract).
 function settleRerollDelta({ combatSummary, damageDifference, targetName, damageTypes, popupHtml, campaignName, characters, playerName }) {
     if (damageDifference > 0) {
-        applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes || [popupHtml?.damageType || 'Piercing'], { campaignName, characters, ignoreResistance: false, attackerName: playerName });
+        // Length check, NOT `||`: the upstream builder emits `[]` (truthy) for a
+        // popup with no damageType — `||` dispatched it verbatim, and
+        // applyDamageToTarget throws on an empty array ('damageTypes is
+        // required'). Fallback = popup type, then the lane default.
+        applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes?.length ? damageTypes : [popupHtml?.damageType || 'Piercing'], { campaignName, characters, ignoreResistance: false, attackerName: playerName });
     } else if (damageDifference < 0) {
         applyHealingToTarget(combatSummary, targetName, -damageDifference, campaignName);
     }
@@ -423,7 +427,10 @@ export async function handleSavageAttackerChoice({ playerStats, campaignName, ch
         // apply on top must be dice-vs-dice, never dice+mod vs rawDamage.
         const damageDifference = newTotal - originalTotal;
         if (damageDifference > 0) {
-            applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes || [popupHtml?.damageType || 'Slashing'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+            // Same length-check leg as settleRerollDelta: the builder's `[]`
+            // no-type shape is truthy, so `||` never fell back. Popup type,
+            // then the lane default (weapon damage = Slashing).
+            applyDamageToTarget(combatSummary, targetName, damageDifference, damageTypes?.length ? damageTypes : [popupHtml?.damageType || 'Slashing'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
         }
 
         await addEntry(campaignName, {

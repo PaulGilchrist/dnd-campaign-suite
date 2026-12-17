@@ -9,7 +9,8 @@
 // Fear dc_type WIS → Wisdom), matching Adult Black/Dracolich precedents; save_dc =
 // authored Spellcasting save_dc 21.
 // Lane canon: service arming + turn-end repeat-save + 24h immunity grant on this
-// exact WIS DC 21 row → frightfulPresenceService.test.js:174-221 (row shape +
+// exact WIS DC 21 row → frightfulPresenceService.test.js (trackFrightfulPresence
+// arm-lane describe + applyFrightfulPresenceTurnEnd describes; row shape +
 // description wording included); immunity-gate truth table →
 // MonsterCardHelpers.gaze-immunity.test.js:41-50; chip render + gated spend +
 // cooldown + spend log → MonsterCardModal.legendary-uses.test.jsx:1467,1513-1530;

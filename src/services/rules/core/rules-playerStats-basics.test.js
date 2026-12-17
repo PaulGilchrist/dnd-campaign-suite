@@ -246,9 +246,10 @@ const setupDefaults = (overrides = {}) => {
 
   abilityCalc.getAbilities.mockResolvedValue(overrides.abilities || defaultAbilities);
   abilityCalc.getHitPoints.mockReturnValue(overrides.hitPoints ?? 12);
-  // NOTE: no getCarryingCapacity stub — the rules.js:394-399 facade dispatches to
-  // abilityCalc.getHitPoints (defect pinned by rules-core.test.js:96-114), so stubbing
-  // it here would fake coverage of a call that never happens.
+  // NOTE: no getCarryingCapacity stub — the #1251 fix made the rules.js facade
+  // dispatch to abilityCalc.getCarryingCapacity (rules.js:387-396; the defect-era
+  // getHitPoints dispatch + rules-core.test.js:96-114 pin are retired — the
+  // capacity-law lane is rules-carryingCapacity.test.js), unasserted here.
   attackCalc.getAttacks.mockReturnValue(overrides.attacks || []);
 };
 
@@ -290,8 +291,8 @@ describe('rules.getPlayerStats - 5e basics', () => {
       const result = await rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
       expect(result.abilities).toEqual(defaultAbilities);
       expect(result.hitPoints).toBe(12);
-      // carryingCapacity intentionally not asserted here — rules.getCarryingCapacity
-      // currently returns HP (defect pin: rules-core.test.js:96-114).
+      // carryingCapacity intentionally not asserted here — the capacity-law lane is
+      // rules-carryingCapacity.test.js (#1251 FIXED; the defect-era HP pin retired).
     });
   });
 });

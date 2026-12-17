@@ -176,7 +176,15 @@ function applyPostComputeModifiers({ conditionEffects, activeBuffs, playerSummar
     if (wardingBondAcBonus > 0) {
         conditionEffects.wardingBondAcBonus = wardingBondAcBonus;
     }
-    if (wardingBondSaveBonus > 0) {
+    // #450 family idiom (SavePromptModal buildBonusDetail canon): the roll readers
+    // fold ANY truthy warding_bond saveBonus — a dialled/GM-stamped bond can be
+    // negative — so this expression lane must render the negative fold too; the
+    // old >0 gate hid a value the roll side includes (roll/display disagreement).
+    // The truthy gate mirrors the roll readers' truthy fold (zero stays hidden);
+    // the append keeps the '+ N' grammar — a negative sum lands as '+ -N', the
+    // same ungated shape the save_bonus lane (conditionEffectsInternal.js)
+    // produces, and CharAbilities getSaveBonus parses it into the save column.
+    if (wardingBondSaveBonus) {
         conditionEffects.saveBonusExpression = (conditionEffects.saveBonusExpression || '0') + ' + ' + wardingBondSaveBonus;
     }
     // Alert: Other creatures don't gain advantage on attack rolls against you from being unseen

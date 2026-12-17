@@ -1,6 +1,8 @@
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { findLastAttack, rollbackSpellEffects } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
@@ -84,9 +86,38 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return infoPopup(featureName, `${featureName} — Could not identify the spellcaster.`, auto);
     }
 
+    // fixpass#401 remainder 1 (PP172 filing): the SELF-CAST leg — the #398
+    // event-class/actor-identity face (canon: gateNearbySpellCast's self leg,
+    // reactionDamageHandler.js — the SAME trigger event class, a creature
+    // casting a spell). Reachable pre-fix: a PC's own save-cast stamps
+    // lastAttack with the PC as attackerName (savePath's
+    // buildSingleTargetSaveContext, CLA-037 school carry) and the PC is in
+    // combat, so the holder could press Counterspell against their OWN spell
+    // stamp and roll their own spell back. Ordered before the latch stamp —
+    // a refused press spends nothing.
+    if (attackerName === playerName) {
+        return infoPopup(featureName, `${featureName} — you cannot trigger this reaction on yourself — the triggering spell must come from another creature.`, auto);
+    }
+
     const attackerCreature = cs.creatures.find(c => c.name === attackerName);
     if (!attackerCreature) {
         return infoPopup(featureName, `${featureName} — ${attackerName} is not in combat.`, auto);
+    }
+
+    // fixpass#401 remainder 1 (PP172 filing): the RANGE leg — the #398
+    // proximity face (canon: gateNearbySpellCast's adjacency leg + the §42
+    // gridless-lenient isWithinRange idiom). The row declares 60 ft in BOTH
+    // rulesets (5e/2024 spells.json — automation.range "60 ft", parsed by
+    // rangeToFeet; the ?? 60 default is the rules-known lane figure). Pre-fix
+    // isWithinRange was NEVER consulted in this lane — a press from ANY
+    // distance admitted. Gridless/unpositioned rigs stay lenient
+    // (isWithinRange passes them). Ordered before the latch (family order: a
+    // trigger-invalid press never reaches the already-used face) — nothing
+    // spent on refusal.
+    const rangeFt = rangeToFeet(auto.range) ?? 60;
+    const withinRange = await isWithinRange(playerName, attackerName, rangeFt);
+    if (!withinRange) {
+        return infoPopup(featureName, `${featureName} — ${attackerName} is not within ${rangeFt} feet of you. ${featureName} requires the spellcaster to be within ${rangeFt} feet.`, auto);
     }
 
     // CLA-322: reaction-spent round latch (CLA-297 house pattern, stamped on

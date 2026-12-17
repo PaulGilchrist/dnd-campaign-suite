@@ -5,11 +5,11 @@
  * are holding with two hands, you can treat any 1 or 2 on a damage die as a 3.
  * The weapon must have the Two-Handed or Versatile property to gain this benefit.
  *
- * This module provides a utility to apply the GWF reroll logic to damage rolls.
+ * This module provides a utility to apply the GWF damage-die mapping to damage rolls.
  */
 
 /**
- * Apply Great Weapon Fighting reroll to damage rolls.
+ * Apply Great Weapon Fighting damage-die mapping to damage rolls.
  * Treats any 1 or 2 on a damage die as a 3.
  *
  * @param {number[]} rolls - Individual die roll values

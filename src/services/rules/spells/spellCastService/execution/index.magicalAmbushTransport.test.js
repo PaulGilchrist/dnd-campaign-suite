@@ -22,7 +22,7 @@
 /*   - cast log row content + count: index.castRowTargetName /        */
 /*     attackLane-cast-row-count.                                     */
 /*   - ruleset-aware lookupFullSpell URL routing:                     */
-/*     spellCastService.execute.test.js:534 (+ noformula-modals:339); */
+/*     noformula-modals:346 + aoeHealingSpecial.test.js;             */
 /*     pinned once below on this file's both-ruleset arms only.       */
 /*   - generic :710 envelope stamp + caller purity: earlyReturns-     */
 /*     generic:445 / index.generic-metaCtx.                           */

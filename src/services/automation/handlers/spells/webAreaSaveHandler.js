@@ -130,9 +130,9 @@ async function restrainWebTarget({ campaignName, casterName, targetName, dc, sav
 
     // Add expiration for concentration — Restrained removed when the
     // spell ends (owner duration law: finite 600 rounds for 'up to 1 hour' +
-    // until:'combat' marker — the initiative/rest sweeps can drain it
-    // earlier) — ONE merged entry (two sequential addExpiration calls race
-    // server-side, playbook 42ab).
+    // until:'rest' marker — a short OR long rest drains it earlier, an
+    // initiative roll never does) — ONE merged entry (two sequential
+    // addExpiration calls race server-side, playbook 42ab).
     if (expiry) {
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'condition', condition: 'restrained' },
@@ -211,10 +211,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Expiration: the zone's authored duration drives ONE merged clock.
     // ≥1 minute ("Concentration, up to 1 hour") arms the canonical FINITE
     // owner-law count — 600 rounds at 1 round = 6 seconds — carrying the
-    // until:'combat' sweep marker (AGENTS.md 2026-11-29): the round seams
-    // mature the count and sweepCombatScopedExpirations drains it earlier at
-    // a new initiative roll, short rest, or long rest (the zone te + tracking
-    // key clear effects ride the same entry); concentration loss sweeps the
+    // until:'rest' sweep marker (AGENTS.md 2026-11-29 ladder: ≥1-hour
+    // authors ⇒ 'rest'): the round seams mature the count and
+    // sweepCombatScopedExpirations drains it earlier at a short OR long rest
+    // — an initiative roll NEVER does (the zone te + tracking key clear
+    // effects ride the same entry); concentration loss sweeps the
     // duration:'concentration' tes separately via cleanupConcentrationEffects.
     const expiry = parseWebDurationExpiry(auto, action);
 

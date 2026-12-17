@@ -11,6 +11,21 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
+    // Committed latch (AttackRiderModal :224-225 / OpenHandTechniqueModal
+    // fixpass#481 family idiom): pressing Apply Effect dispatches
+    // applyShieldBashEffect, which writes the effect rows + ability_use log
+    // (and stamps the once-per-turn use) before resolving. The STR save
+    // already resolved UPSTREAM in the attack pipeline — no indefinite
+    // save-listener wait here (contrast Open Hand) — so the exposure is the
+    // short apply await itself: a double-click inside it double-dispatched
+    // (double effect rows + double log). State drives the footer's disabled
+    // faces; the ref guards same-tick re-entry so a double-click can never
+    // write a second effect row. The null face is the one honest unlatch: the
+    // handler returns null only for the skip leg (shieldBash.js:221, never on
+    // the apply leg the modal dispatches), so a null here wrote nothing —
+    // release the latch and the retained selection retries.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -31,13 +46,28 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
         }));
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+
+        dispatchedRef.current = true;
+        setDispatched(true);
 
         try {
             const res = await applyShieldBashEffect({ action, playerStats, campaignName, targetName, chosenOption: selected, saveDc });
+            // Null = nothing written/logged (the real handler returns null only
+            // for the skip leg) — the one honest unlatch; stay in selection
+            // mode with the choice retained for a retry.
+            if (!res) {
+                dispatchedRef.current = false;
+                setDispatched(false);
+                return;
+            }
             setResult(res);
             setApplied(true);
         } catch (e) {
+            // Failed dispatch releases the latch: the inline error face stays
+            // retryable (selection retained), not wedged behind a committed footer.
+            dispatchedRef.current = false;
+            setDispatched(false);
             console.error('Shield Bash failed', e);
             setError(`Failed to apply Shield Bash: ${e.message}`);
         }
@@ -100,12 +130,25 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
                             );
                         })}
                     </div>
+                    {/* Family committed-note (AttackRiderModal :349-355 generic
+                        face — this modal has no paid cost: the apply leg's
+                        ability_use row is an outcome log and the once-per-turn
+                        stamp is a turn gate written inside the dispatch, not a
+                        resource spend with an abandon-the-spend face, so the
+                        non-CS copy rides): the pending apply dispatch is why
+                        both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <ChooserModalFooter
                     confirmIcon="fa-shield-halved"
                     confirmLabel={CHOOSER_FOOTER_LABELS.applyEffect}
                     onConfirm={handleApply}
                     confirmDisabled={!selected}
+                    committed={dispatched}
                     declineLabel={CHOOSER_FOOTER_LABELS.skipNoConsumeUse}
                     onDecline={handleSkip}
                 />

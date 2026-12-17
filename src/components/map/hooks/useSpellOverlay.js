@@ -88,8 +88,9 @@ function useSpellOverlay(campaignName, mapName, { onWriteRejected } = {}) {
     // nothing, and publishes no SSE frame, so the writer's optimistic row
     // is a ghost only it ever saw), or null when accepted. Transport
     // failure stays null: whether the request landed is unknown, and the
-    // pinned law keeps optimistic rows there (useSpellOverlay.test.js
-    // "logs and keeps optimistic state when the transport fails").
+    // pinned law keeps optimistic rows there (useSpellOverlay.refusal-rollback
+    // .test.js "keeps the row and shows no notice on transport failure
+    // (pinned keep-optimistic law)").
     const sendAction = useCallback(async (action, data = {}) => {
         try {
             const res = await fetch(`/spell-overlay?campaign=${encodeURIComponent(campaignName)}`, {

@@ -4,7 +4,7 @@
 /*                                                                     */
 /*  Unit under test: handleMassSuggestion REAL (gate :42 + popup      */
 /*  builder :43-64). Sole REAL runner: every sibling MOCKS it          */
-/*  (earlyReturns-modal:204/475, earlyReturns-generic:152,             */
+/*  (earlyReturns-modal:208/471, earlyReturns-generic:152,             */
 /*  spellStats:127, execution-block-checks:170, index.* lanes —        */
 /*  census grep 'handleMassSuggestion' 2026-10-21).                    */
 /*                                                                     */
@@ -29,8 +29,9 @@
 /*    open-no-spend: useSpellMetamagicGates.sp079-*.test.js.          */
 /*  - modalSpells siblings: handlePowerWordHeal/Kill →                 */
 /*    modalSpells.powerWordSpread.test.js (#1481/#CLA-392 own lane);  */
-/*    calmEmotions/hypnoticPattern/sleep/fear producers → #1471 arms  */
-/*    run REAL there (no other lane pins their bytes).                 */
+/*    calmEmotions/sleep producers → #1471 arms run REAL there; the   */
+/*    hypnoticPattern REAL bytes → spellCastService.special.test.js  */
+/*    (earlyReturns-modal MOCKS it); fear producer RETIRED fix#308.   */
 /*  - mass_suggestion TRIGGER lane (post-popup automation):            */
 /*    massSuggestionService.test.js + triggerSpells.js:169 — not here.*/
 /*                                                                     */

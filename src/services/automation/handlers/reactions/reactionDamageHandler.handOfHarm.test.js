@@ -27,11 +27,9 @@
 //   KEPT but hardened to a holder-lane-unique full-string pin (attacker-
 //   derived target in the composed description), no longer a bare duplicate
 //   of main's promptId-only pin.
-// Flag TO the main lane: its 'charges the focus point cost for standalone Hand
-// of Harm even with Flurry of Healing and Harm' re-pins the same
-// consumeResourceCost FP-write statement as this file's 'charges 1 Focus Point
-// on commit' — the held-Flurry specialActions mock is inert (no flurry branch
-// remains in consumeResourceCost), so that test is a merge candidate there.
+// Resolved: the main lane's 'charges the focus point cost for standalone Hand
+// of Harm even with Flurry of Healing and Harm' merge candidate has since
+// been removed — this file's 'charges 1 Focus Point on commit' stands alone.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDamageHandler.js';
 

@@ -135,11 +135,20 @@ describe('applyRuling — never-auto ops and refusals', () => {
         const human = await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'needs_human', text: 'GM decides' } });
         expect(human.applied).toBe(false);
         expect(human.detail).toBe('GM decides');
+        // Unlike the director/world guards, a TYPED needs_human ruling walks
+        // its applier and DOES audit-log (defensive second guard — the console
+        // gates the card to Dismiss) — the docstring contract says so.
+        expect(auditRow(1).description).toContain('AI ruling refused: needs_human');
     });
 
-    it('unknown/null rulings refused; apply failure captured with its raw tail, never thrown at the console', async () => {
+    // Docstring contract (family audit fix 2026-12-17): null/missing-type and
+    // unknown-type rulings return BEFORE audit() — no adjudicable payload, no
+    // row. A typed ruling ALWAYS audit-logs, refusals included.
+    it('unknown/null rulings refused with no audit row; apply failure captured with its raw tail, never thrown at the console', async () => {
         expect((await applyRuling({ campaignName: CN, enforcement: OFF, ruling: { type: 'reality_rewrite' } })).applied).toBe(false);
         expect((await applyRuling({ campaignName: CN, enforcement: OFF, ruling: null })).applied).toBe(false);
+        // Silent short-circuit: nothing written to any lane, not even the audit row.
+        expect(addEntry).not.toHaveBeenCalled();
 
         // throw → plain-English refusal (copy law owned by applyFailureCopy.test.js);
         // here only the routed raw tail is pinned, mirroring the director lane

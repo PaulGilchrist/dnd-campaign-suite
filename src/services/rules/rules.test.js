@@ -19,9 +19,9 @@
 //      Defense fighting style (rules-armorClass.js:19-25).
 //
 // DO-NOT-RE-ADD (owner lives in a sibling — cite, never re-run):
-//   Bundle identities (5e + 2024, all slots), passthrough identities, the
-//   getSpellMaxLevel truth table, and the #1251 REAL law (STR x 15 = 225, not HP)
-//     -> core/rules-core.test.js
+//   Bundle identities (5e + 2024, all slots) + the getSpellMaxLevel truth table
+//     -> core/rules-core.test.js; passthrough identities -> the behavioral lanes;
+//   the #1251 REAL law (STR x 15 = 225, not HP) -> rules-carryingCapacity.test.js
 //   is2024/getRulesType precedence + exact '2024' byte, Ranger language level bonus
 //   (strict > 5/> 13 boundaries + non-Ranger negative), language/subrace guards,
 //   getMagicItems guard -> rules.helpers.test.js

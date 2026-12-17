@@ -5,7 +5,8 @@
  * Lane partition (do not restate here):
  *  - flow glue, live duplicate-name guard, step-2 heading in context
  *    -> CharacterCreationWizard.integration.test.jsx
- *  - heading numbering via shared getDisplayNumber -> WizardStepNumbering.test.jsx
+ *  - heading numbering via the shared getDisplayNumber contract -> WizardStepNumbering.test.jsx
+ *    (this component never imports it — it renders its stepNumber prop verbatim)
  *  - validator copy for name/level/alignment -> config/utils validators
  * This file pins only component behavior: exact ('key', value) onChange
  * payloads, portrait src resolution branches, and verbatim display of

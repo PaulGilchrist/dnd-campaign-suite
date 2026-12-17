@@ -1,4 +1,3 @@
-// @improved-by-ai
 // CLA-013 (2014 SRD Archdruid, public/data/classes.json lv20): "You can use
 // your Wild Shape an unlimited number of times." The 2024 lv20 capstone is
 // FINITE (public/data/2024/classes.json lv20 wild_shape: 4 — Evergreen Wild
