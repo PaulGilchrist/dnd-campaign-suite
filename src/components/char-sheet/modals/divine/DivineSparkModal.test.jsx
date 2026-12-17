@@ -7,7 +7,7 @@ import DivineSparkModal from './DivineSparkModal.jsx';
 // This file owns the heal/harm choice modal UI in isolation: verbatim header
 // (charge readout incl. singular grammar and non-numeric-prop omission),
 // prompt line, and button labels; damage-type radio gating and selection flow
-// through every channel; the roll→range→choke-point seams emitting EXACT args
+// through every channel; the range→roll→choke-point seams emitting EXACT args
 // (identity-pinned frozen combatContext into applyHealingToTarget/
 // applyDamageToTarget); the full-shape save prompt payload (CLA-092 damage
 // transport, CLA-063 corona disadvantage flag); save-DC derivation (real
@@ -15,7 +15,7 @@ import DivineSparkModal from './DivineSparkModal.jsx';
 // (exactly one decrement write + exact ability_use row + header countdown per
 // confirm; zero-spend witnesses on every abort/refusal/Cancel lane); the
 // save-result listener lifecycle (promptId match, single-shot, detail
-// defaults); exact result-view text; Done/Cancel close lanes; overlay
+// defaults, unmount-drain inertness); exact result-view text; Done/Cancel close lanes; overlay
 // inertness. The component holds all display state locally and only WRITEs
 // the Channel Divinity decrement through the mocked runtime-store seam.
 // useOverlayEntranceFocus is intentionally REAL (not mocked): its capture/
@@ -186,25 +186,35 @@ function findLogEntry(type, calls = logService.addEntry.mock.calls) {
 const spendCalls = () => logService.addEntry.mock.calls.filter((c) => c[1]?.type === 'ability_use');
 const rollCalls = () => logService.addEntry.mock.calls.filter((c) => c[1]?.type === 'roll');
 
-// NOTE — flagged product defects (divine-lane audit), NOT fixed here:
-// 1. Dead guard: handleHarm's `damageTypes.length > 1 && !damageType` can
-//    never fire — damageType initialises to damageTypes[0] || 'Radiant' and
-//    the radio onChange only ever sets non-empty strings.
-// 2. Dead branch: DivineSparkResultView's `(Maximized)` suffix never renders
-//    — handleHeal's setResult omits the `maximized` flag (pinned below).
-// 3. Unguarded awaits: handleHeal/handleHarm await isWithinRange and
-//    getCombatContext with no try/catch — a rejection leaves the modal stuck
-//    on "Rolling..." forever (Cancel is not rendered while mode/rolling are
-//    set). Same for applyHarmDamage inside the save-result listener: the
-//    listener is already removed, so a rejection there strands the UI.
-// 4. Listener leak: the window 'save-result'/'save-dismissed' listeners have
-//    no unmount cleanup — closing the modal with a pending prompt leaves them
-//    armed. Tests survive this only because the unique-per-arming promptId
-//    makes leaked listeners inert via the mismatch guard (see promptSeq).
-// 5. Formula defect: `'+' + event.detail.saveBonus` with an undefined bonus
-//    logs '1d20+undefined' (pinned below; fix: `?? 0`).
-// 6. Heal/harm roll dice BEFORE the 30 ft range check — refused actions
-//    still consume a roll (pinned in the refusal tests).
+// NOTE — defect ledger after fixpass#449 (2026-12-17, the run2#1934 six-face
+// line): FIXED here (source edits landed with these pin flips):
+// 1. Dead guard REMOVED: handleHarm's `damageTypes.length > 1 && !damageType`
+//    could never fire — damageType initialises to damageTypes[0] || 'Radiant'
+//    and the radio onChange only ever sets non-empty strings (vestigial;
+//    code-simplicity law).
+// 2. `(Maximized)` suffix WIRED: handleHeal's setResult now carries
+//    `maximized` — the suffix renders on a maximized heal (pinned below).
+// 4. Listener leak FIXED: the harm lane's window listeners ride a
+//    listenerLedgerRef with an unmount drain (StepsOfTheFeyTauntModal
+//    fix#145 family idiom) — unmounting with a pending prompt makes late
+//    save-result/save-dismissed inert (pinned below). The unique-per-arming
+//    promptId guard still applies (see promptSeq).
+// 6. Range gate now precedes the roll in BOTH lanes (fail-closed canon:
+//    refuse before the spend) — refused casts consume no dice (pinned in the
+//    refusal tests).
+// KEPT / adjudicated, NOT changed:
+// 3. Unguarded awaits — DESIGN-EXACT (#449 trace): isWithinRange catches its
+//    whole await body (rangeCheck.js try/catch → lenient true) and
+//    getCombatContext in lenient mode catches fetch failure → null
+//    (damageUtils.js) — both are contractually non-rejecting, so the
+//    "Rolling..." strand is unreachable; a modal-side catch would be a dead
+//    branch (#370 single-source-of-truth precedent). The UNCITED
+//    applyHarmDamage lane (inside handleSaveResult) is NOT contractually
+//    safe — applyDamageToTarget throws on bad input (applyDamage.js
+//    validation throws) — recorded here, outside the filed faces' scope.
+// 5. Formula defect KEPT PINNED per the filing instruction: '+' +
+//    event.detail.saveBonus with an undefined bonus logs '1d20+undefined'
+//    (pinned below); the saveBonus:0 → bare '1d20' leg is pinned alongside.
 
 // ── Tests ──
 
@@ -420,8 +430,9 @@ describe('DivineSparkModal', () => {
       expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-      // NOTE defect 6: the roll is consumed BEFORE the range check — wastes dice on refusal.
-      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+      // Defect 6 FIXED (fixpass#449): the range gate precedes the roll —
+      // a refused cast consumes no dice.
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       const refusal = findLogEntry('automation');
       expect(refusal).toBeDefined();
       expect(refusal[1]).toEqual({
@@ -451,10 +462,11 @@ describe('DivineSparkModal', () => {
       expect(diceRoller.rollExpressionMaximized).toHaveBeenCalledWith('2d8');
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(paragraphWithText('Orc Warrior healed for 20 HP.')).toBeInTheDocument();
-      expect(screen.getByText('Roll: 2d8 = 20')).toBeInTheDocument();
+      // Defect 2 FIXED (fixpass#449): setResult carries maximized — the
+      // "(Maximized)" suffix renders on the maximized roll line.
+      expect(screen.getByText('Roll: 2d8 = 20 (Maximized)')).toBeInTheDocument();
       expect(screen.getByText('Current HP: 40 / 40 (healed 20)')).toBeInTheDocument();
-      // NOTE defect 2: the (Maximized) suffix never renders — setResult omits the flag.
-      expect(screen.queryByText(/\(Maximized\)/)).not.toBeInTheDocument();
+      expect(screen.getByText(/\(Maximized\)/)).toBeInTheDocument();
     });
   });
 
@@ -463,17 +475,22 @@ describe('DivineSparkModal', () => {
   it.each([
     { mode: 'heal', button: 'Heal (2d8)' },
     { mode: 'harm', button: 'Harm (3d6 Radiant, CON save)' },
-  ])('aborts $mode with no side effects and zero spend when rollExpression returns null', ({ mode, button }) => {
+  ])('aborts $mode with no side effects and zero spend when rollExpression returns null', async ({ mode, button }) => {
     diceRoller.rollExpression.mockReturnValue(null);
     renderModal();
 
-    fireEvent.click(screen.getByRole('button', { name: button }));
+    // act-flushed: the range gate is now the FIRST await (fixpass#449
+    // defect 6 — gate before roll), so the abort settles inside the flush.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: button }));
+    });
 
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledTimes(1);
+    expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('Paladin1', 'Orc Warrior', 30);
     expect(diceRoller.rollExpression).toHaveBeenCalledWith(mode === 'heal' ? '2d8' : '3d6');
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
     expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
     // Zero-spend witness: the aborted branch never decrements.
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(screen.getByText('2 charges remaining')).toBeInTheDocument();
@@ -618,8 +635,9 @@ describe('DivineSparkModal', () => {
       expect(corona.getCoronaSaveDisadvantage).not.toHaveBeenCalled();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
-      // NOTE defect 6: the damage dice are rolled BEFORE the range check.
-      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+      // Defect 6 FIXED (fixpass#449): the range gate precedes the roll —
+      // a refused cast consumes no dice.
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       // Zero-spend witness.
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(spendCalls()).toHaveLength(0);
@@ -824,6 +842,38 @@ describe('DivineSparkModal', () => {
     expect(screen.queryByText('Target saved and takes no damage.')).not.toBeInTheDocument();
   });
 
+  // fixpass#449 defect 4 (StepsOfTheFeyTauntModal fix#145 family idiom): the
+  // harm lane's listeners ride a ledger drained on unmount — unmounting with
+  // a prompt still pending makes late events inert. Pre-fix the leaked
+  // listeners resolved the late save-result and ran applyHarmDamage + the
+  // roll row against unmounted state.
+  it('unmount with a pending prompt drains both listeners: a late save-result and save-dismissed are inert', async () => {
+    const view = renderModal();
+
+    await act(async () => {
+      fireEvent.click(harmBtn());
+    });
+    const promptId = lastPromptId();
+
+    // Unmount BEFORE any save event arrives (cancel/navigation/clobber path).
+    view.unmount();
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', {
+        detail: { promptId, success: false, total: 5, roll: 3, saveBonus: 2 },
+      }));
+      window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId } }));
+    });
+
+    // The dead lane adds NOTHING: no damage chain, no roll row, no refusal
+    // row — only the harm-confirm spend row from before the unmount.
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+    expect(rollCalls()).toHaveLength(0);
+    expect(findLogEntry('automation')).toBeUndefined();
+    expect(spendCalls()).toHaveLength(1);
+  });
+
   // ── Save-result detail defaults ──
 
   it('defaults total/rolls/bonus to 0 for a minimal event detail', async () => {
@@ -942,8 +992,12 @@ describe('DivineSparkModal', () => {
       diceRoller.rollExpression.mockReturnValueOnce(null);
       renderModal();
 
-      // Aborted heal branch leaves the ref guard untripped.
-      fireEvent.click(healBtn());
+      // Aborted heal branch leaves the ref guard untripped. act-flushed: the
+      // range gate is the first await (fixpass#449 defect 6), so the abort
+      // settles before the harm click looks up its button.
+      await act(async () => {
+        fireEvent.click(healBtn());
+      });
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
 
       await act(async () => {

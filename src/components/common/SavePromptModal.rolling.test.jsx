@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-17
 // SavePromptModal — rolling (roll/resolve layer of the save prompt).
 //
 // Owned HERE (each leg exact-pins the full .sp-result-breakdown string AND
@@ -7,19 +7,18 @@
 // rollD20 call count, 2 under disadvantage / 1 plain — #1946 idiom):
 // - Explicit prompt-flag disadvantage: two physical d20s, the LOWER die kept
 //   and identifiable in the breakdown ('d20 (18, 5) + 0 (Disadvantage)').
-// - Explicit-flag disadvantage arithmetic (#1938/#1945 handoff): with BOTH
-//   explicit prompt flags the modal does NOT offset — the disadvantage ternary
-//   in rollSaveDice (SavePromptModal.jsx:316) keeps the min and the mode
-//   reports '(Disadvantage)'. The RAW offset-to-plain-d20 rule is
-//   service-owned at concentrationPromptRoll.js:100 (#1896 deleted the
-//   ConcentrationPromptModal twin as redundant with that unit pin), so the
-//   offset MATH is cited here, never restated — this lane pins only the
-//   modal face (min-keeping + label + 2 physical dice) that only this seam
-//   can show. The modal's non-offset divergence is reported as a source bug,
-//   not endorsed: if the modal is ever fixed to the concentration doctrine,
-//   this pin flips with it.
+// - Explicit-flag advantage+disadvantage offset (fixpass#453, #1938/#1945
+//   handoff): with BOTH explicit prompt flags the modal OFFSETS to a plain
+//   d20 — one physical die, mode 'normal', no mode label — the RAW-correct
+//   net shared with the concentration twin (concentrationPromptRoll.js:81/
+//   :100) and the campaign-log wording '(advantage & disadvantage cancel)'
+//   (savePrompt.js describeSaveRoll). The pre-#453 keep-the-min face
+//   (disadvantage won over an explicit advantage flag) was a reported source
+//   divergence; this pin flipped WITH the fix, exactly as its old header
+//   anticipated. Both input badges still render (honest inputs); the plain
+//   roll is the net.
 // - DC boundary bracket (#1938: "plain min/DC boundary — keep that split"):
-//   total === DC succeeds (source SavePromptModal.jsx:362 uses >=) AND
+//   total === DC succeeds (source SavePromptModal.jsx:309 uses >=) AND
 //   total === DC-1 fails — together they kill both the >= → > swap and a
 //   >= dc-1 slack mutant. DC+1 adds no discriminating power (integer
 //   > dc-1 is identical to >= dc).
@@ -169,8 +168,9 @@ vi.mock('./Subscriber.jsx', () => {
       promptId: 'test-prompt-disadv', targetName: 'testTarget3', saveType: 'str', saveDc: 14,
       disadvantage: true, dcSuccess: 'half', sourceName: 'Fireball',
     },
-    // Both explicit flags: pins the modal's non-offset keep-min face (the
-    // RAW offset-to-plain rule is service-owned, see the header).
+    // Both explicit flags: pins the modal's RAW-offset plain-d20 face
+    // (fixpass#453 — the offset doctrine is shared with the concentration
+    // twin, see the header).
     'subscriber-trigger-adv-dis': {
       promptId: 'test-prompt-adv-dis', targetName: 'testTarget6', saveType: 'cha', saveDc: 13,
       advantage: true, disadvantage: true,
@@ -245,31 +245,34 @@ describe('SavePromptModal — rolling', () => {
     expect(screen.getByText('d20 (18, 5) + 0 (Disadvantage)')).toBeInTheDocument();
   });
 
-  // ── Explicit-flag disadvantage arithmetic (#1938/#1945 handoff) ──
+  // ── Explicit-flag advantage+disadvantage offset (fixpass#453) ──
 
-  it('keeps the lower die with a (Disadvantage) label when the prompt carries both explicit flags', async () => {
-    // Modal face only: the RAW offset-to-plain-d20 math is owned at service
-    // level (concentrationPromptRoll.js:100, #1896) and is NOT restated here.
-    // This modal currently lets disadvantage WIN over an explicit advantage
-    // flag (computeSaveAdvantage returns at the :145 advantage line, but
-    // rollSaveDice :316 keeps Math.min and saveRollMode reports
-    // 'disadvantage'). Dice 16/6 discriminate every collapse: plain (first
-    // die) and max would both yield 16 ≥ DC 13 → SUCCESS, flipping the
-    // caption; only min yields 6 → FAILURE. (The modal's refusal to offset
-    // is reported as a source divergence, pinned as-is.)
+  it('offsets to a plain d20 while showing both input badges when the prompt carries both explicit flags', async () => {
+    // RAW offset-to-plain-d20 (fixpass#453): with BOTH explicit flags the
+    // modal rolls ONE physical d20 — no min, no max, no mode label — matching
+    // the concentration doctrine (concentrationPromptRoll.js:81/:100) and the
+    // campaign-log wording '(advantage & disadvantage cancel)' (savePrompt.js
+    // describeSaveRoll). The pre-#453 keep-the-min face was a reported source
+    // divergence; this pin flipped WITH the fix, exactly as its old header
+    // anticipated. BOTH input badges still render (the flags are present —
+    // honest inputs); the plain roll is the net. Dice 16/6 discriminate every
+    // collapse: the offset path consumes ONLY the first die (16 ≥ DC 13 →
+    // SUCCESS); a two-dice min-keep mutant yields 6 → FAILURE, and a max-keep
+    // or two-dice-plain mutant fails the times(1) + 'd20 (16) + 0' legs.
     rollD20.mockReturnValueOnce(16).mockReturnValueOnce(6);
 
     renderModal();
     await openPrompt('subscriber-trigger-adv-dis');
+    expect(screen.getByText('(Advantage)')).toBeInTheDocument();
     expect(screen.getByText('(Disadvantage)')).toBeInTheDocument();
 
     await rollSave();
 
-    expect(rollD20).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('SAVE FAILURE')).toBeInTheDocument();
-    expect(screen.queryByText('SAVE SUCCESS')).not.toBeInTheDocument();
-    expectTotalLine(6, 13);
-    expect(screen.getByText('d20 (16, 6) + 0 (Disadvantage)')).toBeInTheDocument();
+    expect(rollD20).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('SAVE SUCCESS')).toBeInTheDocument();
+    expect(screen.queryByText('SAVE FAILURE')).not.toBeInTheDocument();
+    expectTotalLine(16, 13);
+    expect(screen.getByText('d20 (16) + 0')).toBeInTheDocument();
   });
 
   // ── Plain roll: single physical die, no mode label ──

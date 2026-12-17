@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { rollExpression, rollExpressionMaximized } from '../../../../services/dice/diceRoller.js';
 import { hasHealingMaximization } from '../../../../services/combat/automation/automationService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
@@ -76,6 +76,21 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
     // count. The parallel state flag re-renders it immediately to match the
     // spend row's "N remaining" tail through the Rolling/result/dismissed views.
     const [chargeSpent, setChargeSpent] = useState(false);
+    // Listener ledger (StepsOfTheFeyTauntModal fix#145 family idiom,
+    // fixpass#449 defect 4): the harm lane's window listeners self-remove on
+    // arrival, but unmounting with a prompt still pending left them live on
+    // window forever — a late save-result/save-dismissed then ran the
+    // damage/refusal chain against unmounted state. The ledger tracks armed
+    // {type, handler} pairs; the unmount drain removes everything still
+    // armed. removeEventListener is idempotent, so arrival self-removal and
+    // the drain never conflict; splicing on arrival keeps the drain to truly
+    // pending handlers only.
+    const listenerLedgerRef = useRef([]);
+    useEffect(() => () => {
+        listenerLedgerRef.current.forEach(({ type, handler }) =>
+            window.removeEventListener(type, handler));
+        listenerLedgerRef.current = [];
+    }, []);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -126,6 +141,13 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
         setRolling(true);
         setMode('heal');
 
+        // Fail-closed (fixpass#449 defect 6): the 30 ft range gate runs BEFORE
+        // the roll — a refused cast consumes no dice (refuse before the spend).
+        if (!await isWithinRange(attackerName, targetName, 30)) {
+            refuse(`${targetName} is out of range for ${featureName} (30 ft).`);
+            return;
+        }
+
         const maximize = hasHealingMaximization(playerStats);
         const rollResult = maximize ? rollExpressionMaximized(healExpression) : rollExpression(healExpression);
         if (!rollResult) {
@@ -135,11 +157,6 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
         }
 
         const healAmount = rollResult.total;
-
-        if (!await isWithinRange(attackerName, targetName, 30)) {
-            refuse(`${targetName} is out of range for ${featureName} (30 ft).`);
-            return;
-        }
 
         // CLA-092: canonical heal choke point (modifyHitPoints) — resolves the
         // TARGET's max HP (runtime hitPoints for PCs, combatSummary maxHp for
@@ -169,6 +186,9 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
             formula: healExpression,
             rolls: rollResult.rolls,
             total: healAmount,
+            // fixpass#449 defect 2: carry the maximize flag so the result
+            // view's "(Maximized)" suffix renders on a maximized heal.
+            maximized: maximize,
             targetName,
             actualHeal,
             newHp,
@@ -181,9 +201,10 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
         setRolling(true);
         setMode('harm');
 
-        if (damageTypes.length > 1 && !damageType) {
-            setMode(null);
-            setRolling(false);
+        // Fail-closed (fixpass#449 defect 6): the 30 ft range gate runs BEFORE
+        // the roll — a refused cast consumes no dice (refuse before the spend).
+        if (!await isWithinRange(attackerName, targetName, 30)) {
+            refuse(`${targetName} is out of range for ${featureName} (30 ft).`);
             return;
         }
 
@@ -196,11 +217,6 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
 
         const damageAmount = rollResult.total;
         const saveDc = resolveSparkSaveDc(playerStats, wisModifier);
-
-        if (!await isWithinRange(attackerName, targetName, 30)) {
-            refuse(`${targetName} is out of range for ${featureName} (30 ft).`);
-            return;
-        }
 
         // CLA-063: Corona of Light — enemies in the bright light have
         // Disadvantage on saves vs Fire/Radiant; the prompt payload flag is
@@ -228,10 +244,22 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
             rawDamage: damageAmount,
         });
 
+        // fixpass#449 defect 4: track both handlers in the ledger so the
+        // unmount drain can remove them if the modal dies with the prompt
+        // still pending; splice on arrival keeps the drain to truly pending
+        // handlers (StepsOfTheFeyTauntModal fix#145 family idiom).
+        const untrack = (type, handler) => {
+            const index = listenerLedgerRef.current
+                .findIndex((entry) => entry.type === type && entry.handler === handler);
+            if (index >= 0) listenerLedgerRef.current.splice(index, 1);
+        };
+
         const handleSaveResult = async (event) => {
             if (event.detail.promptId !== promptId) return;
             window.removeEventListener('save-result', handleSaveResult);
             window.removeEventListener('save-dismissed', handleSaveDismissed);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
 
             const success = event.detail.success;
 
@@ -274,6 +302,7 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
             setRolling(false);
         };
 
+        listenerLedgerRef.current.push({ type: 'save-result', handler: handleSaveResult });
         window.addEventListener('save-result', handleSaveResult);
 
         // Dismiss-softlock fix (2026-11-05): a GM Dismiss on the un-rolled
@@ -287,8 +316,11 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
             if (event.detail.promptId !== promptId) return;
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             window.removeEventListener('save-result', handleSaveResult);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
             refuse('save was dismissed — no damage dealt');
         };
+        listenerLedgerRef.current.push({ type: 'save-dismissed', handler: handleSaveDismissed });
         window.addEventListener('save-dismissed', handleSaveDismissed);
 
         // Pay-at-CONFIRM (replaces the old row-click spend + activation log):

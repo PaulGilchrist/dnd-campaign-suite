@@ -152,6 +152,11 @@ describe('MockCampaignSelection', () => {
     fireEvent.click(screen.getByTestId('select-campaign-btn'));
     expect(onSelect).toHaveBeenCalledWith('late-campaign', [{ name: 'Late' }]);
   });
+
+  it('select-campaign-btn is click-safe when onCampaignSelect is omitted', () => {
+    render(<MockCampaignSelection />);
+    expect(() => fireEvent.click(screen.getByTestId('select-campaign-btn'))).not.toThrow();
+  });
 });
 
 describe('MockWizard', () => {
@@ -175,6 +180,11 @@ describe('MockWizard', () => {
     render(<MockWizard onComplete={vi.fn()} onCancel={onCancel} />);
     fireEvent.click(screen.getByTestId('wizard-cancel-btn'));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('complete button is click-safe when onComplete is omitted', () => {
+    render(<MockWizard />);
+    expect(() => fireEvent.click(screen.getByTestId('wizard-complete-btn'))).not.toThrow();
   });
 
   // Mixed matrix pins that each seam reads its OWN prop (a swap of
@@ -305,6 +315,11 @@ describe('MockSidebar', () => {
     expect(onClick).toHaveBeenCalledWith({ name: 'Char1', level: 3 });
   });
 
+  it('character buttons are click-safe when onCharacterClick is omitted', () => {
+    render(<MockSidebar campaignName="test" characters={[{ name: 'Char1' }]} />);
+    expect(() => fireEvent.click(screen.getByTestId('char-btn-Char1'))).not.toThrow();
+  });
+
   it('marks only the active character button with the active class', () => {
     render(
       <MockSidebar
@@ -356,6 +371,11 @@ describe('MockMapsManager', () => {
       expect(() => fireEvent.click(screen.getByTestId('delete-map-btn'))).not.toThrow();
     }],
   ])('delete-map-btn is correct when onMapDeleted is %s', (_label, run) => run());
+
+  it('open-map-btn is click-safe when onOpenMap is omitted', () => {
+    render(<MockMapsManager campaignName="t" />);
+    expect(() => fireEvent.click(screen.getByTestId('open-map-btn'))).not.toThrow();
+  });
 });
 
 describe('MockMap', () => {

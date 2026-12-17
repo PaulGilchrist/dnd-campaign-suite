@@ -7,6 +7,7 @@ import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { getNextUniqueMonsterName } from '../../../encounters/encounterToInitiative.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { rollD20 } from '../../../dice/diceRoller.js';
 
 const MAX_TARGETS_KEY = 'createUndeadMaxTargets';
 
@@ -94,7 +95,11 @@ function resolveGhoulInitiative(casterCreature) {
         initiativeValue = parseInt(rawInit, 10) || 0;
     }
     const casterInitBonus = casterCreature?.initiativeBonus || 0;
-    return initiativeValue || (Math.floor(Math.random() * 20) + 1 + casterInitBonus);
+    // Canonical d20 lane (fix#169 recipe, primalCompanionHandler twin): the
+    // ghoul initiative fallback rolls through diceRoller so global
+    // dice-seeding and the GM overlay see it — never raw Math.random
+    // (fixpass#448 family; the value IS a d20 roll, the engine is the lane).
+    return initiativeValue || (rollD20() + casterInitBonus);
 }
 
 export async function confirmCreateUndead(action, playerStats, campaignName, { ghoulCount }) {

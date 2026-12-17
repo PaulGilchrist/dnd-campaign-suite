@@ -9,6 +9,7 @@ import { infoPopup } from '../../common/infoPopup.js';
 import { resolveEnforcement } from '../../../combat/canTakeAction.js';
 import { registerCompanion } from '../../../combat/turnState.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { rollD20 } from '../../../dice/diceRoller.js';
 
 const MAX_TARGETS_KEY = 'animateDeadMaxTargets';
 
@@ -110,7 +111,11 @@ function resolveCasterInitiative(casterCreature) {
         const parsed = parseInt(stated, 10) || 0;
         if (parsed) return parsed;
     }
-    return Math.floor(Math.random() * 20) + 1 + (casterCreature?.initiativeBonus || 0);
+    // Canonical d20 lane (fix#169 recipe, primalCompanionHandler twin): the
+    // undead initiative fallback rolls through diceRoller so global
+    // dice-seeding and the GM overlay see it — never raw Math.random
+    // (fixpass#448 family; the value IS a d20 roll, the engine is the lane).
+    return rollD20() + (casterCreature?.initiativeBonus || 0);
 }
 
 function byInitiativeDesc(a, b) {

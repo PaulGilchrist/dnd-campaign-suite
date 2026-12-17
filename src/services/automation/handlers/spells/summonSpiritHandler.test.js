@@ -85,6 +85,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
+    rollD20: vi.fn(),
 }));
 
 vi.mock('../../../ui/storage.js', () => ({
@@ -132,7 +133,7 @@ vi.mock('../../../encounters/encounterToInitiative.js', async (importOriginal) =
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import storage from '../../../ui/storage.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -160,6 +161,12 @@ describe('summonSpiritHandler', () => {
         // Re-baseline every overridable stub: clearAllMocks keeps mockReturnValue.
         loadMonsters.mockResolvedValue([]);
         rollExpression.mockReturnValue(null);
+        // Inert baseline for the stated-initiative tests (every fixture rolls
+        // 15 → the fallback is never reached); the fallback tests below pin
+        // their own face. A fallback mutant on the census lane would pay
+        // 10 + 3 − 0.1 = 12.9, never its pinned 14.9 — the census pin
+        // discriminates the stated-initiative path by value.
+        rollD20.mockReturnValue(10);
     });
 
     afterEach(() => {
@@ -404,6 +411,42 @@ describe('summonSpiritHandler', () => {
                 window.removeEventListener('initiative-rolled', rolled);
                 window.removeEventListener('combat-summary-updated', refreshed);
             }
+        });
+
+        // fix#169 canonical d20 lane (backlog ⚠ run2#1930): a caster that has
+        // not rolled (blank initiative / absent from the board) gives the
+        // summon a rollD20()-based initiative through the dice engine — never
+        // raw Math.random. Sibling precedent: animateDeadHandler.confirm
+        // .initiative.test.js pins the same fallback face via a Math.random
+        // spy (this lane mocks the engine itself — the stronger pin).
+        it('rolls the summon initiative through diceRoller when the caster has not rolled (blank initiative + bonus)', async () => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            getCombatSummary.mockReturnValue({
+                creatures: [{ name: 'TestCaster', initiative: '', initiativeBonus: 3 }],
+            });
+            rollD20.mockReturnValue(11);
+
+            await confirmSummonSpirit(singleVariantAction(), mockPlayerStats, mockCampaignName, 'Bestial Spirit (Air)');
+
+            const storedSummary = storage.set.mock.calls.find(([key]) => key === 'combatSummary')[1];
+            const added = storedSummary.creatures.find(c => c.name?.startsWith('Bestial Spirit (Air)'));
+            // rollD20() 11 + caster bonus 3 − 0.1 (acts-right-after offset) = 13.9
+            expect(added.initiative).toBe('13.9');
+            expect(rollD20).toHaveBeenCalledTimes(1);
+        });
+
+        it('rolls the summon initiative when the caster is absent from the board (no bonus to add)', async () => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            getCombatSummary.mockReturnValue({ creatures: [] });
+            rollD20.mockReturnValue(11);
+
+            await confirmSummonSpirit(singleVariantAction(), mockPlayerStats, mockCampaignName, 'Bestial Spirit (Air)');
+
+            const storedSummary = storage.set.mock.calls.find(([key]) => key === 'combatSummary')[1];
+            const added = storedSummary.creatures.find(c => c.name?.startsWith('Bestial Spirit (Air)'));
+            // casterCreature undefined → bonus 0 → rollD20() 11 − 0.1 = 10.9
+            expect(added.initiative).toBe('10.9');
+            expect(rollD20).toHaveBeenCalledTimes(1);
         });
 
         it.each([

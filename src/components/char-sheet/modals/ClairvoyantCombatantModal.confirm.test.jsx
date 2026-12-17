@@ -13,16 +13,28 @@
  * mint + single exact ability_use row wired to its promptId + the confirm-latch:
  * the roll affordance is gone after the click, so no second-commit lane exists),
  * prop flow-through into every confirm-side outlet, Pact Magic expenditure
- * (exact slot decrement + ordered log pair), save-result listener lifecycle,
- * and addEntry rejection resilience (only real .catch sites).
+ * (exact slot decrement + ordered log pair), save-result listener lifecycle +
+ * the fix#145 unmount drain, and addEntry rejection resilience (only real
+ * .catch sites).
  *
- * FLAG (component, not fixed here):
- * - ClairvoyantCombatantModal.jsx:239 — inline style on the "no uses" note.
- * - setRuntimeValue (jsx:64) / createSaveListener (jsx:99) in handleConfirm have NO
- *   try/catch: a reject there leaves the modal stuck rendering null (no retry, no
- *   close). Not tested — never invent a catch. Only addEntry's real
- *   .catch(e => console.error) is covered.
- * - The unusable info screen renders no Cancel button (no way out without closing tab).
+ * FLAG resolution (run2#1951 faces — fixpass#456 adjudications):
+ * - jsx:239 (run2#1951 era) inline style on the "no uses" note — FIXED at
+ *   970a9a7ea (sp-note-danger class); the component carries zero inline styles.
+ * - The "no try/catch in handleConfirm" flag (setRuntimeValue jsx:64 /
+ *   createSaveListener jsx:99, run2#1951 era) — DESIGN-EXACT per the #449 F3/
+ *   #370 precedent: the te write is now writeTargetEffectsBucket (jsx:93/:163),
+ *   a SYNC function over boundary-caught store writers (setRuntimeValue/
+ *   deleteRuntimeKey .catch every fetch lane — the #434 transport-catch idiom),
+ *   so its await cannot reject; createSaveListener (jsx:140) is sync and mints
+ *   locally; every addEntry await carries its call-site .catch (pinned below).
+ *   A modal-side catch would be a dead branch — "never invent a catch" stands.
+ * - The unusable info screen rendered no Cancel (trapped-user defect) — FIXED
+ *   fixpass#456: the else-branch now offers Cancel → onClose (the base lane's
+ *   pre-staged pin flipped with the fix).
+ * - The save listeners (now jsx:263/:265) self-remove on arrival but were never
+ *   removed on unmount — FIXED fixpass#456 via the StepsOfTheFeyTauntModal
+ *   fix#145 ledger idiom (unmount drain); the drain pin lives in the lifecycle
+ *   section below.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -35,9 +47,10 @@ let promptCounter = 0;
 
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
   // save-dismissed sweep (2026-11-05): the component imports the shared dismissal
-  // log helper too. Unique promptId per mint — the component never removes
-  // listeners on unmount, so leaked listeners from earlier tests can never
-  // hijack window-dispatched save-result events in later tests.
+  // log helper too. Unique promptId per mint — the real createSaveListener mints
+  // a utils.guid() per call; since fixpass#456 the component's fix#145 ledger
+  // drain also removes its listeners on unmount, so cross-test hijack has no
+  // surface either way.
   logSaveDismissed: vi.fn(() => Promise.resolve()),
   createSaveListener: vi.fn(() => ({ promptId: `cla-confirm-prompt-${++promptCounter}` })),
 }));
@@ -354,6 +367,46 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     }));
     await act(async () => {});
     expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(1);
+
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+
+  // ── fixpass#456 face 4: unmount drain (StepsOfTheFeyTauntModal fix#145
+  //    ledger idiom, DivineSparkModal #449 F4 template) — a modal that dies
+  //    with the prompt still pending must not leave its listeners live on
+  //    window: a late save-result then wrote the log + store from a dead
+  //    closure (the filed post-close store-write claim). ──
+
+  it('drains both save listeners on unmount while the prompt is pending: a late save-result is inert (no log, no post-close store write)', async () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+    const { unmount } = renderModal();
+    clickConfirm();
+
+    await waitFor(() => {
+      expect(addSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
+    });
+    const saveListener = addSpy.mock.calls.find(([type]) => type === 'save-result')[1];
+    const dismissedListener = addSpy.mock.calls.find(([type]) => type === 'save-dismissed')[1];
+    const promptId = createSaveListener.mock.results[0].value.promptId;
+
+    unmount();
+
+    // The drain removes BOTH armed listeners — the ledger was spliced on
+    // arrival only when a handler fired; here both are still pending.
+    expect(removeSpy).toHaveBeenCalledWith('save-result', saveListener);
+    expect(removeSpy).toHaveBeenCalledWith('save-dismissed', dismissedListener);
+
+    // A late dispatch for the pending prompt is inert: no save_result log,
+    // and the confirm write above is the ONLY store write (a leaked listener
+    // would have run clearClairvoyantGrant → a second setRuntimeObject).
+    window.dispatchEvent(new CustomEvent('save-result', {
+      detail: { promptId, roll: 5, total: 12, success: false },
+    }));
+    await act(async () => {});
+    expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(0);
+    expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
 
     addSpy.mockRestore();
     removeSpy.mockRestore();

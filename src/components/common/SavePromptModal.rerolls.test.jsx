@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — four-feature reroll lanes: per-feature token+full-string breakdown pins, spend-shape pins (double-write defect noted), mock keys mirrored to #1935-#1945, phantoms purged, 18→13 trim
+// @maintained-by-ai 2026-12-17 — four-feature reroll lanes: per-feature token+full-string breakdown pins, spend pins (value+campaign shape + write-count — fixpass#451 de-dup'd the FF/DS/GM double-write; the handler owns the single spend write), per-pool lane gating at fixpass#452 (the cross-pool legs REMOVED — the 2 cross-lane pins flipped to per-pool regression pins), mock keys mirrored to #1935-#1945, phantoms purged, 18→13 trim
 // SavePromptModal — class-feature reroll lanes at the save-prompt seam:
 // Fanatical Focus (Barbarian, +rage-damage reroll), Disciplined Survivor
 // (spends 1 focus point, no bonus), Living Legend (free reroll, spends
@@ -12,14 +12,16 @@
 // - Fanatical Focus: the 'Reroll Save (+N)' label built from the class-row
 //   rage_damage, the '(+N Fanatical Focus)' token, and reroll dice chosen so
 //   success is reachable ONLY with the +2 (8 + 3 = 11 < DC 12); plus the
-//   shared fanaticalFocusUsed flag that also closes the Disciplined Survivor
-//   and Living Legend lanes once spent.
+//   spent fanaticalFocusUsed flag closing ONLY the FF lane — the Disciplined
+//   Survivor and Living Legend lanes STAY open (per-pool independence,
+//   fixpass#452 — the once-per-Rage flag is not a cross-pool lane gate).
 // - Disciplined Survivor: the max-focus-points fallback read (null runtime →
 //   class row), the focusPoints decrement WRITE (3 → 2, campaign-scoped), the
 //   '(-1 Focus Point)' token, and the exhausted-at-0 boundary.
 // - Living Legend: bonus-free reroll — breakdown carries NO token
 //   ('d20 (15) + 3'), zero setRuntimeValue writes (free is its identity), and
-//   its own hide gates (inactive flag, indomitableUses ≥ 1).
+//   its ONLY hide gate the inactive flag (#452 removed the indomitableUses
+//   cross-leg — the Fighter counter is not the Paladin buff's resource).
 // - Guarded Mind: mental-save gate (CON negative on the SAME armed fixture),
 //   the override that never spends a second d20 (rollD20 exactly once), the
 //   forced roll 20 / total = DC / saveBonus 0 payload, the '(Guarded Mind)'
@@ -51,18 +53,26 @@
 // - Handler-level payload threading, unavailable/no-prompt guards for the
 //   four factories ............. savePromptHandlers.disciplined-survivor.test.js
 //
-// SOURCE DEFECTS observed while trimming (reported, NOT fixed here):
-// 1. FF/DS/GM spend their runtime key TWICE per click: useSaveRerollHandlers
-//    .js:20/:28/:48 writes what savePromptHandlers.js:50/:60/:70 writes again
-//    (Indomitable is the only single-write lane). Spend pins therefore assert
-//    the value+campaign shape with toContainEqual instead of a call count — a
-//    future de-duplication fix keeps these green, a value/campaign regression
-//    does not.
-// 2. SavePromptModal.jsx:729-730 cross-couples the pools: once
-//    fanaticalFocusUsed is truthy, the Monk focus-point and Living Legend
-//    lanes are hidden too, and Living Legend additionally hides whenever
-//    indomitableUses ≥ 1. Pinned as-is (the cross-lane legs prove it) — but
-//    the coupling looks unintended for a Barbarian flag to gate a Monk pool.
+// SOURCE DEFECTS observed while trimming:
+// 1. FIXED (fixpass#451, 2026-12-17) — FF/DS/GM spent their runtime key
+//    TWICE per click: useSaveRerollHandlers.js:20/:28/:48 wrote what
+//    savePromptHandlers.js:50/:60/:70 wrote again (Indomitable was the
+//    only single-write lane). The hook's three duplicate writes are
+//    REMOVED — the handler owns the single spend write, the Indomitable
+//    template mirrored for every lane. Spend pins assert BOTH the
+//    value+campaign shape (toContainEqual, the #1946 pre-arrangement) AND
+//    the write count (toHaveLength(1) — the de-dup regression guard).
+// 2. FIXED (fixpass#452, 2026-12-17) — the cross-pool lane coupling (filed at
+//    SavePromptModal.jsx:729-730, since drifted into computeRerollAvailability's
+//    return block): once fanaticalFocusUsed was truthy the Monk focus-point
+//    and Living Legend lanes hid too, and Living Legend additionally hid
+//    whenever indomitableUses ≥ 1. The 2024 rules couple NONE of the pools
+//    (classes.json — Fanatical Focus is once per active Rage for the
+//    Barbarian, Disciplined Survivor spends the Monk's Focus Point, Living
+//    Legend is the Paladin 20 buff), and the once-per-SAVE exclusivity is
+//    rerollUsedForSave (SaveResultPanel, pinned in .indomitable #1943) — not
+//    lane visibility. Both cross legs REMOVED; the two cross-lane pins
+//    flipped in place to per-pool regression pins (zero test-count delta).
 //
 // Fixture honesty: every runtime seed is a real producer key/value shape —
 // 'activeBuffs' rows with damageBonusExpression (isRaging, SavePromptModal
@@ -319,9 +329,10 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expect(visibleTotal()).toBe('13');
     expect(visibleBreakdown()).toBe('d20 (8) + 5 (+2 Fanatical Focus)');
     expect(rollD20).toHaveBeenCalledTimes(2); // the reroll physically happened
-    // Spend write (value + WRITE-side campaign pin; SOURCE DEFECT 1 explains
-    // why this is a shape pin, not a call count).
+    // Spend write: value + WRITE-side campaign shape (#1946 pre-arrangement)
+    // AND exactly one write per click (#451 de-dup regression guard).
     expect(writesFor('fanaticalFocusUsed')).toContainEqual(['testTarget', 'fanaticalFocusUsed', true, 'test-campaign']);
+    expect(writesFor('fanaticalFocusUsed')).toHaveLength(1);
     expect(writesFor('focusPoints')).toHaveLength(0); // no foreign lane spent
     // Rerolls auto-submit exactly once (hold-until-Done is .actions, #1935).
     expect(sendSaveResult).toHaveBeenCalledTimes(1);
@@ -335,15 +346,21 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expectRerollLog('fanatical_focus_reroll');
   });
 
-  it('closes the Disciplined Survivor and Living Legend lanes too once Fanatical Focus is spent (shared flag)', async () => {
-    // Focus points AND an active Living Legend would each offer their own
-    // button; the fanaticalFocusUsed flag (SavePromptModal.jsx:729-730) must
-    // suppress both. SOURCE DEFECT 2 pinned as-is.
+  it('keeps the Disciplined Survivor and Living Legend lanes open once Fanatical Focus is spent (per-pool independence)', async () => {
+    // Fanatical Focus is once per ACTIVE RAGE (2024 classes.json — the
+    // Barbarian 6 feature); its spent flag closes ONLY the FF lane. The Monk
+    // focus-point pool and the Living Legend buff are independent resources
+    // and keep their buttons (fixpass#452 — the cross-pool legs are REMOVED;
+    // the once-per-SAVE exclusivity is rerollUsedForSave, .indomitable #1943).
     mockRuntime({ raging: true, focusUsed: true, focusPoints: 2, legendActive: true });
     await openFailedSave(createRageCharacter('testTarget', 2));
 
-    expect(rerollButtons()).toHaveLength(0);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(rerollButtons()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Reroll Save (1 Focus Point)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reroll Save' })).toBeInTheDocument();
+    // FF's OWN lane stays closed by its own flag — the per-pool leg still bites.
+    expect(screen.queryByRole('button', { name: 'Reroll Save (+2)' })).not.toBeInTheDocument();
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // visibility alone spends nothing
   });
 
   // ── Disciplined Survivor ──
@@ -363,7 +380,9 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expect(visibleBreakdown()).toBe('d20 (15) + 3 (-1 Focus Point)');
     expect(rollD20).toHaveBeenCalledTimes(2);
     // Decrement derived from the fallback max: 3 → 2, campaign-scoped write.
+    // Exactly one write per click (#451 de-dup regression guard).
     expect(writesFor('focusPoints')).toContainEqual(['testTarget', 'focusPoints', 2, 'test-campaign']);
+    expect(writesFor('focusPoints')).toHaveLength(1);
     for (const key of ['fanaticalFocusUsed', 'indomitableUses', '_guardedMind_usedRest']) {
       expect(writesFor(key)).toHaveLength(0);
     }
@@ -432,6 +451,7 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expect(visibleBreakdown()).toBe('d20 (20) + 0 (Guarded Mind)');
     expect(rollD20).toHaveBeenCalledTimes(1); // override, not reroll — no second d20
     expect(writesFor('_guardedMind_usedRest')).toContainEqual(['testTarget', '_guardedMind_usedRest', 'rest', 'test-campaign']);
+    expect(writesFor('_guardedMind_usedRest')).toHaveLength(1); // #451 de-dup regression guard
     for (const key of ['fanaticalFocusUsed', 'focusPoints', 'indomitableUses']) {
       expect(writesFor(key)).toHaveLength(0);
     }
@@ -499,14 +519,24 @@ describe('SavePromptModal — class-feature rerolls', () => {
     expectRerollLog('living_legend_reroll');
   });
 
-  it.each([
-    ['inactive', { legendActive: false }],
-    ['blocked by one spent Indomitable use (its own uses gate)', { legendActive: true, indomitableUses: 1 }],
-  ])('hides the Living Legend reroll when the feature is %s', async (_case, seed) => {
-    mockRuntime(seed);
+  it('hides the Living Legend reroll when the feature is inactive', async () => {
+    mockRuntime({ legendActive: false });
     await openFailedSave(makeCharacter());
 
     expect(rerollButtons()).toHaveLength(0);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Living Legend reroll open with a spent Indomitable use (independent pools)', async () => {
+    // fixpass#452 — the indomitableUses < 1 cross-leg is REMOVED: the
+    // Fighter's Indomitable counter (Long-Rest uses) is not the Paladin's
+    // Living Legend resource (the 10-minute buff). The LL lane hides ONLY on
+    // its own inactive flag.
+    mockRuntime({ legendActive: true, indomitableUses: 1 });
+    await openFailedSave(makeCharacter());
+
+    expect(rerollButtons()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Reroll Save' })).toBeInTheDocument();
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 

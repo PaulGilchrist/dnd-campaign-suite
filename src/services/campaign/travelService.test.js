@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-17
 import { describe, it, expect } from 'vitest';
 import {
   TERRAIN_MOVE_COST,
@@ -105,9 +105,11 @@ describe('travelService', () => {
   });
 
   describe('getHexTravelTime', () => {
-    it('should return null for invalid pace and NaN for unknown terrain (source quirk: guard is `=== null` but the lookup yields undefined)', () => {
+    it('should return null for invalid pace and for unknown terrain (nullish guard refuses the table undefined miss)', () => {
       expect(getHexTravelTime('plains', 'invalid')).toBeNull();
-      expect(Number.isNaN(getHexTravelTime('unknown', 'normal'))).toBe(true);
+      // fixpass#444 FLIP (run2#1925 pinned this as NaN, "source quirk"): the
+      // undefined miss is refused as null, never multiplied into a NaN ETA.
+      expect(getHexTravelTime('unknown', 'normal')).toBeNull();
     });
 
     it('should compute pace hoursPerHex x terrain cost and halve for horseback', () => {
@@ -127,8 +129,11 @@ describe('travelService', () => {
       expect(getHexMoveCostWithRoad('plains', 1, 2, [{ hexes: ['5,6'] }])).toBe(0.75);
       expect(getHexMoveCostWithRoad('plains', 1, 2, null)).toBe(0.75);
       expect(getHexMoveCostWithRoad('plains', 1, 2, [{}, { hexes: ['5,6'] }])).toBe(0.75);
-      // unknown terrain: same `=== null` guard quirk as getHexTravelTime
-      expect(Number.isNaN(getHexMoveCostWithRoad('unknown', 1, 2, [{ hexes: ['1,2'] }]))).toBe(true);
+      // unknown terrain: the nullish guard refuses BOTH former miss shapes
+      // (fixpass#444 FLIP — was pinned NaN/undefined, "same `=== null` guard
+      // quirk"): on-road returned NaN, off-road returned undefined.
+      expect(getHexMoveCostWithRoad('unknown', 1, 2, [{ hexes: ['1,2'] }])).toBeNull();
+      expect(getHexMoveCostWithRoad('unknown', 5, 6, null)).toBeNull();
     });
 
     it('should cut on-road cost by 0.5 but never below the floor of 1', () => {
@@ -258,6 +263,17 @@ describe('travelService', () => {
 
     it('should return empty array when destination is unreachable', () => {
       const result = calculatePath({ col: 0, row: 0 }, { col: 5, row: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] });
+      expect(result).toEqual([]);
+    });
+
+    it('should treat unknown-terrain hexes as impassable and never NaN-poison the search (fixpass#444)', () => {
+      // 1-row grid: the ONLY in-bounds route (0,0)->(2,0) crosses the drift
+      // hex (1,0) — an id outside TERRAIN_MOVE_COST (API/legacy data drift;
+      // the paint UI only offers the 9 table ids, isKnownTerrain law). The
+      // A* skip guard is NULLISH, so the hex is skipped and the goal is
+      // unreachable — the old `=== null` guard let the undefined cost into
+      // g/f scores (NaN) and returned a garbage path through the drift hex.
+      const result = calculatePath({ col: 0, row: 0 }, { col: 2, row: 0 }, { hexCols: 5, hexRows: 1, terrain: { '1,0': 'lava' }, roads: [] });
       expect(result).toEqual([]);
     });
   });

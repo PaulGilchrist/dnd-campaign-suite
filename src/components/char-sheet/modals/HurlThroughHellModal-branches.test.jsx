@@ -27,10 +27,11 @@
  * - falsifier arms: each drops exactly one :21 conjunct → only that arm re-renders the
  *   pact CTA, so all three legs are mutant-discriminating (recharge=false / slotLevel=0 /
  *   slotsAvailable=false).
- * - roll-matrix legs: (a) finalDamage≠rolled total pins the ?? right side :76 + flag 8;
- *   (b) roll NULL pins the || fallback :53; (c) rolled total 0 is the ONLY leg a ||→??
- *   mutation changes (b cannot see it) — flag 6; (d) applyDamage null pins the ?? left
- *   side :76. Four distinct legs.
+ * - roll-matrix legs (#458 re-cut): the null-roll leg MOVED OUT to the refusal test (a null
+ *   roll now refuses before any spend — no save-resolution to matrix). Three legs remain:
+ *   (a) the roll row logs the ROLLED total, not finalDamage (flag 8 fixed); (b) a legitimate
+ *   total-0 proceeds honestly (flag 6 fixed); (c) applyDamage null falls back to the rolled
+ *   total via ??.
  * - seed matrix: (a) missing cell pins `|| []` :144, (b) non-array pins the Array.isArray
  *   falsifier (never char-spread), (c) array pins verbatim append. The campaign-cell
  *   append is the dedicated identity test (dead `effects` param removed from the matrix).
@@ -53,38 +54,42 @@
  *   setRuntimeValue.call censuses (the live-cells mock swallows campaignName; the base
  *   only covers the hasUse arm).
  *
- * NOTE — flagged product defects (audit), pinned to actual, NOT fixed:
- * 1. Inline style (:273): the no-uses note carries style={{ color: '#f87171' }} — the only
- *    non-CSS inline style in the component; house rules forbid it. FLAG ONLY (unpinned by
- *    design — see trim note).
- * 2. Negative pact slot (:39-41): pactSlotsAvailable is a UI prop, never reconciled with
- *    the live ledger — an empty/absent cell decrements to -1 (pinned; product fix: read
- *    the store for availability, floor at 0).
- * 3. Hardcoded copy drift: fiend save/popup text hardcodes 'Psychic' regardless of the
- *    damageType prop (:128/:137), and the roll row hardcodes the feature name
- *    ('Hurl Through Hell Damage' :95 / 'from Hurl Through Hell.' :101) even when
- *    action.name is custom (both pinned — the custom-name flow says 'Hellfire Claws'
- *    everywhere else).
- * 4. Listener leak (:233-234): 'save-result' registers inside handleConfirm with no
- *    unmount cleanup (:214-215 remove it only at resolution) — a leaked listener still
- *    resolves saves after unmount: store writes, log rows and popups all fire on a dead
- *    tree (pinned). Product fix: useEffect-managed registration + cleanup.
+ * NOTE — flagged product defects (audit) — ADJUDICATED at fixpass#458 (2026-12-17).
+ * Flags 1-4 + 6-8 FIXED (each pin flipped with its fix); flag 5 REPORT-ONLY (fleet-
+ * consistent equation idiom, backlog :2105); flag 9 DESIGN-EXACT (contract trace); flag
+ * 10 contrast note. Per-face proportionality — the honest partial:
+ * 1. Inline style (FIXED #458 face 1): the no-uses note carried style={{ color: '#f87171' }}
+ *    — moved to the shared sp-note-danger class (SavePromptModal.css:104, the exact
+ *    Clairvoyant #456 face-1 twin; the class was born from that twin's identical inline
+ *    style). Unpinned by design (style-presence pins launder a presentation defect).
+ * 2. Negative pact slot (FIXED #458 face 2): the pact decrement now floors at 0
+ *    (Math.max(0, currentSlots-1)) — an absent/corrupted cell no longer writes -1. The
+ *    gate (hasPactSlotAvailable) and the confirm read share one expression; the TOCTOU
+ *    window between them is the recorded residual (backlog :1929 item 5).
+ * 3. Hardcoded copy drift (FIXED #458 face 3): the fiend save/popup prose now interpolates
+ *    the damageType prop, and the roll row interpolates featureName (name + description) —
+ *    a custom action.name flows through everywhere (the #414 verbatim-interpolation idiom).
+ * 4. Listener leak (FIXED #458 face 4): the save listeners are tracked in listenerLedgerRef
+ *    with a useEffect unmount drain + splice-on-arrival untrack (the StepsOfTheFeyTauntModal
+ *    fix#145 / #456 / #449 family idiom) — an unmount with a pending prompt no longer leaves
+ *    a dead-closure listener on window.
  * 5. Signed-zero copy (:87): negative modifiers render 'rolled 12 + -4 = 8' byte-exact
- *    (pinned).
- * 6. Silent roll replacement (:52-53): rollExpression NULL and total-0 both fall through ||
- *    to the damageTotal prop — a legitimate zero roll is indistinguishable from failure
- *    (pinned both arms).
- * 7. Null combatSummary reaches the damage engine (:74-75): applyDamageToTarget(null, …)
- *    with characters: [] (pinned).
- * 8. Roll-row contradiction (:100): row total is applyDamage's finalDamage, not the rolled
- *    total — halves resist renders total 11 against rolls [8,7,9,7]/formula 4d10 (pinned).
- * 9. Unguarded store awaits (:34/:37/:41): latch/uses/slot writes are awaited with no
- *    .catch — a rejection strands the modal in the null 'result' stage with no listener
- *    ever registered. FLAG only: pinning would trip Vitest's unhandled-rejection
- *    collector (same realm-split caveat as FontOfMagicModal flag 2).
- * 10. No double-fire possible (contrast Hex/Font flags): setStep('result') at :28 unmounts
- *    the CTA synchronously in the same act flush as the click — click 2 has no target
- *    (pinned in the null-interim test).
+ *    (pinned) — REPORT-ONLY fleet-consistent equation idiom (backlog :2105), NOT fixed here.
+ * 6. Silent roll replacement (FIXED #458 face 5): the roll now runs BEFORE the spend and a
+ *    null rollExpression refuses (loud console, info screen intact, nothing spent) while a
+ *    legitimate total-0 proceeds honestly — the || no longer conflates missing vs zero.
+ * 7. Null combatSummary (FIXED #458 face 6): a #396 single guard at the gap refuses loudly
+ *    (console.error) and never calls the engine with a null board; the caller claims persist
+ *    per the landed canon (claim-suppression = the #396 follow-on 1 question, backlog :2486).
+ * 8. Roll-row contradiction (FIXED #458 face 7): the roll row's total is now the ROLLED total
+ *    (matching its rolls/formula — the warMagicSpellHandler #414 fleet idiom), not finalDamage.
+ * 9. Unguarded store awaits (DESIGN-EXACT #458 face 8): setRuntimeValue catches EVERY fetch
+ *    lane at the boundary (useRuntimeState.js :195/:207/:217/:284/:298) — the awaited writes
+ *    never reject, so a modal-side catch is a dead branch (#370/#449 F3/#456 face-2); the
+ *    "strand" premise does not hold at the contract level.
+ * 10. No double-fire possible (contrast Hex/Font flags): setStep('result') unmounts the CTA
+ *    synchronously in the same act flush as the click — click 2 has no target (pinned in the
+ *    null-interim test).
  *
  * Anti-vacuity: LIVE runtime store (writes land in cells and are read back by identity;
  * a never-issued write is a missing cell, not a call echo); default roll FIXED to 31 ≠
@@ -436,7 +441,7 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(cells.get(`${PLAYER}|spell_slots_level_3`)).toBe(3);
   });
 
-  it('pact arm with no cell AND no stats writes -1 — pactSlotsAvailable is never reconciled with the ledger (flag 2)', async () => {
+  it('pact arm with no cell AND no stats floors the decrement at 0 — the negative-count write is closed (flag 2, fixpass#458)', async () => {
     render(<HurlThroughHellModal {...makeProps({
       currentUses: 3,
       maxUses: 3,
@@ -446,8 +451,11 @@ describe('HurlThroughHellModal — branch lane', () => {
     })} />);
     await confirmModal();
 
-    expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe(-1);
-    expect(setRuntimeValue.mock.calls[1]).toEqual([PLAYER, 'spell_slots_level_2', -1, CAMPAIGN]);
+    // The gate (hasPactSlotAvailable) and this read share one expression, but a
+    // slot consumed/corrupted between the two used to reach currentSlots−1 = -1.
+    // Math.max(0, …) keeps the counter in its honest domain (>= 0).
+    expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe(0);
+    expect(setRuntimeValue.mock.calls[1]).toEqual([PLAYER, 'spell_slots_level_2', 0, CAMPAIGN]);
   });
 
   it('hasUse arm short-circuits the pact else-if (slot key never read), writes only latch+uses, and opens the save prompt on the exact contract', async () => {
@@ -480,7 +488,7 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(container.querySelector('.sp-header').textContent.trim()).toBe(FEATURE);
   });
 
-  it('custom action.name flows through header, prompt log and popup — but the roll row hardcodes the feature name (flag 3)', async () => {
+  it('custom action.name flows through header, prompt log, popup AND the roll row — featureName interpolates everywhere (flag 3, fixpass#458)', async () => {
     render(<HurlThroughHellModal {...makeProps({ action: { name: 'Hellfire Claws' } })} />);
     expect(screen.getByText('Hellfire Claws')).toBeInTheDocument();
 
@@ -500,8 +508,10 @@ describe('HurlThroughHellModal — branch lane', () => {
       }],
       [CAMPAIGN, saveFailRow()],
       [CAMPAIGN, {
-        ...rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
-        // name (:95) and description (:101) hardcoded — not featureName.
+        ...rollRow(31, 'Goblin1 takes 31 Psychic damage from Hellfire Claws.'),
+        // name + description interpolate featureName (fixpass#458 face 3) —
+        // the old hardcode said 'Hurl Through Hell' even for a custom name.
+        name: 'Hellfire Claws Damage',
       }],
     ]);
     expect(popups[0].detail.spellName).toBe('Hellfire Claws');
@@ -521,7 +531,7 @@ describe('HurlThroughHellModal — branch lane', () => {
       popup: () => popupOf('Goblin1 failed WIS save — hurled through the lower planes and takes 31 Psychic damage.', { rolls: ROLL_OK.rolls, formula: '4d10' }),
     },
     {
-      case: 'fiend fail (Necrotic prop, prose hardcodes Psychic; no roll row, popup has no rolls/formula keys)',
+      case: 'fiend fail (Necrotic prop — the prose interpolates damageType; no roll row, popup has no rolls/formula keys)',
       props: { targetName: FIEND, damageType: 'Necrotic' },
       core: FAIL_CORE,
       rows: (pid) => [[CAMPAIGN, triggerRow(pid, FIEND)], [CAMPAIGN, {
@@ -533,15 +543,15 @@ describe('HurlThroughHellModal — branch lane', () => {
         success: false,
         saveRoll: 8,
         saveTotal: 10,
-        description: 'Orc Warrior (Fiend) failed WIS save (rolled 8 + 2 = 10 vs DC 16) — hurled through the lower planes but takes no Psychic damage.',
+        description: 'Orc Warrior (Fiend) failed WIS save (rolled 8 + 2 = 10 vs DC 16) — hurled through the lower planes but takes no Necrotic damage.',
         timestamp: FROZEN_TS,
       }]],
       popup: () => ({
         targetName: FIEND,
         sourceName: PLAYER,
         spellName: FEATURE,
-        popupText: 'Orc Warrior (Fiend) failed WIS save — hurled through the lower planes but takes no Psychic damage.',
-        damageType: 'Necrotic', // data is honest; the prose is not
+        popupText: 'Orc Warrior (Fiend) failed WIS save — hurled through the lower planes but takes no Necrotic damage.',
+        damageType: 'Necrotic', // data AND prose agree now (fixpass#458 face 3)
       }),
     },
     {
@@ -579,40 +589,44 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(popups[0].detail).toStrictEqual(popup());
   });
 
-  // ── Roll-vs-prop precedence and the ||/?? fallback matrix (:52-53, :76) — legs are
-  // mutant-distinct per the header analysis. ──
+  // ── Roll-vs-prop precedence + the roll-row/log-honesty matrix. The null-roll
+  // leg MOVED OUT to the refusal test below (fixpass#458 face 5: a null roll
+  // refuses before any spend, so there is no save-resolution to matrix). The
+  // remaining legs are mutant-distinct: (a) the roll row logs the ROLLED total
+  // (flag 8 fixed), (b) a legitimate total-0 proceeds honestly (flag 6 fixed),
+  // (c) a null engine result falls back to the rolled total via ??. ──
 
   it.each([
     {
-      case: 'roll wins over prop; finalDamage replaces the rolled total in the roll row (flag 8)',
+      case: 'roll wins over prop; the roll row logs the ROLLED total, not finalDamage (flag 8, fixpass#458)',
       roll: ROLL_OK, apply: Object.freeze({ finalDamage: 11 }),
       appliedTotal: 31,
-      row: rollRow(11, 'Goblin1 takes 11 Psychic damage from Hurl Through Hell.'),
+      // The roll row's total is the rolled total (31), matching its rolls
+      // [8,7,9,7] + formula 4d10 — NOT finalDamage (11). The popup keeps
+      // actualDamage (finalDamage ?? rolled = 11 under this sync mock; the real
+      // engine is async + un-awaited, so production always equals the rolled
+      // total). The roll-row-vs-popup split is the #414 log-honesty shape.
+      row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 11 Psychic damage.',
     },
     {
-      case: 'roll NULL falls back to prop damageTotal, rolls render undefined (flag 6)',
-      roll: null, apply: Object.freeze({ finalDamage: 20 }),
-      appliedTotal: 22,
-      // explicit undefined key (default param would resurrect ROLL_OK.rolls)
-      row: { ...rollRow(20, 'Goblin1 takes 20 Psychic damage from Hurl Through Hell.'), rolls: undefined },
-      popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 20 Psychic damage.',
-    },
-    {
-      case: 'rolled total 0 is silently replaced by prop 22 while rolls [1,1] survive (flag 6 — the only ||→?? discriminating leg)',
+      case: 'rolled total 0 proceeds honestly — the roll row logs 0 against rolls [1,1] (flag 6, fixpass#458)',
       roll: Object.freeze({ total: 0, rolls: Object.freeze([1, 1]) }), apply: Object.freeze({ finalDamage: 22 }),
-      appliedTotal: 22,
-      row: rollRow(22, 'Goblin1 takes 22 Psychic damage from Hurl Through Hell.', [1, 1]),
+      appliedTotal: 0,
+      // A legitimate zero is no longer conflated with a missing roll: the engine
+      // receives 0 and the roll row logs 0. The popup keeps actualDamage (22
+      // under this sync mock; production = the rolled total 0).
+      row: rollRow(0, 'Goblin1 takes 0 Psychic damage from Hurl Through Hell.', [1, 1]),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 22 Psychic damage.',
     },
     {
-      case: 'applyDamage NULL falls back to the rolled total via ?? (:76)',
+      case: 'applyDamage NULL falls back to the rolled total via ??',
       roll: ROLL_OK, apply: null,
       appliedTotal: 31,
       row: rollRow(31, 'Goblin1 takes 31 Psychic damage from Hurl Through Hell.'),
       popupText: 'Goblin1 failed WIS save — hurled through the lower planes and takes 31 Psychic damage.',
     },
-  ])('save-resolve fallback — $case', async ({ roll, apply, appliedTotal, row, popupText }) => {
+  ])('save-resolve matrix — $case', async ({ roll, apply, appliedTotal, row, popupText }) => {
     rollExpression.mockReturnValue(roll);
     applyDamageToTarget.mockReturnValue(apply);
     render(<HurlThroughHellModal {...makeProps()} />);
@@ -627,16 +641,42 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(popups[0].detail).toStrictEqual(popupOf(popupText, { rolls: row.rolls, formula: '4d10' }));
   });
 
-  it('null combatSummary flows into the damage engine as-is with an empty characters roster (flag 7)', async () => {
+  it('null rollExpression refuses before any spend — loud console, info screen intact, zero writes/prompts/rows (flag 6, fixpass#458)', async () => {
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    rollExpression.mockReturnValue(null);
+    render(<HurlThroughHellModal {...makeProps()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
+    await flush();
+
+    expect(errSpy).toHaveBeenCalledWith('[hurlThroughHell] rollExpression could not resolve the damage expression — activation refused:', '4d10');
+    // The roll runs BEFORE the spend (fixpass#458 face 5): a null roll refuses
+    // with nothing spent and the info screen intact (Cancel works).
+    expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(popups).toEqual([]);
+    expect(cells.size).toBe(0);
+  });
+
+  it('null combatSummary refuses loudly at the gap — the engine is never called, the result screen still renders (flag 7, fixpass#458)', async () => {
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatSummary.mockReturnValue(null);
     render(<HurlThroughHellModal {...makeProps()} />);
     const pid = await confirmModal();
     await dispatchSave(saveResultDetail(pid));
 
-    expect(applyDamageToTarget.mock.calls).toStrictEqual([
-      [null, TARGET, 31, ['Psychic'],
-        { campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER }],
-    ]);
+    // #396 single guard at the gap (fixpass#458 face 6): a board clear during
+    // the indefinite save wait leaves combatSummary null; the engine is NEVER
+    // called with it (its own null guard is silent — this refuses loudly).
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(errSpy).toHaveBeenCalledWith('[hurlThroughHell] No combat summary at save resolution — damage not applied to', TARGET);
+    // The caller claims persist per the landed canon (claim-suppression is the
+    // separately-filed #396 follow-on 1 lane-canon question, backlog :2486).
+    expect(addEntry.mock.calls).toHaveLength(3); // trigger + save_result + roll rows
     expect(screen.getByText('Goblin1 failed WIS save — hurled through the lower planes.')).toBeInTheDocument();
   });
 
@@ -724,17 +764,19 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(screen.getByText('Goblin1 failed WIS save — hurled through the lower planes.')).toBeInTheDocument();
   });
 
-  it('unmounting mid-save leaks the listener: the late save still writes, logs and pops up on the dead tree (flag 4)', async () => {
+  it('unmounting mid-save drains the ledger: the late save is inert — zero writes, logs and popups on the dead tree (flag 4, fixpass#458)', async () => {
     const { unmount, container } = render(<HurlThroughHellModal {...makeProps()} />);
     const pid = await confirmModal();
     unmount();
 
     await dispatchSave(saveResultDetail(pid));
 
-    expect(addEntry.mock.calls).toHaveLength(3);
-    expect(popups).toHaveLength(1);
-    expect(cells.get(`${TARGET}|activeConditions`)).toStrictEqual(['incapacitated']);
-    expect(cells.get('campaign|targetEffects')).toHaveLength(1);
+    // The unmount drain (listenerLedgerRef) removed both listeners, so the late
+    // save-result finds no handler — the dead-tree writes/log/popup are closed.
+    expect(addEntry.mock.calls).toHaveLength(1); // trigger row only
+    expect(popups).toHaveLength(0);
+    expect(cells.has(`${TARGET}|activeConditions`)).toBe(false);
+    expect(cells.has('campaign|targetEffects')).toBe(false);
     expect(container.querySelector('.sp-modal')).not.toBeInTheDocument();
   });
 

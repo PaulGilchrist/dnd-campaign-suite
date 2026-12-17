@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createSaveListener, logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { KEY as EXPIRATION_KEY } from '../../../services/rules/effects/expirations.js';
@@ -11,6 +11,23 @@ import { writeTargetEffectsBucket } from '../../../services/combat/conditions/ta
 function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetName, saveType, saveDc, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
     const [result, setResult] = useState(null);
+    // Listener ledger (StepsOfTheFeyTauntModal fix#145 family idiom,
+    // fixpass#456 defect 4): the save listeners self-remove on arrival, but
+    // unmounting with the prompt still pending left them live on window —
+    // a late save-result/save-dismissed then wrote the log + store from an
+    // unmounted closure (the CLA-053 stale-restore class above). The ledger
+    // tracks armed {type, handler} pairs; the unmount drain removes
+    // everything still armed. removeEventListener is idempotent, so arrival
+    // self-removal and the drain never conflict; splicing on arrival keeps
+    // the drain to truly pending handlers only. The armed 10-round 'combat'
+    // clock (below) is the documented grant ender if the drain leaves a
+    // prompt unresolved.
+    const listenerLedgerRef = useRef([]);
+    useEffect(() => () => {
+        listenerLedgerRef.current.forEach(({ type, handler }) =>
+            window.removeEventListener(type, handler));
+        listenerLedgerRef.current = [];
+    }, []);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -170,10 +187,22 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
             }, campaignName);
         };
 
+        // fixpass#456 defect 4: track both handlers in the ledger so the
+        // unmount drain can remove them if the modal dies with the prompt
+        // still pending; splice on arrival keeps the drain to truly pending
+        // handlers (StepsOfTheFeyTauntModal fix#145 family idiom).
+        const untrack = (type, handler) => {
+            const index = listenerLedgerRef.current
+                .findIndex((entry) => entry.type === type && entry.handler === handler);
+            if (index >= 0) listenerLedgerRef.current.splice(index, 1);
+        };
+
         const handleSaveResult = async (event) => {
             if (event.detail.promptId !== promptId) return;
             window.removeEventListener('save-result', handleSaveResult);
             window.removeEventListener('save-dismissed', handleSaveDismissed);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
 
             const saveRoll = event.detail.roll;
             const saveTotal = event.detail.total;
@@ -223,12 +252,16 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
             if (event.detail.promptId !== promptId) return;
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             window.removeEventListener('save-result', handleSaveResult);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
             logSaveDismissed(campaignName, { casterName: playerName, abilityName: featureName, targetName, saveDc, saveType, logPrefix: '[clairvoyantCombatant]' });
             clearClairvoyantGrant().catch((e) => { console.error("[clairvoyantCombatant] Error revoking grant on dismissed save:", e); });
             setResult({ saveSuccess: true, dismissed: true });
         };
 
+        listenerLedgerRef.current.push({ type: 'save-result', handler: handleSaveResult });
         window.addEventListener('save-result', handleSaveResult);
+        listenerLedgerRef.current.push({ type: 'save-dismissed', handler: handleSaveDismissed });
         window.addEventListener('save-dismissed', handleSaveDismissed);
     };
 
@@ -265,11 +298,22 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                                 </div>
                             </>
                         ) : (
-                            <p className="sp-note sp-note-danger">
-                                {pactMagicRecharge
-                                    ? 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
-                                    : 'No uses remaining. Recharges on a Short or Long Rest.'}
-                            </p>
+                            <>
+                                <p className="sp-note sp-note-danger">
+                                    {pactMagicRecharge
+                                        ? 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
+                                        : 'No uses remaining. Recharges on a Short or Long Rest.'}
+                                </p>
+                                {/* fixpass#456 defect 3 (trapped-user fix, run2#1951
+                                    :238-244): the exhausted branch rendered an action
+                                    set of ZERO — no roll affordance AND no close path
+                                    (the modal has no X/backdrop close). The base lane's
+                                    pre-staged pin directed this shape: the file's own
+                                    dismiss idiom, Cancel → onClose. */}
+                                <div className="sp-actions">
+                                    <button className="sp-dismiss-btn" onClick={handleCancel} type="button">Cancel</button>
+                                </div>
+                            </>
                         )}
                     </div>
                 </div>

@@ -196,7 +196,7 @@ describe('SavePromptModal — live mid-prompt bonus breakdown', () => {
     });
     // Post-roll panel bonus equals the pre-roll header sum (-12), and the
     // header stays honest while the result is shown.
-    expect(modal.getByText('d20 (15) + -12 (+5 aura from ElderPaladin)')).toBeInTheDocument();
+    expect(modal.getByText('d20 (15) + -12 (+5 aura from ElderPaladin) -19 [Warding Bond]')).toBeInTheDocument();
     expect(breakdown.getByText('= -12')).toBeInTheDocument();
     // The persisted lastAttack record folds the SAME bonus the header showed
     // (d20 + bonus === total) — no 8-vs--11 under-report divergence.

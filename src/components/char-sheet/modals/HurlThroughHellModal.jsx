@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createSaveListener, logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -12,6 +12,21 @@ import { writeTargetEffectsBucket } from '../../../services/combat/conditions/ta
 function HurlThroughHellModal({ action, playerStats, campaignName, targetName, saveType, saveDc, damageType, damageExpression, damageTotal, _dieRoll, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
     const [result, setResult] = useState(null);
+    // fixpass#458 face 4 (StepsOfTheFeyTauntModal fix#145 ledger idiom — the
+    // #456/#449 twin shape): the save listeners arm inside handleConfirm and
+    // self-remove only at resolution. An unmount with the prompt pending
+    // (campaign switch / sheet leave / clobber by a newer modal — post-confirm
+    // the modal renders null but the parent state stays set, so there is no
+    // user-driven close at that stage) left them live on window, where a late
+    // save-result ran log rows + store writes from a dead closure. The ledger
+    // + unmount drain close that lane; removeEventListener is idempotent, so
+    // arrival and drain can never double-fire.
+    const listenerLedgerRef = useRef([]);
+    useEffect(() => () => {
+        listenerLedgerRef.current.forEach(({ type, handler }) =>
+            window.removeEventListener(type, handler));
+        listenerLedgerRef.current = [];
+    }, []);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -26,6 +41,20 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
     };
 
     const handleConfirm = async () => {
+        // Fail-closed (no-fallback constitution, fixpass#458 face 5): the
+        // damage roll runs BEFORE any spend — a null roll (corrupt/unresolvable
+        // damageExpression) refuses the activation with a loud console and
+        // leaves the info screen intact (nothing spent, Cancel works); a
+        // legitimate total-0 proceeds honestly. The old `?.total || damageTotal`
+        // conflated a missing roll with a legitimate zero into ONE silent prop
+        // fallback (the DivineSparkModal #449 refuse-before-the-spend idiom).
+        const actualDieRoll = rollExpression(damageExpression);
+        if (!actualDieRoll) {
+            console.error('[hurlThroughHell] rollExpression could not resolve the damage expression — activation refused:', damageExpression);
+            return;
+        }
+        const actualDamageTotal = actualDieRoll.total;
+
         setStep('result');
 
         // CLA-175: round-keyed once-per-turn latch (CLA-109/CLA-273 pattern) —
@@ -39,7 +68,13 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
         } else if (needsPactSlot) {
             const slotKey = `spell_slots_level_${pactSlotLevel}`;
             const currentSlots = Number(getRuntimeValue(playerName, slotKey, campaignName) ?? playerStats.spellAbilities?.[slotKey] ?? 0);
-            await setRuntimeValue(playerName, slotKey, currentSlots - 1, campaignName);
+            // Floor at 0 (fixpass#458 face 2): the gate (hasPactSlotAvailable,
+            // pactMagicUtils.js) and this read share one expression, but a slot
+            // consumed/corrupted between the two reached currentSlots−1 — a
+            // negative-count write into an absent cell. The counter stays in
+            // its honest domain (>= 0); the TOCTOU window itself is the
+            // recorded residual (backlog :1929 item 5), not this write's job.
+            await setRuntimeValue(playerName, slotKey, Math.max(0, currentSlots - 1), campaignName);
             // The slot PAYS for this activation (fixpass#324; #322/PP92 twin):
             // this arm fires only at an exhausted counter (hasUse is false) and
             // never writes hurlThroughHellUses — only the hasUse arm does — so
@@ -57,10 +92,6 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[hurlThroughHell] Error:", e); });
         }
-
-        // Resolve damage
-        const actualDieRoll = rollExpression(damageExpression);
-        const actualDamageTotal = actualDieRoll?.total || damageTotal;
 
         // Create save listener
         const { promptId } = createSaveListener(campaignName, {
@@ -82,7 +113,22 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
 
         const hurlDamageNonFiend = async ({ combatSummary, saveRoll, saveTotal }) => {
             const characters = (combatSummary?.creatures || []).filter(c => c.type === 'player');
-            const dmgResult = applyDamageToTarget(combatSummary, targetName, actualDamageTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+            // #396 single guard at the gap (fixpass#458 face 6): the handler
+            // only opens this modal with combat present + a target (its
+            // gateHurlTrigger refuses without); the absence path is a board
+            // clear during the indefinite save wait. The engine's own null
+            // guard (applyDamage.js:1287) makes the call contract-safe but
+            // SILENT on that path — refuse loudly per the landed family and
+            // never call the engine with a null board. The caller claims
+            // (rows/popup) persist per the landed canon; claim-suppression is
+            // the separately-filed #396 follow-on 1 lane-canon question
+            // (backlog :2486) — not this guard's job.
+            let dmgResult = null;
+            if (combatSummary) {
+                dmgResult = applyDamageToTarget(combatSummary, targetName, actualDamageTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+            } else {
+                console.error('[hurlThroughHell] No combat summary at save resolution — damage not applied to', targetName);
+            }
             const actualDamage = dmgResult?.finalDamage ?? actualDamageTotal;
 
             await addEntry(campaignName, {
@@ -102,13 +148,22 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                 type: 'roll',
                 characterName: playerName,
                 rollType: 'damage',
-                name: 'Hurl Through Hell Damage',
+                name: `${featureName} Damage`,
                 targetName,
                 damageType: damageType,
                 formula: damageExpression,
-                rolls: actualDieRoll?.rolls,
-                total: actualDamage,
-                description: `${targetName} takes ${actualDamage} ${damageType} damage from Hurl Through Hell.`,
+                rolls: actualDieRoll.rolls,
+                // fixpass#458 face 7 (#414 log-honesty, the warMagicSpellHandler
+                // fleet idiom): the roll row's total is the ROLLED total — it
+                // must agree with the rolls/formula this row logs. The old
+                // `actualDamage` (finalDamage ?? rolled) contradicted the row's
+                // own rolls under a resolved finalDamage; production never
+                // populated it (the engine call is not awaited — a follow-on),
+                // so this is behavior-identical in prod and honest under any
+                // resolved result. The description follows the same value so
+                // the row is internally coherent.
+                total: actualDamageTotal,
+                description: `${targetName} takes ${actualDamageTotal} ${damageType} damage from ${featureName}.`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[hurlThroughHell] Error:", e); });
 
@@ -119,7 +174,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                     spellName: featureName,
                     popupText: `${targetName} failed ${saveType} save — hurled through the lower planes and takes ${actualDamage} ${damageType} damage.`,
                     damageType,
-                    rolls: actualDieRoll?.rolls,
+                    rolls: actualDieRoll.rolls,
                     formula: damageExpression,
                 },
             }));
@@ -135,7 +190,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                 success: false,
                 saveRoll,
                 saveTotal,
-                description: `${targetName} (Fiend) failed ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — hurled through the lower planes but takes no Psychic damage.`,
+                description: `${targetName} (Fiend) failed ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — hurled through the lower planes but takes no ${damageType} damage.`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[hurlThroughHell] Error:", e); });
 
@@ -144,7 +199,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                     targetName,
                     sourceName: playerName,
                     spellName: featureName,
-                    popupText: `${targetName} (Fiend) failed ${saveType} save — hurled through the lower planes but takes no Psychic damage.`,
+                    popupText: `${targetName} (Fiend) failed ${saveType} save — hurled through the lower planes but takes no ${damageType} damage.`,
                     damageType,
                 },
             }));
@@ -174,6 +229,16 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             addExpiration({ attackerName: playerName, targetName, effects: [
                 { type: 'hurl_through_hell_return', target: targetName, source: featureName },
             ], campaignName, rounds: 2 });
+        };
+
+        // fixpass#458 face 4: track both handlers in the ledger so the
+        // unmount drain can remove them if the modal dies with the prompt
+        // still pending; splice on arrival keeps the drain to truly pending
+        // handlers (StepsOfTheFeyTauntModal fix#145 family idiom).
+        const untrack = (type, handler) => {
+            const index = listenerLedgerRef.current
+                .findIndex((entry) => entry.type === type && entry.handler === handler);
+            if (index >= 0) listenerLedgerRef.current.splice(index, 1);
         };
 
         const handleSaveResult = async (event) => {
@@ -223,6 +288,8 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
 
             window.removeEventListener('save-result', handleSaveResult);
             window.removeEventListener('save-dismissed', handleSaveDismissed);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
             setResult({ saveSuccess, actualDamage: 0 });
         };
 
@@ -236,10 +303,16 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             if (event.detail.promptId !== promptId) return;
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             window.removeEventListener('save-result', handleSaveResult);
+            untrack('save-result', handleSaveResult);
+            untrack('save-dismissed', handleSaveDismissed);
             logSaveDismissed(campaignName, { casterName: playerName, abilityName: featureName, targetName, saveDc, saveType, logPrefix: '[hurlThroughHell]' });
             setResult({ saveSuccess: true, dismissed: true, actualDamage: 0 });
         };
 
+        listenerLedgerRef.current.push(
+            { type: 'save-result', handler: handleSaveResult },
+            { type: 'save-dismissed', handler: handleSaveDismissed },
+        );
         window.addEventListener('save-result', handleSaveResult);
         window.addEventListener('save-dismissed', handleSaveDismissed);
     };
@@ -280,7 +353,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                             </>
                         ) : (
                             <>
-                                <p className="sp-note" style={{ color: '#f87171' }}>
+                                <p className="sp-note sp-note-danger">
                                     {pactMagicRecharge
                                         ? 'No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
                                         : 'No uses remaining. Recharges on a Long Rest.'}

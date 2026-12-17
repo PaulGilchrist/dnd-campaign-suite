@@ -141,6 +141,40 @@ describe('generateRouteCandidates — corridors (plan §1)', () => {
         }
     });
 
+    it('no candidate promises a drift-terrain hex (unknown id = impassable — fixpass#445)', () => {
+        // A drift id ('ocean' — outside the 9 known set; the paint UI can
+        // never author it, stored-map JSON can carry it) in a partial wall
+        // across the straight line: every corridor kind must route around it.
+        // The candidate's hexes ARE the committed travel-path (commitRoute),
+        // and the walk lane refuses a drift hex (advanceOneHex →
+        // effectiveHexCost → null) — a picker that offered one would promise
+        // a walk the party cannot take.
+        const driftKeys = new Set(['5,2', '5,3', '5,4', '5,5', '5,6']);
+        const board = { ...flatBoard(), terrain: paint({}, [5], [2, 3, 4, 5, 6], 'ocean') };
+        const candidates = generateRouteCandidates(baseArgs(board));
+        expect(candidates.length).toBeGreaterThanOrEqual(1);
+        for (const c of candidates) {
+            expect(c.hexes.some(h => driftKeys.has(`${h.col},${h.row}`))).toBe(false);
+        }
+        const direct = candidates.find(c => c.id === 'direct');
+        expect(direct).toBeDefined();
+        // Internal consistency: with no drift hex on the path, estHours
+        // covers EVERY entered hex (the getHexTravelTime skip lane is no
+        // longer load-bearing) — 1.5h per plains hex at normal pace.
+        expect(direct.estHours).toBeCloseTo((direct.hexes.length - 1) * 1.5, 6);
+    });
+
+    it('declines honestly when drift terrain seals every corridor (the caller\'s today\'s-commit lane)', () => {
+        // A FULL column of drift id (every row) between start and end: no
+        // corridor kind has a domain through it — the generator returns []
+        // (the established decline idiom: the feature declines the board),
+        // and useTravelRoutePlanning falls back to setDestinationAndPath,
+        // whose calculatePath refuses the same drift hexes.
+        const sealed = paint({}, [5], Array.from({ length: ROWS }, (_, r) => r), 'ocean');
+        const board = { ...flatBoard(), terrain: sealed };
+        expect(generateRouteCandidates(baseArgs(board))).toEqual([]);
+    });
+
     it('the Alternative corridor is a genuinely different land corridor when one survives dedupe', () => {
         const board = { ...flatBoard(), terrain: paint({}, [5, 6], [2, 3, 4, 5, 6], 'mountains') };
         const candidates = generateRouteCandidates(baseArgs(board));

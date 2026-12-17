@@ -380,10 +380,10 @@ async function recordSleetAreaSaveSuccess(campaignName, casterName, targetName, 
         characterName: casterName,
         rollType: 'save-sleet-storm',
         targetName,
-        saveDc: dc,
-        saveType: 'DEX',
+        saveDc: tracking.saveDc,
+        saveType: tracking.saveType,
         success: true,
-        description: `${targetName} succeeded on DEX save against Sleet Storm.`,
+        description: `${targetName} succeeded on ${tracking.saveType} save against Sleet Storm.`,
     }).catch((e) => { console.error("[sleetStormAreaSave] Error:", e); });
 }
 
@@ -399,9 +399,16 @@ export async function processSleetStormAreaSave(casterName, targetName, campaign
         return null;
     }
 
+    // fixpass#442 (grease-twin idiom, greaseAreaSaveHandler :276/:284): the
+    // area lane FORWARDS tracking.saveType — a raw ability token, no registry
+    // derivation — into the listener, both log rows and every prose surface.
+    // The sole producer (handle :68) writes 'DEX' (the 2024 rows author
+    // saveType:'DEX'; the 5e row authors no automation), so prod bytes are
+    // unchanged. The CONDITION prose ('Prone … lose Concentration') stays
+    // hardcoded — the :2485 condition-prose face, separate owner sign-off.
     const { promptId, promise } = createSaveListener(campaignName, {
         targetName,
-        saveType: 'DEX',
+        saveType: tracking.saveType,
         saveDc: tracking.saveDc,
     });
 
@@ -409,16 +416,16 @@ export async function processSleetStormAreaSave(casterName, targetName, campaign
         type: 'ability_use',
         characterName: casterName,
         abilityName: 'Sleet Storm',
-        description: `${targetName} must make a DEX save (DC ${tracking.saveDc}) or become Prone and lose Concentration (Sleet Storm area).`,
+        description: `${targetName} must make a ${tracking.saveType} save (DC ${tracking.saveDc}) or become Prone and lose Concentration (Sleet Storm area).`,
         promptId,
     }).catch((e) => { console.error("[sleetStormAreaSave] Error:", e); });
 
     const saveResult = await promise;
 
     if (!saveResult.success) {
-        await applySleetAreaSaveFailure(campaignName, casterName, targetName, saveResult, tracking.saveDc);
+        await applySleetAreaSaveFailure(campaignName, casterName, targetName, saveResult, tracking);
     } else {
-        await recordSleetAreaSaveSuccess(campaignName, casterName, targetName, saveResult, tracking.saveDc);
+        await recordSleetAreaSaveSuccess(campaignName, casterName, targetName, saveResult, tracking);
     }
 
     return {
@@ -426,7 +433,7 @@ export async function processSleetStormAreaSave(casterName, targetName, campaign
         payload: {
             type: 'automation_info',
             name: 'Sleet Storm',
-            description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} the DEX save (DC ${tracking.saveDc}). ${!saveResult.success ? 'Becomes Prone and loses Concentration.' : 'Unaffected.'}`,
+            description: `${targetName} ${saveResult.success ? 'succeeded' : 'failed'} the ${tracking.saveType} save (DC ${tracking.saveDc}). ${!saveResult.success ? 'Becomes Prone and loses Concentration.' : 'Unaffected.'}`,
         },
     };
 }

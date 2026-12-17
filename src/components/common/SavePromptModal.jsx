@@ -7,7 +7,7 @@ import { applyReplayedSaveConsequence } from '../../services/automation/common/s
 import Subscriber from './Subscriber.jsx';
 import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
-import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts, resolveTargetSaveBonus, findTargetCharacter } from './savePromptBreakdown.js';
+import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts, resolveTargetSaveBonus, findTargetCharacter, signedBonus } from './savePromptBreakdown.js';
 import PreRollBreakdown from './PreRollBreakdown.jsx';
 import { getRuntimeValue, setRuntimeValue, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
@@ -183,8 +183,12 @@ function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAt
   if (blessSaveRoll) {
     bonusDetailParts.push(`+${blessSaveRoll} [Bless]`);
   }
-  if (wardingBondSaveBonus > 0) {
-    bonusDetailParts.push(`+${wardingBondSaveBonus} [Warding Bond]`);
+  // Signed token: the roll reader folds ANY truthy saveBonus (a dialled/GM-
+  // stamped bond can be negative), so the display must render the negative
+  // fold too — '-N [Warding Bond]', the Bane token idiom above. Gating on
+  // >0 hid a value the total includes (roll/display disagreement).
+  if (wardingBondSaveBonus) {
+    bonusDetailParts.push(`${signedBonus(wardingBondSaveBonus)} [Warding Bond]`);
   }
   return bonusDetailParts.filter(Boolean).join(' ') || undefined;
 }
@@ -243,16 +247,27 @@ function computeHasEvasion(current, campaignName, hasOwnEvasion, isIncapacitated
 }
 
 function rollSaveDice(hasAdvantage, hasDisadvantage) {
+  // RAW: advantage and disadvantage OFFSET into a plain d20 — the
+  // concentration doctrine (concentrationPromptRoll.js:81/:100) and the
+  // campaign-log wording '(advantage & disadvantage cancel)' (savePrompt.js
+  // describeSaveRoll) are the anchors. fixpass#453 flipped the old
+  // keep-the-min face (disadvantage won over an explicit advantage flag) to
+  // match: ONE physical die, never two. Plain/adv/dis faces byte-identical.
+  if (hasAdvantage === hasDisadvantage) {
+    const roll = rollD20();
+    return { roll1: roll, roll2: roll, finalRoll: roll };
+  }
   const roll1 = rollD20();
-  const roll2 = (hasDisadvantage || hasAdvantage) ? rollD20() : roll1;
-  const finalRoll = hasDisadvantage ? Math.min(roll1, roll2) : hasAdvantage ? Math.max(roll1, roll2) : roll1;
+  const roll2 = rollD20();
+  const finalRoll = hasDisadvantage ? Math.min(roll1, roll2) : Math.max(roll1, roll2);
   return { roll1, roll2, finalRoll };
 }
 
 function saveRollMode(hasAdvantage, hasDisadvantage) {
-  if (hasDisadvantage) return 'disadvantage';
-  if (hasAdvantage) return 'advantage';
-  return 'normal';
+  // RAW offset: equal flags (both or neither) → a plain roll — the
+  // concentration doctrine's mode expression (concentrationPromptRoll.js:104).
+  if (hasAdvantage === hasDisadvantage) return 'normal';
+  return hasAdvantage ? 'advantage' : 'disadvantage';
 }
 
 function auraBonusString(aura) {
@@ -531,15 +546,15 @@ function resolveCurrentFocusPoints(current, targetCharacter, campaignName) {
   // NaN-GATE family PART 2(5) WRITER-FEED guard (fixpass⚠#371 census —
   // SavePromptModal.jsx:528 cited coercion): the coerced value feeds the
   // Disciplined Survivor availability gate (`currentFocusPoints > 0`, :582)
-  // and THROUGH it the focusPoints spend writes (useSaveRerollHandlers:28 +
-  // savePromptHandlers:60, `currentFocusPoints − 1`). NaN faces already fail
-  // the gate CLOSED (NaN > 0 is false — the fail-closed idiom dominates);
+  // and THROUGH it the focusPoints spend write (savePromptHandlers:60,
+  // `currentFocusPoints − 1` — the SOLE writer post-#451). NaN faces already
+  // fail the gate CLOSED (NaN > 0 is false — the fail-closed idiom dominates);
   // +Infinity is the fail-OPEN face (Infinity > 0 is true → the spend would
   // stamp Infinity − 1 = Infinity, permanently). TWO-operand: the default leg
   // (focus_points || 0) is provably finite, so non-finite is a corrupt stored
   // bucket only. Refuse loudly naming the defect + holder + stored face with
-  // the resolver's own fail-closed refusal (NaN — the gate refuses, both spend
-  // legs skip, ZERO writes downstream). Finiteness, not typeof; finite and
+  // the resolver's own fail-closed refusal (NaN — the gate refuses, the spend
+  // leg skips, ZERO writes downstream). Finiteness, not typeof; finite and
   // numeric-string faces untouched.
   if (stored != null && !Number.isFinite(coerced)) {
     console.error('[SavePromptModal] Refusing focusPoints resolution — stored focusPoints is not a finite number:', current.targetName, stored);
@@ -596,11 +611,19 @@ function computeRerollAvailability(current, targetCharacter, campaignName) {
   const isValidSaveType = !!current && GUARDED_MIND_SAVE_TYPES.includes(current.saveType);
   const indomitable = resolveIndomitableReroll(targetCharacter);
 
+  // PER-POOL lane gating (fixpass#452): each reroll lane hides ONLY on its
+  // OWN pool's exhaustion — FF on its once-per-Rage flag, DS on the focus
+  // points, Living Legend on its own active buff, Guarded Mind on its rest
+  // latch, Indomitable on its uses. The removed cross-pool legs
+  // (!fanaticalFocusUsed on DS/LL, indomitableUses < 1 on LL) let one pool's
+  // state hide another pool's lane; the 2024 rules couple none of them
+  // (classes.json — each feature's own resource), and the once-per-SAVE
+  // exclusivity is rerollUsedForSave (SaveResultPanel), not lane visibility.
   return {
     fanaticalFocusAvailable: isRagingForSave && !fanaticalFocusUsed,
     currentFocusPoints,
-    disciplinedSurvivorAvailable: !fanaticalFocusUsed && currentFocusPoints > 0,
-    livingLegendAvailable: livingLegendActive && !fanaticalFocusUsed && indomitableUses < 1,
+    disciplinedSurvivorAvailable: currentFocusPoints > 0,
+    livingLegendAvailable: livingLegendActive,
     guardedMindAvailable: !guardedMindUsed && !!guardedMindSpecialAction && isValidSaveType,
     indomitableAvailable: !!indomitable.modifier && indomitableUses < indomitable.maxUses,
     indomitableUses,

@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-17 — fixpass#454 appended the doReroll RAW flag-offset pins
 // @improved-by-ai
 // CLA-087 regression: Disciplined Survivor reroll must thread the real
 // campaignName/characters into doReroll so the save bonus (+10 all-saves-prof
 // monk) and aura stacking apply to the rerolled die — not raw d20 + 0.
 // Also pins the shared reroll submit contract (payload fields, focus/rage
 // resource spend, disadvantage path, unavailable/no-prompt guards) for both
-// Disciplined Survivor and Fanatical Focus.
+// Disciplined Survivor and Fanatical Focus — PLUS the doReroll RAW flag
+// offset (fixpass#454): both-flags cancel-to-plain + explicit-advantage
+// two-dice-max, the reroll-lane twin of fixpass#453's primary-lane fix.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createDisciplinedSurvivorHandler, createFanaticalFocusHandler } from './savePromptHandlers.js';
@@ -271,5 +273,66 @@ describe('createFanaticalFocusHandler (shared reroll contract)', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(rollD20).not.toHaveBeenCalled();
     expect(submitSaveResult).not.toHaveBeenCalled();
+  });
+});
+
+// fixpass#454 — the reroll lane's RAW flag offset. doReroll honored ONLY
+// getSaveDisadvantage (advantage-blind), so a reroll was strictly worse than
+// the primary roll it replaced: a both-flags prompt re-rolled to min instead
+// of the RAW offset-to-plain, and an explicit-advantage prompt re-rolled
+// PLAIN instead of two dice max. The primary lane fixed the same divergence
+// at fixpass#453 (SavePromptModal.jsx rollSaveDice/saveRollMode mirroring the
+// concentration doctrine + the '(advantage & disadvantage cancel)' log
+// wording); these pins carry the identical arithmetic to the reroll lane.
+// Dice discriminate every collapse: the both-flags pair 15/3 (a min-regression
+// consumes the 3 and keeps it — two dice, mode 'disadvantage'), the
+// advantage pair 4/17 (a plain-regression keeps the 4 — one die, mode
+// 'normal'). The pure-disadvantage keep-min face stays pinned above (this
+// lane) and in savePromptHandlers.indomitable.test.js; the plain face is
+// pinned by the CLA-087 threading tests.
+describe('doReroll RAW flag offset (fixpass#454)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // mockReset (NOT just clearAllMocks) — the both-flags pin deliberately
+    // queues a second die it never consumes (the min-regression mutant eats
+    // it and fails loudly); clearAllMocks leaves the once-queue armed and the
+    // stale entry would bleed into the next pin's dice.
+    rollD20.mockReset();
+    rollD20.mockReturnValue(19);
+    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
+    getAbilitySaveBonus.mockReturnValue(10);
+    getSaveDisadvantage.mockReturnValue(false);
+  });
+
+  it('rerolls a both-flags save as ONE plain die — advantage and disadvantage CANCEL (RAW offset)', async () => {
+    getSaveDisadvantage.mockReturnValue(true);
+    rollD20.mockReturnValueOnce(15).mockReturnValueOnce(3);
+    const { handler, submitSaveResult } = makeDisciplined({ current: { ...basePrompt, advantage: true } });
+    await handler();
+
+    // Equal flags: ONE physical die — never two, and never the min of two.
+    expect(rollD20).toHaveBeenCalledTimes(1);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 15,
+      rawRolls: [15, 15],
+      mode: 'normal',
+      total: 25, // 15 + 10 save bonus
+      success: true,
+    }));
+  });
+
+  it('rerolls an explicit-advantage save with two dice keeping the HIGHER — the reroll honors the save\'s advantage', async () => {
+    rollD20.mockReturnValueOnce(4).mockReturnValueOnce(17);
+    const { handler, submitSaveResult } = makeDisciplined({ current: { ...basePrompt, advantage: true } });
+    await handler();
+
+    expect(rollD20).toHaveBeenCalledTimes(2);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 17,
+      rawRolls: [4, 17],
+      mode: 'advantage',
+      total: 27, // 17 + 10 save bonus
+      success: true,
+    }));
   });
 });

@@ -24,7 +24,7 @@ export const MockCampaignSelection = vi.fn(({ onCampaignSelect }) => (
   <div data-testid="campaign-selection">
     <button
       data-testid="select-campaign-btn"
-      onClick={() => onCampaignSelect(mockState.campaignName, mockState.characters)}
+      onClick={() => onCampaignSelect?.(mockState.campaignName, mockState.characters)}
     >
       Select Campaign
     </button>
@@ -33,7 +33,7 @@ export const MockCampaignSelection = vi.fn(({ onCampaignSelect }) => (
 
 export const MockWizard = vi.fn(({ onComplete, onCancel, characterData, isEditing }) => (
   <div data-testid="character-wizard">
-    <button data-testid="wizard-complete-btn" onClick={() => onComplete({ name: 'New Character', level: 1 })}>
+    <button data-testid="wizard-complete-btn" onClick={() => onComplete?.({ name: 'New Character', level: 1 })}>
       Complete
     </button>
     <button data-testid="wizard-cancel-btn" onClick={onCancel}>Cancel</button>
@@ -80,7 +80,7 @@ export const MockSidebar = vi.fn(({
             key={`${char.name}-${i}`}
             data-testid={`char-btn-${char.name}`}
             className={activeView === 'charSheet' && activeCharacter?.name === char.name ? 'active' : ''}
-            onClick={() => onCharacterClick(char)}
+            onClick={() => onCharacterClick?.(char)}
           >
             {char.name}
           </button>
@@ -129,7 +129,7 @@ export const MockSidebar = vi.fn(({
 export const MockMapsManager = vi.fn(({ campaignName, onOpenMap, onMapDeleted }) => (
   <div data-testid="maps-manager">
     <span data-testid="mm-campaign">{campaignName}</span>
-    <button data-testid="open-map-btn" onClick={() => onOpenMap('dungeon-1', 'Dungeon 1')}>Open Map</button>
+    <button data-testid="open-map-btn" onClick={() => onOpenMap?.('dungeon-1', 'Dungeon 1')}>Open Map</button>
     <button data-testid="delete-map-btn" onClick={() => onMapDeleted?.('dungeon-1')}>Delete Active Map</button>
   </div>
 ));

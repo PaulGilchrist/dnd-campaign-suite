@@ -34,15 +34,21 @@
 //   fail if either lane re-orders. Where an assertion is identical except
 //   the handler name, a family-wide it.each consolidation is a REPORT-ONLY
 //   recommendation (owner sign-off pending on the shared guard table).
-// Field consumption (prose verdict, #1891 audit): the lane reads ONLY
-//   tracking.saveDc and tracking.radius. createSaveListener's saveType and
-//   every log/popup string HARDCODE 'DEX'/'Prone' — unlike grease (which
-//   reads tracking.saveType into the request), a contradicted tracking.saveType
-//   changes nothing here. Latent-only: the sole producer (handle :63-72)
-//   always writes saveType:'DEX', so prod bytes agree. Pinned honestly below
-//   ('consumes ONLY ...' case); re-pin if the lane ever parameterises.
-//   tracking.duration/timestamp/mapName are stored by handle but never read
-//   by this lane (persistence lives in expiration + concentration instead).
+// Field consumption (prose verdict, #1891 audit; UPDATED fixpass#442): the
+//   lane reads tracking.saveDc, tracking.radius AND — since #442 —
+//   tracking.saveType, FORWARDED (grease-twin idiom, greaseAreaSaveHandler
+//   :276/:284) into createSaveListener, both save_result rows and every prose
+//   surface (raw ability token — no registry derivation applies; saveType is
+//   'DEX'/'CON'/'STR'/…, never a condition name). The sole producer (handle
+//   :63-72) always writes saveType:'DEX' (the 2024 rows author
+//   saveType:'DEX'; the 5e row authors no automation), so prod bytes are
+//   unchanged. The CONDITION prose ('Prone … lose Concentration') stays
+//   hardcoded — the :2485 condition-prose face, separate owner sign-off, NOT
+//   this line. The old HONEST BYTE pin ('consumes ONLY saveDc/radius') was
+//   flipped in place below per its own "re-pin if the lane ever
+//   parameterises" note. tracking.duration/timestamp/mapName are stored by
+//   handle but never read by this lane (persistence lives in expiration +
+//   concentration instead).
 // Duration policy: this lane stores NO durations/expirations (handle-lane
 //   owns those). Cross-file note: handle's '1_minute' duration now rides the
 //   owner duration law (AGENTS.md 2026-11-29: ≥1 minute ⇒ FINITE minutes×10
@@ -545,12 +551,18 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       });
     });
 
-    it('consumes ONLY tracking.saveDc and tracking.radius — saveType/prone stay hardcoded DEX/Prone (honest bytes, latent-only vs grease twin)', async () => {
-      // HONEST BYTE: unlike the grease twin (which forwards tracking.saveType
-      // into the request), this lane hardcodes 'DEX' in the listener args and
-      // every prose string; a contradicted tracking.saveType changes nothing.
-      // The sole producer (handle :68) always writes 'DEX', so this is a
-      // latent-only quirk — re-pin if the lane ever parameterises.
+    it('tracking.saveType drives the request AND every prose surface (raw-token forwarding — fixpass#442, grease-twin idiom)', async () => {
+      // fixpass#442 — the old HONEST BYTE pin ('consumes ONLY saveDc/radius —
+      // saveType stays hardcoded DEX … latent-only vs grease twin') FLIPPED
+      // WITH the fix, per its own "re-pin if the lane ever parameterises"
+      // note: the lane now FORWARDS tracking.saveType (grease twin
+      // greaseAreaSaveHandler :276/:284 idiom) into the listener, both log
+      // rows and every prose surface — a raw ability token, no registry
+      // derivation. The sole producer (handle :68) writes 'DEX', so the
+      // shipped-DEX legs (the full censuses above) stay byte-identical; the
+      // divergent-'CON' leg proves the forwarding (the #441 divergent-census
+      // shape). The CONDITION prose ('Prone … lose Concentration') stays
+      // hardcoded — the :2485 condition-prose face, separate sign-off.
       routeRuntime({ tracking: makeTracking({ saveType: 'CON', radius: 30 }) });
       monsterContext();
       mockSave(false);
@@ -560,12 +572,34 @@ describe('sleetStormHandler.processSleetStormAreaSave', () => {
       expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, targetName, 30); // radius IS tracked
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName,
-        saveType: 'DEX', // hardcoded, NOT the contradicted tracked 'CON'
+        saveType: 'CON', // FORWARDED from tracking, not hardcoded
         saveDc: 15,
       });
-      expect(result.payload.description).toBe('Goblin failed the DEX save (DC 15). Becomes Prone and loses Concentration.');
-      // (the exact failure write census is pinned once, in the
-      //  failed-save ordered-census test above — not restated here)
+      expect(result.payload.description).toBe('Goblin failed the CON save (DC 15). Becomes Prone and loses Concentration.');
+      // the OTHER two prose surfaces under the same divergent token — full
+      // three-surface coverage (popup + both log rows); the save_result
+      // saveType FIELD forwards too
+      expect(logService.addEntry.mock.calls).toEqual([
+        [campaignName, {
+          type: 'ability_use',
+          characterName: casterName,
+          abilityName: 'Sleet Storm',
+          description: 'Goblin must make a CON save (DC 15) or become Prone and lose Concentration (Sleet Storm area).',
+          promptId: 'sleet-area-fail',
+        }],
+        [campaignName, {
+          type: 'save_result',
+          characterName: casterName,
+          rollType: 'save-sleet-storm',
+          targetName,
+          saveDc: 15,
+          saveType: 'CON',
+          success: false,
+          description: 'Goblin failed CON save against Sleet Storm. Becomes Prone and loses Concentration.',
+        }],
+      ]);
+      // (the failure WRITE census is saveType-independent and pinned once, in
+      //  the failed-save ordered-census test above — not restated here)
     });
 
     it('preserves existing conditions and appends concentration-tracker entries without duplicating', async () => {

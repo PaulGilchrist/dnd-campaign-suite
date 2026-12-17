@@ -11,6 +11,7 @@ import { revertPolymorph } from './polymorphService.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { rollD20 } from '../../../dice/diceRoller.js';
 
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const OBJECT_TRANSFORM_EFFECT = 'object_transform';
@@ -57,7 +58,11 @@ function resolveSummonInitiative(casterName, campaignName) {
         initiativeValue = parseInt(casterCreature.initiative, 10) || 0;
     }
     const casterInitBonus = casterCreature?.initiativeBonus || 0;
-    return initiativeValue || (Math.floor(Math.random() * 20) + 1 + casterInitBonus);
+    // Canonical d20 lane (fix#169 recipe, primalCompanionHandler twin): the
+    // summon initiative fallback rolls through diceRoller so global
+    // dice-seeding and the GM overlay see it — never raw Math.random
+    // (fixpass#448 family; the value IS a d20 roll, the engine is the lane).
+    return initiativeValue || (rollD20() + casterInitBonus);
 }
 
 async function addCasterConcentration(cs, casterName, concentrationSpellName, playerStats, campaignName) {

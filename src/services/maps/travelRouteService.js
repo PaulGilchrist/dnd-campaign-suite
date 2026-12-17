@@ -180,18 +180,34 @@ function adjacentToDungeonPoi(col, row, poiKeys) {
 }
 
 const terrainAt = (terrain, col, row) => terrain[hexKeyOf(col, row)] || DEFAULT_TERRAIN;
-const moveCostAt = (terrain, col, row) => TERRAIN_MOVE_COST[terrainAt(terrain, col, row)] ?? 1;
 
-/** Direct: uniform hop cost; water absent from the corridor's cost domain. */
+// fixpass#445 — the move-cost lookup's null channel: an unknown (drift)
+// terrain id misses TERRAIN_MOVE_COST as undefined, so NO rules-defined cost
+// exists and none may be fabricated (cost 1 is no one's cost — the
+// no-fallback constitution). The fleet refuses the same lookup with == null
+// (travelService's getHexTravelTime / getHexMoveCostWithRoad / calculatePath),
+// and the walk lane refuses a committed path crossing one (advanceOneHex →
+// effectiveHexCost → null → { moved: false }) — so a corridor may not promise
+// one either: drift hexes ride the A* null channel, exactly as water does in
+// the uniform domains. MISSING hexes still resolve to DEFAULT_TERRAIN at
+// terrainAt — the established design, a different case from a drift id.
+const moveCostAt = (terrain, col, row) => TERRAIN_MOVE_COST[terrainAt(terrain, col, row)] ?? null;
+
+/** Direct: uniform hop cost; water and unknown terrain absent from the domain. */
 function directCostFn(terrain) {
-    return (col, row) => (terrainAt(terrain, col, row) === 'water' ? null : 1);
+    // fixpass#445: the drift id joins water on the null channel — the
+    // committed path stays walkable (the walk lane refuses a drift hex).
+    return (col, row) => (terrainAt(terrain, col, row) === 'water' || moveCostAt(terrain, col, row) === null ? null : 1);
 }
 
 /** Wary: movement cost × hazard multiplier + hazard/dungeon POI adjacency penalty. */
 function waryCostFn(terrain, poiKeys) {
     return (col, row) => {
         const terrainId = terrainAt(terrain, col, row);
-        const base = TERRAIN_MOVE_COST[terrainId] ?? 1;
+        const base = moveCostAt(terrain, col, row);
+        // fixpass#445: unknown id = no rules-defined cost — refuse via the
+        // null channel (the fleet == null law at this lookup), never fabricate.
+        if (base === null) return null;
         const hazard = HAZARD_TERRAINS.has(terrainId) ? HAZARD_TERRAIN_MULTIPLIER : 1;
         return base * hazard + (adjacentToDungeonPoi(col, row, poiKeys) ? POI_ADJACENCY_PENALTY : 0);
     };
@@ -212,7 +228,9 @@ function harshestHexes(path, terrain) {
 /** Alternative: the uniform Direct domain with Direct's harshest hexes penalised. */
 function alternativeCostFn(terrain, penalised) {
     return (col, row) => {
-        if (terrainAt(terrain, col, row) === 'water') return null;
+        // fixpass#445: water + drift id both join the null channel — the
+        // same uniform-domain law as Direct.
+        if (terrainAt(terrain, col, row) === 'water' || moveCostAt(terrain, col, row) === null) return null;
         return 1 + (penalised.has(hexKeyOf(col, row)) ? ALTERNATIVE_HEX_PENALTY : 0);
     };
 }

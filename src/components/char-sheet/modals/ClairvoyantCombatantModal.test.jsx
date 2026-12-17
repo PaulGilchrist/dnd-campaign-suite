@@ -3,11 +3,12 @@
  * ClairvoyantCombatantModal — BASE lane (info-screen / mount contract only; closes the family).
  *
  * Ownership map (siblings, do not duplicate here):
- * - .confirm.jsx    — 9 tests (re-verified 2026-11-27, sweep #1951): button gating it.each,
+ * - .confirm.jsx    — 10 tests (fixpass#456 added the unmount-drain pin; 9 re-verified
+ *                     2026-11-27, sweep #1951): button gating it.each,
  *                     full-dispatch census on EMPTY stores (exact te write + ONE merged write,
  *                     same-object identity), confirm-latch, createSaveListener args,
- *                     ability_use payload, listener lifecycle, Pact Magic expenditure writes,
- *                     addEntry rejection
+ *                     ability_use payload, listener lifecycle, unmount listener drain,
+ *                     Pact Magic expenditure writes, addEntry rejection
  * - .edgeCases.jsx  — 3 tests (re-verified 2026-11-27, sweep #1952): NON-EMPTY stores, foreign
  *                     te/buff preservation at arm, triple-specific te filtering on success,
  *                     malformed non-array activeBuffs
@@ -24,20 +25,23 @@
  * fallback, :17), Cancel → onClose, and the mount purity contract: a fresh mount fires ZERO
  * service calls and arms NO window listener.
  *
- * Defect faces (honest pins, never laundered — #1920 no forced clicks, #1912 no nicer
- * fixture shapes):
- * - jsx:238-244 — the exhausted info screen renders NO buttons at all: no roll affordance AND
- *   no Cancel escape hatch (user is stuck until tab close). This lane PINNED the honest ABSENCE
- *   via queryByRole/queryAllByRole in the no-uses test (handoff #1954 assigned this pin here;
- *   the confirm lane pins gating by button query, never a forced click). Product fix: add a
- *   Cancel button to the else-branch.
- * - jsx:239 inline style on the "no uses" note — deliberately NOT style-probed here: pinning
- *   the style attribute's presence would lock the defect in (breaking the product CSS-class
- *   fix), pinning its absence would launder it, and no behavior depends on the color. The flag
- *   already lives verbatim in the .confirm/.edgeCases/.expiration headers.
- * - jsx:202-203 listeners uncleaned on unmount — this lane never arms a listener (mount-purity
- *   addSpy census proves it) and never dispatches, so there is nothing to capture; the captured-
- *   listener idiom is moot here by construction.
+ * Defect faces (run2#1951 ×4 — fixpass#456 adjudications; honest pins, never laundered —
+ * #1920 no forced clicks, #1912 no nicer fixture shapes):
+ * - jsx:300-317 (was :238-244) — the exhausted info screen rendered NO buttons at all: no
+ *   roll affordance AND no Cancel escape hatch (user trapped until tab close). FIXED
+ *   fixpass#456: the else-branch now offers the file's own dismiss idiom (Cancel →
+ *   onClose); this lane's no-uses pin flipped from the honest ABSENCE to presence exactly
+ *   as its pre-fix comment directed (handoff #1954 assigned the pin here; the confirm lane
+ *   pins gating by button query, never a forced click).
+ * - jsx:239 (run2#1951 era) inline style on the "no uses" note — FIXED at 970a9a7ea
+ *   (replaced by the sp-note-danger class; the component now carries zero inline styles).
+ *   Never style-probed: a presence-pin locks a defect, an absence-pin launders it, and no
+ *   behavior reads the color.
+ * - save listeners uncleaned on unmount (was jsx:202-203, now armed at jsx:263/:265) —
+ *   FIXED fixpass#456 via the StepsOfTheFeyTauntModal fix#145 ledger idiom (unmount
+ *   drain; DivineSparkModal #449 F4 template). This lane never arms a listener
+ *   (mount-purity addSpy census proves it) and never dispatches, so the drain pin lives
+ *   in the confirm lane's lifecycle section by construction.
  *
  * Trimmed since last maintenance (2026-11-27):
  * - description-copy it.each 2→1 test: the three paragraphs are pure prop templates
@@ -203,7 +207,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
-  // ── Note branches: BOTH unusable "no uses" variants + honest defect pin ──
+  // ── Note branches: BOTH unusable "no uses" variants + the trapped-user escape ──
 
   it.each([
     {
@@ -216,20 +220,22 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
       props: { currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: false },
       note: 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.',
     },
-  ])('shows the exact no-uses note and renders NO buttons when unusable ($label)', (t) => {
-    renderModal(t.props);
+  ])('shows the exact no-uses note and offers the Cancel escape when unusable ($label)', (t) => {
+    const onClose = vi.fn();
+    renderModal({ ...t.props, onClose });
 
     expect(getParagraph(t.note)).toBeInTheDocument();
-    // Honest defect pin (#1920: never force-click a missing control; #1912: never launder the
-    // shape): the exhausted branch (:238-244) renders an action set of ZERO — the absent
-    // Cancel is a trapped-user defect, not an assertion of good behavior. Product fix: add
-    // Cancel; this pin then flips to presence with the fix. The :239 inline style is
-    // deliberately not probed (see header: a presence-pin locks the defect, absence launders
-    // it, and no behavior reads the color).
+    // fixpass#456 face 3 (trapped-user fix): the pre-fix pin recorded the honest
+    // ABSENCE (an action set of ZERO — user trapped until tab close) and directed
+    // this flip; the exhausted branch now offers the file's own dismiss idiom. The
+    // roll affordance stays absent (gating is the confirm lane's pin, never a forced
+    // click here).
     expect(screen.queryByRole('button', { name: 'Clairvoyant Combatant' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
-    // Zero buttons also means zero confirm-lane fire on this screen.
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith();
+    // Cancel fires nothing but onClose: zero confirm-lane fire on this screen.
     expectZeroServiceCalls();
   });
 

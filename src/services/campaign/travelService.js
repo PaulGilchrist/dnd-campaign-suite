@@ -57,7 +57,10 @@ export function getHexTravelTime(terrainType, paceId, horseback = false) {
   const pace = TRAVEL_PACES.find(p => p.id === paceId);
   if (!pace) return null;
   const cost = TERRAIN_MOVE_COST[terrainType];
-  if (cost === null) return null;
+  // NULLISH test (fixpass#444): an unknown terrain id misses the table as
+  // UNDEFINED, so the old `=== null` guard was DEAD and multiplied the miss
+  // into a NaN ETA. Refuse; never fabricate a cost.
+  if (cost == null) return null;
   const time = pace.hoursPerHex * cost;
   return horseback ? time / HORSEBACK_SPEED_MULTIPLIER : time;
 }
@@ -70,7 +73,8 @@ function isHexOnRoad(col, row, roads) {
 
 export function getHexMoveCostWithRoad(terrainType, col, row, roads) {
     const base = TERRAIN_MOVE_COST[terrainType];
-    if (base === null) return null;
+    // nullish guard (fixpass#444): undefined miss = unknown terrain, refuse
+    if (base == null) return null;
     if (!isHexOnRoad(col, row, roads)) return base;
     return Math.max(1, base - 0.5);
 }
@@ -171,7 +175,8 @@ export function calculatePath(from, to, grid) {
     for (const nb of offsetNeighbors(current.col, current.row)) {
       const nk = hexKey(nb.col, nb.row);
       if (closedKeys.has(nk) || !isHexInBounds(nb.col, nb.row, hexCols, hexRows)) continue;
-      if (TERRAIN_MOVE_COST[terrain[nk] || DEFAULT_TERRAIN] === null) continue;
+      // nullish guard (fixpass#444): unknown terrain is impassable, never NaN
+      if (TERRAIN_MOVE_COST[terrain[nk] || DEFAULT_TERRAIN] == null) continue;
       relaxNeighbor(current, nb, to, open, current.g + neighborMoveCost(nk, nb, terrain, roads));
     }
   }

@@ -2,7 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { setTempHpOnKey } from '../buffs/tempHpService.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import storage from '../../../ui/storage.js';
 import cloneDeep from 'lodash/cloneDeep.js';
 import { loadMonsters } from '../../../ui/dataLoader.js';
@@ -235,7 +235,11 @@ function getCasterInitiativeValue(combatSummary, casterName) {
         initiativeValue = parseInt(casterCreature.initiative, 10) || 0;
     }
     const casterInitBonus = casterCreature?.initiativeBonus || 0;
-    return initiativeValue || (Math.floor(Math.random() * 20) + 1 + casterInitBonus);
+    // Canonical d20 lane (fix#169 recipe, primalCompanionHandler twin): the
+    // summon initiative fallback rolls through diceRoller so global
+    // dice-seeding and the GM overlay see it — never raw Math.random
+    // (backlog ⚠ run2#1930; the value IS a d20 roll, the engine is the lane).
+    return initiativeValue || (rollD20() + casterInitBonus);
 }
 
 // SP-114: Create Thrall (2024 Warlock lv14 major) is the ONLY data source that
