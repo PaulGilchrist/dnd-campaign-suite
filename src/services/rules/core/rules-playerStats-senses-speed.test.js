@@ -4,7 +4,7 @@
 // chain (Third Eye / Umbral / Truesight / Blindsight) for both rulesets.
 // canMoveThroughCreatureSpace -> rules-playerStats-advanced.test.js:164; initiative ->
 // rules-playerStats-initiative.test.js; immunities/resistances -> rules.getPlayerStats.test.js:290;
-// carryingCapacity DEFECT pin -> rules-core.test.js:95-114.
+// carryingCapacity DEFECT pin -> rules-carryingCapacity.test.js (moved out of rules-core).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../ui/dataLoader.js', () => ({

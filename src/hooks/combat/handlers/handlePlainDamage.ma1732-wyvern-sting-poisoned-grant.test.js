@@ -2,7 +2,7 @@
 // MA-1732 grant leg: Wyvern "Sting" poisoned rider. One-field DATA fix
 // hit_conditions:["poisoned"] (MA-1723 Winter Wolf / MA-1726 Wolf lane,
 // Ettercap byte-twin) arms buildHitConditionClause →
-// handlePlainDamage.maybeApplyHitClause → applyHitClauseConditions (:642):
+// handlePlainDamage.maybeApplyHitClause → applyHitClauseConditions (:699):
 // poisoned lands on the victim's activeConditions + meta.source + a
 // condition-applied log on every resolved hit. No escape DC, no expiry clock
 // on the pure hit_conditions lane (MA-1541/MA-1723 precedent) — the prose
@@ -13,20 +13,20 @@
 // - handlePlainDamage.test.js + .multiTarget.test.js — base damage resolution
 //   and multi-target iteration own the resolved-hit plumbing.
 // - handlePlainDamage.hitClause.test.js — generic MA-0010 lane owner: grant
-//   payload + provenance meta + reason bytes (:304, poisoned DC-less rows
-//   :259/:264/:268), already-active dedupe (:393), Large-or-smaller size
-//   ladder incl. Huge refusal and 'Medium or Small' pass (:403), clause-
-//   absent zero-write (:366), unresolved-hit zero-write (:381), PFEG ward
-//   split (:475).
+//   payload + provenance meta + reason bytes (:299, poisoned DC-less rows
+//   :239/:244/:248), already-active dedupe (:411), Large-or-smaller size
+//   ladder incl. Huge refusal and 'Medium or Small' pass (:421), clause-
+//   absent zero-write (:384), unresolved-hit zero-write (:399), PFEG ward
+//   split (:461).
 // - MonsterAction.ma1732-wyvern-sting-hit-conditions.test.jsx — data owner:
 //   Sting row bytes + clause fingerprint.
 // Ticket residue held here: the real wyvern row's grant leg exact write/log
 // bytes, the no-DC / no-clock legs, and a faithful-store zero-write control.
 //
 // old→new: grant+meta+no-DC+log (old 1-3) → test 1 (exact bytes);
-// dedupe (old 4) → cited hitClause.test.js:393, removed;
+// dedupe (old 4) → cited hitClause.test.js:411, removed;
 // clause-absent control (old 5) → test 2 (#934 state survives);
-// Huge-gate (old 6) → cited hitClause.test.js:403, removed.
+// Huge-gate (old 6) → cited hitClause.test.js:421, removed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({

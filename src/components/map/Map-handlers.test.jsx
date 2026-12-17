@@ -11,9 +11,10 @@
 //     the shared named dialog; confirming edits mapData to exactly the
 //     remaining players (menu-entry dispatch unit → PlayerContextMenu.test.jsx)
 //   - whole-editor mount smoke on a players-less map doc (backlog 2026-10-27-M):
-//     the guard arms inside Players.jsx are unit-pinned in Players.test.jsx,
-//     but ItemsPanel's null-players slip-through has no unit arm — this mount
-//     is the only proof the whole container survives the absent key.
+//     the guard arms inside Players.jsx are unit-pinned in Players.test.jsx;
+//     ItemsPanel's null-players slip-through branch was DELETED (fixpass#49 —
+//     its prop default keeps players canonically an array), so this mount is
+//     the container-level proof the whole editor survives the absent key.
 //
 // NOT OWNED — cited to owner lanes (cut from this file):
 //   item menu open/anchor/swap/close, rename, View Stats modal → #920

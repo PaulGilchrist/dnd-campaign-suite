@@ -29,7 +29,7 @@
 //     drop-to-0 trigger byte — .test.js SP-125 lethal row (stronger PRESERVED_BUFF
 //     fixture proves non-bond buffs survive the strip).
 // Sibling lanes (verified by header scan, current source anchors): .test.js buff
-//   gates :128-133 + distance gate/end :138-146 + SP-125 end envelopes; .damage
+//   gates :128-133 + distance gate/end :138-143 + SP-125 end envelopes; .damage
 //   HP arithmetic / maxHp fallback / dead-caster gate; .log settled payload bytes;
 //   .edgeCases -0 artifact / #1427 refuse arms / multi-buff / sign convention;
 //   .errors addEntry-rejection + HP-write/strip store-reject arms.

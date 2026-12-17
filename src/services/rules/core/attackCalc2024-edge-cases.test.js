@@ -4,7 +4,7 @@
 // Real builders end-to-end per the cla225 pattern — ONLY combatData is stubbed
 // (SSE-backed, unavoidable); attackCalc.js stub echoes are retired per #1235.
 // Lane splits (verified 2026-10-20):
-// - Soulknife Psychic Blade rows → attackCalc2024-class-features.test.js:113-157
+// - Soulknife Psychic Blade rows → attackCalc2024-class-features.test.js's Soulknife describe
 //   ('Psychic Blade pair' it.each pins name, type, range, damage, damageFormula,
 //   hitBonus, hitBonusFormula, damageType, mastery, properties, abilityName,
 //   isPsychicBlade on both rows — byte pins replacing the deleted
@@ -12,7 +12,7 @@
 // - Swift Quiver rows → attackCalc2024-special-attacks.test.js:98-172
 //   (name/isSwiftQuiver/actionType/type pins :128-135; SP-129 numeric-range
 //   hitBonus/damage byte pins :167-171)
-// - Tavern Brawler / College of Dance / Blessed Warrior → class-features :37-178
+// - Tavern Brawler / College of Dance / Blessed Warrior → class-features' per-feature describes
 // - MA gate & ladder → attackCalc2024.cla225-martial-arts-gate.test.js
 // - Light melee/ranged seams → attackCalc2024-light-melee/-light-ranged.test.js
 // - Nick / Dual Wielder → attackCalc2024-nick-dual-wielder.test.js, .wm003-nick.test.js
@@ -106,7 +106,8 @@ describe('attackCalc2024 - proficiency ladder (real builder output)', () => {
 // negative STR formatting. Guard falsifier fire side: EVERY row below is the
 // zero/negative-mod fallback row — any throw or wrong byte fails the pin.
 // Positive-STR no-weapon baseline lives in attackCalc2024.test.js:101-108;
-// Blessed Warrior + negative STR lives in class-features :159-178.
+// Blessed Warrior + negative STR lives in class-features' 'Blessed Warrior
+// fighting style on fallback unarmed strikes' describe.
 // ---------------------------------------------------------------------------
 
 describe('attackCalc2024 - fallback unarmed strike degenerate inputs', () => {

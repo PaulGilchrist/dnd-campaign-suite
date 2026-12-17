@@ -4,7 +4,9 @@
 // Owned elsewhere — NOT re-executed here:
 //   - throw guards (race/class/subrace languages "not an array"): rules.helpers.test.js:291-317
 //   - 5e assembly math (counts, dedup, background +2, subrace, ranger level bonuses):
-//     rules.test.js:510-598 and rules.helpers.test.js:320-332
+//     rules.test.js's 'rules.getLanguages — 5e assembly rows with no sibling owner'
+//     block (:231-246) and rules.helpers.test.js's 'getLanguages guards + Ranger
+//     bonus' describe (:344-405)
 //   - facade passthrough identity (rules.getLanguages === getLanguages): rules-core.test.js:73
 // No vi.mock: getLanguages is pure computation; the old dataLoader mock targeted a path
 // outside rules.js's import graph (src/services/rules/ui/ does not exist — the real

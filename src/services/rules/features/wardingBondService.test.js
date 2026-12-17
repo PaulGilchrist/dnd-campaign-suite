@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-12-12
 // LANE: base face of the wardingBondService family — owns (a) the buff-lookup gate
 // BLOCK census (source :128-133: every input shape that must stop before any distance,
-// damage, write, or log), (b) the distance gate boundary (:138-146: 60 ft stays bonded,
+// damage, write, or log), (b) the distance gate boundary (:138-143: 60 ft stays bonded,
 // 61 ft ends; null-distance leniency is INTENTIONAL — :139 comment + rangeCheck.js
 // `dist == null || dist <= rangeFt`), and (c) the SP-125 end envelopes (separation-end
 // description bytes + lethal-end trigger/entry-order/strip census — bond ends ONLY via
@@ -20,9 +20,10 @@
 // UNMOCKED (real comparator is the family standard); only getDistanceFeet is mocked.
 // NO-CLOCK: the only timer is vi.useFakeTimers on the separation-end row to freeze the
 // Date.now() log stamp (benign determinism); the lethal row asserts a typeof sentinel.
-// SOURCE QUIRKS (report-only, no in-lane rows): the :144-146 second isDistanceInRange
-// guard is DEAD (its false domain was consumed at :140); :153 passes combatSummary to
-// shareWardingBondDamage whose :33 destructure ignores it (dead parameter).
+// SOURCE QUIRKS (report-only, no in-lane rows): :150 passes combatSummary to
+// shareWardingBondDamage whose :33 destructure ignores it (dead parameter). The
+// former dead second isDistanceInRange guard was REMOVED from the source
+// 2026-12-15 (feb9829ee); its false domain had been consumed at :140.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applyWardingBond } from './wardingBondService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';

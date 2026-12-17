@@ -44,9 +44,9 @@
 //     subsumed by the full-set toEqual (a stray timestamp key would fail it).
 // Sibling lanes (verified by header scan, NEVER re-grown here):
 //   .test.js        — buff-lookup gates :128-133 (single-buff no-source row included),
-//                     distance gate/end :138-146, SP-125 end envelopes + lethal strip
+//                     distance gate/end :138-143, SP-125 end envelopes + lethal strip
 //   .damage.test.js — maxHp-fallback envelope, terminal isUnconscious + actual-loss
-//                     delta, dead-caster gate (:152)
+//                     delta, dead-caster gate (:149-151)
 //   .concentration  — dc stamp :95-120, lethal-end em-dash byte, player clone-write
 //   .log            — hp_change payload/message bytes field-by-field (both caster lanes)
 //   .errors         — collaborator failure arms ('[wardingBond] Error:' etc.)

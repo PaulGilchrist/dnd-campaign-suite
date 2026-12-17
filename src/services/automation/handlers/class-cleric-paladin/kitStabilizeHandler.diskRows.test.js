@@ -10,10 +10,12 @@
 // The TEND row (benefit 2, #108 — INSURANCE, unmodified) shares the feat's
 // automation ARRAY, so this lane also pins the tend row's dispatch stays
 // intact: executeHandler's array resolution picks actionable[0] = tend, and
-// the stabilize row never shadows it. SURFACING STATUS: the 5e display lane
-// dedupes feat rows by name, so the stabilize row's press surface is pending
-// an owner ruling (dispatch STOP-REPORT) — the registry dispatch is pinned
-// here regardless.
+// the stabilize row never shadows it. SURFACING STATUS: ruled + landed
+// (PP133 R1 / fixpass#363) — the kit row carries the builder's distinct
+// display name "Healer's Kit Stabilize" and kit_stabilize is an
+// INTERACTIVE_HANDLER_TYPES member, so the press surface renders + stays
+// clickable (pinned by CharSpecialActions.uncovered.edge-cases.test.jsx);
+// the registry dispatch is pinned here regardless.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({

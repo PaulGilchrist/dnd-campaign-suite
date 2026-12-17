@@ -11,7 +11,7 @@
 // applyTargetEffect:679 branch must leave the engine fold's save buckets null.
 //
 // Family map: exact fold-count canon for this te lives in
-// conditionEffectsCompute.test.js:263 (counts 1/1/0); generic channel folds
+// conditionEffectsCompute.test.js:209 (counts 1/1/0); generic channel folds
 // and combineAttackModes net-mode faces are owned by conditionEffects.test.js
 // / conditionEffectsCombine.test.js (#964 net-mode canon — no generic faces
 // here); registry golden-once is targetEffectDefinitions.test.js:199 (#820);
@@ -25,9 +25,10 @@
 //        for the old defender-bucket fold, save-bucket zero-leak)
 //   'bonded attacks holder → Disadvantage...' → test 2 (kept, honest title)
 //   'old defender-bucket fold is gone...' → REMOVED — targetDisadvantageCount
-//     === 0 is already exact-pinned at conditionEffectsCompute.test.js:271 and
-//     conditionEffects.test.js:337; its behavioral consequence is falsified
-//     here by test 1 (a resurrected old fold would downgrade to 'normal').
+//     === 0 is already exact-pinned at conditionEffectsCompute.test.js:209
+//     (the CLA-053 exact-diff row — folded() equality proves the defender
+//     bucket stays zero); its behavioral consequence is falsified here by
+//     test 1 (a resurrected old fold would downgrade to 'normal').
 import { describe, it, expect } from 'vitest';
 import { computeConditionEffects, combineAttackModes } from './conditionEffects.js';
 

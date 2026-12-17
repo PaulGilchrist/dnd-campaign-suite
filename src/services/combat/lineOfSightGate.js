@@ -3,7 +3,7 @@
  *
  * Turns the "target must be seen" requirement from GM adjudication into an
  * engine check for RANGED attacks/casts when `enforcement.lineOfSight` is
- * on: a target behind a wall (via `computeEffectiveWalls` — painted walls,
+ * on: a target behind a wall (via `computeMovementObstacles` — painted walls,
  * undiscovered secret doors, closed doors) is denied with a reason, popup
  * and `enforcement_denied` audit entry, exactly mirroring assertCanAct's
  * denial plumbing.

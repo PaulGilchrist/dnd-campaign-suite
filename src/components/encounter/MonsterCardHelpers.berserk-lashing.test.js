@@ -13,7 +13,7 @@
 // from disk; these rows pin them. The ?? collision row pins that actualDamage 0 (not
 // null/undefined) hides primaryDamage — 0 damage refuses. Dropped legs (owners cited):
 // getGatedMonsterReaction plain-row null discrimination → hellish-rebuke.test.js,
-// monsterJinx.test.js, monsterBurstOfIngenuity.test.js, monsterSpellReflection.test.js,
+// monsterBurstOfIngenuity.test.js, monsterSpellReflection.test.js,
 // monsterGuardianProtection.test.js; modal chip + handleAttack consumer wiring →
 // MonsterCardModal.jsx (modal lane owns the seam). Resolve keeps ONE refusal per source
 // branch (gate refusal via 'trigger', fire-check refusal via 'target') — the former

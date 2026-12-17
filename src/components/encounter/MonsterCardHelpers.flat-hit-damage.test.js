@@ -4,10 +4,14 @@
 // Disk fixtures BY NAME parsed from monsters.json (#387 — no hand transcriptions).
 // Trimmed 23→9 cases: distinct-branch inputs only. badger/Bite (MA-0332) and bat/Bite
 // (MA-0364) are byte-shape twins of awakened-shrub/Rake (identical branch + output '1').
-// Consumer cite-skips: flying-snake/Bite flat '1' + dice-primary inert row →
-// MonsterCardModal.ma0747-composite-damage.test.jsx:53,69; goat/Ram flat '1' (trailing
-// "or 2 (1d4)" rider) → MonsterCardModal.ma0885-goat-ram-charge.test.jsx:202;
-// flat crit-invariance (parseConstant dice-less) → ma0747-composite-damage.test.jsx:52-57.
+// Consumer cite-skips: flying-snake/Bite flat '1' + its threaded '2d4'
+// secondary → MonsterCardModal.ma0747-composite-damage.test.jsx (the
+// composition-seam lane); dice-primary inert row + flat crit-invariance
+// (dice-less constants; crit ×2 is a distinct downstream multiplier) →
+// MonsterCardModal.auto-damage-roll.test.jsx "attack chip → rollAttack
+// auto-damage transport" + enlarged-damage.test.jsx; goat/Ram flat '1'
+// (trailing "or 2 (1d4)" rider) → MonsterCardModal.ma0885-goat-ram-charge
+// .test.jsx 'MA-0885 monsters.json data lock' describe.
 // Fiction fixtures (#498 justification): the two synthetic rows below — disk has ZERO
 // "Failure:/Success: N (XdY)" rows and ZERO "Hit: N (<non-dice>)" rows, but both lock the
 // MA-0747 guard's exact adjacency: keyword+dice blocks, non-adjacent dice does not.

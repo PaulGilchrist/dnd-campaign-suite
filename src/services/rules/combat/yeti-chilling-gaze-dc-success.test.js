@@ -7,8 +7,8 @@
 // paid floor(2d4/2)=2 Cold. DATA fix: dc_success:"none" after save_type +
 // MA-0030 success_immunity block (Abominable Yeti byte-twin) riding the
 // generic seams — buildAbilitySaveRollContext passthrough →
-// saveProcessing.grantSuccessImmunity (te gaze_immunity, minutes×10 clock) →
-// refusal gate gazeImmunityActive.
+// saveProcessing.grantSuccessImmunity (te gaze_immunity, finite rounds +
+// until-marker clock) → refusal gate gazeImmunityActive.
 // Fold canon #1215 (last family member): ONE disk-row data-lock test + ONE
 // seam test, dc_success WIRED FROM DISK (#1086 byte order verified against
 // disk, not assumed: name, description, save_dc, save_type, dc_success,

@@ -2,8 +2,9 @@
 // use (dragonWingsUses=0), registers the ONE expiry clock (owner duration law
 // AGENTS.md restated 2026-11-29: the disk duration '1_hour' is ≥1 minute ⇒ the
 // canonical FINITE count at 1 round = 6 seconds — 1×600 = 600 rounds —
-// carrying the until:'combat' sweep marker (the 2026-10 Infinity sentinel is
-// RETIRED); the retired CLA-334 bare countdown and the fabricated 600-round
+// carrying the until:'rest' sweep marker (the universal elapsed-time ladder:
+// ≥1 hour ⇒ 'rest'; the 2026-10 Infinity sentinel is RETIRED); the retired
+// CLA-334 bare countdown and the fabricated 600-round
 // parse-failure fallback are GONE: an unparseable authored duration now throws
 // LOUD, no-fallbacks law) consumed by EXPIRATION_HANDLERS['dragon_wings'],
 // and stamps the active flag. At 0 uses the feature refuses until a Long Rest
@@ -46,7 +47,7 @@ function wingsDurationToExpiry(duration) {
     const combatScoped = clauseDurationClock(lower);
     if (combatScoped) return combatScoped;
     console.error(`[dragonWings] Unparseable authored duration "${duration}" — refusing to arm a fabricated clock`);
-    throw new Error(`dragonWingsHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute combat-scoped duration`);
+    throw new Error(`dragonWingsHandler: unparseable duration "${duration}" — expected N_rounds (finite) or a ≥1-minute authored duration (finite rounds + ladder until-marker)`);
 }
 
 function infoPopup(featureName, description, auto) {

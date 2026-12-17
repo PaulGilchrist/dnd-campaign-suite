@@ -26,10 +26,13 @@
 //     a bounded microtask flush.
 // FAMILY MAP: .test.js buff gates / distance gate / SP-125 ends; .concentration dc stamp;
 //   .log payload bytes; .edgeCases -0 / negative / NaN / multi-buff; .errors collaborator
-//   failures. NOTE: siblings' headers still cite the pre-prune .damage faces and stale
-//   wardingBondService.js line numbers (source refactored since: clamp now :60, dead-caster
-//   gate :152, caster read paths :149-151, hp_change envelope :75-94) — orchestrator to
-//   re-anchor family-wide in the next sweep.
+//   failures. NOTE: family service-line anchors re-anchored 2026-12-17 — the
+//   2026-12-15 dead-guard removal (feb9829ee) shifted applyWardingBond's tail;
+//   current: clamp :60, dead-caster gate :149-151, caster read paths :145-148,
+//   hp_change envelope :75-94, distance gate/end :138-143. The pre-prune .damage
+//   faces delegation tangle (.damage PRUNED overkill rows ↔ .edgeCases pruned
+//   sign-convention it.each — the cited table exists in neither file) stays
+//   REPORTED for an ownership ruling, not re-anchored here.
 // STUBS: argument-keyed STATEFUL store fake throws on unknown owner|key, wrong campaign,
 //   or arity drift (get=3/set=4) — unseeded caster keys make every census non-vacuous.
 //   addEntry re-seeded mockResolvedValue(undefined) per test; console.error spy restored

@@ -8,8 +8,7 @@
  * called at src/services/rules/spells/spellCastService/execution/triggerSpells.js:211
  * (handleOttoDance), which duplicates the name gate inline (chokepoint dup) and always
  * injects spellSaveDc — the service's own gate/resolution stays pinned independently so a
- * future non-special-cased caller is safe. Caller-side dispatch of both spell names is
- * pinned at spellCastService.special.test.js:165 (complementary, not redundant).
+ * future non-special-cased caller is safe.
  *
  * OWNED HERE (the whole service body):
  *  - name gate: strict lowercase === against the two literals, NO trim (trailing-space

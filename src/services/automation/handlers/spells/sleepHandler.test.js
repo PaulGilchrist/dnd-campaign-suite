@@ -22,9 +22,10 @@
  *   hypnosis/confusion closed siblings share the wake-on-disturb pattern but are distinct modules.
  * - No minutes×N legacy here (#1906 family): staged duration is turn-seam + combat-scoped
  *   (lane-1 2026-11-29: the spell-face default is the rule-defined 1-minute duration carried
- *   as { until: 'combat', unconsciousMinutes: 1 } — escalation arms the rounds:Infinity +
- *   until:'combat' sentinel in sleepService, foreign; NO numeric backstop remains; no
- *   wall-clock timers).
+ *   as { until: 'combat', unconsciousMinutes: 1 } — escalation arms the ×10-derived
+ *   finite rounds + sweepClassForRounds ladder marker in sleepService, foreign
+ *   (the rounds:Infinity sentinel is RETIRED, never emitted); NO numeric
+ *   backstop remains; no wall-clock timers).
  * - Arity fixed in this lane: handle() is 5-param; every call below passes 5 args.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

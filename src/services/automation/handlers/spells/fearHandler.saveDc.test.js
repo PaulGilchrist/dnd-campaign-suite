@@ -1,11 +1,11 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-17
 // SP-045 regression: Fear cone saves must resolve the caster's spell save DC
 // (data automation saveDc 'spell_save_dc' -> buildSaveDc -> DC 17), never the
 // DC-10 fallback (CLA-277 / SP-082 / SP-042 Eyebite sentinel precedent).
 //
 // ── PAIR seam map (fear pair, #1910 this file / #1911 sibling) ─────────
 // THIS file (#1910, saveDc lane) owns the LIVE buildSaveDc sourcing chain:
-// fearHandler.js:81 calls the REAL buildSaveDc (savePrompt.js partially
+// fearHandler.js:92 calls the REAL buildSaveDc (savePrompt.js partially
 // mocked via importActual) — this is the only fear test where the actual
 // derivation executes. Lanes pinned here:
 //   • data declaration: saveDc 'spell_save_dc' in BOTH dual-ruleset JSONs
@@ -25,7 +25,7 @@
 //
 // Duration flags: fearHandler has NO durationRounds/minutes×10 legacy
 // (Eyebite's retired-recipe pattern NOT present): te carries
-// duration:'concentration' (handler:69) and condition expiry goes through
+// duration:'concentration' (handler:80) and condition expiry goes through
 // addExpiration round seams — turn-based compliant, no action needed.
 // Liveness: registered live at automation/index.js:530 (`fear: handleFear`),
 // dispatched from type:'fear' in both spells.json; manifest SP-045 verified

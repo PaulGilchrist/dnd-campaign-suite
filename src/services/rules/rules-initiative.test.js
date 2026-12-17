@@ -7,8 +7,9 @@
 // sole prod caller rules.js:562 passes the object getPlayerStats constructed in-function —
 // pre-gated, so the guard arm is a direct-misuse tripwire only.
 // Golden pins preserved (owned elsewhere, never moved): the console-untouched dexAbility.bonus
-// TypeError quirk lives in rules.ft047-keenMind.test.js:408 and rules.getPlayerStats.test.js —
-// replicated here ONLY to prove the new apex guard does NOT intercept apex-present crashes.
+// TypeError quirk lives in rules.ft047-keenMind.test.js:408 (the sole explicit TypeError
+// test — rules.getPlayerStats.test.js never had one) — replicated here ONLY to prove the
+// new apex guard does NOT intercept apex-present crashes.
 // evaluateAutoExpression is REAL (unmocked): pure-arithmetic '1' resolves deterministically,
 // no dice, no clocks, no store.
 import { describe, it, expect, vi } from 'vitest';

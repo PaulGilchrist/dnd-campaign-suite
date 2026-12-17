@@ -8,7 +8,7 @@
 //   dispatch order + condition-handler census + combine matrix + readers
 //     → conditionEffects.test.js (its "applyTargetEffect dispatch" block owns
 //        the early+generic and late-over-generic order faces; its
-//        "combineAttackModes" matrix owns the dodge consumer rows)
+//        "combineAttackModes" matrix owns the net-mode consumer rows)
 //   attacksOther consumer gate → conditionEffectsCombine.test.js (its header
 //     forwards the producer-side te→field folds back HERE)
 //   restoreBalance (incl. CLA-295 never-passive) → restoreBalance.test.js
@@ -129,7 +129,7 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     distracting_strike_advantage: { targetAdvantageCount: 1, targetAdvantageReasons: ['Next Attack Adv vs Target'] },
     disadvantage_attack_rolls: { attackDisadvantageCount: 1 },
     reckless_attack: { targetAdvantageCount: 1, targetAdvantageReasons: ['Reckless Attack'] },
-    dodge: { targetDisadvantageCount: 1, saveAdvantage: ['dex'] }, // consumer rows in conditionEffects.test.js combine matrix; fold bytes pinned here
+    dodge: { targetDisadvantageCount: 1, saveAdvantage: ['dex'] }, // fold bytes pinned here; the combine-matrix dodge consumer row was cut (the cancel row subsumes it)
     escape_the_horde: { targetDisadvantageCount: 1 },
     multiattack_defense: { targetDisadvantageCount: 1 },
     no_opportunity_attacks: { riderCannotOpportunityAttack: true },

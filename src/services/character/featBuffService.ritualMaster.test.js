@@ -5,11 +5,11 @@
 // the aggregate resolver branch computeAllFeatBuffs L613-619 (ritual_spells +
 // spellCastingAbility resolution), fed by the parse2024Spell passthrough (#2022's
 // parser table, re-entered here only for the disk Ritual Master row) and consumed
-// collector-side by the REAL automationCollector/Router/InfoBuilder (rules.js:255
+// collector-side by the REAL automationCollector/Router/InfoBuilder (rules.js:244
 // applyFeatBuffs → addFeatFeatures → collectAutomationFromFeatures — the exact
 // collector my lane re-invokes with the feat-shaped feature; no rules.test.js mock
-// home covers an UNMOCKED feat→ritualSpells bucket pass: every rules suite stubs
-// computeAllFeatBuffs, e.g. rules.test.js:107).
+// home covers an UNMOCKED feat→ritualSpells bucket pass (the post-trim rules.test.js
+// carries no computeAllFeatBuffs stub at all).
 //
 // THREADS PINNED (this lane only):
 //   1. computeFeatBuffs(disk Ritual Master, '2024'): parse2024Spell DEFAULT branch

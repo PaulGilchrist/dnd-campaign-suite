@@ -6,7 +6,8 @@
 // { tempHp } rides the save context / picker prop to the failed-save grant seams —
 // CONSUMERS CITED, NOT ECHOED: saveProcessing.grantFailedSaveTempHp + picker
 // resolveSaveFailGrant owned by saveProcessing.ma0875-thp-grant.test.js (which
-// re-parses the live row itself, :74/:84); threading at MonsterCardModal.jsx:489
+// re-parses the live row itself — the module-scope HUNGER_ROW +
+// parseTempHpGrantClause build); threading at MonsterCardModal.jsx:489
 // /:1883 owned by the Modal save-variant-shape lane (#452). No clocks — THP is
 // consumed by damage via tempHpService replace-if-larger (MA-0275 Fortify twins).
 // Cross-pinned exclusion for #498 (its header:7 cites this lane): the MA-0275

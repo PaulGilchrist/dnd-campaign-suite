@@ -12,9 +12,9 @@ import { buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
 // output through verbatim with the exact args it authors (HEX_SIZE, '#A08060',
 // 2, wind 10), plus its exact styling bytes, row-skipping, and fail-soft logging
 // (backlog 2026-11-02 BD: junk rows skip themselves, never throw and hard-lock
-// the editor). Oracle inputs are hand-typed { q, r } literals: if parseHexKey
-// ever drifts on the 'q,r' fixture strings, rendered bytes diverge from oracle
-// bytes and we catch it.
+// the editor). Oracle inputs are hand-typed {col,row} point literals paired
+// with 'col,row' hex-key fixtures: if parseHexKey ever drifts on the 'col,row'
+// fixture strings, rendered bytes diverge from oracle bytes and we catch it.
 const windingOracle = points =>
     buildWindingPathDescriptor(points, HEX_SIZE, '#A08060', 2, 10).path;
 

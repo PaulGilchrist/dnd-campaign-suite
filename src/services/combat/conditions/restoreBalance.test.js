@@ -12,8 +12,9 @@
 //      :112-113 dropped its restore_balance fold row citing THIS file as owner.
 //   3. Net-mode interplay — conditionEffects.js:844-888: the restoreBalance legs of
 //      getNetAttackMode / combineAttackModes / hasSaveAdvantage. Baseline (RB=false)
-//      net math and the consumer matrix live in conditionEffects.test.js :217/:230/:267,
-//      whose headers cite the restoreBalance legs as owned here.
+//      net math and the consumer matrix live in conditionEffects.test.js's
+//      'getNetAttackMode — base net math' + 'combineAttackModes' blocks, whose
+//      headers cite the restoreBalance legs as owned here.
 //
 // Applied recs (both sides read, verdict per rec):
 //  #964 VERIFIED — collectSaveModifiers null/undefined legs removed: the unbuildable-
@@ -22,7 +23,8 @@
 //       into one exact-bytes it.each (#829); the mixed-roster row proves the collector
 //       ran, so the empty-row pins are not vacuous filters (#842).
 //  #998 VERIFIED — (1,0)/(0,1) RB=false contrast legs were byte-equivalent to
-//       conditionEffects.test.js:222-223 → removed with cite. Old collector-bucket
+//       conditionEffects.test.js's (1,0)/(0,1) getNet rows (cut there in the
+//       2026-12-11 audit) → removed with cite. Old collector-bucket
 //       block (:60-103) wholly redundant: automationCollector.types.test.js:116 routes
 //       restore_balance "reactions only" across a full nine-bucket envelope, and the
 //       collector null row is owned by automationService.collection.test.js:82-83 → removed.
@@ -50,8 +52,8 @@
 //     legs cut — same bytes as baseline census; excess rows rewritten to the
 //     single-cancel discriminators; flag-OR and prone seams kept)
 //   hasSaveAdvantage 6 its → 4 rows (count/against_spell/null owned by
-//     conditionEffects.test.js:281-294; condition-named and ability-list RB seams
-//     are this lane's per #998)
+//     conditionEffects.test.js's 'hasSaveAdvantage' matrix; condition-named and
+//     ability-list RB seams are this lane's per #998)
 import { describe, it, expect } from 'vitest';
 import { collectSaveModifiers } from '../automation/automationModifiers.js';
 import {
@@ -123,8 +125,9 @@ describe('combineAttackModes — restoreBalance leg (baseline consumer matrix ow
 });
 
 describe('hasSaveAdvantage — restoreBalance seams not in the engine matrix', () => {
-  // Count/against_spell/null RB rows are owned by conditionEffects.test.js:281-294
-  // (compute-folded fixtures, stronger than hand literals). Kept here: the
+  // Count/against_spell/null RB rows are owned by conditionEffects.test.js's
+  // 'hasSaveAdvantage' matrix (compute-folded fixtures, stronger than hand
+  // literals). Kept here: the
   // condition-named and ability-list save-advantage seams, where RB (:884)
   // short-circuits before the saveType/ability matchers (:886-887) — #998
   // module-specific semantics owned by this lane.

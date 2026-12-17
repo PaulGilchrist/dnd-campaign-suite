@@ -8,7 +8,7 @@
 // applyHealingDirectly unblocked arithmetic → healingRoll.test.js (gate mocked there).
 // Registry golden census (no_healing label/group bytes) → targetEffectDefinitions.test.js
 // (#820); Defensive label sort is delegated HERE by that file's header.
-// Aberrant Spirit (Slaad) Claw data row → handlePlainDamage.hitClause.test.js:226.
+// Aberrant Spirit (Slaad) Claw data row → handlePlainDamage.hitClause.test.js:206.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -31,7 +31,7 @@ const CAMPAIGN = 'test-campaign';
 const TARGET = 'AasimarTest';
 const OTHER = 'FeyRanger';
 const SOURCE = 'Aberrant Spirit (Slaad) 1';
-// Production te shape as the hit-clause lane grants it (handlePlainDamage.hitClause.test.js:340-342).
+// Production te shape as the hit-clause lane grants it (handlePlainDamage.hitClause.test.js:335-337).
 const HEAL_BLOCK_TE = { target: TARGET, effect: 'no_healing', source: SOURCE, duration: 'until_start_of_next_turn' };
 
 let store;
