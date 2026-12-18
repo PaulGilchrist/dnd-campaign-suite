@@ -80,6 +80,33 @@ function BrutalStrikeToggle({ useBrutalStrike, onToggle, multiSelect, maxEffects
 function RecklessAttackModal({ playerStats: _playerStats, campaignName: _campaignName, attack, onConfirm, onCancel, mode = 'full', hasBrutalStrike = false, brutalStrikeOptions = [], maxEffects = 1 }) {
     const [useBrutalStrike, setUseBrutalStrike] = useState(false);
     const [selectedEffects, setSelectedEffects] = useState([]);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#535 B6): BOTH footer legs dispatch to the SYNC host
+    // (useCharActionsAttackHandlers handleRecklessAttackConfirm /
+    // handleBrutalStrikeConfirm and their Cancel siblings — toggleBuff +
+    // fire-and-forget addEntry log + addExpiration + stageAttackRoll, NO
+    // await), and the host's unmount (setModalState null) flushes AFTER
+    // this tick — so the same-tick window leaves this modal rendered and
+    // UNLATCHED, and a double-press double-fires: toggleBuff is a TRUE
+    // toggle (buffToggle computeToggledBuffs — the second press REMOVES
+    // the just-added Reckless Attack buff, the attacker loses the
+    // Advantage they just paid for) plus double log rows + double
+    // expiration arm + double stageAttackRoll; brutalOnly double-arms the
+    // sticky + markOncePerTurn + log rows + staging, and a double-press
+    // on either cancel leg double-stages. ONE latch guards BOTH legs
+    // (shared committed window — the #524 A8 multi-leg shape); state
+    // drives both footer faces' disabled + the committed note; the ref
+    // guards same-tick re-entry. Release assessment (#519 discipline):
+    // the sync host CANNOT reject (every leg is fire-and-forget —
+    // .catch'd addEntry/stageAttackRoll promises, sync toggleBuff /
+    // addExpiration / writeTargetEffectsBucket writes) and EVERY host
+    // settle path unconditionally nulls this modal's state — there is NO
+    // observable settle where the modal stays as the only UI (no
+    // DestructiveStride non-forwarded retry face, no BastionOfLaw
+    // catch-release): the latch HOLDS. No scoped reset: the host unmounts
+    // this modal, never re-renders it in place.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -107,7 +134,14 @@ function RecklessAttackModal({ playerStats: _playerStats, campaignName: _campaig
 
     const canConfirmBrutal = useBrutalStrike && selectedEffects.length > 0;
 
+    // Single derived gate for both trees' confirm face (the selection gate
+    // ORs the committed latch — one expression, no duplication).
+    const confirmDisabled = (useBrutalStrike && !canConfirmBrutal) || dispatched;
+
     const handleConfirm = () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         if (isBrutalOnly) {
             onConfirm({ useBrutalStrike: canConfirmBrutal, effectChoices: selectedEffects });
         } else {
@@ -116,6 +150,9 @@ function RecklessAttackModal({ playerStats: _playerStats, campaignName: _campaig
     };
 
     const handleCancel = () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         if (isBrutalOnly) {
             onCancel({ useBrutalStrike: false, effectChoices: [] });
         } else {
@@ -138,12 +175,20 @@ function RecklessAttackModal({ playerStats: _playerStats, campaignName: _campaig
                         {hasBrutalStrike && (
                             <BrutalStrikeToggle useBrutalStrike={useBrutalStrike} onToggle={toggleBrutalStrike} multiSelect={multiSelect} maxEffects={maxEffects} selectedEffects={selectedEffects} brutalStrikeOptions={brutalStrikeOptions} handleEffectToggle={handleEffectToggle} />
                         )}
+                        {/* Family committed-note (generic face — the committed
+                            dispatch on either leg is why both footer faces are
+                            inert). */}
+                        {dispatched && (
+                            <p className="sp-note">
+                                Effects are being applied — this choice is already committed.
+                            </p>
+                        )}
                     </div>
                     <div className="sp-actions">
-                        <button className="sp-roll-btn" onClick={handleConfirm} disabled={useBrutalStrike && !canConfirmBrutal}>
+                        <button className="sp-roll-btn" onClick={handleConfirm} disabled={confirmDisabled}>
                             <i className="fa-solid fa-bolt"></i> Apply Brutal Strike
                         </button>
-                        <button className="sp-dismiss-btn" onClick={handleCancel}>Skip</button>
+                        <button className="sp-dismiss-btn" onClick={handleCancel} disabled={dispatched}>Skip</button>
                     </div>
                 </div>
             </div>
@@ -161,12 +206,20 @@ function RecklessAttackModal({ playerStats: _playerStats, campaignName: _campaig
                     {hasBrutalStrike && (
                         <BrutalStrikeToggle useBrutalStrike={useBrutalStrike} onToggle={toggleBrutalStrike} multiSelect={multiSelect} maxEffects={maxEffects} selectedEffects={selectedEffects} brutalStrikeOptions={brutalStrikeOptions} handleEffectToggle={handleEffectToggle} labelExtra={` — Forgo Advantage for extra ${extraDice} damage`} />
                     )}
+                    {/* Family committed-note (generic face — the committed
+                        dispatch on either leg is why both footer faces are
+                        inert). */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={useBrutalStrike && !canConfirmBrutal}>
+                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={confirmDisabled}>
                         <i className="fa-solid fa-shield-halved"></i> Attack Recklessly
                     </button>
-                    <button className="sp-dismiss-btn" onClick={handleCancel}>Normal Attack</button>
+                    <button className="sp-dismiss-btn" onClick={handleCancel} disabled={dispatched}>Normal Attack</button>
                 </div>
             </div>
         </div>

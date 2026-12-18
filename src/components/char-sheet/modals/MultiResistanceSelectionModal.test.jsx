@@ -1,4 +1,8 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-17
+// Latch lane: the committed-latch regression below is fixpass#534 B5 (the
+// ShieldBash #481 family idiom; resistance-family twin of fixpass#528 B4's
+// SingleResistanceSelectionModal latch) — same-tick double-press confirms
+// exactly once against the host's unmount-first dispatch window.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import MultiResistanceSelectionModal from './MultiResistanceSelectionModal.jsx';
@@ -183,6 +187,70 @@ describe('MultiResistanceSelectionModal', () => {
     await clickConfirm();
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose Resistances' })).toBeInTheDocument();
+    // Held verdict (fixpass#534): the unmount-first host means the null settle
+    // is NOT an observable release — the committed face stays inert with the
+    // family note (contrast fixpass#528's self-apply leg on the sibling, where
+    // the modal STAYS as the only UI and a null result RELEASES the retry
+    // face; a host unmount-first hold is the default). Mutant-discriminating
+    // against a release-leg regression: a null-release would flip these inert.
+    expect(screen.getByRole('button', { name: 'Choose Resistances' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+  });
+
+  // ── Committed latch during dispatch (fixpass#534 B5 — the ShieldBash #481 /
+  // #511 / #519 / #521 idiom, resistance-family twin of fixpass#528 B4's
+  // SingleResistanceSelectionModal latch): the confirm awaits onConfirm, whose
+  // host (MultiResistanceBlock, CharSpecialActionsModals) NULLS this modal's
+  // state FIRST then awaits applyBoonOfEnergyResistance — the same-tick window
+  // before React flushes the unmount is the double-press exposure (double
+  // chosenTypes write + double log rows). Raw-dispatchEvent shape (#511/#521
+  // mutant-discriminating): the ref latch is the only guard in the window —
+  // WITHOUT it (or against a disabled-attribute-only fix, which React has not
+  // re-rendered yet in this tick) the second dispatch re-fires (times(2)).
+  // jsdom fires onClick on programmatically disabled buttons, so the ref latch
+  // carries the real guard; the disabled faces pin the user-facing contract.
+  // HOLD verdict (#519 discipline): the forwarded leg cannot reject or settle
+  // observably from here (the host nulls BEFORE the await; applyTypeChoice's
+  // only await is the sync setRuntimeValue mirror), so the latch holds through
+  // the settle — no catch-release leg, no scoped reset, and the null settle
+  // above stays committed (contrast #528's self-apply release leg).
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on confirm dispatches once, commits both footer faces inert, and holds through the settle', async () => {
+      const props = makeProps();
+      let resolveConfirm;
+      props.onConfirm.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }));
+      render(<MultiResistanceSelectionModal {...props} />);
+      fireEvent.click(screen.getByLabelText('Acid'));
+
+      act(() => {
+        const confirmBtn = screen.getByRole('button', { name: 'Choose Resistances' });
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith(['Acid']);
+
+      // Committed face: both footer faces inert for the whole pending window
+      // plus the family committed-note.
+      expect(screen.getByRole('button', { name: 'Choose Resistances' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second
+      // confirm; the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      fireEvent.click(screen.getByRole('button', { name: 'Choose Resistances' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the apply result: the result view replaces the
+      // chooser — one dispatch for the whole cycle, latch still held.
+      await act(async () => {
+        resolveConfirm(defaultResult);
+      });
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('closes via Cancel but not via overlay or modal clicks', () => {

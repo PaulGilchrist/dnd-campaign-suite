@@ -10,17 +10,23 @@
 // in both views. The component is fully local-state — no runtime-store reads — so
 // no live stores here; the handler seam is mocked.
 //
-// NOTE — flagged product defects (ElementalAffinityModal audit), NOT fixed here:
+// NOTE — defect ledger (ElementalAffinityModal audit):
 // 1. Unguarded await: handleApply awaits applyTypeChoice with no try/catch — a
-//    rejection escapes as an unhandledRejection (guarded in the pin below) and
-//    leaves the selection view with no error UI (pinned).
-// 2. No in-flight guard: the apply button is never disabled during the await, so
-//    a double click fires applyTypeChoice twice — two chosenType store writes and
-//    two ability_use log entries (store internals owned by the handler lane; the
-//    double-fire itself is pinned below).
-// 3. Null-result trap: the `applied && result` guard falls through to the live
-//    selection view when the handler resolves null (invalid type), keeping the
-//    stale selection and inviting a re-click (pinned).
+//    rejection escapes as an unhandledRejection (guarded in the pin below).
+//    NO catch-release is landed: the #519 release assessment says
+//    applyTypeChoice cannot reject on production props (the sync
+//    setChosenRuntimeValue mirror + the floating addEntry .catch) and no
+//    setError retry face exists → the latch HOLDS (contrast BastionOfLaw's
+//    catch-release forward leg); the artificial-reject pin below records the
+//    held contract.
+// 2. No in-flight guard (FIXED — fixpass#551 B4-FAMILY SELF-APPLY FLEET):
+//    the dispatchedRef latch + dispatched state guard the await window; the
+//    same-tick double-press pin below now asserts times(1) + the inert
+//    committed face.
+// 3. Null-result trap (FIXED — fixpass#551, the #528 SingleResistance
+//    template leg): a null apply result (the handler's invalid-type arm)
+//    RELEASES the latch — the selection view is the retry face, never a
+//    committed dead-end. The pin below asserts the released contract.
 // 4. XSS sink (FIXED — injection-audit Wave D2 #35): result.payload.description
 //    used to flow through dangerouslySetInnerHTML with no sanitize.js import;
 //    the result face now renders it as JSX text (real handler emits plain text —
@@ -327,9 +333,17 @@ describe('ElementalAffinityModal', () => {
     expect(applyTypeChoice).not.toHaveBeenCalled();
   });
 
-  // ── Defect pins ──
+  // ── Latch / release legs (fixpass#551 B4-FAMILY SELF-APPLY FLEET; the
+  // #528 SingleResistanceSelectionModal template shape) ──
 
-  it('keeps the live selection intact with no Done when the handler resolves null (defect 3)', async () => {
+  // Defect-3 pin, MIGRATED to the landed RELEASE leg: the handler's null arm
+  // (invalid chosenType — observable under an action.damageTypes vs
+  // automation.damageTypes prop mismatch) is a settle where the modal STAYS as
+  // the only UI, so the latch RELEASES: the retained selection retries instead
+  // of wedging behind a committed dead-end (#510-#512 law). Mutant-
+  // discriminating against a hold-leg regression: a held null settle would
+  // leave the button DISABLED with the committed note.
+  it('releases the latch when the handler resolves null — the retained selection retries (release leg)', async () => {
     applyTypeChoice.mockResolvedValueOnce(null);
     render(<ElementalAffinityModal {...makeProps()} />);
     fireEvent.click(screen.getByLabelText('Fire'));
@@ -340,27 +354,67 @@ describe('ElementalAffinityModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Fire')).toBeChecked();
     expect(applyBtn()).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
     expect(applyTypeChoice).toHaveBeenCalledTimes(1);
+
+    // The released face is live: a retry reaches the seam again.
+    await act(async () => {
+      fireEvent.click(applyBtn());
+    });
+    expect(applyTypeChoice).toHaveBeenCalledTimes(2);
   });
 
-  it('fires applyTypeChoice twice on a double click before the result view swaps (defect 2)', async () => {
+  // Defect-2 pin, FLIPPED to the landed latch contract: raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating) — jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in
+  // the window; WITHOUT it the second dispatch re-fires applyTypeChoice
+  // (times(2): double chosenType write + double ability_use row). The pre-flush
+  // committed face (both footer faces inert + the family note) pins the
+  // user-facing contract; the post-flush re-click leg proves the held latch
+  // survives the settle flush.
+  it('same-tick double-press on apply dispatches once, commits both footer faces inert, and holds through the settle', async () => {
+    let resolveApply;
+    applyTypeChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
     render(<ElementalAffinityModal {...makeProps()} />);
     fireEvent.click(screen.getByLabelText('Fire'));
 
-    // Both clicks land synchronously, before the async result view swaps —
-    // no disabled/in-flight guard stops the second apply.
-    await act(async () => {
-      fireEvent.click(applyBtn());
-      fireEvent.click(applyBtn());
+    act(() => {
+      const btn = applyBtn();
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    expect(applyTypeChoice).toHaveBeenCalledTimes(1);
 
-    expect(applyTypeChoice).toHaveBeenCalledTimes(2);
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(applyBtn());
+    expect(applyTypeChoice).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the apply result: the result view replaces the chooser —
+    // one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveApply(NORMAL_POPUP);
+    });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(applyTypeChoice).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the selection view with no error UI and stays retryable when the handler rejects (defect 1)', async () => {
-    // handleApply has no try/catch — the rejection escapes as an
-    // unhandledRejection; the guard keeps only the pinned view contract in play.
+  // Defect-1 pin, FLIPPED to the landed HOLD contract (#519 release
+  // assessment): applyTypeChoice cannot reject on production props (the sync
+  // setChosenRuntimeValue mirror + the floating addEntry .catch) and no retry
+  // face exists, so NO catch-release lands — the latch HOLDS even against the
+  // artificial rejection below (the escape is still an unhandledRejection; the
+  // guard keeps only the pinned view contract in play). The committed face is
+  // terminal: a second click does NOT reach the seam (contrast the null-arm
+  // RELEASE leg above — a refusal transport releases; a never-exists reject
+  // holds; contrast BastionOfLaw's catch-release forward leg).
+  it('an artificial rejection (impossible on production props) leaves the latch held — no retry reaches the seam (hold verdict)', async () => {
     rejectionGuard = () => {};
     process.on('unhandledRejection', rejectionGuard);
     applyTypeChoice.mockRejectedValue(new Error('Network error'));
@@ -372,13 +426,14 @@ describe('ElementalAffinityModal', () => {
 
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Fire')).toBeChecked();
-    expect(applyBtn()).toBeEnabled();
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(screen.queryByText(/error/i)).not.toBeInTheDocument();
 
-    // Live retry reaches the seam again.
+    // The held latch stands the retry down — the seam is reached exactly once.
     await act(async () => {
       fireEvent.click(applyBtn());
     });
-    expect(applyTypeChoice).toHaveBeenCalledTimes(2);
+    expect(applyTypeChoice).toHaveBeenCalledTimes(1);
   });
 });

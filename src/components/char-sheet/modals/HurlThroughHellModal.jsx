@@ -27,6 +27,10 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             window.removeEventListener(type, handler));
         listenerLedgerRef.current = [];
     }, []);
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET committed latch — ref-only shape
+    // (see handleConfirm's comment: the info face batches away at setStep, so
+    // no state face survives to drive).
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -41,6 +45,27 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
     };
 
     const handleConfirm = async () => {
+        // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+        // fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleConfirm awaits a
+        // service chain (setRuntimeValue ×2 + createSaveListener + the awaited
+        // trigger addEntry). The CLA-175 round-keyed stamp + setStep('result')
+        // make the VALUE writes near-idempotent same-tick, but a double-press
+        // still re-fires the chain: a SECOND createSaveListener arms a second
+        // save prompt + a duplicate ability_use trigger row, and the save lane
+        // then double-resolves (double incapacitation write + double damage +
+        // double rows downstream). The ref is the only guard in the window.
+        // REF-ONLY latch (the #548 WildCompanion shape — no dispatched state):
+        // setStep('result') batches the info face away BEFORE the first await,
+        // so the modal renders null through the whole save wait — NO committed
+        // face survives to drive, and a state face would be dead code.
+        // Latch placement: the fail-closed roll gate below stays BEFORE the
+        // stamp — a refused activation (null roll) commits nothing and keeps
+        // the info face re-armable (#510-#512: a refusal never wedges behind a
+        // committed face). Release assessment (#519): the chain cannot reject
+        // (sync setRuntimeValue mirror + every addEntry leg carries its own
+        // .catch) and no retry face exists → HOLDS.
+        if (dispatchedRef.current) return;
+
         // Fail-closed (no-fallback constitution, fixpass#458 face 5): the
         // damage roll runs BEFORE any spend — a null roll (corrupt/unresolvable
         // damageExpression) refuses the activation with a loud console and
@@ -55,6 +80,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
         }
         const actualDamageTotal = actualDieRoll.total;
 
+        dispatchedRef.current = true;
         setStep('result');
 
         // CLA-175: round-keyed once-per-turn latch (CLA-109/CLA-273 pattern) —

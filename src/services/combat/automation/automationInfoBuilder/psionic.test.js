@@ -225,15 +225,15 @@ describe('psionicHandlers', () => {
         }
     })
 
-    it('distinguishes ??, || and !! legs: falsy declared values fall back; range coerces through rangeToFeet', () => {
+    it('distinguishes ??, || and !! legs: saveDc 0 rides ?? through; other falsy declared values fall back; range coerces through rangeToFeet', () => {
         // Falsy (non-undefined) declared values must NOT leak through —
         // falsifiers separating `||` from `??` and `!!` from passthrough (#953).
         const cases = [
             {
-                // saveDc:0 is falsy → 'ability' re-engages under ||;
-                // a ?? refactor would leak 0 and fail here.
+                // saveDc is ?? not || (fixpass#541 census): NUMERIC 0 rides
+                // through to buildSaveDc as 0 — only null/undefined take 'ability'.
                 feature: makeFeature({ type: 'telekinetic_thrust', saveDc: 0 }, 'Overshoot Dampener'),
-                expected: { ...BARE.telekinetic_thrust, name: 'Overshoot Dampener' }
+                expected: { ...BARE.telekinetic_thrust, name: 'Overshoot Dampener', saveDc: 0 }
             },
             {
                 // '' and 0 must fall back — empties leaking under ?? fails.

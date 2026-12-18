@@ -20,6 +20,23 @@ function MistyWandererModal({ action, playerStats, campaignName, usesMax, onClos
     const [selectedAlly, setSelectedAlly] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleConfirm awaits
+    // confirmMistyWanderer INLINE (self-apply — NOT picker-hosted; the census
+    // grep hit was a comment; the result face swaps the view only post-resolve),
+    // so a same-tick double-press re-fires the confirm over the whole await
+    // window (double freeCastCount decrement + double ability_use row). State
+    // drives both footer faces' disabled + the committed note; the ref guards
+    // same-tick re-entry. Release assessment (#519 discipline):
+    // confirmMistyWanderer cannot reject (sync setRuntimeValue mirror + the
+    // awaited addEntry carries its own .catch) and its exhausted-count arm
+    // (currentCount <= 0 → refusal popup result) is a RESOLVED settle that
+    // swaps to the result view, not a stuck face — and NO retry face exists
+    // (no setError) → HOLDS; the result view replaces the chooser on settle
+    // (terminal) and the hosts (SecondaryModals / CharSpecialActionsModals)
+    // unmount only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -31,6 +48,9 @@ function MistyWandererModal({ action, playerStats, campaignName, usesMax, onClos
     const remaining = Number(getRuntimeValue(playerStats?.name, freeCastCountKey, campaignName) ?? max);
 
     const handleConfirm = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await confirmMistyWanderer(action, playerStats, campaignName, !!selectedAlly, selectedAlly);
         setResult(res);
         setApplied(true);
@@ -83,12 +103,19 @@ function MistyWandererModal({ action, playerStats, campaignName, usesMax, onClos
                             The creature appears in an unoccupied space within 5 feet of your destination.
                         </p>
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleConfirm}>
+                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={dispatched}>
                         <i className="fa-solid fa-cloud"></i> Cast Misty Step
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

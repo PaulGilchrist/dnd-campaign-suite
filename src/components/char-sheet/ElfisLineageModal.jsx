@@ -1,14 +1,40 @@
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 function ElfisLineageModal({ elfishLineageModal, handleElfisLineageConfirm, handleElfisLineageSkip }) {
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#544 A1 lineage-confirm twins): the chooser awaits the host's
+    // handleElfisLineageConfirm (CharSpecialActions.jsx useLineageConfirms —
+    // `await confirmElfisLineage` → showPayloadPopup →
+    // setElfisLineageModal(null)) with this modal still open, and the host
+    // unmounts LAST. The host's `if (!elfishLineageModal) return` guard reads
+    // RENDER state, so a same-tick second press passes it → double elfish
+    // lineage confirm + double popup. The ref guards same-tick re-entry; the
+    // state drives every face's disabled + the committed note. HELD — no
+    // release leg (#519 discipline, assessed at dispatch): confirmElfisLineage
+    // cannot reject (lookup-then-sync setRuntimeValue legs only — the
+    // WeaponMasteryChoiceModal assessment class), and on resolve the host
+    // unmounts this modal, so there is no settle this modal could release
+    // against — the committed face is the terminal truth (contrast
+    // BastionOfLawModal's catch-release). No scoped reset: the host's payload
+    // is stable during the dispatch, and the MODAL_BLOCKS host unmounts this
+    // component when the payload clears — a fresh latch per open.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
     if (!elfishLineageModal) return null;
     const { action, playerStats, campaignName } = elfishLineageModal;
     const options = action?.automation?.options || [];
+
+    const handleConfirm = (optName) => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+        handleElfisLineageConfirm(optName, playerStats, campaignName);
+    };
     return (
         <div className="sp-overlay" ref={overlayRef}>
             <div className="sp-modal">
@@ -26,16 +52,25 @@ function ElfisLineageModal({ elfishLineageModal, handleElfisLineageConfirm, hand
                                     key={optName || i}
                                     className="sp-roll-btn"
                                     style={{ margin: '0 6px 8px 6px' }}
-                                    onClick={() => handleElfisLineageConfirm(optName, playerStats, campaignName)}
+                                    onClick={() => handleConfirm(optName)}
+                                    disabled={dispatched}
                                 >
                                     {optName}
                                 </button>
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face — the non-CS copy
+                        rides): the committed dispatch is why every face is
+                        inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={handleElfisLineageSkip}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={handleElfisLineageSkip} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

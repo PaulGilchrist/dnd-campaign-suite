@@ -24,10 +24,13 @@
  * handler seam, so no live-store wiring is needed here.
  *
  * FLAGS (pinned or documented; product fixes belong to the component, not this lane):
- * - jsx:18-25: NO submitting guard — only `!selected` is checked. The component never unmounts
- *   itself (parent closes via onClose), so with the parent's onClose mocked out, a second Choose
- *   click re-fires applyResistanceChoice AND re-fires onClose. Pinned below (double-fire, real).
- *   A real double-fire is possible in-app on a slow network before the parent unmounts.
+ * - RESOLVED (fixpass#528 B4 self-apply cluster): the former NO-submitting-guard FLAG
+ *   ("a second Choose click re-fires applyResistanceChoice AND onClose" — double-fire
+ *   documented REAL) is FIXED component-side: handleApply now holds a committed latch
+ *   (ShieldBash #481 family idiom; HELD shape per #511/#519 + the #521 trio / #524 A8 —
+ *   applyResistanceChoice cannot reject on production props and onClose fires
+ *   unconditionally, so no release face). The old double-fire pin is now the
+ *   regression guard below (same-tick raw-dispatchEvent, #511/#521 shape).
  * - jsx:20: NO catch lane — if applyResistanceChoice REJECTS (real handler derefs `action.name`
  *   at handler jsx:62 on undefined action, and any runtime-store failure), onClose never fires:
  *   SILENT STRAND, the Burst jsx:31 pattern. Not pinnable (unhandled rejection fails the run);
@@ -388,16 +391,52 @@ describe('ElementalEpitomeModal', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('FLAG pinned: double Choose click double-fires — no submitting guard (jsx:18-25)', async () => {
-      // The modal never unmounts itself; with the parent's onClose mocked it stays mounted and
-      // Choose stays enabled. In-app this window is the network round-trip — a real double-apply risk.
-      const { onClose } = renderModal();
+    // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
+    // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). FLIPPED from the
+    // no-guard FLAG PIN that documented the double-fire as expected: the
+    // second Choose click that used to re-fire applyResistanceChoice + onClose
+    // is now inert. Raw-dispatchEvent same-tick shape (#511/#521
+    // mutant-discriminating): both clicks land BEFORE React can re-render the
+    // committed state, so the ref latch is the only guard in that window — a
+    // disabled-attribute-only fix fails here (times(2)).
+    it('same-tick double Choose press applies once, commits both footer faces inert, and holds through the settle', async () => {
+      let resolveApply;
+      epitomeHandler.applyResistanceChoice.mockReturnValue(new Promise(r => { resolveApply = r; }));
+      const { onClose, onConfirm } = renderModal();
       selectType('Fire');
-      await clickChoose();
-      expect(chooseBtn()).toBeEnabled();
-      await clickChoose();
-      expect(epitomeHandler.applyResistanceChoice).toHaveBeenCalledTimes(2);
-      expect(onClose).toHaveBeenCalledTimes(2);
+
+      act(() => {
+        const choose = chooseBtn();
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(epitomeHandler.applyResistanceChoice).toHaveBeenCalledTimes(1);
+
+      // Committed face: both footer faces inert for the whole pending window
+      // plus the family committed-note.
+      expect(chooseBtn()).toBeDisabled();
+      expect(cancelBtn()).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second dispatch.
+      fireEvent.click(chooseBtn());
+      expect(epitomeHandler.applyResistanceChoice).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the apply result: popup auto-confirm + the
+      // unconditional onClose — still exactly one apply for the whole cycle.
+      await act(async () => {
+        resolveApply(popupResult(baseAction, 'Fire'));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm.mock.calls[0][0]).toEqual({
+        type: 'automation_info',
+        name: 'Elemental Epitome',
+        automationType: 'class_feature',
+        description: 'Damage Resistance set to Fire.',
+        automation: baseAction.automation,
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(epitomeHandler.applyResistanceChoice).toHaveBeenCalledTimes(1);
     });
   });
 

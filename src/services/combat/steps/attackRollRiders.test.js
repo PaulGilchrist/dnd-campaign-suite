@@ -216,9 +216,13 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
       targetName: TARGET,
     });
     expect(ctx.setAttackRiderModal).toHaveBeenCalledWith(result.modal.props);
-    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', CAMPAIGN);
-    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_CunningStrike_usedRound', CAMPAIGN);
-    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_cunningStrikeSkippedRound', CAMPAIGN);
+    // 2-arg exact shape (dead-3rd-arg hygiene, fixpass#543): the real reader is
+    // getRuntimeValue(characterKey, propertyName) — a character-keyed store lookup
+    // with no campaign parameter (useRuntimeState.js:141). Mirrors the #493/#502
+    // companions at the charger latch pins below.
+    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack');
+    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_CunningStrike_usedRound');
+    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_cunningStrikeSkippedRound');
     expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN);
     expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
   });
@@ -327,7 +331,7 @@ describe('buildChargerStep (FT-022/023)', () => {
       },
     });
     expect(ctx.setAttackRiderModal).toHaveBeenCalledWith(result.modal.props);
-    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', CAMPAIGN);
+    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack');
     expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
   });
 

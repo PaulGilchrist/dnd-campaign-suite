@@ -9,6 +9,8 @@
 //     path with the exact log row.
 //   • MoonlightStepResourceModal.stale-dwell-commit.test.jsx — live-adoption
 //     echo lane + commit-time re-read (refuse-before-spend, live-value commits).
+//   • MoonlightStepResourceModal.double-press.test.jsx — the same-tick
+//     double-press latch lane (fixpass#548 fourth-key class, member 1).
 // Consequence: every ladder/CTA assertion below seeds moonlightStepUses BELOW
 // max — a full pool replaces ladder + CTA with the .resource-pool-blocked copy.
 // Imports-first audit vs MoonlightStepResourceModal.jsx:1-4 — exactly

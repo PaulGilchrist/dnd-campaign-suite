@@ -533,7 +533,7 @@ export function buildCelestialRevelationStep() {
 
       const usedKey = `_${rider.name.replace(/\s+/g, '_')}_usedRound`;
       const round = getCurrentCombatRound(ctx.campaignName);
-      if (rider.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey, ctx.campaignName) === round) return { data: {} };
+      if (rider.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey) === round) return { data: {} };
 
       // CLA-048: rider tokens ('proficiency_bonus') are unrollable raw by
       // diceRoller (NdM/constants only) — resolve first via automation token

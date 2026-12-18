@@ -193,6 +193,16 @@ export async function applyStarryChaliceHeal(targetName, campaignName) {
         newHp = result.newHp;
         actualHeal = result.actualHeal;
         const creature = cs?.creatures?.find(c => c.name === targetName);
+        // fixpass#542 HP-KEY ALIAS trace — ALIVE, keep: type-split max canon
+        // (CLA-055). PLAYER: the runtime `hitPoints` bucket is the real max —
+        // combatSummary player rows are 1/1 skeleton placeholders — and this is
+        // the SAME precedence modifyHitPoints clamped the heal with
+        // (hpModifier.js), so the logged maxHp can never disagree with the
+        // clamp; the row leg only fires on a bucket-less player. NPC: the row's
+        // bestiary maxHp is canonical (the mount merge stamps `maxHp ?? 10`),
+        // the bucket wins only on a max-less row. `?? newHp` terminal. Pinned
+        // both directions in postCastHealService.test.js (player-override lane
+        // + npc-prefer lane).
         maxHp = creature?.type === 'player'
             ? (getRuntimeValue(targetName, 'hitPoints', campaignName) ?? creature?.maxHp)
             : (creature?.maxHp ?? getRuntimeValue(targetName, 'hitPoints', campaignName) ?? newHp);

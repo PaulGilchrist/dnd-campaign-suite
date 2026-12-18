@@ -15,13 +15,21 @@
 // write on confirm) is owned by fiendishLegacyHandler.test.js and never
 // loads under this mock; the modal itself is pure local state.
 //
-// NOTE — flagged product defects (FiendishLegacyModal audit), NOT fixed here:
-// 1. No in-flight guard: the apply button is never disabled during the await,
-//    so a double click fires confirmFiendishLegacy twice — two merged runtime
-//    writes on the real handler (double-fire pinned below).
-// 2. Null-result trap: the `applied && result` guard falls through to the live
-//    selection view when the seam resolves null, silently swallowing the
-//    "success" and inviting a re-click (pinned).
+// NOTE — defect ledger (FiendishLegacyModal audit):
+// 1. No in-flight guard (FIXED — fixpass#551 B4-FAMILY SELF-APPLY FLEET):
+//    the dispatchedRef latch + dispatched state guard the await window; the
+//    same-tick double-press pin below now asserts times(1) + the inert
+//    committed face. This is the fleet's CATCH-RELEASE member: the
+//    try/catch → setError face IS the retry face, so the #510-#512 law makes
+//    it concrete — a rejected dispatch RELEASES the latch (the retained
+//    selection retries instead of wedging behind the committed face); the
+//    error-lifecycle + release-window pins below pin both halves.
+// 2. Null-result fall-through: the `applied && result` guard falls through to
+//    the selection view when the seam resolves null. The null arm is
+//    unreachable from this face (the radios are the handler's own three
+//    legacies), and a null settle is a RESOLVED settle, not a reject — under
+//    the latch it leaves the selection view COMMITTED-INERT (the catch leg is
+//    the only release path). The pin below asserts the held contract.
 // 3. Unguarded result.payload.description: a resolved result without payload
 //    throws mid-render (no error boundary at any mount site) — flag only.
 // 4. XSS sink (FIXED — injection-audit Wave D2 #34): result.payload.description
@@ -243,24 +251,100 @@ describe('FiendishLegacyModal', () => {
     expect(optionTexts(container)).toEqual(LEGACY_ROWS.map(r => `${r.name}— ${r.description}Spellcasting ability: Charisma`));
   });
 
-  // ── Defect pins ──
+  // ── Latch / release legs (fixpass#551 B4-FAMILY SELF-APPLY FLEET — the
+  // fleet's CATCH-RELEASE member; ShieldBash #481 / #510 / #511 / #519 / #521
+  // / #524 / #528 idiom) ──
 
-  it('fires confirmFiendishLegacy twice on a double click before the result view swaps (defect 1)', async () => {
+  // Defect-1 pin, FLIPPED to the landed latch contract: raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating) — jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in
+  // the window; WITHOUT it the second dispatch re-fires confirmFiendishLegacy
+  // (times(2): double merged runtime write).
+  it('same-tick double-press on Select stamps once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveStamp;
+    confirmFiendishLegacy.mockReturnValueOnce(new Promise(r => { resolveStamp = r; }));
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Infernal'));
 
-    // Both clicks land synchronously, before the async result view swaps —
-    // no disabled/in-flight guard stops the second apply.
-    await act(async () => {
-      fireEvent.click(applyBtn());
-      fireEvent.click(applyBtn());
+    act(() => {
+      const btn = applyBtn();
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
 
-    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(2);
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(applyBtn());
+    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the stamp result: the result view replaces the chooser —
+    // one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveStamp(successPopup('Infernal'));
+    });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the live selection with no Done when the seam resolves null (defect 2)', async () => {
+  // Catch-release window pin (the #510-#512 law made concrete — the fleet's
+  // one mandated release): a REJECTED dispatch releases the latch mid-window —
+  // the committed face lifts, the error face is the retry face, and the
+  // retained selection retries instead of wedging behind a committed dead-end.
+  // Mutant-discriminating against a hold-leg regression: a held latch would
+  // leave both footer faces inert with the note after the reject flush.
+  it('a rejection during the pending window RELEASES the latch — the error face is the retry face, never a wedge', async () => {
+    consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let rejectStamp;
+    const stamp = new Promise((_r, rej) => { rejectStamp = rej; });
+    confirmFiendishLegacy.mockReturnValueOnce(stamp);
+
+    render(<FiendishLegacyModal {...makeProps()} />);
+    fireEvent.click(radioFor('Chthonic'));
+
+    act(() => {
+      const btn = applyBtn();
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    // The double-press stands down on the latch DURING the pending window…
+    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // …the reject flushes: catch-release lifts the latch, the error paragraph
+    // is the retry face, the committed note is gone.
+    await act(async () => {
+      rejectStamp(new Error('Network error'));
+    });
+    expect(consoleSpy).toHaveBeenCalledWith('Fiendish Legacy failed', expect.any(Error));
+    expect(screen.getByText('Failed to select legacy: Network error')).toBeInTheDocument();
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+    expect(applyBtn()).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(radioFor('Chthonic')).toBeChecked();
+
+    // The released face is live: a retry reaches the seam again (back on the
+    // beforeEach success impl) and swaps to the result view.
+    await act(async () => {
+      fireEvent.click(applyBtn());
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(confirmFiendishLegacy).toHaveBeenCalledTimes(2);
+  });
+
+  // Defect-2 pin, FLIPPED to the landed HOLD contract: the handler's null arm
+  // ("No legacy selected.") is unreachable from this face (the radios are the
+  // handler's own three legacies) and a null settle is a RESOLVED settle, not
+  // a reject — the catch leg is the ONLY release path, so the null settle
+  // leaves the selection view committed-inert (no re-click invitation).
+  it('a null settle (unreachable arm, pinned anyway) leaves the selection view committed-inert under the held latch (defect 2)', async () => {
     confirmFiendishLegacy.mockResolvedValueOnce(null);
     render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
@@ -271,7 +355,9 @@ describe('FiendishLegacyModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.queryByText(/Selected Abyssal legacy/)).not.toBeInTheDocument();
     expect(radioFor('Abyssal')).toBeChecked();
-    expect(applyBtn()).toBeEnabled();
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
   });
 

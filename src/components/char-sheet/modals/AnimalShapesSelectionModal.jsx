@@ -30,12 +30,48 @@ function getBeastImageUrl(beast) {
     return `https://paulgilchrist.github.io/dnd-tools/images/${beast.index}.jpg`;
 }
 
+// Family committed-note (generic face — the non-CS copy rides, #521/#524
+// shape): the committed confirm dispatch is why both footer faces are inert.
+// Local face component (the exact fixpass#532 PolymorphSelectionModal sibling
+// extraction; this family's note components follow TruePolymorphPathModal's
+// UnpaidRefusalNote). Plain-escape JSX text.
+function CommittedNote({ show }) {
+    if (!show) return null;
+    return (
+        <p className="sp-note">
+            Effects are being applied — this choice is already committed.
+        </p>
+    );
+}
+
 function AnimalShapesSelectionModal({ targets, maxCR, campaignName, title = 'Animal Shapes', icon = 'fa-paw', onConfirm, onCancel }) {
     const [beasts, setBeasts] = React.useState([]);
     const [selectedBeasts, setSelectedBeasts] = React.useState({});
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState(null);
     const [searchTerms, setSearchTerms] = React.useState({});
+
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#536; the exact sibling template is fixpass#532's
+    // PolymorphSelectionModal, same host file): the host
+    // animal_shapes_target_selection lane (CharSheet.modals.jsx) wires onConfirm
+    // straight to CharSheet.jsx handleAnimalShapesBeastConfirm, which runs
+    // setPopupHtml(null) FIRST (unmount-first) and then awaits applyAnimalShapes
+    // — the same-tick window between the click and React's unmount flush leaves
+    // this modal rendered and unlatched, so a double-press re-fires the dispatch
+    // (double form activation + double log rows). State drives both footer
+    // faces' disabled + the committed note; the ref guards same-tick re-entry.
+    // The latch HOLDS — no catch-release leg (#519 per-member assessment): the
+    // host handler unmounts this modal BEFORE the dispatch call and never awaits
+    // or re-renders it — a reject settles only after this instance is gone, so
+    // no settle is observable to release against (contrast TruePolymorphPathModal
+    // fixpass#520, whose modal STAYS open for the refusal retry and carries the
+    // catch release). No scoped reset: the host unmounts this modal, never
+    // re-renders it in place. Escape stays live — the close lane, zero dispatch
+    // exposure (the host's onCancel is the already-nulled setPopupHtml during
+    // the window).
+    const [dispatched, setDispatched] = React.useState(false);
+    const dispatchedRef = React.useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef, !loading);
@@ -98,6 +134,7 @@ function AnimalShapesSelectionModal({ targets, maxCR, campaignName, title = 'Ani
     };
 
     const handleConfirm = () => {
+        if (dispatchedRef.current) return;
         const targetBeastMap = {};
         for (const targetName of targets) {
             if (selectedBeasts[targetName]) {
@@ -105,6 +142,8 @@ function AnimalShapesSelectionModal({ targets, maxCR, campaignName, title = 'Ani
             }
         }
         if (Object.keys(targetBeastMap).length === 0) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(targetBeastMap);
     };
 
@@ -214,13 +253,14 @@ function AnimalShapesSelectionModal({ targets, maxCR, campaignName, title = 'Ani
                             );
                         })}
                     </div>
+                    <CommittedNote show={dispatched} />
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={onCancel}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onCancel} disabled={dispatched}>Cancel</button>
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={!allSelected}
+                        disabled={!allSelected || dispatched}
                     >
                         <i className={`fa-solid ${icon}`}></i> Transform ({selectedCount}/{targets.length})
                     </button>

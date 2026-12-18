@@ -3,14 +3,19 @@
  * Ownership: DestructiveStrideModal.jsx — the damage-type picker UI: exact
  * option rendering, Choose Type gating/disabled state, verbatim pass-through
  * args to the handler seam, same-object payload identity through onConfirm,
- * unconditional onClose after skip, and inertness on overlay/panel clicks.
+ * unconditional onClose after skip, inertness on overlay/panel clicks, and
+ * the committed-latch lane (fixpass#528 B4 self-apply cluster): ONE latch
+ * guards BOTH footer legs (the #524 A8 multi-leg shape) — same-tick
+ * double-press dispatches each leg exactly once — while the non-forwarded
+ * apply result RELEASES the latch for the authored "stays open and silent,
+ * retry" face (pinned in the confirm flow below).
  *
  * Deferred (canon lives upstream): destructiveStrideHandler lanes pin
  * applyDamageTypeChoice/skipTargetChoice internals (runtime stamps, buffs,
  * campaign log); CharSpecialActions modals/modalOnClose elemental lanes pin
  * the caller seams (open/close wiring, destructiveStrideTarget handoff).
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import DestructiveStrideModal from './DestructiveStrideModal.jsx';
 import { applyDamageTypeChoice, skipTargetChoice } from '../../../services/automation/handlers/combat/destructiveStrideHandler.js';
@@ -256,6 +261,93 @@ describe('DestructiveStrideModal', () => {
         it('offers no close button — dismissal is via Skip Target only', () => {
             render(<DestructiveStrideModal {...makeProps()} />);
             expect(screen.queryByRole('button', { name: /close|dismiss|cancel/i })).not.toBeInTheDocument();
+        });
+    });
+
+    // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
+    // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). BOTH footer legs
+    // dispatch inside the modal (applyDamageTypeChoice / skipTargetChoice),
+    // so ONE latch guards BOTH (the #524 A8 multi-leg shape). Raw-dispatchEvent
+    // same-tick shape (#511/#521 mutant-discriminating): both clicks land
+    // BEFORE React can re-render the committed state, so the ref latch is the
+    // only guard in that window. The RELEASE leg (non-forwarded apply result →
+    // retry face re-arms) is pinned by the "stays open and silent" cases in
+    // the confirm flow above — neither handler can reject, so no catch-release
+    // exists (contrast BastionOfLawModal).
+    describe('Committed latch during dispatch', () => {
+        function deferredApply(mockFn) {
+            let resolve;
+            const promise = new Promise(r => { resolve = r; });
+            mockFn.mockReturnValueOnce(promise);
+            return { promise, resolve };
+        }
+
+        it('same-tick double-press on Choose Type applies once, commits BOTH footer faces inert, and holds through the settle', async () => {
+            const { resolve } = deferredApply(applyDamageTypeChoice);
+            const props = makeProps();
+            render(<DestructiveStrideModal {...props} />);
+            fireEvent.click(radioFor(DAMAGE_OPTIONS[2])); // Fire
+
+            act(() => {
+                const choose = chooseTypeButton();
+                choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(applyDamageTypeChoice).toHaveBeenCalledTimes(1);
+
+            // Committed face: the shared window disables BOTH legs (Skip
+            // included — one latch, both footer faces) plus the note.
+            expect(chooseTypeButton()).toBeDisabled();
+            expect(skipButton()).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending window — still inert.
+            fireEvent.click(chooseTypeButton());
+            expect(applyDamageTypeChoice).toHaveBeenCalledTimes(1);
+
+            // The wait ends on the apply result: the modal-result forward
+            // (host mounts the target picker) — one apply, one confirm, and
+            // this modal never closes itself on the apply path.
+            const result = {
+                type: 'modal',
+                modalName: 'destructiveStrideTarget',
+                payload: { chosenType: 'Fire', targets: [] },
+            };
+            await act(async () => {
+                resolve(result);
+            });
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(props.onConfirm.mock.calls[0][0]).toBe(result);
+            expect(props.onClose).not.toHaveBeenCalled();
+            expect(applyDamageTypeChoice).toHaveBeenCalledTimes(1);
+        });
+
+        it('same-tick double-press on Skip Target skips once, commits BOTH footer faces inert, and closes exactly once', async () => {
+            const { resolve } = deferredApply(skipTargetChoice);
+            const props = makeProps();
+            render(<DestructiveStrideModal {...props} />);
+
+            act(() => {
+                const skip = skipButton();
+                skip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                skip.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(skipTargetChoice).toHaveBeenCalledTimes(1);
+
+            expect(chooseTypeButton()).toBeDisabled();
+            expect(skipButton()).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            fireEvent.click(skipButton());
+            expect(skipTargetChoice).toHaveBeenCalledTimes(1);
+
+            await act(async () => {
+                resolve({ type: 'popup', payload: { type: 'automation_info' } });
+            });
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(skipTargetChoice).toHaveBeenCalledTimes(1);
+            expect(applyDamageTypeChoice).not.toHaveBeenCalled();
         });
     });
 });

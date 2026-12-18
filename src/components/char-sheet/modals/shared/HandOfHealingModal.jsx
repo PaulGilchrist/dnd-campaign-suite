@@ -337,14 +337,41 @@ function HandOfHealingModal({ healName, formula, rolls, bonus, actualHeal, monkN
     const [result, setResult] = React.useState(pending ? null : { targetName, formula, rolls, bonus, actualHeal, targetCurrentHp, targetMaxHp });
     const [healError, setHealError] = React.useState(null);
     const [refusalNote, setRefusalNote] = React.useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#549 A3): runHeal awaits the host-injected confirmHeal
+    // (healingHandler picker commit — Focus spend + HP write + log row) with
+    // the picker MOUNTED, and BOTH picker doors dispatch through it (the Heal
+    // CTA via onTargetSelected AND `Heal self` via onSkip → runHeal(monkName) —
+    // the self-door is the lane a picker-CTA-only latch would miss); the modal
+    // unmounts only on Done→onClose, so a same-tick double-press double-
+    // dispatched the commit (double spend + double heal + double rows). The ref
+    // guards same-tick re-entry across BOTH doors; the state swaps the picker
+    // for the family committed face. ONE honest unlatch (#519 reject
+    // assessment): the zero-spend refusal committed NOTHING — the picker
+    // re-arms with its inline note ("another target can still be chosen"
+    // contract, refusal-note lane). The error stage (resolves-null / dispatch
+    // catch) is the TERMINAL face with no retry door — NO catch-release leg
+    // (#519: release ONLY where a reject surfaces a retry face); the held
+    // latch is invisible there (healError renders before the committed branch).
+    // A committed resolve (setResult) HOLDS — the result stage carries no
+    // dispatch face. No scoped reset: the host's state-spread payload is stable
+    // during the dispatch (no in-place re-injection lane).
+    const [dispatched, setDispatched] = React.useState(false);
+    const dispatchedRef = React.useRef(false);
 
     const runHeal = useCallback(async (name) => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         try {
             const payload = await confirmHeal?.(name);
             // Pre-spend refusal (target at max HP / pool drained at commit): no
-            // Focus was spent and no row was logged — keep the picker open with an
-            // inline note so another target can still be chosen.
+            // Focus was spent and no row was logged — release the latch, keep
+            // the picker open with an inline note so another target can still
+            // be chosen.
             if (payload?.refusal) {
+                dispatchedRef.current = false;
+                setDispatched(false);
                 setRefusalNote(payload.refusal);
                 return;
             }
@@ -392,6 +419,37 @@ function HandOfHealingModal({ healName, formula, rolls, bonus, actualHeal, monkN
                                 <i className="fa-solid fa-check"></i> Done
                             </button>
                         </div>
+                    </div>
+                </div>
+            );
+        }
+        if (dispatched) {
+            // Committed face (fixpass#549): the picker is swapped out — every
+            // face (rows, Heal CTA, `Heal self`, Cancel) inert — for the family
+            // note (sp-note rides the SavePromptModal.css family token, not
+            // duplicated here; #547/#521 convention). healError renders ABOVE
+            // this branch, so the terminal error stage always wins over the
+            // held latch. Dialog tier per bc409413d — BUT the shell is labelled
+            // by the committed note, not the h3: the healName is already the
+            // dialog name of BOTH the result and error stages, and a transient
+            // same-named stage would make every exact-name stage-swap gate
+            // (the dialog-semantics lane polls one) match the transient face
+            // instead of the settle; the note text is this stage's visible
+            // face and announces the actionable truth through the dispatch.
+            // No Done face: the dispatch is in flight (Escape stays the dismiss
+            // lane — the modal's document handler).
+            return (
+                <div className="short-rest-overlay no-print">
+                    <div
+                        className="short-rest-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="hand-of-healing-committed-note"
+                    >
+                        <h3><i className="fas fa-hand-sparkles"></i> {healName}</h3>
+                        <p className="sp-note" id="hand-of-healing-committed-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
                     </div>
                 </div>
             );

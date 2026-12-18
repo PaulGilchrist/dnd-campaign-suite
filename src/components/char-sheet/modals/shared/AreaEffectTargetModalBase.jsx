@@ -160,7 +160,32 @@ function AreaEffectTargetModalBase({
   const handleApply = useCallback(() => {
     if (isApplyBusy()) return;
     setApplyBusy(true);
-    handleApplyOverrideRef.current(ctxRef.current);
+    // Catch release (fixpass#538 — the base-lane twin of fixpass#527's
+    // picker-lane catch, #510-#512 law): the override REJECTED or threw
+    // synchronously. Every census consumer commits base state only after its
+    // await resolves (SaveAttackHeal, AOECondition's abilityUseCore) or as its
+    // last statements (SetCondition, BlindnessDeafness), so a reject leaves
+    // NOTHING committed on this lane. Release both stuck latches: the
+    // module-global applyBusy (its designed release — the effect keyed on
+    // processing — can never fire while processing stays stuck, and the flag is
+    // page-wide: one wedged consumer blocks every base-mounted modal's apply)
+    // and processing (the consumers' action faces stay hidden while it holds).
+    // The loud log IS this lane's error surface: no consumer draws a UI error
+    // face and nothing above this handler catches, so re-throwing would only
+    // mint an unhandled rejection (#527's picker re-throw rode
+    // CreatureSelectionModal's face — this lane has no such host). Sync throw
+    // AND async reject both land here (SetCondition/BlindnessDeafness throw
+    // synchronously, e.g. on a vanished combatSummary).
+    const releaseOnReject = (e) => {
+      setApplyBusy(false);
+      setProcessing(false);
+      console.error('[AreaEffectTargetModalBase] apply rejected:', e);
+    };
+    try {
+      Promise.resolve(handleApplyOverrideRef.current(ctxRef.current)).catch(releaseOnReject);
+    } catch (e) {
+      releaseOnReject(e);
+    }
   }, []);
 
   const handleSaveResult = useCallback((event) => {

@@ -37,7 +37,7 @@ function TeleportAppliedView({ result, action, isSwap, triggeredByElementalStrid
     );
 }
 
-function TeleportElementalView({ action, elementalDistance, handleConfirm, onClose }) {
+function TeleportElementalView({ action, elementalDistance, handleConfirm, dispatched, onClose }) {
     return (
         <TeleportShell>
             <div className="sp-header">
@@ -45,18 +45,25 @@ function TeleportElementalView({ action, elementalDistance, handleConfirm, onClo
             </div>
             <div className="sp-body">
                 <p>Teleport up to {elementalDistance} to an unoccupied space you can see.</p>
+                {/* Family committed-note (generic face): the committed dispatch
+                    is why both footer faces are inert. */}
+                {dispatched && (
+                    <p className="sp-note">
+                        Effects are being applied — this choice is already committed.
+                    </p>
+                )}
             </div>
             <div className="sp-actions">
-                <button className="sp-roll-btn" onClick={handleConfirm}>
+                <button className="sp-roll-btn" onClick={handleConfirm} disabled={dispatched}>
                     <i className="fa-solid fa-wind"></i> Teleport
                 </button>
-                <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
             </div>
         </TeleportShell>
     );
 }
 
-function TeleportSwapView({ action, auto, handleConfirm, onClose }) {
+function TeleportSwapView({ action, auto, handleConfirm, dispatched, onClose }) {
     return (
         <TeleportShell>
             <div className="sp-header">
@@ -64,12 +71,19 @@ function TeleportSwapView({ action, auto, handleConfirm, onClose }) {
             </div>
             <div className="sp-body">
                 <p>Swap places with your illusion (up to {(auto && auto.distance) || '30 ft'}).</p>
+                {/* Family committed-note (generic face): the committed dispatch
+                    is why both footer faces are inert. */}
+                {dispatched && (
+                    <p className="sp-note">
+                        Effects are being applied — this choice is already committed.
+                    </p>
+                )}
             </div>
             <div className="sp-actions">
-                <button className="sp-roll-btn" onClick={handleConfirm}>
+                <button className="sp-roll-btn" onClick={handleConfirm} disabled={dispatched}>
                     <i className="fa-solid fa-arrows-rotate"></i> Swap
                 </button>
-                <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
             </div>
         </TeleportShell>
     );
@@ -115,7 +129,7 @@ function BringAlliesNote({ auto }) {
     );
 }
 
-function TeleportStandardView({ action, auto, isMoonlightStep, useExtended, extendedAvailable, setUseExtended, handleConfirm, onClose }) {
+function TeleportStandardView({ action, auto, isMoonlightStep, useExtended, extendedAvailable, setUseExtended, handleConfirm, dispatched, onClose }) {
     const standardDistance = (auto && auto.distance) || '60 ft';
     const extendedDistance = (auto && auto.extendedDistance) || '150 ft';
     const showBringAllies = !isMoonlightStep && !!auto && !!auto.bringAllies && auto.allyCount > 0;
@@ -140,12 +154,19 @@ function TeleportStandardView({ action, auto, isMoonlightStep, useExtended, exte
                     />
                 )}
                 {showBringAllies && <BringAlliesNote auto={auto} />}
+                {/* Family committed-note (generic face): the committed dispatch
+                    is why both footer faces are inert. */}
+                {dispatched && (
+                    <p className="sp-note">
+                        Effects are being applied — this choice is already committed.
+                    </p>
+                )}
             </div>
             <div className="sp-actions">
-                <button className="sp-roll-btn" onClick={handleConfirm}>
+                <button className="sp-roll-btn" onClick={handleConfirm} disabled={dispatched}>
                     <i className={isMoonlightStep ? "fa-solid fa-moon" : "fa-solid fa-tree"}></i> Teleport
                 </button>
-                <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
             </div>
         </TeleportShell>
     );
@@ -158,6 +179,23 @@ function TeleportModal({ action, playerStats, campaignName, onClose, triggeredBy
     const [useExtended, setUseExtended] = useState(false);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET): ONE handleConfirm serves BOTH
+    // legs — the async confirmTeleport leg (result-face setResult/setApplied
+    // effective only post-resolve, so a same-tick double-press re-fires the
+    // teleport over the whole await window: double token move + double log
+    // rows) and the elemental-stride SYNC leg (the window there is the
+    // same-tick re-entry itself; value-idempotent pure state sets, but the
+    // ref closes the window uniformly). State drives the three selection
+    // views' disabled faces + the committed note; the ref guards same-tick
+    // re-entry. Release assessment (#519 discipline): confirmTeleport cannot
+    // reject (sync setRuntimeValue mirror + applyTeleportTokenMove's internal
+    // catch + floating addEntry .catch legs) and NO retry face exists (no
+    // setError) → HOLDS; the applied view replaces the selection faces on
+    // settle (terminal) and the hosts (TeleportBlock / CharActionModals)
+    // unmount only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
     const elementalOption = triggeredByElementalStride
         ? (auto?.options || []).find(o => o.effect === 'teleport')
@@ -165,6 +203,9 @@ function TeleportModal({ action, playerStats, campaignName, onClose, triggeredBy
     const elementalDistance = elementalOption?.teleportDistance || '30 ft';
 
     const handleConfirm = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         if (triggeredByElementalStride) {
             const description = `${action.name}: Teleported ${elementalDistance} to an unoccupied space you can see.`;
             setResult({
@@ -190,11 +231,11 @@ function TeleportModal({ action, playerStats, campaignName, onClose, triggeredBy
     }
 
     if (triggeredByElementalStride) {
-        return <TeleportElementalView action={action} elementalDistance={elementalDistance} handleConfirm={handleConfirm} onClose={onClose} />;
+        return <TeleportElementalView action={action} elementalDistance={elementalDistance} handleConfirm={handleConfirm} dispatched={dispatched} onClose={onClose} />;
     }
 
     if (isSwap) {
-        return <TeleportSwapView action={action} auto={auto} handleConfirm={handleConfirm} onClose={onClose} />;
+        return <TeleportSwapView action={action} auto={auto} handleConfirm={handleConfirm} dispatched={dispatched} onClose={onClose} />;
     }
 
     return (
@@ -206,6 +247,7 @@ function TeleportModal({ action, playerStats, campaignName, onClose, triggeredBy
             extendedAvailable={extendedAvailable}
             setUseExtended={setUseExtended}
             handleConfirm={handleConfirm}
+            dispatched={dispatched}
             onClose={onClose}
         />
     );

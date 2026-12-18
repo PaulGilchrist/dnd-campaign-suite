@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import AnimateDeadModal from './AnimateDeadModal.jsx';
 
@@ -148,6 +148,47 @@ describe('AnimateDeadModal', () => {
       expect(rearmed).toBeEnabled();
       fireEvent.click(rearmed);
       expect(onConfirm).toHaveBeenCalledWith({ zombieCount: 1, skeletonCount: 0 });
+    });
+  });
+
+  // ── Committed latch during dispatch (fixpass#531 B1 undead/summon inline
+  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): the
+  // confirm dispatches onConfirm, whose host (SummonConfirmationModals)
+  // NULLS this modal's state FIRST then awaits confirmAnimateDead — the
+  // same-tick window before React flushes the unmount is the double-press
+  // exposure (double board write + double log rows). The latch HOLDS:
+  // fire-and-forget dispatch, the host await cannot reject (loadMonsters'
+  // loader-body catch, storage.set's try/catch'd legs, sync
+  // writeTargetEffectsBucket, .catch'd addEntry), so there is no settle
+  // this modal could observe to release against.
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on confirm dispatches once, commits the confirm face inert, and holds', () => {
+      const { onConfirm } = renderModal({ maxTargets: 3 });
+      fireEvent.click(adjustButton('Zombie', 'plus')); // z=1, s=2
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state (or flush the host's unmount) — the ref latch is
+      // the only guard in this window. Mutant-discriminating against a
+      // disabled-attribute-only fix: without the ref guard the second click
+      // re-dispatches (times(2)).
+      act(() => {
+        const confirmBtn = getConfirmButton();
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith({ zombieCount: 1, skeletonCount: 2 });
+
+      // Committed face: confirm inert + the family committed-note.
+      expect(getConfirmButton()).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the await window — still no second dispatch,
+      // and the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      fireEvent.click(getConfirmButton());
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
   });
 

@@ -2,7 +2,11 @@
 // HypnoticPatternModal SP-069 lane: description/note rendering (30-foot Cube
 // regression pin, interpolated save + DC) and the CLA-101 re-entry latch — a
 // mixed NPC+player cast with repeated confirm clicks must run the save lane
-// exactly once while the player prompt stays pending. NPC save resolution lives
+// exactly once while the player prompt stays pending. Since fixpass#520 the
+// exactly-once guarantee is TWO layers: the shared CreatureSelectionModal's
+// per-instance committed latch (committed resolve ⇒ CTA inert + committed
+// note — its law pinned in CreatureSelectionModal.test.jsx "central committed
+// latch") in front of this host's confirmStartedRef. NPC save resolution lives
 // in .npc-saves.test.jsx, player save resolution in .player-saves.test.jsx,
 // careful/heighten metamagic in .metamagic.test.jsx, overlay/unmount guard in
 // .advanced.test.jsx.
@@ -122,7 +126,7 @@ describe('HypnoticPatternModal — SP-069', () => {
 
     it('CLA-101 latch: three confirm clicks on a mixed NPC+player cast run the save lane exactly once', async () => {
         // Every NPC d20 rolls 1 → forced fail vs DC 19; the player reply is
-        // never sent, so the prompt stays pending and the button stays clickable
+        // never sent, so the prompt stays pending with the picker still mounted
         // — exactly the scenario where an un-latched re-entry double-paid.
         vi.spyOn(Math, 'random').mockReturnValue(0.01);
         const onClose = vi.fn();
@@ -135,8 +139,14 @@ describe('HypnoticPatternModal — SP-069', () => {
 
         const confirm = () => screen.getByRole('button', { name: /Hypnotic Pattern \(2\)/ });
         await act(async () => { fireEvent.click(confirm()); });
-        // Non-vacuity: the latch must actually fire — the button is still live.
-        expect(confirm()).toBeEnabled();
+        // Non-vacuity, inverted by fixpass#520's central committed latch: this
+        // host is a save-prompt-stack lane — the picker's onConfirm committed
+        // (resolved undefined), so the picker's per-instance latch HOLDS and
+        // its CTA face is the honest one: DISABLED + the picker-committed note
+        // (law pinned in CreatureSelectionModal.test.jsx "central committed
+        // latch"; the host's confirmStartedRef stays as the second layer).
+        expect(confirm()).toBeDisabled();
+        expect(screen.getByTestId('picker-committed')).toBeInTheDocument();
         await act(async () => { fireEvent.click(confirm()); });
         await act(async () => { fireEvent.click(confirm()); });
 

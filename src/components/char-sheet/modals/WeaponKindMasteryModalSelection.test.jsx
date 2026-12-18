@@ -135,4 +135,58 @@ describe('WeaponKindMasteryModal — selection', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
   });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom):
+  // handleSelect awaits applyWeaponKindMastery INLINE (self-apply; the result
+  // face swaps the view only post-resolve), so a same-tick double-press
+  // re-fires the apply (double runtime write + double ability_use row).
+  // Raw-dispatchEvent shape (#511/#521 mutant-discriminating): jsdom fires
+  // onClick on programmatically disabled buttons, so the ref latch is the only
+  // guard in the window. HOLD verdict (#519 discipline): applySelections
+  // cannot reject (sync setRuntimeValue mirror + floating addEntry .catch),
+  // the null arm is unreachable from this face (Select gated on
+  // selected.length + the handler re-gate), and no retry face exists — the
+  // result view is the terminal truth.
+  it('same-tick double-press on Select applies once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveApply;
+    automation.applyWeaponKindMastery.mockReturnValueOnce(
+      new Promise(r => { resolveApply = r; })
+    );
+    renderWithWeapons();
+    await waitForWeapons();
+    fireEvent.click(checkboxFor('Club'));
+
+    act(() => {
+      const selectBtn = screen.getByRole('button', { name: 'Select' });
+      selectBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      selectBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second apply.
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the apply result: the result view replaces the chooser —
+    // one apply for the whole cycle, latch still held.
+    await act(async () => {
+      resolveApply({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Weapon Mastery',
+          description: 'Weapon kinds set to: Club. Mastery properties will be available when attacking with these weapons.',
+        },
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(automation.applyWeaponKindMastery).toHaveBeenCalledTimes(1);
+  });
 });

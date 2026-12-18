@@ -1,5 +1,9 @@
 // @maintained-by-ai 2026-10-18
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+// Committed-latch lane (fixpass#528 B4 self-apply cluster): handleSelect awaits
+// applyWeaponMasteryChoice INLINE and both hosts are close-only onConfirm —
+// the latch lives in the modal (triage anomaly 4); same-tick double-press on
+// Select applies/confirms exactly once with both footer faces committed inert.
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import WeaponMasteryChoiceModal from './WeaponMasteryChoiceModal.jsx';
 
@@ -123,6 +127,52 @@ describe('WeaponMasteryChoiceModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). handleSelect awaits
+  // applyWeaponMasteryChoice INLINE (the modal self-applies) and BOTH hosts
+  // are close-only onConfirm (useModalHandlers + CharSpecialActionsModals),
+  // so the latch belongs in the modal (triage anomaly 4 — a host-side latch
+  // would be misplaced). HELD verdict: applyMasterySelection cannot reject
+  // (setRuntimeValue sync mirror + caught addEntry) and post-await onConfirm
+  // fires (host closes) or the result view replaces this UI — no surviving
+  // retry face. Raw-dispatchEvent same-tick shape (#511/#521
+  // mutant-discriminating): the ref latch is the only guard in the window.
+  it('same-tick double-press on Select applies once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveApply;
+    automation.applyWeaponMasteryChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+    const onConfirm = vi.fn();
+    render(<WeaponMasteryChoiceModal {...makeProps({ onConfirm })} />);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Heavy' }));
+
+    act(() => {
+      const select = screen.getByRole('button', { name: 'Select' });
+      select.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      select.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(automation.applyWeaponMasteryChoice).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: 'Select' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    expect(automation.applyWeaponMasteryChoice).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the apply result: the result view replaces the chooser
+    // and onConfirm fired exactly once — one apply for the whole cycle.
+    await act(async () => {
+      resolveApply(popupFor('Heavy'));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith('Heavy');
+    expect(automation.applyWeaponMasteryChoice).toHaveBeenCalledTimes(1);
   });
 
   // ── Escaped-render regression (Wave D1 #26, injection-audit PLAIN-ESCAPE):

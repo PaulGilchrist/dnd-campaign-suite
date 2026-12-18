@@ -5,7 +5,9 @@
 // full-store POSTs race per §6-#18), ability_use log at confirm (CLA-359:
 // modal legs bypass the generic logEntries flusher), runtime-override DISPLAY
 // faces (clamped to max — the commit-time live re-read lane is owned by
-// WildCompanionModal.stale-dwell-commit.test.jsx), sp-overlay shell census,
+// WildCompanionModal.stale-dwell-commit.test.jsx; the same-tick double-press
+// latch lane is owned by WildCompanionModal.double-press.test.jsx, fixpass#548
+// fourth-key class, member 2), sp-overlay shell census,
 // dismiss semantics. Handler routing/refusals are owned by
 // spellCastHandler.wildCompanion.test.js; hosts stub-mock this modal for
 // routing only. PolymorphSelectionModal is distinct code — not shared here.

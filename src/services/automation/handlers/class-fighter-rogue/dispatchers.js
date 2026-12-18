@@ -111,7 +111,9 @@ async function showCombatSuperioritySelection(action, auto, playerStats, campaig
             knownManeuvers: availableForAction.map(m => m.name),
             maxOptions: computeMaxOptions(playerStats, auto),
             selectionMode,
-            saveDc: auto?.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // payload to the save-DC lane as 0 (savePrompt.js contract — #495 idiom).
+            saveDc: auto?.saveDc ?? 'ability',
             saveType: auto?.saveType || 'WIS',
             dieExpression: auto?.dieExpression || 'superiority_die',
         },

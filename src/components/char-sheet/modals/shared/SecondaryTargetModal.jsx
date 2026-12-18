@@ -202,6 +202,51 @@ function SelectTargetHint({ text, selected, targetCount }) {
     return <span className="secondary-target-note secondary-target-select-hint">{text}</span>;
 }
 
+// Family committed-note (the fixpass#547 FlurryOfBlowsTargetPopup generic face —
+// exact sibling extraction, #521/#524 copy): the committed confirm dispatch is
+// why the footer faces are inert. The sp-note token rides the family CSS from
+// common/SavePromptModal.css — not duplicated here (AOEConditionModal
+// convention). Plain-escape JSX text.
+function CommittedNote({ show }) {
+    if (!show) return null;
+    return (
+        <p className="sp-note">
+            Effects are being applied — this choice is already committed.
+        </p>
+    );
+}
+
+// Confirm CTA inertness gate (fixpass#550): inert when nothing is selected,
+// the roster is empty, or the dispatch has committed. Module-level so the
+// picker's own branch complexity stays unchanged (the SelectTargetHint
+// idiom above).
+function confirmGateClosed(selected, targetCount, dispatched) {
+    return !selected || targetCount === 0 || dispatched;
+}
+
+// Dispatch + per-shape latch verdict (fixpass#550, #519 discipline — the
+// verdicts the handleConfirm comment documents). The host callback's THENABLE
+// shape is the observable window-end signal: settle releases the latch — the
+// VT lane (fixpass#512's pinned retry face: its host swallows the reject and
+// the picker stays open, selection retained, so a hold would wedge it) and
+// unmount-first / await-then-unmount hosts alike (those settle only after
+// this instance is gone — the release lands on an unmounting component,
+// observationally a HOLD). An UNCAUGHT rejection releases + logs loud (the
+// #510/#512 family never-wedge law — a wedge would strand the picker behind
+// a dishonest committed face). A NON-THENABLE callback (the generic
+// builder's promise-dropping wrapper arrows, sync hosts) surfaces no settle
+// signal at all: HOLD — no leg here, the latch persists until the host
+// unmounts, covering their cross-tick pending window.
+function fireCommit(selected, onTargetSelected, release) {
+    const outcome = onTargetSelected(selected);
+    if (outcome && typeof outcome.then === 'function') {
+        outcome.then(release, (e) => {
+            release();
+            console.error('SecondaryTargetModal: onTargetSelected rejected', e);
+        });
+    }
+}
+
 // skipLabel / onDismiss / dismissLabel are per-consumer props (improve LC 2026-11-14
 // hoh-picker-skip-semantics): the HoH picker's onSkip is NOT a dismiss — it
 // self-heals the monk through the same commit lane as a target pick (real focus
@@ -275,9 +320,44 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
         setSelected(targetName);
     };
 
+    // Committed latch (fixpass#550 — the SHARED-COMPONENT head of the #547
+    // FlurryOfBlowsTargetPopup family, siblings #532/#536): handleConfirm fired
+    // the onTargetSelected CONFIG callback with zero internal guard — a
+    // same-tick double-press re-fired it before the host's clear/unmount could
+    // land, DOUBLE-APPLYING await-then-callback consumers (proven in #547's
+    // trace: the flurry Hand of Healing Healing-and-Harm branch). The face is
+    // invisible to the onConfirm( keying scans (#513/#540). dispatchedRef is
+    // set SYNCHRONOUSLY before the dispatch — unconditionally correct for
+    // EVERY host shape. The committed face (all footer faces disabled + family
+    // sp-note) vanishes with the unmount for unmount-first hosts and shows
+    // through the pending window for await-behind-prop hosts (the generic
+    // builder's wrapper-arrow lanes, the PowerWord gate's slot await).
+    // Per-shape latch verdicts (#519 discipline — fireCommit above): a
+    // THENABLE host callback settles observably → release at settle (the VT
+    // lane's caught-and-logged reject keeps its #512 retry face; unmount
+    // lanes' releases are no-ops); an UNCAUGHT rejection releases + logs loud
+    // (#510/#512 never-wedge law); a NON-THENABLE callback (promise-dropping
+    // wrappers, sync hosts) surfaces no signal → HOLD until the host unmounts.
+    // Skip/dismiss faces join the latch because THIS component's onSkip is
+    // consumer-defined and can itself be a spend lane (HoH `Heal self` — see
+    // the skipLabel note below); Escape stays live — the close lane (#547
+    // law). Per-instance lane scoping (#520 law): hosts mount/unmount this
+    // instance on its modal-state lane — no in-place re-render to defer to
+    // (contrast the #492 OpenHandTechniqueModal queue). jsdom fires onClick on
+    // programmatically disabled buttons (#528 harness nuance) — the ref
+    // carries the real guard.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+
     const handleConfirm = () => {
+        if (dispatchedRef.current) return;
         if (!selected) return;
-        onTargetSelected(selected);
+        dispatchedRef.current = true;
+        setDispatched(true);
+        fireCommit(selected, onTargetSelected, () => {
+            dispatchedRef.current = false;
+            setDispatched(false);
+        });
     };
 
     return (
@@ -332,6 +412,7 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                     {featureDescription && (
                         <p className="secondary-target-note">{featureDescription}</p>
                     )}
+                    <CommittedNote show={dispatched} />
                 </div>
                 <div className="sp-actions">
                     {/* LIVE guard — rec #176 "always-true" refuted (it short-circuited the
@@ -348,7 +429,7 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                         <button
                             className="sp-roll-btn"
                             onClick={handleConfirm}
-                            disabled={!selected || targets.length === 0}
+                            disabled={confirmGateClosed(selected, targets.length, dispatched)}
                             type="button"
                         >
                             <i className={`fa-solid ${iconClass}`}></i> {label}
@@ -360,14 +441,14 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                         own disabled expression and handleConfirm guard are untouched —
                         pressing the disabled button still no-ops zero-write. */}
                     <SelectTargetHint text={selectHint} selected={selected} targetCount={targets.length} />
-                    <button className="sp-dismiss-btn" onClick={onSkip} type="button">
+                    <button className="sp-dismiss-btn" onClick={onSkip} type="button" disabled={dispatched}>
                         {skipLabel || 'Skip'}
                     </button>
                     {/* Distinct no-spend dismiss tier (modal-family `Cancel` precedent:
                         AspectOfTheWildsModal / TeleportModal / FeatureChoiceModal) —
                         rendered only for consumers that pass a real dismiss handler. */}
                     {onDismiss && (
-                        <button className="sp-dismiss-btn" onClick={onDismiss} type="button">
+                        <button className="sp-dismiss-btn" onClick={onDismiss} type="button" disabled={dispatched}>
                             {dismissLabel || 'Cancel'}
                         </button>
                     )}

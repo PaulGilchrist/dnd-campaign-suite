@@ -213,10 +213,62 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
       exactAbilityUseEntry(FEATURE, TARGET, 'Wisdom', 13, createSaveListener.mock.results[0].value.promptId),
     );
 
-    // Confirm latch AT THE SEAM: the step flips to 'result' (renders nothing
-    // until the save resolves), so the roll button is gone — a confirm-then-
-    // click-again double dispatch is structurally impossible.
+    // Confirm latch AT THE SEAM (post-flush): the step flips to 'result'
+    // (renders nothing until the save resolves), so the roll button is gone —
+    // a confirm-then-click-AGAIN double dispatch is structurally impossible.
+    // (The SAME-TICK axis — both dispatches landing before this flush — is the
+    // fixpass#551 ref-latch leg pinned immediately below.)
     expect(screen.queryByRole('button', { name: /Clairvoyant Combatant/ })).not.toBeInTheDocument();
+  });
+
+  // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET;
+  // ShieldBash #481 / #511 / #519 / #521 idiom, REF-ONLY #548 WildCompanion
+  // shape): the seam latch above is POST-FLUSH — both dispatches below land
+  // BEFORE React re-renders, so the disappeared affordance cannot stand the
+  // second press down. The CLA-053 merged write is near-idempotent on the
+  // VALUE axis, but a double-press still re-fires the chain: a SECOND te-row
+  // append, a second createSaveListener mint (a second save prompt — the
+  // save-lane twist: two prompts double-resolve the save axis), a second
+  // merged write, and a duplicate ability_use row. Raw-dispatchEvent shape
+  // (#511/#521 mutant-discriminating): the ref latch is the only guard in the
+  // window — WITHOUT it every census below reads times(2). No committed face
+  // survives to pin: setStep('result') batches the info face away BEFORE the
+  // first await (null interim render), so the ref is the whole defense.
+  it('same-tick double-press dispatches the full contract exactly once — one te write, one merged write, one prompt mint, one trigger row', async () => {
+    renderModal();
+
+    await act(async () => {
+      const btn = screen.getByRole('button', { name: /Clairvoyant Combatant/ });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    await waitFor(() => {
+      expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
+    });
+
+    // Campaign lane: exactly ONE targetEffects write (no duplicate te-row append).
+    expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [exactTargetEffect], CAMPAIGN);
+
+    // Player lane: ONE merged write (§39).
+    const [playerName, payload, campaign] = runtime.setRuntimeObject.mock.calls[0];
+    expect(playerName).toBe(PLAYER);
+    expect(campaign).toBe(CAMPAIGN);
+    expect(payload.clairvoyantCombatantUses).toBe(2); // currentUses 1 + 1, stamped once
+
+    // Prompt + log: ONE mint (the save-lane twist — a second prompt would
+    // double-resolve the save axis), ONE exact ability_use row.
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(
+      CAMPAIGN,
+      exactAbilityUseEntry(FEATURE, TARGET, 'Wisdom', 13, createSaveListener.mock.results[0].value.promptId),
+    );
+
+    // Null interim render: the step flipped to 'result' with result===null —
+    // nothing left to re-click (the ref is the whole defense).
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   // ── Props flow through every confirm-side outlet (anti fixture-echo;

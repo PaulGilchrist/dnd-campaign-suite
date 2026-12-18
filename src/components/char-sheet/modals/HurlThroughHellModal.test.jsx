@@ -92,6 +92,8 @@ vi.mock('../../../services/rules/effects/expirations.js', () => ({
 import * as logService from '../../../services/ui/logService.js';
 import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../services/encounters/combatData.js';
+import * as savePrompt from '../../../services/automation/common/savePrompt.js';
+import * as diceRoller from '../../../services/dice/diceRoller.js';
 
 // ── Fixtures ──
 
@@ -251,5 +253,81 @@ describe('HurlThroughHellModal', () => {
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  // ── Same-tick double-press (fixpass#551 B4-FAMILY SELF-APPLY FLEET;
+  // ShieldBash #481 / #511 / #519 / #521 idiom, REF-ONLY #548 WildCompanion
+  // shape): the CLA-175 round-keyed stamp + setStep('result') make the VALUE
+  // writes near-idempotent same-tick, but a double-press still re-fires the
+  // chain — a SECOND createSaveListener arms a second save prompt + a
+  // duplicate ability_use trigger row, and the save lane then double-resolves
+  // (double incapacitation write + double damage + double rows downstream).
+  // Raw-dispatchEvent shape (#511/#521 mutant-discriminating): the ref latch
+  // is the only guard in the window — WITHOUT it the chain runs twice
+  // (setRuntimeValue ×4, createSaveListener ×2, addEntry ×2). No committed
+  // face survives to pin: setStep('result') batches the info face away BEFORE
+  // the first await, so the modal renders null through the whole save wait —
+  // the null render IS the post-flush contract (nothing left to re-click).
+  it('same-tick double-press fires the chain exactly once — one save listener, one trigger row, null interim render', async () => {
+    const props = makeProps({ currentUses: 1, maxUses: 3 });
+    const { container } = render(<HurlThroughHellModal {...props} />);
+
+    // Both dispatches land synchronously (same-tick — no await between them);
+    // the async act wrapper drains the mocked-resolve microtask chain so the
+    // full chain census is observable.
+    await act(async () => {
+      const btn = screen.getByRole('button', { name: /Hurl Through Hell/ });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE chain: turnUsed + uses stamps (baseline round 5), one save listener,
+    // one trigger row.
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', 5, 'test-campaign');
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellUses', 2, 'test-campaign');
+    expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      type: 'ability_use',
+      abilityName: 'Hurl Through Hell',
+      targetName: 'Goblin1',
+      promptId: 'test-prompt-id-123',
+    }));
+
+    // No committed face survives: the modal renders null while the save waits
+    // (step='result' + result===null) — the ref is the whole defense.
+    expect(container.querySelector('.sp-modal')).toBeNull();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  // Latch-placement leg (#510-#512): the fail-closed roll gate stays BEFORE
+  // the stamp — a refused activation (null roll) commits nothing and keeps the
+  // info face re-armable; the next press fires the chain exactly once.
+  it('a refused press (unresolvable damage expression) does not consume the latch — the info face stays re-armable', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    diceRoller.rollExpression.mockReturnValueOnce(null);
+    const props = makeProps({ currentUses: 1, maxUses: 3 });
+    render(<HurlThroughHellModal {...props} />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
+    });
+    expect(consoleSpy).toHaveBeenCalledWith(
+      '[hurlThroughHell] rollExpression could not resolve the damage expression — activation refused:',
+      '4d10'
+    );
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    // Info face intact — nothing committed, the CTA stays live.
+    expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
+
+    // The next press fires the chain exactly once (default roll resumes).
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
+    });
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    consoleSpy.mockRestore();
   });
 });

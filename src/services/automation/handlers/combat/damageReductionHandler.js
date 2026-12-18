@@ -370,6 +370,13 @@ async function handleRedirect(action, auto, playerStats, campaignName, featureNa
         };
     }
 
+    // fixpass#542 HP-KEY ALIAS trace — ALIVE, keep (the bucket-hydration
+    // ladder): `currentHitPoints` is lazily stamped (FIRST HP EVENT ONLY — the
+    // mount seed writes `{hitPoints:max}` alone until then), so a
+    // freshly-entered bucket carrying the max key with no current mirror means
+    // AT MAX, never an invisible 0 (resolvePlayerHpTruth canon; the same
+    // bucketMax rung resolvePlayerRowHpTruth's rebake law uses). `?? 0` = the
+    // no-truth (hpPending) collapse. Monsters read the row (their HP truth).
     const targets = cs.creatures.map(c => {
         const hp = c.type === 'player'
             ? { currentHp: getRuntimeValue(c.name, 'currentHitPoints') ?? getRuntimeValue(c.name, 'hitPoints') ?? 0, maxHp: getRuntimeValue(c.name, 'hitPoints') ?? 0 }

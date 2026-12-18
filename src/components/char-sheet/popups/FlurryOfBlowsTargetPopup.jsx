@@ -1,5 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import './FlurryOfBlowsTargetPopup.css';
+
+// Family committed-note (generic face — the non-CS copy rides, #521/#524
+// shape): the committed confirm dispatch is why both footer faces are inert.
+// Local face component (the exact fixpass#532/#536 sibling extraction).
+// Plain-escape JSX text. The sp-note token rides the family CSS from
+// common/SavePromptModal.css — not duplicated here (AOEConditionModal
+// convention).
+function CommittedNote({ show }) {
+  if (!show) return null;
+  return (
+    <p className="sp-note">
+      Effects are being applied — this choice is already committed.
+    </p>
+  );
+}
 
 export default function FlurryOfBlowsTargetPopup({ totalAttacks, creatureTargets, currentTargetName, onConfirm, onSkip }) {
   const [distribution, setDistribution] = useState(() => {
@@ -7,6 +22,32 @@ export default function FlurryOfBlowsTargetPopup({ totalAttacks, creatureTargets
     creatureTargets.forEach(name => { initial[name] = 0; });
     return initial;
   });
+
+  // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+  // fixpass#547; the sibling templates are fixpass#532's PolymorphSelectionModal
+  // and fixpass#536's AnimalShapesSelectionModal): the host
+  // handleFlurryOfBlowsConfirm (useModalHandlers.js) reads
+  // modalState.flurryOfBlowsModal, nulls it FIRST (unmount-first), and only
+  // then awaits applyFlurryOfBlows / executeFlurryWithHealing — the host's
+  // `if (!flurryPayload) return` guard reads the render closure, so the
+  // same-tick window between the click and React's unmount flush leaves this
+  // popup rendered and unlatched, and a double-press re-fires the dispatch
+  // (double applyFlurryOfBlows — double strikes, damage, and log rows).
+  // State drives both footer faces' disabled + the committed note; the ref
+  // guards same-tick re-entry. The latch HOLDS — no catch-release leg (#519
+  // per-member assessment): every host await settles only AFTER this instance
+  // is unmounted — the service's failure faces return null (handled by the
+  // host's `if (!applyResult) return`) or reject into the fire-and-forget
+  // onConfirm, and no re-render of this popup ever follows — so no settle is
+  // observable to release against (contrast TruePolymorphPathModal
+  // fixpass#520, whose modal STAYS open for the refusal retry and carries the
+  // catch release). No scoped reset: the host unmounts this popup, never
+  // re-renders it in place (contrast the OpenHandTechniqueModal fixpass#492
+  // latchTargetRef queue). Escape stays live — the close lane, zero dispatch
+  // exposure (the host's onSkip nulls the already-nulled key during the
+  // window — idempotent).
+  const [dispatched, setDispatched] = useState(false);
+  const dispatchedRef = useRef(false);
 
   useEffect(() => {
     if (currentTargetName && creatureTargets.includes(currentTargetName)) {
@@ -44,7 +85,10 @@ export default function FlurryOfBlowsTargetPopup({ totalAttacks, creatureTargets
   }, [totalAttacks]);
 
   const handleConfirm = useCallback(() => {
+    if (dispatchedRef.current) return;
     if (needsTargets) return;
+    dispatchedRef.current = true;
+    setDispatched(true);
     onConfirm({ distribution });
   }, [distribution, needsTargets, onConfirm]);
 
@@ -91,14 +135,15 @@ export default function FlurryOfBlowsTargetPopup({ totalAttacks, creatureTargets
           <div className="flurry-summary">
             Assigned: <strong>{totalAssigned}</strong> / {totalAttacks}
           </div>
+          <CommittedNote show={dispatched} />
           <div className="metamagic-actions">
-            <button className="btn btn-secondary" onClick={onSkip}>
+            <button className="btn btn-secondary" onClick={onSkip} disabled={dispatched}>
               Cancel
             </button>
             <button
               className="btn"
               onClick={handleConfirm}
-              disabled={needsTargets}
+              disabled={needsTargets || dispatched}
             >
               <i className="fa-solid fa-hand-fist"></i> Strike All
             </button>

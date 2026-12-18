@@ -2,14 +2,15 @@
 // LANE OWNERSHIP — AnimalShapesSelectionModal test trio
 // - behavior.test.jsx (THIS FILE, behavior lane): interaction lifecycle and callback
 //   contract — loading/error states, close semantics (Cancel / Close / Escape), overlay
-//   click inertness, Transform gating transitions (select → switch → deselect), and the
-//   exact onConfirm payload. Asserts disabled-until-selected and inertness on cancel.
+//   click inertness, Transform gating transitions (select → switch → deselect), the
+//   exact onConfirm payload, and the committed dispatch latch (same-tick double-press).
+//   Asserts disabled-until-selected and inertness on cancel.
 // - AnimalShapesSelectionModal.test.jsx (rendering lane): modal structure, creature
 //   filtering rules, search UI behaviour, selection badge display.
 // - AnimalShapesSelectionModal.utils.test.jsx (presentation lane): custom title/icon,
 //   speed formatting, image-error fallback, sort order, instruction text.
 // Keep new interaction/contract tests here; keep pure display checks in the other two.
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import AnimalShapesSelectionModal from './AnimalShapesSelectionModal.jsx';
 import { loadMonsters } from '../../../services/ui/dataLoader.js';
@@ -295,6 +296,59 @@ describe('AnimalShapesSelectionModal - behavior', () => {
                 Berenik: crocodile,
             });
             expect(props.onCancel).not.toHaveBeenCalled();
+        });
+    });
+
+    // ── Committed latch during dispatch (fixpass#536; the exact sibling template
+    // is fixpass#532's PolymorphSelectionModal latch test, same host file):
+    // confirm dispatches onConfirm, and the host animal_shapes_target_selection
+    // lane (CharSheet.modals.jsx) wires onConfirm straight to CharSheet.jsx
+    // handleAnimalShapesBeastConfirm, which setPopupHtml(null)s FIRST
+    // (unmount-first) and then awaits applyAnimalShapes — the same-tick window
+    // between the click and React's unmount flush leaves the modal rendered and
+    // unlatched, so a double-press re-fires the dispatch (double form activation
+    // + double log rows). The latch HOLDS: the unmount-first host leaves no
+    // settle observable from this instance to release against (the component
+    // comment carries the full #519 per-member reject assessment).
+    describe('Committed latch during dispatch', () => {
+        it('same-tick double-press on the Transform button dispatches once, commits both footer faces inert, and holds', async () => {
+            const props = makeProps();
+            await renderLoaded(props);
+
+            await selectBeast('Crocodile', 0);
+            await selectBeast('Panther', 1);
+            expect(await findByTransformButton('2/2')).toBeEnabled();
+
+            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+            // the committed state — the ref latch is the only guard in this window.
+            // Mutant-discriminating against a disabled-attribute-only fix: without
+            // the ref guard the second click re-dispatches (times(2)).
+            act(() => {
+                const btn = transformButton('2/2');
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(props.onConfirm).toHaveBeenCalledWith({
+                Alric: crocodile,
+                Berenik: panther,
+            });
+
+            // Committed face: both footer faces inert for the whole pending window
+            // plus the family committed-note (the selection sections stay — the host
+            // owns the unmount).
+            expect(transformButton('2/2')).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending window — jsdom fires click even
+            // on the disabled button (#528 harness nuance), so this leg bites the
+            // ref latch itself: still no second dispatch, and the held latch survives
+            // the flush (the host unmount is outside this island): the committed
+            // face is the terminal truth.
+            fireEvent.click(transformButton('2/2'));
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
         });
     });
 });

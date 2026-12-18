@@ -8,6 +8,13 @@ import './ResourcePoolModal.css'
 
 const FWD_USED_KEY = 'wildResurgenceFwdUsedRound'
 const REV_USED_KEY = 'wildResurgenceReversedThisRest'
+// Archdruid Nature Magician re-entry stamp (fixpass#546, B-sev-1 member 1) —
+// the modal's OWN used-key pattern (the FWD/REV siblings above): a module
+// constant + a commit-guard sync-mirror read + an `updates` write. Round-
+// scoped like the FWD sibling (the only scope needing NO rest-list clearing);
+// Nature Magician carries no rules frequency limit, so the marker is the
+// re-entry latch, not a displayable cap — no render-time face.
+const ARCHDRUID_USED_KEY = 'wildResurgenceArchdruidUsedRound'
 
 function maxTrackedWildShapeUses(playerStats) {
   return playerStats._trackedResources?.wildShapeUses?.max || 0
@@ -273,9 +280,23 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
     if (!archdruidCanConvert) return
     const liveSlots = readCurrentSlots(name, maxSlots)
     const liveWS = computeCurrentWildShape(name, maxWS)
+    const liveRound = getCurrentCombatRound(campaignName)
+    // The sibling arms' used-key guard, this arm's omitted member (fixpass#546,
+    // B-sev-1): the commit re-read only bounded uses-by-selection, so a
+    // same-tick double-press re-read the stale archdruidUses selection and
+    // DOUBLE-CONSUMED Wild Shape uses (second commit: uses N→N-1 + a second
+    // slot fill). The marker rides the same sync mirror (setRuntimeBatch
+    // writes the store in-tick, useRuntimeState.js:545-552), so the second
+    // press's re-read sees this round's stamp and refuses with zero writes —
+    // the FWD arm's guard shape exactly. Reject assessment (#519): the commit
+    // path is fully synchronous — setRuntimeBatch mirror-writes sync and
+    // fire-and-forgets the PATCH, the addEntry leg is already .catch'd — so
+    // nothing here can reject and no retry face exists: no catch-release leg
+    // (#528 observable-settle rule).
     if (
       archdruidUses <= 0 ||
       archdruidUses > liveWS ||
+      getRuntimeValue(name, ARCHDRUID_USED_KEY) === liveRound ||
       liveSlots[archdruidTargetLevel] >= maxSlots[archdruidTargetLevel]
     ) {
       refuseStaleCommit()
@@ -284,6 +305,7 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
     const updates = {
       wildShapeUses: liveWS - archdruidUses,
       [`spell_slots_level_${archdruidTargetLevel}`]: Math.min(maxSlots[archdruidTargetLevel], liveSlots[archdruidTargetLevel] + 1),
+      [ARCHDRUID_USED_KEY]: liveRound,
     }
     setRuntimeBatch(name, updates, campaignName)
     addEntry(campaignName, {

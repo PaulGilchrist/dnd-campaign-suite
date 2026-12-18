@@ -17,6 +17,11 @@
 //      stays empty here), so handleSaveResult's lookup must read the ctx
 //      queue; a local-only read always missed and stranded the lane on
 //      "Waiting for save roll..." forever.
+//   4. fixpass#538: the overlay apply REJECT release — handleApply used to
+//      bare-await resolveAllSavesAndDamage with no catch; a pipeline throw
+//      (or a vanished combatSummary's undefined-return destructure TypeError)
+//      wedged the lane on the "Resolving..." face forever (renderActions null:
+//      no apply, no Cancel) beside an unhandled rejection.
 // NOT re-litigated here: the `rolled R + B = T vs DC D` equation copy (owned by
 // results-face-equation.test.jsx), picker description copy (creature-selection /
 // damage-resolution), NPC auto-resolve details (lastAttack stamp, CLA-109
@@ -260,6 +265,51 @@ describe('SaveAttackAoeModal - overlay targeting path', () => {
     await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
     expect(document.querySelector('.abjure-result-pending')).toBeNull();
     expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
+  });
+
+  it('overlay lane: a REJECTED resolve leg releases the lane for retry — no wedge, loud log, nothing committed (fixpass#538)', async () => {
+    // The overlay apply button invokes handleApply directly (renderActions)
+    // with NO catch around the resolve leg: a pipeline throw (the per-target
+    // resolveNpcTarget awaits ride it — the #520-M1 class) or a vanished
+    // combatSummary (resolveAllSavesAndDamage returns undefined → the
+    // destructure throws) used to leave processing stuck true: the base
+    // rendered the "Resolving..." face forever with renderActions null — no
+    // apply, no Cancel — beside an unhandled rejection. fixpass#527's
+    // picker-lane catch-release is the shape; this lane's transport is the
+    // loud log (it draws no UI error face — do not invent one).
+    randomDraws = [0.01, 0.01, 0.01, 0.01]; // both attempts fail honestly (1 + 2 = 3 vs DC 15)
+    const boom = new Error('applyDamageToTarget pipeline boom');
+    applyDamage.applyDamageToTarget.mockRejectedValueOnce(boom);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<SaveAttackAoeModal {...overlayProps()} />);
+
+    fireEvent.click(baseLaneCheckbox('Goblin A'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Fireball \(1 target\)/ }));
+    });
+
+    // Loud log: this lane's error surface.
+    expect(errorSpy).toHaveBeenCalledWith('[SaveAttackAoeModal] overlay apply rejected:', boom);
+
+    // No wedge: the resolving face is gone; the selection lane is back with
+    // the retained selection — apply enabled (retryable) + Cancel present.
+    expect(screen.queryByText(/Resolving/)).toBeNull();
+    expect(screen.queryByText(/Fireball — Results/)).toBeNull(); // nothing committed
+    const applyButton = screen.getByRole('button', { name: /Fireball \(1 target\)/ });
+    expect(applyButton).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    // The rejected attempt committed no result row and no rollback row.
+    expect(npcSaveDamageLogs('Goblin A')).toHaveLength(0);
+    errorSpy.mockRestore();
+
+    // Retryable: the same selection now resolves and commits the honest row.
+    await act(async () => {
+      fireEvent.click(applyButton);
+    });
+    await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
+    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2); // rejected attempt + retry
+    expect(npcSaveDamageLogs('Goblin A')).toHaveLength(1);
+    expect(document.querySelector('.abjure-result-pending')).toBeNull();
   });
 
   it('falls back to the CreatureSelectionModal picker lane when either overlay operand is falsy', () => {

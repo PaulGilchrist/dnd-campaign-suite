@@ -500,6 +500,17 @@ async function applyRegenerateInitialHeal({ spell, targetName, caster, campaignN
         throw new Error('max HP is required for regenerate spell')
     }
     const maxHp = creature?.maxHp || caster.hitPoints;
+    // fixpass#542 HP-KEY ALIAS trace — ALIVE, keep: row-first HP source chain
+    // (pinned in helpers-regenerate.test.js — "currentHp reads the runtime key
+    // only when nullish (0 preserved)"). The row `currentHp` is the monster HP
+    // truth (modifyHitPoints mutates the row for non-players) and the
+    // mount-rebake player truth; the runtime `currentHitPoints` rung fires only
+    // when the row's currentHp is nullish — off-board targets, or merge-minted
+    // player rows carrying no currentHp — where the bucket is the hydrated
+    // truth. `?? maxHp` terminal (row max || caster.hitPoints, guarded loudly
+    // above). NOTE (fixpass#542 report, owner-pending): a PLAYER row still
+    // carrying its pre-rebake skeleton bake shadows a later-hydrated bucket
+    // here — an ordering question separate from this family's leg aliveness.
     const currentHp = creature?.currentHp ?? getRuntimeValue(targetName, 'currentHitPoints', campaignName) ?? maxHp;
     const healAmount = result.total + bonusHeal;
     const initialHeal = Math.min(healAmount, maxHp - currentHp);

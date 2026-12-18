@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
@@ -288,6 +288,51 @@ describe('ResourcePoolModal archdruid conversion', () => {
       timestamp: expect.any(Number),
     });
     expect(handleClose).toHaveBeenCalled();
+  });
+});
+
+// ── Archdruid same-tick double-press latch (fixpass#546, B-sev-1 member 1) ──
+// The arm omitted its siblings' FWD/REV_USED_KEY sync-mirror guard, so a
+// same-tick double-press re-read the stale archdruidUses selection and
+// DOUBLE-CONSUMED Wild Shape uses (the second commit would take uses 1→0 plus
+// a second slot fill). The harness mirrors production's synchronous mirror:
+// setRuntimeBatch writes the bucket in-tick (useRuntimeState.js:545-552), so
+// the second press's commit re-read sees the ARCHDRUID stamp and stands down.
+// Mutant-discriminating: without the marker write the second press re-commits
+// (times(2) + wildShapeUses 0). Raw-dispatchEvent shape (#511/#521): both
+// clicks dispatch BEFORE React can re-render — the used-key marker is the only
+// guard in this window.
+
+describe('ResourcePoolModal archdruid same-tick double-press', () => {
+  it('commits ONE conversion with the ARCHDRUID marker write — the second press stands down', () => {
+    // Mirror bucket: 2 uses, level 2 at runtime 1 / max 3 (vacancy for the gain).
+    const mirror = { wildShapeUses: 2, spell_slots_level_2: 1 };
+    useRuntimeState.getRuntimeValue.mockImplementation((name, key) => mirror[key] ?? null);
+    useRuntimeState.setRuntimeBatch.mockImplementation((name, updates) => {
+      Object.assign(mirror, updates);
+    });
+
+    const { handleClose } = renderModal(makePlayerStats(), ARCH);
+    const button = screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i });
+
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE conversion: uses 2→1 (not 2→0), one slot fill, the round stamp.
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
+      'Druid1',
+      {
+        wildShapeUses: 1,
+        spell_slots_level_2: 2,
+        wildResurgenceArchdruidUsedRound: 1,
+      },
+      'test-campaign'
+    );
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });
 

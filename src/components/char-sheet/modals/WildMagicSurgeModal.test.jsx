@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-18
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import WildMagicSurgeModal from './WildMagicSurgeModal.jsx';
 import * as handler from '../../../services/automation/handlers/class-sorcerer/wildMagicSurgeHandler.js';
@@ -165,6 +165,131 @@ describe('WildMagicSurgeModal', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
             expect(handler.onTamedSurgeSelected).not.toHaveBeenCalled();
+        });
+    });
+
+    // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+    // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom): THREE
+    // dispatch legs share ONE latch (the #524 A8 multi-leg shape) — all are
+    // service-import SELF-APPLIES (onSurgeSelected ×2 modes,
+    // onTamedSurgeSelected ×1), and every result face is effective only
+    // post-resolve (the modal closes after the await). Raw-dispatchEvent
+    // same-tick shape (#511/#521 mutant-discriminating): jsdom fires onClick
+    // on programmatically disabled buttons, so the ref latch is the only guard
+    // in the window — WITHOUT it the second dispatch re-fires the apply
+    // (times(2): double surge effect write + double ability_use row; the
+    // handler's same-tick alreadyApplied check cannot stand the second press
+    // down — the first addSurgeEffect has not landed). HOLD verdict (#519):
+    // neither handler can reject (sync store reads + the mirror write + the
+    // floating addEntry .catch), no retry face exists, and the null arms
+    // (alreadyApplied / exhausted uses) resolve into the unconditional close —
+    // the host unmounts → the latch holds through the settle.
+    describe('Committed latch during dispatch', () => {
+        it('controlledChaos leg: same-tick double-press on Done persists once, commits the Done face inert, and closes once', async () => {
+            let resolveSurge;
+            handler.onSurgeSelected.mockReturnValueOnce(new Promise(r => { resolveSurge = r; }));
+            const onClose = vi.fn();
+            render(<WildMagicSurgeModal {...defaultProps} mode="controlledChaos" roll1={15} roll2={87} onClose={onClose} />);
+
+            fireEvent.click(screen.getByText('Roll 1: 15'));
+
+            act(() => {
+                const doneBtn = screen.getByRole('button', { name: 'Done' });
+                doneBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                doneBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+            expect(handler.onSurgeSelected).toHaveBeenCalledWith(
+                'Wild Magic Surge',
+                { name: 'TestSorcerer' },
+                'test-campaign',
+                15,
+                { min: 13, max: 16, effect: 'Effect 4' }
+            );
+
+            // Committed face: the Done face is inert for the whole pending
+            // window plus the family committed-note.
+            expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending window — still no second dispatch.
+            fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+
+            // The wait ends on the apply result: one close for the whole cycle.
+            await act(async () => {
+                resolveSurge(null);
+            });
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+        });
+
+        it('roll leg: same-tick double-press on Done persists once, commits the Done face inert, and closes once', async () => {
+            let resolveSurge;
+            handler.onSurgeSelected.mockReturnValueOnce(new Promise(r => { resolveSurge = r; }));
+            const onClose = vi.fn();
+            render(<WildMagicSurgeModal {...defaultProps} onClose={onClose} />);
+
+            act(() => {
+                const doneBtn = screen.getByRole('button', { name: 'Done' });
+                doneBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                doneBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+            expect(handler.onSurgeSelected).toHaveBeenCalledWith(
+                'Wild Magic Surge',
+                { name: 'TestSorcerer' },
+                'test-campaign',
+                42,
+                { min: 41, max: 44, effect: 'Effect 11' }
+            );
+
+            expect(screen.getByRole('button', { name: 'Done' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+
+            await act(async () => {
+                resolveSurge(null);
+            });
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(handler.onSurgeSelected).toHaveBeenCalledTimes(1);
+        });
+
+        it('tamedSurge leg: same-tick double-press on Confirm persists once, commits both footer faces inert, and closes once', async () => {
+            let resolveTamed;
+            handler.onTamedSurgeSelected.mockReturnValueOnce(new Promise(r => { resolveTamed = r; }));
+            const onClose = vi.fn();
+            render(<WildMagicSurgeModal {...defaultProps} mode="tamedSurge" onClose={onClose} />);
+
+            fireEvent.click(screen.getByTitle('Effect 1'));
+
+            act(() => {
+                const confirmBtn = screen.getByRole('button', { name: 'Confirm' });
+                confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(handler.onTamedSurgeSelected).toHaveBeenCalledTimes(1);
+            expect(handler.onTamedSurgeSelected).toHaveBeenCalledWith(
+                { name: 'Wild Magic Surge', automation: { type: 'wild_magic_tamed' } },
+                { name: 'TestSorcerer' },
+                'test-campaign',
+                { min: 1, max: 4, effect: 'Effect 1' }
+            );
+
+            expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+            expect(handler.onTamedSurgeSelected).toHaveBeenCalledTimes(1);
+
+            await act(async () => {
+                resolveTamed(null);
+            });
+            expect(onClose).toHaveBeenCalledTimes(1);
+            expect(handler.onTamedSurgeSelected).toHaveBeenCalledTimes(1);
         });
     });
 });

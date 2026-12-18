@@ -1,7 +1,14 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ArcaneWardRestoreModal from './ArcaneWardRestoreModal.jsx';
+
+// Committed-latch lane (fixpass#528 B4 self-apply cluster): handleApply is
+// SYNC (setRuntimeBatch + onConfirm + onClose in one tick) and nothing
+// between two same-tick clicks changes any state gating canApply — the latch
+// makes the second dispatch inert (held verdict: setRuntimeBatch is
+// fire-and-forget, onClose fires unconditionally, so the host unmount is the
+// only settle and no release face exists).
 
 // ── Mocked modules ──
 
@@ -178,6 +185,43 @@ describe('ArcaneWardRestoreModal', () => {
     expect(setRuntimeBatch).not.toHaveBeenCalled();
     expect(props.onConfirm).not.toHaveBeenCalled();
     expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). handleApply is SYNC —
+  // a same-tick double-press re-fired the batch write + onConfirm + onClose
+  // because nothing between the clicks gates canApply. Raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating): the ref latch is the
+  // only guard in the window. HELD: the host unmount (onClose) is the only
+  // settle and no release face exists.
+  it('same-tick double-press on Restore Ward writes once, confirms once, closes once, and commits both footer faces inert', async () => {
+    const props = makeProps();
+    render(<ArcaneWardRestoreModal {...props} />);
+    await screen.findByText('10/20');
+    fireEvent.click(slotOption(1));
+
+    act(() => {
+      const restore = screen.getByRole('button', { name: 'Restore Ward' });
+      restore.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      restore.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatch).toHaveBeenCalledWith(PLAYER, { arcaneWardHp: 12, spell_slots_level_1: 1 }, CAMPAIGN);
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).toHaveBeenCalledWith(1, 2, 10, 12);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert plus the family committed-note;
+    // a user-face re-click changes nothing.
+    expect(screen.getByRole('button', { name: 'Restore Ward' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore Ward' }));
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
   it('still writes the ward and closes exactly once when onConfirm is omitted', async () => {

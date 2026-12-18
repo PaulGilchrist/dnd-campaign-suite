@@ -98,7 +98,10 @@ export const coreHandlers = {
             name: feature.name,
             spell: auto.spell || 'Misty Step',
             saveType: auto.saveType || 'WIS',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row (CharReactions wraps it as the executable .automation)
+            // to buildSaveDc as 0 (savePrompt.js contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             damageExpression: auto.damageExpression || '',
             damageType: auto.damageType || '',
@@ -124,7 +127,9 @@ export const coreHandlers = {
             recharge: auto.recharge || 'long_rest',
             casting_time: auto.casting_time || '1 bonus action',
             saveAbility: auto.saveAbility || 'CHA',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             hasAutomation: true
         }
     },
@@ -143,7 +148,11 @@ export const coreHandlers = {
             type: 'post_cast_rider',
             name: feature.name,
             saveType: auto.saveType || 'WIS',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row — postCastRiderService copies it into the rebuilt
+            // action.automation for postCastRiderHandler's buildSaveDc
+            // (savePrompt.js contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             condition: auto.condition || '',
             duration: auto.duration || '1_minute',
@@ -458,7 +467,9 @@ export const coreHandlers = {
             damageExpression: auto.damageExpression || '',
             damageType: auto.damageType || '',
             saveType: auto.saveType || 'CHA',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             oncePerTurn: !!auto.oncePerTurn,
             uses: auto.uses || 1,
@@ -474,7 +485,9 @@ export const coreHandlers = {
             type: 'clairvoyant_combatant',
             name: feature.name,
             saveType: auto.saveType || 'WIS',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             duration: auto.duration || '1_minute',
             uses: auto.uses || 1,

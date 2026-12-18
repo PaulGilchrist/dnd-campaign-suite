@@ -99,7 +99,10 @@ export const reactionHandlers = {
             name: feature.name,
             trigger: auto.trigger || '',
             saveType: auto.saveType || 'WIS',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row (CharReactions wraps it as the executable .automation)
+            // to buildSaveDc as 0 (savePrompt.js contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             condition: auto.condition || '',
             duration: auto.duration || '',
@@ -204,7 +207,9 @@ export const reactionHandlers = {
             name: feature.name,
             trigger: auto.trigger || 'creature_casting_spell',
             saveType: auto.saveType || 'CON',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'CHA',
             saveBonus: 8 + chaBonus + prof,
             range: auto.range || '60 ft',

@@ -804,6 +804,14 @@ function commandingPresenceRefuse(playerStats, featureName, campaignName, descri
     };
 }
 
+// fixpass#542 HP-KEY ALIAS trace — ALIVE, keep (the bucket-hydration ladder).
+// `currentHitPoints` is lazily stamped (FIRST HP EVENT ONLY — the CharSheet
+// mount seed writes `{hitPoints:max}` alone until then), so a freshly-entered
+// bucket can legitimately carry the max key with no current mirror = AT MAX,
+// never an invisible 0 (resolvePlayerHpTruth canon, displayCreatureUtils.js;
+// the same bucketMax rung resolvePlayerRowHpTruth's owner-ratified rebake law
+// uses). `?? 0` is the no-truth-anywhere (hpPending) collapse. Monsters read
+// the row instead — the combatSummary row is their HP truth.
 function getCommandingPresenceTargetHp(creature) {
     if (creature.type === 'player') {
         return {

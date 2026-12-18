@@ -74,7 +74,7 @@ describe('warBondHandler', () => {
             const action = makeAction();
             const result = await handle(action, makePlayerStats(), 'test-campaign');
 
-            expect(getRuntimeValue).toHaveBeenCalledWith('TestFighter', BONDED_KEY, 'test-campaign');
+            expect(getRuntimeValue).toHaveBeenCalledWith('TestFighter', BONDED_KEY);
             expect(result).toEqual({
                 type: 'popup',
                 payload: {

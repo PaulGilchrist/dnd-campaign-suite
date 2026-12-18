@@ -430,8 +430,9 @@ describe('tempHandlers', () => {
         // || preserves truthy non-booleans — dragon_wings hover is NOT !!:
         expect(build('dragon_wings', { hover: 'yes' }).hover, 'truthy hover survives').toBe('yes')
         expect(build('dragon_wings', { hover: '' }).hover, "'' collapses").toBe(false)
-        // avenging_angel saveDc || 'ability' collapses NUMERIC 0, keeps 15.
-        expect(build('avenging_angel', { saveDc: 0 }).saveDc, 'numeric 0 collapses').toBe('ability')
+        // avenging_angel saveDc is ?? not || (fixpass#541 census): NUMERIC 0
+        // rides through to buildSaveDc as 0; only null/undefined take 'ability'.
+        expect(build('avenging_angel', { saveDc: 0 }).saveDc, 'numeric 0 rides through').toBe(0)
         // !! sites coerce 1/'yes' → true, 0 → false (temp_buff triple +
         // living_legend snake pair).
         expect(build('temp_buff', { oncePerRage: 'yes', bringAllies: 1, triggerOnRage: 0 }))

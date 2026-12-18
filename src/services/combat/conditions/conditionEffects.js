@@ -600,7 +600,10 @@ const LATE_TARGET_EFFECT_HANDLERS = {
   topple: (effects, te) => {
     effects.toppleEffect = true;
     effects.saveType = te.saveType || 'CON';
-    effects.saveDc = te.saveDc || 'ability';
+    // ?? not ||: an authored numeric saveDc: 0 must ride through as 0
+    // (savePrompt.js contract — #495 idiom); sibling te handlers above/below
+    // pass te.saveDc raw — only null/undefined take the 'ability' default.
+    effects.saveDc = te.saveDc ?? 'ability';
     effects.saveAbility = te.saveAbility || 'CON';
     effects.conditionToApply = 'prone';
     effects.conditionDuration = te.duration || 'until_start_of_next_turn';

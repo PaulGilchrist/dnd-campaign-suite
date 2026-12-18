@@ -139,6 +139,20 @@ function ErrorView({ icon, title, error, onCancel, rootRef }) {
     );
 }
 
+// Family committed-note (generic face — the non-CS copy rides, #521/#524
+// shape): the committed confirm dispatch is why both footer faces are inert.
+// Local face component (the LoadingView/ErrorView pattern; the family's note
+// components follow TruePolymorphPathModal's UnpaidRefusalNote). Plain-escape
+// JSX text.
+function CommittedNote({ show }) {
+    if (!show) return null;
+    return (
+        <p className="sp-note">
+            Effects are being applied — this choice is already committed.
+        </p>
+    );
+}
+
 // Keyboard parity on every row (backlog 2026-11-17 focus entrance): activation
 // semantics are UNCHANGED — Enter/Space route to the exact same onSelect the
 // click fires (arm the row, never confirm), and Space's native scroll is
@@ -196,6 +210,32 @@ function PolymorphSelectionModal({ playerStats, maxCR, campaignName, title = 'Wi
     const [error, setError] = React.useState(null);
     const [searchTerm, setSearchTerm] = React.useState('');
 
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#532 B2 polymorph family; held-latch shape per #511/#519 + the
+    // #521 arcane trio / #524 A8): confirm dispatches onConfirm, and ALL FOUR
+    // hosts (CharSheet.modals.jsx wild_shape_select / polymorph_select /
+    // shapechange_select / true_polymorph_select) run setPopupHtml(null) FIRST
+    // (unmount-first) and then fire-and-forget the handler promise — the
+    // same-tick window between the click and React's unmount flush leaves this
+    // modal rendered and unlatched, so a double-press re-fires the dispatch
+    // (double form activation / double wild-shape use spend + log rows). State
+    // drives both footer faces' disabled + the committed note; the ref guards
+    // same-tick re-entry. The latch HOLDS — no catch-release leg (#519
+    // per-member assessment): the host handlers (CharSheet.jsx
+    // handleWildShapeConfirm / handlePolymorphConfirm / handleShapechangeConfirm
+    // / handleTruePolymorphConfirm) are async and their service awaits CAN
+    // reject, but the host's onConfirm unmounts this modal BEFORE the dispatch
+    // call and never awaits or re-renders it — a reject settles only after
+    // this instance is gone, so no settle is observable to release against
+    // (contrast TruePolymorphPathModal fixpass#520, whose modal STAYS open for
+    // the refusal retry and carries the catch release). No scoped reset: the
+    // host unmounts this modal, never re-renders it in place (contrast the
+    // flurry queue's latchTargetRef, OpenHandTechniqueModal fixpass#492).
+    // Escape stays live — the close lane, zero dispatch exposure (the host's
+    // onCancel is the already-nulled setPopupHtml during the window).
+    const [dispatched, setDispatched] = React.useState(false);
+    const dispatchedRef = React.useRef(false);
+
     // Focus entrance/restore tier (backlog 2026-11-17): the overlay ref anchors
     // useOverlayEntranceFocus (first-focusable pull on open + pre-open
     // anchor/fallback restore on close, mirroring the Add/Give role=dialog
@@ -236,9 +276,11 @@ function PolymorphSelectionModal({ playerStats, maxCR, campaignName, title = 'Wi
     };
 
     const handleConfirm = () => {
-        if (selectedBeast) {
-            onConfirm(selectedBeast);
-        }
+        if (dispatchedRef.current) return;
+        if (!selectedBeast) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+        onConfirm(selectedBeast);
     };
 
     // Arrow rove across the option rows (useMenuRoving's focusMenuRow tier:
@@ -317,13 +359,14 @@ function PolymorphSelectionModal({ playerStats, maxCR, campaignName, title = 'Wi
                             ))
                         )}
                     </div>
+                    <CommittedNote show={dispatched} />
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={onCancel}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onCancel} disabled={dispatched}>Cancel</button>
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={!selectedBeast}
+                        disabled={!selectedBeast || dispatched}
                     >
                         <i className={`fa-solid ${icon}`}></i> {actionLabel}
                     </button>

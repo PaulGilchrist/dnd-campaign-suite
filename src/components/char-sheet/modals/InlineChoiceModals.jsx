@@ -3,6 +3,28 @@ import { isInteractive } from '../../../services/ui/modalDismissUtils.js';
 import { confirmTeleport } from '../../../services/automation/handlers/class-warlock/tempTeleportHandler.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
+// Lane-level in-flight latch for the moonlight-step slot-fallback confirm
+// (fixpass#546, B-sev-1 member 2) — the #520 M5 carrier idiom
+// (useCharActionsModalHandlers.js:43 clockworkRepairInFlight, itself the
+// openHandFromFlurryInFlight carrier, useModalHandlers.js:11-33): this
+// cluster-host file mounts the inline "Yes, Consume Slot" button whose onClick
+// is UNMOUNT-FIRST (setModalState clears the lane, THEN awaits confirmTeleport),
+// so the same-tick window between the press and React's unmount flush leaves
+// the button rendered and unlatched — a double-press re-enters confirmTeleport
+// against the stale render closure and DOUBLE-CONSUMES a spell slot. The
+// carrier cannot be a component ref: the lane's state object IS the per-lane-
+// instance key — a re-render during the await still reads the SAME object
+// (setModalState has not fired yet), so every generation of the button sees the
+// claim; the next Moonlight Step fallback popup builds a FRESH payload object,
+// free by construction. The entry is deleted on settle (finally) so the set
+// never accumulates (#510-#512 honest-unlatch law). HOLDS — no catch-release
+// leg (#519 per-member assessment): confirmTeleport CAN reject (resolveTarget /
+// applyTeleportTokenMove / applySharedMoonlight awaits), but the host unmounts
+// this modal BEFORE the dispatch call and never re-renders it — a reject
+// settles only after this instance is gone, so no settle is observable to
+// release against (#528), and a new popup is a new key.
+const moonlightStepSlotInFlight = new WeakSet();
+
 export default function InlineChoiceModals({
     mergedModalState,
     setModalState,
@@ -62,13 +84,20 @@ export default function InlineChoiceModals({
                         </div>
                         <div className="sp-actions">
                             <button className="sp-roll-btn" onClick={async () => {
-                                const { action, playerStats: fallbackStats, campaignName: fallbackCampaign, slotLevel } = moonlightStepFallbackModal;
-                                setModalState({ moonlightStepFallbackModal: null });
-                                const res = await confirmTeleport(action, fallbackStats, fallbackCampaign, false, slotLevel);
-                                if (res?.type === 'popup') {
-                                    const payload = res.payload;
-                                    const html = `<b>${payload.name || action.name}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-                                    setPopupHtml(html);
+                                const lane = moonlightStepFallbackModal;
+                                if (moonlightStepSlotInFlight.has(lane)) return;
+                                moonlightStepSlotInFlight.add(lane);
+                                try {
+                                    const { action, playerStats: fallbackStats, campaignName: fallbackCampaign, slotLevel } = lane;
+                                    setModalState({ moonlightStepFallbackModal: null });
+                                    const res = await confirmTeleport(action, fallbackStats, fallbackCampaign, false, slotLevel);
+                                    if (res?.type === 'popup') {
+                                        const payload = res.payload;
+                                        const html = `<b>${payload.name || action.name}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
+                                        setPopupHtml(html);
+                                    }
+                                } finally {
+                                    moonlightStepSlotInFlight.delete(lane);
                                 }
                             }}>
                                 <i className="fa-solid fa-check"></i> Yes, Consume Slot

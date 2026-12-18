@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-18
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SummonSpiritModal from './SummonSpiritModal.jsx';
 
@@ -82,20 +82,70 @@ describe('SummonSpiritModal', () => {
         expect(summonButton).toBeEnabled();
     });
 
-    it('confirms with the exact variant name and follows the latest selection, including variants without descriptions', () => {
+    // FIXPASS#531 flip: this pin formerly asserted the UNLATCHED shape — a
+    // second same-mount confirm after switching variants re-dispatched
+    // (toHaveBeenNthCalledWith/times(2)). That second dispatch was the
+    // double-commit exposure: the host (SummonConfirmationModals) unmounts
+    // this modal on the first confirm (it nulls the modal state BEFORE
+    // awaiting confirmSummonSpirit), so a second same-mount confirm is
+    // unreachable in the real lane — and the committed latch makes it inert
+    // by design. Now pins the reachable shape: the payload carries the
+    // LATEST selection at the single confirm (description-less variant
+    // included); the exact-name-on-first-selection lane is pinned by the
+    // latch regression below.
+    it('confirms with the exact variant name of the latest selection, including variants without descriptions', () => {
         const props = makeProps();
         render(<SummonSpiritModal {...props} />);
 
         fireEvent.click(variantButton('Bestial Spirit \\(Air\\)'));
+        // Switch to the description-less variant BEFORE confirming: the
+        // payload must follow the latest selection.
+        fireEvent.click(variantButton('Bestial Spirit \\(Water\\)'));
         clickSummon();
+        expect(props.onConfirm).toHaveBeenCalledTimes(1);
+        expect(props.onConfirm).toHaveBeenCalledWith('Bestial Spirit (Water)');
+    });
+
+    // ── Committed latch during dispatch (fixpass#531 B1 undead/summon inline
+    // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): the
+    // Summon button dispatches onConfirm, whose host
+    // (SummonConfirmationModals) NULLS this modal's state FIRST then awaits
+    // confirmSummonSpirit — the same-tick window before React flushes the
+    // unmount is the double-press exposure (double board write + double log
+    // rows). The latch HOLDS: fire-and-forget dispatch, the host await cannot
+    // reject (loadMonsters' loader-body catch, storage.set's combatSummary-
+    // queue try/catch, sync writeTargetEffectsBucket, .catch'd addEntry
+    // legs), so there is no settle this modal could observe to release
+    // against.
+    it('same-tick double-press on Summon dispatches once, commits the Summon face inert, and holds', () => {
+        const props = makeProps();
+        render(<SummonSpiritModal {...props} />);
+
+        fireEvent.click(variantButton('Bestial Spirit \\(Air\\)'));
+
+        // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+        // the committed state (or flush the host's unmount) — the ref latch is
+        // the only guard in this window. Mutant-discriminating against a
+        // disabled-attribute-only fix: without the ref guard the second click
+        // re-dispatches (times(2)).
+        act(() => {
+            const summonBtn = screen.getByRole('button', { name: /Summon/ });
+            summonBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            summonBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
         expect(props.onConfirm).toHaveBeenCalledTimes(1);
         expect(props.onConfirm).toHaveBeenCalledWith('Bestial Spirit (Air)');
 
-        // Switching to the description-less variant must update the payload.
-        fireEvent.click(variantButton('Bestial Spirit \\(Water\\)'));
-        clickSummon();
-        expect(props.onConfirm).toHaveBeenCalledTimes(2);
-        expect(props.onConfirm).toHaveBeenLastCalledWith('Bestial Spirit (Water)');
+        // Committed face: Summon inert + the family committed-note.
+        expect(screen.getByRole('button', { name: /Summon/ })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the await window — still no second dispatch,
+        // and the held latch survives the settle flush (the host unmount is
+        // outside this island): the committed face is the terminal truth.
+        fireEvent.click(screen.getByRole('button', { name: /Summon/ }));
+        expect(props.onConfirm).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
 
     it('closes via Cancel without confirming', () => {

@@ -1,6 +1,6 @@
 // L5 Phase 3 — prompt builder + answer parsing tests.
 import { describe, it, expect, vi } from 'vitest';
-import { buildRefereeMessages, buildDirectorMessages, buildWorldMessages, buildRecapMessages, parseRecapAnswer, compactContext, compactActorStats, parseRulingAnswer, sanitizeNarrationLine } from './promptBuilder.js';
+import { buildRefereeMessages, buildDirectorMessages, buildWorldMessages, buildRecapMessages, parseRecapAnswer, compactContext, compactActorStats, parseRulingAnswer, sanitizeNarrationLine, buildNarratorMessages, parseNarratorAnswer } from './promptBuilder.js';
 
 // Drift pin: REFEREE_SYSTEM must enumerate the REAL registry keys. The
 // registry imports client runtime hooks — stub that boundary so the server
@@ -288,3 +288,190 @@ describe('sanitizeNarrationLine — server half of the two-sided sanitizer law',
         expect(sanitizeNarrationLine('# **Bold** _and_ `quoted` > said')).toBe('Bold and quoted said');
     });
 });
+
+// Spoken narration lane — the two exports BEYOND the sanitizer, pinned as
+// CONSUMED: askNarrator (server/services/ai/index.js) is the only caller —
+// buildNarratorMessages feeds chat() the system+user pair, parseNarratorAnswer
+// turns the raw answer into the {ok,text} / {ok:false,errors} shape the route
+// maps to AI_EMPTY. The route-level tests (campaigns-ai-narrate.test.js)
+// spot-check facts legs through HTTP; these unit pins lock the EXACT strings,
+// the family pick, the serialization belt, and the fail-closed refusal shape.
+// The lane's behavior is owner-ratified design (2026-12-07 exception) —
+// tests only, no behavior change.
+describe('buildNarratorMessages — combat facts, byte-exact', () => {
+    const userOf = (event) => buildNarratorMessages({ event })[1].content;
+
+    it('round + turn facts are byte-exact; a turn carries NO round clause (owner listen 2026-12-07)', () => {
+        expect(userOf({ type: 'round', round: 3 })).toBe('Event: round start. Round: 3.');
+        expect(userOf({ type: 'turn', creatureName: 'Goblin' })).toBe('Event: turn start. Creature whose turn begins: Goblin.');
+    });
+
+    it('a stray round field on a turn event never leaks into the facts (the builder reads only its legs)', () => {
+        expect(userOf({ type: 'turn', creatureName: 'Goblin', round: 2 })).toBe('Event: turn start. Creature whose turn begins: Goblin.');
+    });
+
+    it('damage facts enumerate target + amount, the source optional', () => {
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 7 })).toBe('Event: damage. Target: Goblin. Amount: 7 damage.');
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 7, sourceName: 'ElderPaladin' }))
+            .toBe('Event: damage. Target: Goblin. Amount: 7 damage. Source: ElderPaladin.');
+    });
+
+    it('the 0-HP vocabulary is TYPE-SPLIT — monsters are defeated, players fall unconscious', () => {
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 7, threshold: 'dead', currentHp: 0, maxHp: 12 }))
+            .toBe('Event: damage. Target: Goblin. Amount: 7 damage. The target is down at 0 hit points — defeated. The target now has 0 of 12 hit points.');
+        expect(userOf({ type: 'damage', targetName: 'Thorin', amount: 7, isPlayer: true, currentHp: 0 }))
+            .toBe('Event: damage. Target: Thorin. Amount: 7 damage. The target has fallen unconscious at 0 hit points.');
+        expect(userOf({ type: 'damage', targetName: 'Orc', amount: 4, isUnconscious: true }))
+            .toBe('Event: damage. Target: Orc. Amount: 4 damage. The target is down at 0 hit points — defeated.');
+    });
+
+    it('bloodied outranks the 0-HP clause; fullyAbsorbed outranks tempHpAbsorbed', () => {
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 3, threshold: 'bloodied' }))
+            .toBe('Event: damage. Target: Goblin. Amount: 3 damage. The target is bloodied.');
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 8, tempHpAbsorbed: 8, fullyAbsorbed: true }))
+            .toBe("Event: damage. Target: Goblin. Amount: 8 damage. All of it was absorbed by temporary HP — the target's hit points did not change.");
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 9, tempHpAbsorbed: 3 }))
+            .toBe('Event: damage. Target: Goblin. Amount: 9 damage. 3 of it was absorbed by temporary HP.');
+    });
+
+    it('the HP clause rides only when BOTH currentHp and maxHp are present', () => {
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 5, currentHp: 7, maxHp: 12 }))
+            .toBe('Event: damage. Target: Goblin. Amount: 5 damage. The target now has 7 of 12 hit points.');
+        expect(userOf({ type: 'damage', targetName: 'Goblin', amount: 5, currentHp: 7 }))
+            .toBe('Event: damage. Target: Goblin. Amount: 5 damage.');
+    });
+
+    it('healing facts split recovered HP from temporary HP, the source optional', () => {
+        expect(userOf({ type: 'healing', targetName: 'Thorin', amount: 5 }))
+            .toBe('Event: healing. Target: Thorin. Amount: 5 hit points recovered.');
+        expect(userOf({ type: 'healing', targetName: 'Thorin', amount: 5, temporary: true, sourceName: 'Clover' }))
+            .toBe('Event: temporary HP gained. Target: Thorin. Amount: 5 temporary hit points. Source: Clover.');
+    });
+
+    it('spell facts carry caster + spell, the target only when present', () => {
+        expect(userOf({ type: 'spell', casterName: 'Gandalf', spellName: 'Fire Bolt' }))
+            .toBe('Event: spell cast. Caster: Gandalf. Spell: Fire Bolt.');
+        expect(userOf({ type: 'spell', casterName: 'Gandalf', spellName: 'Fire Bolt', targetName: 'Goblin' }))
+            .toBe('Event: spell cast. Caster: Gandalf. Spell: Fire Bolt. Target: Goblin.');
+    });
+
+    it('the deathSave ladder: terminal results beat the roll phrasing, the roll beats a bare signal', () => {
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', result: 'stable' }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: stabilized — three death save successes.');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', result: 'dead', roll: 1, isNatural1: true }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: perished — three death save failures.');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', result: 'removed' }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: the dying condition removed.');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', isNatural20: true, roll: 20 }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: natural 20 on the save (rolled 20) — stabilized.');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', isNatural1: true, roll: 1 }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: natural 1 on the save (rolled 1) — double failure.');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', success: false, roll: 6 }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: failure (rolled 6).');
+        expect(userOf({ type: 'deathSave', creatureName: 'Thorin', success: true }))
+            .toBe('Event: death saving throw. Creature: Thorin. Result: success.');
+    });
+
+    it('encounter facts carry the action, the encounter name only when present', () => {
+        expect(userOf({ type: 'encounter', action: 'started' })).toBe('Event: encounter started.');
+        expect(userOf({ type: 'encounter', action: 'completed', encounterName: 'Orc Ambush' }))
+            .toBe('Event: encounter completed. Encounter: Orc Ambush.');
+    });
+});
+
+describe('buildNarratorMessages — travel facts, byte-exact', () => {
+    const userOf = (event) => buildNarratorMessages({ event })[1].content;
+
+    it('advance/terrain/weather legs (terrain absent ⇒ the known-value default "unknown")', () => {
+        expect(userOf({ type: 'advance', terrain: 'plains' })).toBe('Event: travel advance. Terrain: plains.');
+        expect(userOf({ type: 'advance' })).toBe('Event: travel advance. Terrain: unknown.');
+        expect(userOf({ type: 'terrain', terrain: 'forest' })).toBe('Event: terrain change. New terrain: forest.');
+        expect(userOf({ type: 'terrain', terrain: 'forest', fromTerrain: 'plains' }))
+            .toBe('Event: terrain change. New terrain: forest. Previous terrain: plains.');
+        expect(userOf({ type: 'weather' })).toBe('Event: weather — travel halted.');
+        expect(userOf({ type: 'weather', weather: 'Extreme' })).toBe('Event: weather — travel halted. Weather: Extreme.');
+    });
+
+    it('event/route/challenge legs — every namedLeg clause empty when its leg is absent', () => {
+        expect(userOf({ type: 'event', phase: 'accepted' })).toBe('Event: travel event accepted.');
+        expect(userOf({ type: 'event', phase: 'triggered', eventType: 'combat', eventTitle: 'Wolves on the Hunt', terrain: 'forest' }))
+            .toBe('Event: travel event triggered. Type: combat. Title: Wolves on the Hunt. Terrain: forest.');
+        expect(userOf({ type: 'route', routeName: 'High Pass' })).toBe('Event: route committed. Route: High Pass.');
+        expect(userOf({ type: 'challenge', phase: 'resolved' })).toBe('Event: journey challenge resolved.');
+        expect(userOf({ type: 'challenge', phase: 'opened', title: 'The Door of Three Minds' }))
+            .toBe('Event: journey challenge opened. Title: The Door of Three Minds.');
+    });
+
+    it('camp/arrival legs — a bare beat carries no trailing clause', () => {
+        expect(userOf({ type: 'camp' })).toBe('Event: camp.');
+        expect(userOf({ type: 'camp', terrain: 'plains', weather: 'Clear' })).toBe('Event: camp. Terrain: plains. Weather: Clear.');
+        expect(userOf({ type: 'arrival' })).toBe('Event: arrival.');
+        expect(userOf({ type: 'arrival', terrain: 'plains' })).toBe('Event: arrival. Terrain: plains.');
+    });
+});
+
+describe('buildNarratorMessages — the system-prompt family pick + the serialization belt', () => {
+    const COMBAT_TYPES = ['round', 'turn', 'damage', 'healing', 'spell', 'deathSave', 'encounter'];
+    const TRAVEL_TYPES = ['advance', 'terrain', 'weather', 'event', 'route', 'challenge', 'camp', 'arrival'];
+    const FAMILIES = [
+        ...COMBAT_TYPES.map((type) => [type, 'narrator of a D&D combat tracker', 'road-worn chronicler']),
+        ...TRAVEL_TYPES.map((type) => [type, 'road-worn chronicler', 'narrator of a D&D combat tracker']),
+    ];
+
+    it.each(FAMILIES)('%s rides the %s voice and NEVER the other', (type, wanted, forbidden) => {
+        const msgs = buildNarratorMessages({ event: { type } });
+        expect(msgs.map((m) => m.role)).toEqual(['system', 'user']);
+        expect(msgs[0].content).toContain(wanted);
+        expect(msgs[0].content).not.toContain(forbidden);
+    });
+
+    it('an event with no facts builder serializes honestly under the combat voice, capped at 400 chars (direct-caller belt — the route 400s unknown types first)', () => {
+        const event = { type: 'mystery', blob: 'y'.repeat(600) };
+        const msgs = buildNarratorMessages({ event });
+        expect(msgs[0].content).toContain('narrator of a D&D combat tracker');
+        expect(msgs[1].content).toBe(`Event: ${JSON.stringify(event).slice(0, 400)}`);
+        expect(msgs[1].content.length).toBe('Event: '.length + 400);
+    });
+
+    it('a typeless event falls to the same belt', () => {
+        expect(buildNarratorMessages({ event: {} })[1].content).toBe('Event: {}');
+    });
+});
+
+describe('parseNarratorAnswer — the fail-closed shape askNarrator consumes', () => {
+    // askNarrator maps !ok to { ok:false, code:'AI_EMPTY', error: result.errors.join('; ') } —
+    // the refusal shape below is the exact string the table's template fallback rides on.
+    const REFUSAL = { ok: false, errors: ['narration line empty or unusable after sanitizing'] };
+
+    it('a clean answer parses to {ok:true, text} verbatim', () => {
+        expect(parseNarratorAnswer('The goblin shrieks as your shield drinks the blow.')).toEqual({
+            ok: true,
+            text: 'The goblin shrieks as your shield drinks the blow.',
+        });
+    });
+
+    it('the returned text is the SANITIZED line — the table never hears raw model output', () => {
+        expect(parseNarratorAnswer('```\n**Narrator:** "The goblin 🐲 falls!"\n```')).toEqual({ ok: true, text: 'The goblin falls!' });
+    });
+
+    it('the 220-char cap gates the parse, measured AFTER sanitizing (boundary pair)', () => {
+        expect(parseNarratorAnswer('a'.repeat(220))).toEqual({ ok: true, text: 'a'.repeat(220) });
+        expect(parseNarratorAnswer('a'.repeat(221))).toEqual(REFUSAL);
+        // a bloated raw that shrinks under the cap survives
+        expect(parseNarratorAnswer(`Narrator: ${'a'.repeat(215)}`)).toEqual({ ok: true, text: 'a'.repeat(215) });
+    });
+
+    it.each([
+        ['empty string', ''],
+        ['whitespace only', '   '],
+        ['fence only', '```'],
+        ['null', null],
+        ['number', 42],
+        ['object', {}],
+        ['undefined', undefined],
+        ['ramble past the cap', 'word '.repeat(60)],
+    ])('unusable answer (%s) ⇒ the exact refusal — the errors array stays joinable for the AI_EMPTY message', (_label, raw) => {
+        expect(parseNarratorAnswer(raw)).toEqual(REFUSAL);
+    });
+});
+

@@ -143,8 +143,9 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
     });
 
     // Strict, stateful, campaign-keyed fakes (#1019/#1021). getRuntimeValue's real
-    // signature is (characterKey, propertyName) — the step's 3rd campaignName arg is
-    // ignored by the real impl, so only owner/key are policed on reads.
+    // signature is (characterKey, propertyName) — the step reads 2-arg (the former
+    // 3rd campaignName arg was dead weight, fixpass#543), so only owner/key are
+    // policed on reads.
     getRuntimeValue.mockImplementation((owner, key) => {
       if (owner !== OWNER) throw new Error(`celestial lane read runtime store for unknown owner "${owner}"`);
       if (!LATCH_KEYS.includes(key)) throw new Error(`celestial lane must not read key "${key}" — only latch keys exist here`);
@@ -186,7 +187,7 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
     // one read, one write, nothing else in the store (the strict fakes throw on any
     // other owner/key, so no filter-style negative is needed).
     expect(getRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', CAMPAIGN);
+    expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound');
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', 4, CAMPAIGN);
 

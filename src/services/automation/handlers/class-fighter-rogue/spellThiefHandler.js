@@ -288,14 +288,14 @@ async function stealSpell({ attackEvent, cs, campaignName, featureName, playerNa
     return negationNote;
 }
 
-export function isBlockedBySpellThief(playerName, casterName, spellName, campaignName) {
+export function isBlockedBySpellThief(playerName, casterName, spellName) {
     const blockedKey = getBlockedSpellKey(casterName, spellName);
-    const blocked = getRuntimeValue(playerName, blockedKey, campaignName);
+    const blocked = getRuntimeValue(playerName, blockedKey);
     return blocked === true;
 }
 
-export function hasStolenSpell(playerName, casterName, spellName, campaignName) {
+export function hasStolenSpell(playerName, casterName, spellName) {
     const stolenKey = getStolenSpellKey(casterName, spellName);
-    const stolen = getRuntimeValue(playerName, stolenKey, campaignName);
+    const stolen = getRuntimeValue(playerName, stolenKey);
     return stolen === true;
 }

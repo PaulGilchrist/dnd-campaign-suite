@@ -9,6 +9,22 @@ function WeaponKindMasteryModal({ action, playerStats, campaignName, meleeOnly, 
     const [result, setResult] = useState(null);
     const [weapons, setWeapons] = useState([]);
     const [maxKinds, setMaxKinds] = useState(2);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleSelect awaits
+    // applyWeaponKindMastery INLINE (self-apply; the result face swaps the
+    // view only post-resolve), so a same-tick double-press re-fires the
+    // apply over the whole await window (double runtime write + double
+    // ability_use row). State drives both footer faces' disabled + the
+    // committed note; the ref guards same-tick re-entry. Release assessment
+    // (#519 discipline): applySelections cannot reject (sync setRuntimeValue
+    // mirror + floating addEntry .catch) and its null arm (empty/invalid
+    // selection) is unreachable from this face — the Select button is gated
+    // on selected.length AND the handler re-gates — and NO retry face exists
+    // → HOLDS; the result view replaces the chooser on settle (terminal) and
+    // the hosts (CharActionModals / CharSpecialActionsModals /
+    // CharClassFeatures) unmount only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -50,7 +66,9 @@ function WeaponKindMasteryModal({ action, playerStats, campaignName, meleeOnly, 
     };
 
     const handleSelect = async () => {
-        if (selected.length === 0) return;
+        if (selected.length === 0 || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyWeaponKindMastery(selected, playerStats, campaignName);
         setResult(res);
     };
@@ -117,12 +135,19 @@ function WeaponKindMasteryModal({ action, playerStats, campaignName, meleeOnly, 
                     <p style={{ opacity: 0.7, fontSize: '0.85em', marginTop: '8px' }}>
                         Selected: {selected.length}/{maxKinds}
                     </p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleSelect} disabled={selected.length === 0}>
+                    <button className="sp-roll-btn" onClick={handleSelect} disabled={selected.length === 0 || dispatched}>
                         <i className="fa-solid fa-check"></i> Select
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Skip</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Skip</button>
                 </div>
             </div>
         </div>

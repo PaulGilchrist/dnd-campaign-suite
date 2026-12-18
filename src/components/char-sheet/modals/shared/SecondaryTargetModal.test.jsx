@@ -6,14 +6,15 @@
 // which targets get a badge and when the lookup fires — is pinned).
 // Contract pinned here: map-badge wiring + lookup guards (no ids, option-only roster,
 // null resolve), radio/row selection machine (confirm inert before selection, forwards
-// selected key, Skip closes, default footer has no Cancel tier), option ({value,label})
+// selected key, committed dispatch latches the footer faces inert — fixpass#550), the
+// default footer has no Cancel tier), option ({value,label})
 // targets rendering label and forwarding value, HP/size row metadata + explicit
 // `Select <Name>` aria-labels (EH a11y parity; the inverted-pair honesty lane lives in
 // SecondaryTargetModal.inverted-hp.test.jsx), the live hideConfirm guard (ref rec #176
 // "dead conditional"), and the selectHint why-disabled affordance. Skip/dismiss LABEL
 // defaults are pinned through the live consumer in HandOfHealingModal.picker-dismiss
 // .test.jsx; only the per-consumer override wiring is pinned here.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockGetTargetMapStatuses = vi.fn();
@@ -93,7 +94,7 @@ describe('SecondaryTargetModal', () => {
 
     // SP-052: radio selection must persist across repeat clicks — the bug
     // claim was "clicking ElfTest radio twice snaps back to Bandit 1".
-    it('keeps confirm inert until a selection, forwards it once, and closes on skip', () => {
+    it('keeps confirm inert until a selection, forwards it once, and commits the footer faces inert', () => {
         const onTargetSelected = vi.fn();
         const onSkip = vi.fn();
         render(<SecondaryTargetModal {...baseProps} onTargetSelected={onTargetSelected} onSkip={onSkip} />);
@@ -125,8 +126,14 @@ describe('SecondaryTargetModal', () => {
         expect(onTargetSelected).toHaveBeenCalledTimes(1);
         expect(onTargetSelected).toHaveBeenCalledWith('Goblin A');
 
-        fireEvent.click(screen.getByRole('button', { name: /Skip/ }));
-        expect(onSkip).toHaveBeenCalledTimes(1);
+        // fixpass#550 latch flip: the committed dispatch makes the Skip face
+        // INERT (the former leg clicked Skip here and expected the close — it
+        // encoded the pre-latch live-footer shape). The Skip→onSkip wiring is
+        // pinned by the skipLabel/dismissLabel test below (pre-dispatch, still
+        // live) and the Escape→cancel-lane law by
+        // SecondaryTargetModal.escape-dismiss.test.jsx.
+        expect(screen.getByRole('button', { name: /Skip/ })).toBeDisabled();
+        expect(onSkip).not.toHaveBeenCalled();
         expect(onTargetSelected).toHaveBeenCalledTimes(1);
     });
 
@@ -310,6 +317,129 @@ describe('SecondaryTargetModal', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Back' }));
         expect(onDismiss).toHaveBeenCalledTimes(1);
         expect(onSkip).toHaveBeenCalledTimes(1);
+    });
+
+    // ── Committed latch during dispatch (fixpass#550; the template is
+    // fixpass#547's FlurryOfBlowsTargetPopup latch test, siblings #532/#536):
+    // handleConfirm fired the onTargetSelected config callback with ZERO
+    // internal guard, so a same-tick double-press DOUBLE-FIRED every consumer
+    // lane (double-apply on await-then-callback hosts — the flurry Hand of
+    // Healing Healing-and-Harm branch proven in #547's trace; the PowerWord
+    // gate's await-behind-prop lane double-spends the slot). Per-shape latch
+    // verdicts (#519 discipline): a NON-THENABLE host callback (vi.fn()/
+    // promise-dropping wrappers) surfaces no settle signal → the latch HOLDS
+    // until the host unmounts; a THENABLE one releases at settle (the #512 VT
+    // observable-retry lane) or on an uncaught rejection (never-wedge law).
+    describe('Committed latch during dispatch', () => {
+        it('same-tick double-press dispatches once, commits all footer faces inert, and holds', () => {
+            const onTargetSelected = vi.fn();
+            const onSkip = vi.fn();
+            const onDismiss = vi.fn();
+            render(
+                <SecondaryTargetModal
+                    {...baseProps}
+                    onTargetSelected={onTargetSelected}
+                    onSkip={onSkip}
+                    onDismiss={onDismiss}
+                />
+            );
+
+            fireEvent.click(document.querySelectorAll('input[name="secondaryTarget"]')[0]);
+            expect(screen.getByRole('button', { name: /Attack/ })).toBeEnabled();
+
+            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+            // the committed state — the ref latch is the only guard in this window.
+            // Mutant-discriminating against a disabled-attribute-only fix: without
+            // the ref guard the second click re-dispatches (times(2)).
+            act(() => {
+                const btn = screen.getByRole('button', { name: /Attack/ });
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(onTargetSelected).toHaveBeenCalledTimes(1);
+            expect(onTargetSelected).toHaveBeenCalledWith('Goblin A');
+
+            // Committed face: EVERY rendered footer face inert for the whole
+            // pending window (confirm + Skip + the optional dismiss tier) plus
+            // the family committed-note — the rows and variant face stay (the
+            // host owns the unmount; the #547 shape). This host is a
+            // NON-THENABLE vi.fn() (promise-dropping wrappers' shape): no
+            // settle signal exists, so the latch HOLDS.
+            expect(screen.getByRole('button', { name: /Attack/ })).toBeDisabled();
+            expect(screen.getByRole('button', { name: /Skip/ })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending window — jsdom fires click
+            // even on the disabled button (#528 harness nuance), so this leg
+            // bites the ref latch itself: still no second dispatch, and the held
+            // latch survives the flush (the host unmount is outside this island):
+            // the committed face is the terminal truth.
+            fireEvent.click(screen.getByRole('button', { name: /Attack/ }));
+            expect(onTargetSelected).toHaveBeenCalledTimes(1);
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+        });
+
+        // The #512 VT lane's verdict (AttackRiderModal's handleVtTargetSelected
+        // swallows its reject and keeps the picker open — the landed
+        // versatileTrickster pin demands confirm stays retryable): a THENABLE
+        // host callback settles observably, so the latch releases AT settle —
+        // never a wedge behind a dishonest committed face.
+        it('a thenable host callback releases the latch at settle — the observable-retry lane', async () => {
+            let settleCommit;
+            const onTargetSelected = vi.fn(() => new Promise(resolve => { settleCommit = resolve; }));
+            render(
+                <SecondaryTargetModal
+                    {...baseProps}
+                    onTargetSelected={onTargetSelected}
+                    onSkip={vi.fn()}
+                />
+            );
+
+            fireEvent.click(document.querySelectorAll('input[name="secondaryTarget"]')[0]);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Attack/ }));
+            });
+            expect(onTargetSelected).toHaveBeenCalledTimes(1);
+            // Pending window: the committed face holds while the callback is unsettled.
+            expect(screen.getByRole('button', { name: /Attack/ })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // Settle → release: the picker re-arms (selection retained) and the
+            // next press is a fresh dispatch — the retry face, not a wedge.
+            await act(async () => { settleCommit(); });
+            expect(screen.getByRole('button', { name: /Attack/ })).toBeEnabled();
+            expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /Attack/ }));
+            expect(onTargetSelected).toHaveBeenCalledTimes(2);
+            expect(onTargetSelected).toHaveBeenLastCalledWith('Goblin A');
+        });
+
+        // The #510/#512 never-wedge law at the shared seam: a host callback
+        // that REJECTS uncaught (pre-#512 hosts rejected into the void) gets
+        // the component-level catch — loud log + release, never a stranded
+        // committed face.
+        it('an uncaught host rejection releases the latch and logs loud', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const onTargetSelected = vi.fn(() => Promise.reject(new Error('host reject')));
+            render(
+                <SecondaryTargetModal
+                    {...baseProps}
+                    onTargetSelected={onTargetSelected}
+                    onSkip={vi.fn()}
+                />
+            );
+
+            fireEvent.click(document.querySelectorAll('input[name="secondaryTarget"]')[0]);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Attack/ }));
+            });
+            expect(onTargetSelected).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith('SecondaryTargetModal: onTargetSelected rejected', expect.any(Error));
+            expect(screen.getByRole('button', { name: /Attack/ })).toBeEnabled();
+            errorSpy.mockRestore();
+        });
     });
 
     // ── Cat-1 injection face (fixpass⚠#11 Wave A #10): the description <p> is

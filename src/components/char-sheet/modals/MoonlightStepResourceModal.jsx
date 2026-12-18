@@ -96,8 +96,35 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
   // values so a fresher server-side bucket is never stomped.
   const refuseStaleCommit = () => setStoreTick(t => t + 1)
 
+  // Same-tick double-press latch (ArcaneWardRestoreModal fixpass#528 B4 idiom
+  // — the direct SYNC setRuntimeBatch commit shape; fixpass#548 fourth-key
+  // consumption class, member 1): handleConvert is fully synchronous — the
+  // setRuntimeBatch mirror-write (useRuntimeState.js:545-552) + .catch'd
+  // addEntry + unconditional onClose all run in one tick — so a same-tick
+  // double-press re-enters against the stale render closure: the second
+  // press's live re-read still PASSES whenever the window holds (≥2 slots at
+  // the selected level, ≥2 pool room) and DOUBLE-CONSUMES the slot while
+  // DOUBLE-RESTORING a use. Why NOT the ResourcePoolModal round-scoped
+  // used-key sibling: the disk rules author NO frequency limit on this
+  // conversion, so a round-scoped marker would add an owner-visible
+  // once-per-round restriction (and block a legitimate reopen-and-convert),
+  // while a persistent modal-scoped marker is not whitelist-compatible
+  // (rest-list clearing lives outside this file). The component-local ref
+  // matches the member's own single-payment semantics: the host unmounts on
+  // the settle (CharActionModals payload gate — a fresh latch per open), so
+  // a fresh instance is free by construction. The latch HOLDS (#519
+  // per-member reject-assessment): nothing here can reject — setRuntimeBatch
+  // mirror-writes sync and fire-and-forgets the PATCH, addEntry is .catch'd,
+  // onClose fires unconditionally — so no catch-release leg exists (#528
+  // observable-settle rule). Set AFTER every refuse gate: a stale-dwell
+  // refusal spends nothing and leaves the press re-armable. No committed-face
+  // chrome (the family's dispatched-state disabled faces): the unconditional
+  // onClose unmounts this modal in the same tick, so a committed face would
+  // never be observable.
+  const dispatchedRef = useRef(false)
+
   const handleConvert = () => {
-    if (!canConvert) return
+    if (!canConvert || dispatchedRef.current) return
     const liveSlots = readCurrentSlots(name, maxSlots)
     const liveUses = computeCurrentMoonlightUses(name, maxUses)
     // Re-run BOTH render-time predicates against the live buckets (slot
@@ -107,6 +134,7 @@ function MoonlightStepResourceModal({ playerStats, campaignName, onClose }) {
       refuseStaleCommit()
       return
     }
+    dispatchedRef.current = true
     const newUses = Math.min(maxUses, liveUses + 1)
     const updates = {
       [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,

@@ -30,7 +30,9 @@ function defaultRiderOptions(auto) {
             name: 'Prone',
             effect: 'prone',
             saveType: auto.saveType || 'STR',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: the mirrored option's saveDc feeds the rider save-DC
+            // lane — numeric 0 must ride through as 0 (buildSaveDc contract).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'STR',
         }];
     }
@@ -73,7 +75,9 @@ function mapAutomationEffectOption(effect) {
             name: effect.name || defaults.label,
             effect: effect.option,
             saveType: effect.saveType || defaults.saveAbility,
-            saveDc: effect.saveDc || 'ability',
+            // ?? not ||: numeric saveDc: 0 must ride through as 0
+            // (buildSaveDc contract — #495 idiom).
+            saveDc: effect.saveDc ?? 'ability',
             saveAbility: effect.saveAbility || defaults.saveAbility,
         };
     }
@@ -128,7 +132,9 @@ export const attackHandlers = {
             name: feature.name,
             options: auto.options || [],
             saveType: auto.saveType || 'STR',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'WIS',
             hasAutomation: true
         }

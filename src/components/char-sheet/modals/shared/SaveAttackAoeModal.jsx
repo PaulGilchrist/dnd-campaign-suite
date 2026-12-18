@@ -2127,9 +2127,31 @@ function SaveAttackAoeModal({
                 timestamp: Date.now(),
             }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging feature use:', e); });
 
-            const { results: newResults, prompts } = await resolveAllSavesAndDamage(Array.from(ctx.selected));
-            ctx.setResults(newResults);
-            ctx.setPendingPrompts(prompts);
+            try {
+                const { results: newResults, prompts } = await resolveAllSavesAndDamage(Array.from(ctx.selected));
+                ctx.setResults(newResults);
+                ctx.setPendingPrompts(prompts);
+            } catch (e) {
+                // Catch release (fixpass#538 — the overlay-lane twin of
+                // fixpass#527's picker-lane catch in handleCreatureSelectionConfirm
+                // below): the resolve leg REJECTED — a pipeline throw rides the
+                // per-target resolveNpcTarget awaits (the #520-M1 class), and a
+                // vanished combatSummary makes resolveAllSavesAndDamage return
+                // undefined so the destructure itself throws — and NOTHING is
+                // committed on this lane: the setResults/setPendingPrompts writes
+                // ride AFTER the await. Release processing: while it stays true
+                // the base renders the "Resolving..." body and renderActions
+                // returns null — no apply, no Cancel, the lane wedged (and the
+                // base's apply-busy release effect keys on it). NO re-throw: this
+                // lane's button invokes handleApply directly (renderActions) with
+                // no host above to catch — #527's picker re-throw rode
+                // CreatureSelectionModal's sp-note-danger confirm-error face;
+                // this lane draws no error face and re-throwing would only mint
+                // the unhandled rejection that IS the wedge's transport. The loud
+                // log is this lane's error surface.
+                ctx.setProcessing(false);
+                console.error('[SaveAttackAoeModal] overlay apply rejected:', e);
+            }
         }
     }, [summary, campaignName, playerStats.name, action.name, saveDc, saveType, resolveAllSavesAndDamage]);
 

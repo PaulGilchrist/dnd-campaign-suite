@@ -18,7 +18,9 @@ async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarg
 }
 
 function buildMassFearConfig(option, playerStats) {
-    const auto = { ...option, saveDc: option.saveDc || 'ability', saveAbility: option.saveAbility || 'WIS' };
+    // ?? not ||: an authored numeric saveDc: 0 must ride through to the
+    // buildSaveDc below as 0 (savePrompt.js contract — #495 idiom).
+    const auto = { ...option, saveDc: option.saveDc ?? 'ability', saveAbility: option.saveAbility || 'WIS' };
     const saveType = option.saveType || 'WIS';
     const dc = buildSaveDc(auto, playerStats);
     const range = parseInt((option.range || '10_ft').replace(/_ft$/, ''), 10);

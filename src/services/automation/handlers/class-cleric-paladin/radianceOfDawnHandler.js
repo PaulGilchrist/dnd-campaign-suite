@@ -18,7 +18,10 @@ import storage from '../../../../services/ui/storage.js';
 // saveDc coerces to the ability DC here — once — instead of one seam coercing
 // while the other resolves raw against buildSaveDc's error-path 10.
 function resolveRadianceSaveDc(auto, playerStats) {
-    return buildSaveDc({ ...auto, saveDc: auto.saveDc || 'ability' }, playerStats);
+    // ?? not ||: an authored numeric saveDc: 0 must ride through to
+    // buildSaveDc as 0 (savePrompt.js contract — #495 idiom); only
+    // null/undefined take the declared 'ability' default.
+    return buildSaveDc({ ...auto, saveDc: auto.saveDc ?? 'ability' }, playerStats);
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {

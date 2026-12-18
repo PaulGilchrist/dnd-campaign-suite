@@ -565,8 +565,8 @@ describe('spellThiefHandler', () => {
             async (stored, expected) => {
                 getRuntimeValue.mockReturnValue(stored);
 
-                expect(isBlockedBySpellThief(THIEF, 'Goblin', 'Burning Hands', CAMPAIGN)).toBe(expected);
-                expect(getRuntimeValue).toHaveBeenCalledWith(THIEF, 'spellThiefBlocked_Goblin_Burning Hands', CAMPAIGN);
+                expect(isBlockedBySpellThief(THIEF, 'Goblin', 'Burning Hands')).toBe(expected);
+                expect(getRuntimeValue).toHaveBeenCalledWith(THIEF, 'spellThiefBlocked_Goblin_Burning Hands');
             },
         );
 
@@ -575,8 +575,8 @@ describe('spellThiefHandler', () => {
             async (stored, expected) => {
                 getRuntimeValue.mockReturnValue(stored);
 
-                expect(hasStolenSpell(THIEF, 'Goblin', 'Burning Hands', CAMPAIGN)).toBe(expected);
-                expect(getRuntimeValue).toHaveBeenCalledWith(THIEF, 'spellThiefStolen_Goblin_Burning Hands', CAMPAIGN);
+                expect(hasStolenSpell(THIEF, 'Goblin', 'Burning Hands')).toBe(expected);
+                expect(getRuntimeValue).toHaveBeenCalledWith(THIEF, 'spellThiefStolen_Goblin_Burning Hands');
             },
         );
     });

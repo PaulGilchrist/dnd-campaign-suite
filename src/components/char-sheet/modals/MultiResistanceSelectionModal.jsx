@@ -30,6 +30,28 @@ function MultiResistanceSelectionModal({ title, icon, action: _action, playerSta
     const [selected, setSelected] = useState(existingTypes ? [...existingTypes] : []);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#534 B5; resistance-family twin of the fixpass#528 B4
+    // SingleResistanceSelectionModal latch): the confirm awaits onConfirm,
+    // whose host (MultiResistanceBlock, CharSpecialActionsModals) NULLS this
+    // modal's state FIRST and THEN awaits applyBoonOfEnergyResistance —
+    // React flushes the unmount after the tick, so the same-tick window
+    // leaves this modal rendered and unlatched, and a double-press re-fires
+    // the dispatch (double chosenTypes runtime write + double log rows).
+    // Release assessment (#519 discipline): the forwarded leg cannot reject
+    // or settle observably from here — applyTypeChoice's only await is
+    // setChosenRuntimeValue over the SYNC setRuntimeValue mirror (no reject
+    // path; addEntry's catch leg is floating, never awaited) — and the host
+    // owns the unmount (it nulls BEFORE the await), so HOLDS; applyTypeChoice's
+    // null arm (invalid types) is no release trigger here either: a host
+    // unmount-first hold is the default, and this modal is already gone by the
+    // time any settle lands (contrast the #528 self-apply leg, where the
+    // modal STAYS as the only UI and the null result releases for retry).
+    // No catch-release leg, no scoped reset: the host unmounts this modal,
+    // never re-renders it in place. State drives both footer faces' disabled
+    // + the committed note; the ref guards same-tick re-entry.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -43,7 +65,9 @@ function MultiResistanceSelectionModal({ title, icon, action: _action, playerSta
     };
 
     const handleConfirm = async () => {
-        if (selected.length === 0) return;
+        if (selected.length === 0 || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await onConfirm(selected);
         setResult(res);
         setApplied(true);
@@ -93,12 +117,20 @@ function MultiResistanceSelectionModal({ title, icon, action: _action, playerSta
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face — the single forwarded
+                        dispatch rides): the committed confirm dispatch is why
+                        both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={selected.length === 0}>
+                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={selected.length === 0 || dispatched}>
                         <i className={`fa-solid ${icon || 'fa-shield-halved'}`}></i> {existingTypes && existingTypes.length > 0 ? 'Change Resistances' : 'Choose Resistances'}
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

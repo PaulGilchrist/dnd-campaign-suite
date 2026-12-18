@@ -12,6 +12,14 @@
 //   Short-Rest ternary as dead (component dead-arm census #101).
 // - Cancel (handleFeatureChoiceSkip) closes the prompt with zero spend and fully clears
 //   state so the next click re-prompts.
+// - Committed latch (fixpass#545, ShieldBashChoiceModal #481 family idiom): the modal
+//   stays mounted through the host's awaited applies (the host unmounts LAST), so the
+//   option buttons + Cancel latch on the first press — a same-tick double-press
+//   dispatches the confirm ONCE (raw-dispatchEvent mutant shape), every face goes inert
+//   with the family committed-note, and the synchronous damage_bonus fall-through's
+//   write/log/popup census stays single. The latch HOLDS (no catch-release): no branch
+//   can reject — setRuntimeValue's fetch self-catches, both handlers' addEntry is
+//   self-caught, the fall-through awaits nothing.
 // - Negative filters: cannotAct blocks the prompt (RB-1115 reason popup); non-string or
 //   absent options never make the row clickable.
 // Not this lane: executeHandler modal dispatch (modals.test.jsx), delegated clicks
@@ -19,7 +27,7 @@
 // lanes), animal_aspect open/confirm/cancel (handlers.test.jsx), inline-modal hosts
 // (modalsInline.test.jsx — its header explicitly delegates feature-choice here).
 // Mocks come from the shared CharSpecialActions.modalMocks.jsx family module.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Shared family mocks must load BEFORE the component so its imports are mocked.
 import './CharSpecialActions.modalMocks.jsx';
@@ -63,6 +71,22 @@ const rangerChoiceCases = [
   { type: 'defensive_tactics', actionName: 'Defensive Tactics', storeKey: '_Defensive_Tactics_choice', handler: applyChoice, options: ['Escape the Horde', 'Multiattack Defense'], chosen: 'Escape the Horde', restCopy: 'Short Rest or Long Rest' },
   { type: 'hunter_prey', actionName: "Hunter's Prey", storeKey: "_Hunter's_Prey_choice", handler: applyHunterPreyChoice, options: ['Colossus Slayer', 'Horde Breaker'], chosen: 'Colossus Slayer', restCopy: 'Short or Long Rest' },
 ];
+
+// damage_bonus string-options fixture (CLA-116 Elemental Fury) — shared by the
+// single-choice regression and the fixpass#545 same-tick double-press census.
+const elementalFuryAction = {
+  name: 'Elemental Fury',
+  description: 'The might of the elements flows through you.',
+  automation: {
+    type: 'damage_bonus',
+    trigger: 'weapon_or_beast_form_attack_hit',
+    damageExpression: '1d8',
+    damageType: 'Cold Fire Lightning or Thunder',
+    oncePerTurn: true,
+    options: ['Potent Spellcasting', 'Primal Strike'],
+    casting_time: 'passive',
+  },
+};
 
 describe('CharSpecialActions - Feature Choice Modal', () => {
   beforeEach(() => {
@@ -187,21 +211,7 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
   });
 
   it('CLA-116 damage_bonus regression: Elemental Fury prompts its string options, stores/logs exactly one write per choice, and lets the choice be changed', async () => {
-    const elementalFury = {
-      name: 'Elemental Fury',
-      description: 'The might of the elements flows through you.',
-      automation: {
-        type: 'damage_bonus',
-        trigger: 'weapon_or_beast_form_attack_hit',
-        damageExpression: '1d8',
-        damageType: 'Cold Fire Lightning or Thunder',
-        oncePerTurn: true,
-        options: ['Potent Spellcasting', 'Primal Strike'],
-        casting_time: 'passive',
-      },
-    };
-
-    renderAndClick(createPlayerStats({ specialActions: [elementalFury] }), 'Elemental Fury');
+    renderAndClick(createPlayerStats({ specialActions: [elementalFuryAction] }), 'Elemental Fury');
 
     await waitFor(() => {
       expect(screen.getByText('Choose your option:')).toBeInTheDocument();
@@ -272,4 +282,100 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
       expect(capturedPopup).toBeNull();
     }
   );
+
+  // ── Committed latch during dispatch (fixpass#545, ShieldBashChoiceModal #481
+  // family idiom — BastionOfLawModal #517 template): the host's confirm applies
+  // with the modal still mounted and unmounts LAST (setFeatureChoiceModal(null)
+  // after the branch), so the modal-side latch is the only guard in the same-tick
+  // window. HOLDS, no catch-release: no branch can reject — setRuntimeValue's
+  // fetch self-catches (useRuntimeState.js:195), both handlers' addEntry is
+  // self-caught, the damage_bonus fall-through awaits nothing — so no
+  // reject-retry face exists for a release leg to point at.
+  describe('Committed latch during dispatch', () => {
+    // Deferred handler return: models the real apply window — the host's
+    // handleFeatureChoiceConfirm has NOT resolved yet.
+    function deferred() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it.each(rangerChoiceCases)(
+      '$type: same-tick double-press dispatches the handler once, commits every face inert, and holds through the settle',
+      async ({ type, actionName, options, handler, chosen }) => {
+        const specialAction = { name: actionName, description: `Choose with ${type}.`, automation: { type } };
+        const playerStats = createPlayerStats({ specialActions: [specialAction] });
+        renderAndClick(playerStats, actionName);
+
+        await waitFor(() => {
+          expect(screen.getByText('Choose your option:')).toBeInTheDocument();
+        });
+
+        const { promise, resolve } = deferred();
+        handler.mockReturnValueOnce(promise);
+
+        // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+        // the committed state — the ref latch is the only guard in this window.
+        // Mutant-discriminating against a disabled-attribute-only fix: without
+        // the ref guard the second click re-dispatches (times(2) = DOUBLE apply
+        // + DOUBLE popup).
+        await act(async () => {
+          const btn = screen.getByRole('button', { name: chosen });
+          btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(handler).toHaveBeenCalledTimes(1);
+
+        // Committed face: every option + Cancel inert + the family committed-note.
+        options.forEach(opt => {
+          expect(screen.getByRole('button', { name: opt })).toBeDisabled();
+        });
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the apply window — jsdom fires click even on
+        // the disabled button (#528 harness nuance), so this leg bites the ref
+        // latch itself: still no second dispatch.
+        fireEvent.click(screen.getByRole('button', { name: options[1] }));
+        expect(handler).toHaveBeenCalledTimes(1);
+
+        // The apply settles: the host forwards the popup payload verbatim and
+        // unmounts the prompt (setFeatureChoiceModal(null) after the branch).
+        const payload = { type: 'automation_info', name: actionName, description: 'Latch settle payload.' };
+        await act(async () => {
+          resolve({ type: 'popup', payload });
+        });
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(capturedPopup).toEqual(payload);
+        expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
+      }
+    );
+
+    it('damage_bonus fall-through: same-tick double-press keeps the synchronous write/log/popup census single', async () => {
+      renderAndClick(createPlayerStats({ specialActions: [elementalFuryAction] }), 'Elemental Fury');
+
+      await waitFor(() => {
+        expect(screen.getByText('Choose your option:')).toBeInTheDocument();
+      });
+
+      // Same-tick double-press. The fall-through branch is FULLY synchronous
+      // (no await before the write/log/popup), so the host completes and unmounts
+      // within the first click's flush — the committed face is unobservable in
+      // this branch and the census IS the contract: without the ref latch the
+      // second dispatch re-runs the whole branch (times(2) on every channel).
+      await act(async () => {
+        const btn = screen.getByRole('button', { name: 'Primal Strike' });
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([
+        ['TestCharacter', '_Elemental_Fury_option', 'Primal Strike', 'test'],
+      ]);
+      expect(vi.mocked(addEntry).mock.calls).toEqual([
+        ['test', { type: 'ability_use', characterName: 'TestCharacter', abilityName: 'Elemental Fury', description: 'Chose option: Primal Strike' }],
+      ]);
+      expect(capturedPopup).toBe('<b>Elemental Fury</b><br/>Option chosen: <b>Primal Strike</b>. This choice can be changed by clicking the feature again.');
+      expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();
+    });
+  });
 });

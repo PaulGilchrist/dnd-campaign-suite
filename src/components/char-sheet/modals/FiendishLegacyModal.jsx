@@ -14,17 +14,41 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleApply awaits
+    // confirmFiendishLegacy INLINE (self-apply; the result face swaps the view
+    // only post-resolve), so a same-tick double-press re-fires the stamp over
+    // the whole await window (double merged runtime write). State drives both
+    // footer faces' disabled + the committed note; the ref guards same-tick
+    // re-entry. Release assessment (#519 discipline — THE catch-release member
+    // of this fleet): the try/catch → setError face IS the retry face (the
+    // error paragraph + the still-live selection), so the #510-#512 law makes
+    // it concrete — a REJECTED dispatch RELEASES the latch (the failed dispatch
+    // committed nothing, so the retained selection retries instead of wedging
+    // behind the committed face). A resolved dispatch HOLDS: the result view
+    // replaces the chooser (terminal) and the hosts (LegacyLineageModals /
+    // CharSpecialActionsModals) unmount only via onClose. confirmFiendishLegacy
+    // itself cannot reject on production props (the merged setRuntimeObject is
+    // a sync mirror write) — the catch leg is the law's guard, not a live path.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         try {
             const res = await confirmFiendishLegacy(playerStats, selected, campaignName);
             setResult(res);
             setApplied(true);
         } catch (e) {
+            // Catch release (#510 idiom): nothing committed — the retained
+            // selection retries, never a dead-end committed footer.
+            dispatchedRef.current = false;
+            setDispatched(false);
             console.error('Fiendish Legacy failed', e);
             setError(`Failed to select legacy: ${e.message}`);
         }
@@ -80,12 +104,20 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert — until a
+                        reject releases it (the catch leg). */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-dragon"></i> Select Legacy
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

@@ -101,7 +101,10 @@ export const spellHandlers = {
             type: 'spell_thief',
             name: feature.name,
             saveType: auto.saveType || 'INT',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row (CharReactions wraps it as the executable .automation)
+            // to buildSaveDc as 0 (savePrompt.js contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'INT',
             trigger: auto.trigger || 'spell_cast',
             oncePerLongRest: !!auto.oncePerLongRest,

@@ -16,6 +16,31 @@ const OBJECT_TYPES = [
 function ObjectTransformModal({ onConfirm, onCancel }) {
     const [selectedType, setSelectedType] = React.useState('stone_block');
     const [customType, setCustomType] = React.useState('');
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#533 B3; PolymorphSelectionModal fixpass#532 B2 sibling shape:
+    // the SAME CharSheet.modals.jsx unmount-first lane). Transform dispatches
+    // onConfirm, whose host (CharSheet.modals.jsx true_polymorph_object) runs
+    // setPopupHtml(null) FIRST (unmount-first) and then fire-and-forgets the
+    // handler promise — the same-tick window between the click and React's
+    // unmount flush leaves this modal rendered and unlatched, so a double-press
+    // re-fires the dispatch (double applyObjectTransform: double save_result
+    // log row + double caster-concentration arm). State drives both footer
+    // faces' disabled + the committed note; the ref guards same-tick re-entry.
+    // The latch HOLDS — no catch-release leg (#519 per-member assessment): the
+    // host wrapper is synchronous fire-and-forget and unmounts this modal
+    // BEFORE the dispatch call; handleObjectTransformConfirm's service await
+    // CAN reject, but the reject settles only after this instance is gone — no
+    // settle is observable to release against (contrast TruePolymorphPathModal
+    // fixpass#520, whose modal STAYS open for the refusal retry and carries
+    // the catch release). No release leg (#528 B4 refinement): onConfirm
+    // returns undefined — there is no observable settle face to retry against.
+    // No scoped reset: the host unmounts this modal, never re-renders it in
+    // place (contrast the flurry queue's latchTargetRef, OpenHandTechniqueModal
+    // fixpass#492). Escape stays live — the close lane, zero dispatch exposure
+    // (the host's onCancel is the already-nulled setPopupHtml during the
+    // window).
+    const [dispatched, setDispatched] = React.useState(false);
+    const dispatchedRef = React.useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -27,7 +52,10 @@ function ObjectTransformModal({ onConfirm, onCancel }) {
     }, [onCancel]);
 
     const handleConfirm = () => {
+        if (dispatchedRef.current) return;
         const objectType = selectedType === 'other' ? (customType.trim() || 'Stone Block') : selectedType;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(objectType);
     };
 
@@ -59,10 +87,19 @@ function ObjectTransformModal({ onConfirm, onCancel }) {
                             />
                         </div>
                     )}
+                    {/* Family committed-note (generic face — the #532 B2
+                        sibling copy rides): the committed Transform dispatch
+                        is why both footer faces are inert. Plain-escape JSX
+                        text. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={onCancel}>Cancel</button>
-                    <button className="sp-roll-btn" onClick={handleConfirm}>
+                    <button className="sp-dismiss-btn" onClick={onCancel} disabled={dispatched}>Cancel</button>
+                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={dispatched}>
                         <i className="fa-solid fa-paw"></i> Transform
                     </button>
                 </div>

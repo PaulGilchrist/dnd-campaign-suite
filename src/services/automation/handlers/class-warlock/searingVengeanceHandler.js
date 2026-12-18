@@ -272,6 +272,15 @@ export async function confirmSearingVengeance({ automation, playerStats, campaig
 }
 
 async function logSearingHeal({ campaignName, playerName, targetName, healResult, actualHeal, targetMaxHp }) {
+    // fixpass#542 HP-KEY ALIAS trace — ALIVE, keep. `healResult.newHp` is the
+    // canonical post-write truth but is NOT unconditionally stamped:
+    // applyHealingToTarget returns null when the target row is gone from the
+    // board (modal-open→confirm window) or hpModifier refuses a corrupt face.
+    // On that face NO write happened, so the stored `currentHitPoints` bucket
+    // is the best-effort audit value; setRuntimeValue commits memory
+    // synchronously, so whenever healResult exists the bucket re-read equals
+    // newHp — the two legs never disagree. `?? 0` terminal mirrors the
+    // actualHeal `?? 0` tolerance at the caller.
     await addEntry(campaignName, {
         type: 'hp_change',
         characterName: playerName,

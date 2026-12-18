@@ -28,6 +28,10 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
             window.removeEventListener(type, handler));
         listenerLedgerRef.current = [];
     }, []);
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET committed latch — ref-only shape
+    // (see handleConfirm's comment: the info face batches away at setStep, so
+    // no state face survives to drive).
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -42,6 +46,27 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
     };
 
     const handleConfirm = async () => {
+        // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+        // fixpass#551 B4-FAMILY SELF-APPLY FLEET): handleConfirm awaits a
+        // service chain (the pact-arm addEntry + writeTargetEffectsBucket +
+        // the trigger addEntry). The CLA-053 merged write is near-idempotent
+        // on the VALUE axis (same playerUpdates from the same closure), but a
+        // same-tick double-press still re-fires the chain: a duplicate te-row
+        // append (click 1's sync bucket write lands before click 2's store
+        // read), a SECOND createSaveListener arming a second save prompt, and
+        // a duplicate ability_use trigger row — the save lane then
+        // double-resolves (double save_result row + double
+        // clearClairvoyantGrant/grant persistence). The ref is the only guard
+        // in the window. REF-ONLY latch (the #548 WildCompanion shape — no
+        // dispatched state): setStep('result') batches the info face away
+        // BEFORE the first await, so the modal renders null through the whole
+        // save wait — NO committed face survives to drive. Release assessment
+        // (#519): the chain cannot reject (the awaited addEntry legs carry
+        // their own .catch; writeTargetEffectsBucket/setRuntimeObject are sync
+        // mirror writes) and no retry face exists → HOLDS.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+
         setStep('result');
 
         // CLA-053: ALL player-store mutations ride ONE merged

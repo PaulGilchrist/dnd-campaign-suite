@@ -130,7 +130,10 @@ function characterSuperiorityDieExpression(playerStats) {
 function characterSuperioritySaveSpec(playerStats) {
     const specialAction = (playerStats?.specialActions || []).find(a => a.type === 'combat_superiority');
     return {
-        saveDc: specialAction?.automation?.saveDc || 'ability',
+        // ?? not ||: an authored numeric saveDc: 0 must ride through to
+        // buildSaveDc as 0 (savePrompt.js contract — #495 idiom); only
+        // null/undefined take the 'ability' default.
+        saveDc: specialAction?.automation?.saveDc ?? 'ability',
         saveAbility: specialAction?.automation?.saveAbility || ['STR', 'DEX'],
     };
 }

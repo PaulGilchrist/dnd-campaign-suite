@@ -418,7 +418,9 @@ describe('spellHandlers', () => {
         // Numeric || sites collapse 0 (types differ from the fallback default).
         expect(build('war_magic_spell', { maxSpellLevel: 0 }).maxSpellLevel).toBe(2)
         expect(build('pass_without_trace', { auraRange: 0 }).auraRange).toBe(30)
-        expect(build('spell_thief', { saveDc: 0 }).saveDc).toBe('ability')
+        // spell_thief saveDc is ?? not || (fixpass#541 census): NUMERIC 0 rides
+        // through to buildSaveDc as 0 — the pre-census || collapse is retired.
+        expect(build('spell_thief', { saveDc: 0 }).saveDc).toBe(0)
 
         // Empty-string || sites fall back to their defaults (= BARE).
         expect(build('free_spell', { spell: '', recharge: '', action: '', duration: '', resourceCost: '', freeCasts: '', casting_time: '', uses_expression: '' })).toEqual(BARE.free_spell)

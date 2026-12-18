@@ -120,7 +120,9 @@ export const tempHandlers = {
             hover: !!auto.hover,
             auraRange: auto.auraRange || 'aura_of_protection',
             saveType: auto.saveType || 'WIS',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row to the save-DC lane as 0 (buildSaveDc contract — #495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             hasAutomation: true
         }
     },

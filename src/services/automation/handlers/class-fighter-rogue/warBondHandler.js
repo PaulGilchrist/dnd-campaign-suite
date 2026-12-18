@@ -57,7 +57,7 @@ export async function handle(action, playerStats, campaignName) {
     const playerName = playerStats.name;
     const maxBonded = auto.bondedWeaponCount || 2;
 
-    const bondedWeapons = getRuntimeValue(playerName, BONDED_KEY, campaignName);
+    const bondedWeapons = getRuntimeValue(playerName, BONDED_KEY);
     const bonded = Array.isArray(bondedWeapons) ? bondedWeapons : [];
 
     if (bonded.length === 0) {

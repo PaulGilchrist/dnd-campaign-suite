@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-11-27
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import PolymorphSelectionModal, { filterBeastSpeeds } from './PolymorphSelectionModal.jsx';
@@ -276,6 +276,53 @@ describe('PolymorphSelectionModal (core)', () => {
 
         fireEvent.keyDown(document, { key: 'Escape' });
         expect(baseProps.onCancel).toHaveBeenCalledTimes(2);
+    });
+
+    // ── Committed latch during dispatch (fixpass#532 B2 polymorph family, the
+    // ShieldBashChoiceModal fixpass#481 / #511 / #519 / #521 / #524 idiom):
+    // confirm dispatches onConfirm, and ALL FOUR hosts (CharSheet.modals.jsx
+    // wild_shape_select / polymorph_select / shapechange_select /
+    // true_polymorph_select) setPopupHtml(null) FIRST then fire-and-forget the
+    // handler — the same-tick window between the click and React's unmount
+    // flush leaves the modal rendered and unlatched, so a double-press re-fires
+    // the dispatch (double form activation / double use spend + log rows). The
+    // latch HOLDS: the unmount-first host leaves no settle observable from this
+    // instance to release against (component comment carries the full #519
+    // per-member reject assessment).
+    describe('Committed latch during dispatch', () => {
+        it('same-tick double-press on the confirm button dispatches once, commits both footer faces inert, and holds', async () => {
+            render(<PolymorphSelectionModal {...baseProps} />);
+            await waitForBeastsLoaded();
+
+            fireEvent.click(findBeastItem('Wolf'));
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Wild Shape' })).toBeEnabled());
+
+            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+            // the committed state — the ref latch is the only guard in this window.
+            // Mutant-discriminating against a disabled-attribute-only fix: without
+            // the ref guard the second click re-dispatches (times(2)).
+            act(() => {
+                const confirmBtn = screen.getByRole('button', { name: 'Wild Shape' });
+                confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(baseProps.onConfirm).toHaveBeenCalledTimes(1);
+            expect(baseProps.onConfirm.mock.calls[0][0]).toMatchObject({ index: 'wolf', name: 'Wolf' });
+
+            // Committed face: both footer faces inert for the whole pending window
+            // plus the family committed-note (the selection list stays — the host
+            // owns the unmount).
+            expect(screen.getByRole('button', { name: 'Wild Shape' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending window — still no second
+            // dispatch, and the held latch survives the flush (the host unmount
+            // is outside this island): the committed face is the terminal truth.
+            fireEvent.click(screen.getByRole('button', { name: 'Wild Shape' }));
+            expect(baseProps.onConfirm).toHaveBeenCalledTimes(1);
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+        });
     });
 
     // One guard (the joined excludeTypes key in the effect deps), two caller

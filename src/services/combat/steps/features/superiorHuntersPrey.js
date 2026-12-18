@@ -8,6 +8,14 @@ import { addEntry } from '../../../ui/logService.js';
 
 const MAX_RANGE_FEET = 30;
 
+// fixpass#542 HP-KEY ALIAS trace — ALIVE, keep (the bucket-hydration ladder).
+// `currentHitPoints` is lazily stamped (FIRST HP EVENT ONLY — the mount seed
+// writes `{hitPoints:max}` alone until then), so a freshly-entered bucket
+// carrying the max key with no current mirror means AT MAX, never an invisible
+// 0 (resolvePlayerHpTruth canon; the same bucketMax rung resolvePlayerRowHpTruth's
+// rebake law uses). `?? 0` = the no-truth (hpPending) collapse. All three
+// rungs are pinned in superiorHuntersPrey.integration.test.js (both buckets /
+// hitPoints-only / nothing). Monsters read the row (their HP truth).
 const resolveHp = (creature) => {
   if (!creature) return { currentHp: 0, maxHp: 0 };
   if (creature.type === 'player') {

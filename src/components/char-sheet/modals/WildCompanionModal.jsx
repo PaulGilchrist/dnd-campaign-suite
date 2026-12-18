@@ -67,16 +67,44 @@ function WildCompanionModal({ playerStats, campaignName, onClose }) {
   // values so a fresher server-side bucket is never stomped.
   const refuseStaleCommit = () => setStoreTick(t => t + 1)
 
+  // Same-tick double-press latch (ArcaneWardRestoreModal fixpass#528 B4 idiom
+  // — the direct SYNC setRuntimeBatch commit shape; fixpass#548 fourth-key
+  // consumption class, member 2), SHARED across BOTH payment arms: the modal
+  // is single-payment — either arm buys the SAME single
+  // `_Wild_Companion_freeCast` grant (consumeWildCompanionGrant nulls it on
+  // cast), so a same-tick double-press from the same OR the other arm
+  // DOUBLE-SPENDS the resource for zero extra grant (the re-stamped array is
+  // idempotent). Both handlers are fully synchronous — the setRuntimeBatch
+  // mirror-write (useRuntimeState.js:545-552) + .catch'd addEntry +
+  // unconditional onClose in one tick — so the second press re-enters against
+  // the stale render closure and its live re-read passes whenever the window
+  // holds (≥2 slots at the selected level / ≥2 Wild Shape uses). Why NOT the
+  // ResourcePoolModal round-scoped used-key sibling: the disk rules author NO
+  // frequency limit here, so a round-scoped marker would add an owner-visible
+  // once-per-round restriction, while a persistent modal-scoped marker is not
+  // whitelist-compatible (rest-list clearing lives outside this file). The
+  // component-local ref matches the single-payment semantics: the host
+  // unmounts on the settle (CharActionModals payload gate — a fresh latch per
+  // open). The latch HOLDS (#519 per-member reject-assessment): nothing here
+  // can reject (setRuntimeBatch fire-and-forgets the PATCH, addEntry is
+  // .catch'd, onClose fires unconditionally) — no catch-release leg (#528
+  // observable-settle rule). Set AFTER every refuse gate: a stale-dwell
+  // refusal spends nothing and leaves the press re-armable. No committed-face
+  // chrome: the unconditional onClose unmounts this modal in the same tick,
+  // so a committed face would never be observable.
+  const dispatchedRef = useRef(false)
+
   // CLA-388: pay BEFORE stamping the grant, in ONE atomic setRuntimeBatch (spend + grant
   // in the same full-store POST — two sequential writes race per §6-#18). Log ability_use
   // directly at confirm (CLA-359: modal legs bypass the generic logEntries flusher).
   const handleSpellSlot = () => {
-    if (!slotHasAvailable) return
+    if (!slotHasAvailable || dispatchedRef.current) return
     const liveSlots = readCurrentSlots(name, maxSlots)
     if (liveSlots[selectedLevel] <= 0) {
       refuseStaleCommit()
       return
     }
+    dispatchedRef.current = true
     setRuntimeBatch(name, {
       [`spell_slots_level_${selectedLevel}`]: liveSlots[selectedLevel] - 1,
       _Wild_Companion_freeCast: ['Find Familiar'],
@@ -93,12 +121,13 @@ function WildCompanionModal({ playerStats, campaignName, onClose }) {
   }
 
   const handleWildShape = () => {
-    if (currentWS <= 0) return
+    if (currentWS <= 0 || dispatchedRef.current) return
     const liveWS = computeCurrentWildShape(name, maxWS)
     if (liveWS <= 0) {
       refuseStaleCommit()
       return
     }
+    dispatchedRef.current = true
     setRuntimeBatch(name, {
       wildShapeUses: liveWS - 1,
       _Wild_Companion_freeCast: ['Find Familiar'],

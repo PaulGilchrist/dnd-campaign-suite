@@ -47,7 +47,10 @@ export const combatSuperiorityHandlers = {
         // build-time 8 + mod + PB baked DC 14 for a STR +3 host. Pass the 'ability'
         // token through and let buildSaveDc resolve it against computed abilities at
         // prompt time (CLA-342 Stunning Strike data-fix precedent).
-        const saveDc = auto.saveDc || 'ability'
+        // ?? not ||: an authored numeric saveDc: 0 must ride through the info row
+        // (buildCombatSuperiorityAction reads it with ??) to buildSaveDc as 0
+        // (savePrompt.js contract — #495 idiom).
+        const saveDc = auto.saveDc ?? 'ability'
         const maxOptions = computeMaxOptions(playerStats, auto)
         return {
             type: 'combat_superiority',

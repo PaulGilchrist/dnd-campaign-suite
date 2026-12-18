@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MistyWandererModal from './MistyWandererModal.jsx';
 
@@ -165,5 +165,50 @@ describe('MistyWandererModal', () => {
     expect(screen.getByText(hostile)).toBeInTheDocument();
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom):
+  // handleConfirm awaits confirmMistyWanderer INLINE (self-apply — NOT
+  // picker-hosted; the result face swaps the view only post-resolve), so a
+  // same-tick double-press re-fires the confirm over the window (double
+  // freeCastCount decrement + double ability_use row). Raw-dispatchEvent
+  // shape (#511/#521 mutant-discriminating): jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in
+  // the window. HOLD verdict (#519 discipline): confirmMistyWanderer cannot
+  // reject (sync setRuntimeValue mirror + the awaited addEntry carries its own
+  // .catch), the exhausted-count refusal arm is a RESOLVED settle that swaps
+  // to the result view, and no retry face exists — the latch holds through
+  // the settle; the result view is the terminal truth.
+  it('same-tick double-press on Cast casts once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveCast;
+    confirmMistyWanderer.mockReturnValueOnce(new Promise(r => { resolveCast = r; }));
+    render(<MistyWandererModal {...makeProps()} />);
+
+    act(() => {
+      const castBtn = screen.getByRole('button', { name: /Cast Misty Step/ });
+      castBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      castBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(confirmMistyWanderer).toHaveBeenCalledTimes(1);
+    expect(confirmMistyWanderer).toHaveBeenCalledWith(baseAction, basePlayerStats, 'test-campaign', false, null);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Cast Misty Step/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Cast Misty Step/ }));
+    expect(confirmMistyWanderer).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the cast result: the result view replaces the chooser —
+    // one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveCast(mockResult);
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(confirmMistyWanderer).toHaveBeenCalledTimes(1);
   });
 });

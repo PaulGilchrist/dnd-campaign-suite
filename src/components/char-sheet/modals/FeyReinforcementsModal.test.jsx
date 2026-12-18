@@ -19,21 +19,29 @@
  * CTA/Cancel), Cancel/Done each closing exactly once, overlay/modal inertness contract,
  * custom name/spell/usesMax derivation, and the live "no free casts" gate (store-seeded 0).
  *
- * FLAG (pins actual behavior, not intent):
- * - FeyReinforcementsModal.jsx:11-15 — no pending guard on handleConfirm: two clicks in one
- *   flush DOUBLE-dispatch. Harmless to state (arm is idempotent at usesMax, CLA-138) but the
- *   campaign log gets DUPLICATE ability_use rows and duplicate noConcentration stamps.
- *   Product fix: disable the CTA (or claim a pending flag) before awaiting.
- * - FeyReinforcementsModal.jsx:12 — unguarded await: a rejecting/hanging setRuntimeValue
- *   strands the modal in stage one with NO feedback (never-settling pin + recovery below; a
- *   genuine rejection escapes handleConfirm unhandled and cannot be pinned without tripping
- *   Vitest's unhandled-rejection collector — same realm-split caveat as
- *   EyebiteEffectModal.player-save.test.jsx:25-30). Product fix: try/catch → error popup.
- * - FeyReinforcementsModal.jsx:41,49,60 — stage lead copy, checkbox note and CTA hard-code
- *   the literal 'Summon Fey' even when automation.spell differs (the popup DOES ride
- *   automation.spell). Pinned by the custom-spell test. Product fix: interpolate auto.spell.
- * - FeyReinforcementsModal.jsx:24 — result reads payload.description and ignores result.type
- *   and payload.automation (inert contract data; noted, not pinned).
+ * FLAG ledger (pins actual behavior, not intent):
+ * - FeyReinforcementsModal no-pending-guard flag (the old :11-15 double-arm
+ *   defect): FIXED — fixpass#551 B4-FAMILY SELF-APPLY FLEET landed the
+ *   dispatchedRef latch + dispatched state (ShieldBash #481 family idiom):
+ *   the same-tick double-press now stands down on the latch (ONE arm, ONE log
+ *   row) and the committed face is inert through the window. The double-click
+ *   pin below asserts the landed contract (live store, raw-dispatchEvent).
+ * - FeyReinforcementsModal unguarded-await flag (the old :12 hang/reject
+ *   strand): the latch HOLDS the pending window — the #519 release assessment
+ *   says confirmFeyReinforcement cannot reject (sync setRuntimeValue mirror +
+ *   the awaited addEntry carries its own .catch) and no retry face exists, so
+ *   NO catch-release lands. A never-settling await (mock-only; the REAL
+ *   setRuntimeValue is a sync mirror that cannot hang) strands the modal with
+ *   the committed face inert and NO re-click recovery — pinned below as the
+ *   held contract. A genuine rejection still escapes handleConfirm unhandled
+ *   (cannot be pinned without tripping Vitest's unhandled-rejection collector
+ *   — same realm-split caveat as EyebiteEffectModal.player-save.test.jsx:25-30).
+ * - FeyReinforcementsModal stage copy: stage lead copy, checkbox note and CTA
+ *   hard-code the literal 'Summon Fey' even when automation.spell differs (the
+ *   popup DOES ride automation.spell). Pinned by the custom-spell test.
+ *   Product fix: interpolate auto.spell.
+ * - FeyReinforcementsModal result reads payload.description and ignores
+ *   result.type and payload.automation (inert contract data; noted, not pinned).
  *
  * Anti-vacuity: LIVE runtime store (unwritten cell = missing cell, not a call-echo); LIVE log
  * recorder inspected directly; Date.now frozen (FROZEN_TS) where the handler stamps; frozen
@@ -282,62 +290,96 @@ describe('FeyReinforcementsModal — arm flow through the live store', () => {
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it('double-click in one flush DOUBLE-arms with duplicate byte-exact log rows (FLAG :11-15 no pending guard); latch stays idempotent at usesMax', async () => {
-            const { container } = render(<FeyReinforcementsModal {...makeProps()} />);
-
-            await act(async () => {
-                fireEvent.click(screen.getByRole('button', { name: 'Summon Fey' }));
-                fireEvent.click(screen.getByRole('button', { name: 'Summon Fey' }));
+        // Same-tick double-press regression (fixpass#551 B4-FAMILY SELF-APPLY
+        // FLEET; the old :293 DOUBLE-arms flag pin FLIPPED to the landed latch
+        // contract). Raw-dispatchEvent shape (#511/#521 mutant-discriminating):
+        // jsdom fires onClick on programmatically disabled buttons, so the ref
+        // latch is the only guard in the window — WITHOUT it the second press
+        // re-entered the handler: a second LATCH read + a second stamp sequence
+        // + TWO identical ability_use rows. The hanging first settle holds the
+        // await window open (the mirror commit lands in-tick, exactly like the
+        // production sync mirror) so the committed face is observable
+        // mid-window; the post-flush re-click leg proves the held latch
+        // survives.
+        it('same-tick double-press arms ONCE — the second press stands down on the latch (committed face inert)', async () => {
+            let resolveFirstSettle;
+            const firstSettle = new Promise(r => { resolveFirstSettle = r; });
+            runtime.setRuntimeValue.mockImplementationOnce((name, key, value) => {
+                cells.set(`${name}|${key}`, value);
+                return firstSettle;
             });
 
-            expect(runtime.getRuntimeValue.mock.calls).toEqual([
-                [PLAYER, LATCH, CAMPAIGN],
-                [PLAYER, LATCH, CAMPAIGN],
-            ]);
-            // Sync interleaving: click1 writes the latch, click2 reads it back and writes again
-            // (both stampers run in the microtask tails) — duplicate stamps, harmless state.
-            expect(runtime.setRuntimeValue.mock.calls).toEqual([
-                [PLAYER, LATCH, 1, CAMPAIGN],
-                [PLAYER, LATCH, 1, CAMPAIGN],
-                [PLAYER, NOCONC, false, CAMPAIGN],
-                [PLAYER, NOCONC, false, CAMPAIGN],
-            ]);
+            render(<FeyReinforcementsModal {...makeProps()} />);
+
+            act(() => {
+                const btn = screen.getByRole('button', { name: 'Summon Fey' });
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+
+            // ONE dispatch: one latch read, one write — the second press never
+            // re-read the cell nor re-stamped (pre-latch the mutant would log a
+            // second read + a second LATCH/NOCONC stamp sequence here).
+            expect(runtime.getRuntimeValue.mock.calls).toEqual([[PLAYER, LATCH, CAMPAIGN]]);
+            expect(runtime.setRuntimeValue.mock.calls).toEqual([[PLAYER, LATCH, 1, CAMPAIGN]]);
+            expect(logService.addEntry.mock.calls).toEqual([]);
             expect(cells.get(`${PLAYER}|${LATCH}`)).toBe(1);
 
-            // The real cost: TWO identical ability_use rows in the campaign log.
-            const row = armLogRow('Fey Reinforcements', 'Summon Fey', 1, false);
-            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, row], [CAMPAIGN, row]]);
-            expect(log).toEqual([{ campaign: CAMPAIGN, entry: row }, { campaign: CAMPAIGN, entry: row }]);
+            // Committed face: both footer faces inert for the whole pending
+            // window plus the family committed-note.
+            expect(screen.getByRole('button', { name: 'Summon Fey' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
-            // One result stage survives (last-write-wins state, one Done).
-            expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
-            expect(container.querySelector('.sp-body').textContent).toBe(armedText('Fey Reinforcements', 'Summon Fey', 1, false));
+            // User-face re-click during the pending window — still no second dispatch.
+            fireEvent.click(screen.getByRole('button', { name: 'Summon Fey' }));
+            expect(runtime.getRuntimeValue.mock.calls).toHaveLength(1);
+
+            // The wait ends: the arm completes EXACTLY ONCE — CLA-138 write
+            // sequence, byte-exact single log row, result stage.
+            await act(async () => {
+                resolveFirstSettle();
+            });
+            expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+            expect(runtime.getRuntimeValue.mock.calls).toEqual([[PLAYER, LATCH, CAMPAIGN]]);
+            expect(runtime.setRuntimeValue.mock.calls).toEqual([
+                [PLAYER, LATCH, 1, CAMPAIGN],
+                [PLAYER, NOCONC, false, CAMPAIGN],
+            ]);
+            expect(cells.get(`${PLAYER}|${NOCONC}`)).toBe(false);
+            const row = armLogRow('Fey Reinforcements', 'Summon Fey', 1, false);
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, row]]);
+            expect(log).toEqual([{ campaign: CAMPAIGN, entry: row }]);
         });
 
-        it('setRuntimeValue never settles (unguarded await :12): modal strands in stage one — no stamp, no log, no popup — a healthy re-click fully recovers (FLAG)', async () => {
+        // The old :343 never-settling flag pin, FLIPPED to the landed HOLD
+        // contract: the latch holds the pending window, so a never-settling
+        // await (mock-only — the REAL setRuntimeValue is a sync mirror) strands
+        // the modal with the committed face inert and NO re-click recovery
+        // (#519: the service cannot reject and no retry face exists → no
+        // release leg; contrast the null-arm releases on the #528 siblings).
+        it('setRuntimeValue never settles (mock-only hang): the held latch strands stage one inert — a re-click does NOT recover (FLAG)', async () => {
             const { container } = render(<FeyReinforcementsModal {...makeProps()} />);
             runtime.setRuntimeValue.mockImplementationOnce(() => new Promise(() => {}));
 
             await clickSummon();
 
-            // Stranded at the latch write: cell unwritten, stamp/log/popup all dead, stage one intact.
+            // Stranded at the latch write: cell unwritten, stamp/log/popup all
+            // dead, stage one copy intact BUT the faces are committed-inert.
             expect(runtime.setRuntimeValue.mock.calls).toEqual([[PLAYER, LATCH, 1, CAMPAIGN]]);
             expect(cells.has(`${PLAYER}|${LATCH}`)).toBe(false);
             expect(logService.addEntry.mock.calls).toEqual([]);
             expect(log).toEqual([]);
             expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
             expect(container.querySelector('.sp-body p').textContent).toBe(LEAD_COPY);
+            expect(screen.getByRole('button', { name: 'Summon Fey' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
-            // Arm is re-entrant (nothing was consumed): a healthy re-click resolves fully.
-            runtime.setRuntimeValue.mockImplementation((name, key, value) => { cells.set(`${name}|${key}`, value); return Promise.resolve(); });
-            await clickSummon();
-
-            expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-            expect(cells.get(`${PLAYER}|${LATCH}`)).toBe(1);
-            expect(cells.get(`${PLAYER}|${NOCONC}`)).toBe(false);
-            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, armLogRow('Fey Reinforcements', 'Summon Fey', 1, false)]]);
-            expect(container.querySelector('.sp-body').textContent).toBe(armedText('Fey Reinforcements', 'Summon Fey', 1, false));
+            // The held latch stands the re-click down: no second dispatch, no recovery.
+            fireEvent.click(screen.getByRole('button', { name: 'Summon Fey' }));
+            expect(runtime.setRuntimeValue.mock.calls).toHaveLength(1);
+            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
         });
     });
 

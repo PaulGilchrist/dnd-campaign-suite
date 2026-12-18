@@ -4,7 +4,8 @@
 //   modal closes. (Arg routing → secondary-targets.test.jsx; close-on-onClose →
 //   same file. This is the only lane asserting the payload→popup display path.)
 // - moonlightStepFallbackModal full contract: metadata render + "Yes, Consume
-//   Slot" → confirmTeleport args, popup payload, modal cleared.
+//   Slot" → confirmTeleport args, popup payload, modal cleared + same-tick
+//   double-press latch (fixpass#546: ONE slot consumption, settle-release).
 // - attackRiderOptionsModal full contract: header/options/hint render, option
 //   click dispatches handleAttackRiderOptionSelect with untouched modal data,
 //   Skip clears only this modal.
@@ -22,7 +23,7 @@
 // Mocks follow the lane convention: only the modals actually mounted by these
 // tests, plus the minimal service set the CharActionModals tree needs at mount.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import CharActionModals from './CharActionModals.jsx';
 import { createBaseProps } from './CharActionModals.test-utils.jsx';
 
@@ -111,6 +112,56 @@ describe('CharActionModals — inline modals', () => {
       const html = setPopupHtml.mock.calls[0]?.[0] ?? '';
       expect(html).toContain('Moonlight Step');
       expect(html).toContain('Teleported');
+    });
+  });
+
+  // fixpass#546 (B-sev-1 member 2): the inline button is UNMOUNT-FIRST
+  // (setModalState clears the lane, THEN awaits confirmTeleport) — the
+  // same-tick window before React's unmount flush leaves the button rendered
+  // and unlatched, so a double-press re-enters confirmTeleport against the
+  // stale closure and DOUBLE-CONSUMES the spell slot. The lane-level WeakSet
+  // carrier (InlineChoiceModals.jsx, #520 M5 idiom) keyed on the lane state
+  // object is the only guard in this window. Mutant-discriminating: without
+  // the claim the second press re-dispatches (times(2) legs below). Raw-
+  // dispatchEvent shape (#511/#521).
+  it('moonlightStepFallbackModal: same-tick double-press consumes ONE slot — the second press stands down, and the claim releases on settle (never wedged)', async () => {
+    const { confirmTeleport } = await import('../../services/automation/handlers/class-warlock/tempTeleportHandler.js');
+    const setModalState = vi.fn();
+    const setPopupHtml = vi.fn();
+    const modalData = { action: { name: 'Moonlight Step' }, playerStats: {}, campaignName: 'test-campaign', slotLevel: 2 };
+    let resolveTeleport;
+    confirmTeleport.mockImplementationOnce(() => new Promise((resolve) => { resolveTeleport = resolve; }));
+    render(<CharActionModals
+      {...createBaseProps({ setPopupHtml })}
+      modalState={{ moonlightStepFallbackModal: modalData }}
+      setModalState={setModalState}
+    />);
+
+    const button = screen.getByRole('button', { name: /Yes, Consume Slot/i });
+    act(() => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE dispatch against the lane — exact slot args, one clear.
+    expect(confirmTeleport).toHaveBeenCalledTimes(1);
+    expect(confirmTeleport).toHaveBeenCalledWith(modalData.action, {}, 'test-campaign', false, 2);
+    expect(setModalState).toHaveBeenCalledTimes(1);
+    expect(setModalState).toHaveBeenCalledWith({ moonlightStepFallbackModal: null });
+
+    // Settle: the popup leg fires once; the finally released the claim.
+    resolveTeleport({ type: 'popup', payload: { name: 'Moonlight Step', description: 'Teleported' } });
+    await waitFor(() => {
+      expect(setPopupHtml).toHaveBeenCalledTimes(1);
+    });
+
+    // The claim released on settle — a fresh press against the same lane
+    // re-dispatches (never wedged, #510-#512 honest-unlatch law). The host
+    // setter is mocked so the button is still mounted here; in production the
+    // host unmount is the terminal truth.
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(confirmTeleport).toHaveBeenCalledTimes(2);
     });
   });
 

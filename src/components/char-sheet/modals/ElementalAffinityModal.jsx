@@ -13,6 +13,28 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, the #528 B4
+    // SingleResistanceSelectionModal shape; NAME-FENCE: this is
+    // elementalAffinityHandler applyTypeChoice — NOT the #528-landed
+    // ElementalEpitomeModal's applyResistanceChoice). handleApply awaits
+    // applyTypeChoice INLINE (self-apply; the result face swaps the view only
+    // post-resolve), so a same-tick double-press re-fires the apply over the
+    // whole await window (double chosenType write + double ability_use row).
+    // State drives both footer faces' disabled + the committed note; the ref
+    // guards same-tick re-entry. Release assessment (#519 discipline):
+    // applyTypeChoice cannot reject (setChosenRuntimeValue is the SYNC
+    // setRuntimeValue mirror; the addEntry leg is floating .catch) → no
+    // catch-release; but the handler's null arm (invalid chosenType — the
+    // modal's option list derives from automation.damageTypes while the
+    // handler validates action.damageTypes || automation.damageTypes, so a
+    // prop mismatch makes the null settle observable) is a settle where the
+    // modal STAYS as the only UI → RELEASE for the retry (the #528 template
+    // leg). A resolved result swaps to the result view → the committed face
+    // is terminal there; the hosts (StealthDragonModals /
+    // CharSpecialActionsModals) unmount only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -22,8 +44,16 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
     const title = action?.name || 'Elemental Affinity';
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyTypeChoice(action, playerStats, campaignName, selected);
+        if (!res) {
+            // Invalid-type settle — the modal stays the only UI: release for the retry.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            return;
+        }
         setResult(res);
         setApplied(true);
     };
@@ -69,12 +99,19 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
                             />
                         ))}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-bolt"></i> {existingType ? 'Change Damage Type' : 'Choose Damage Type'}
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

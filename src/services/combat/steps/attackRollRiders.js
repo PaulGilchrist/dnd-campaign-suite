@@ -57,8 +57,8 @@ function findCunningStrikePassive(passives) {
 
 async function offerCunningStrikeModal(ctx, csPassive, sneakDice) {
   const round = getCurrentCombatRound(ctx.campaignName);
-  const usedRound = resolveRoundStamp(getRuntimeValue(ctx.playerStats.name, '_CunningStrike_usedRound', ctx.campaignName));
-  const skipped = getRuntimeValue(ctx.playerStats.name, '_cunningStrikeSkippedRound', ctx.campaignName);
+  const usedRound = resolveRoundStamp(getRuntimeValue(ctx.playerStats.name, '_CunningStrike_usedRound'));
+  const skipped = getRuntimeValue(ctx.playerStats.name, '_cunningStrikeSkippedRound');
   const skippedRound = resolveRoundStamp(skipped);
   // Round-wrap hygiene: a decline stamp from an earlier round no longer means
   // anything once the round has advanced — evict it and let the chooser re-arm.
@@ -90,7 +90,7 @@ export function buildCunningStrikeStep() {
     emit: 'cunning:checked',
     condition: (ctx) => ctx.hit,
     handler: async (ctx) => {
-      const lastResult = await getRuntimeValue('campaign', 'lastAttack', ctx.campaignName);
+      const lastResult = await getRuntimeValue('campaign', 'lastAttack');
       const attackHit = lastResult?.hit === true || lastResult?.isCrit === true;
       if (!attackHit) return { data: { sneakDice: 0 } };
 
@@ -125,7 +125,7 @@ export function buildChargerStep() {
       );
       if (!a) return { data: {} };
 
-      const lastAttack = await getRuntimeValue('campaign', 'lastAttack', ctx.campaignName);
+      const lastAttack = await getRuntimeValue('campaign', 'lastAttack');
       if (!lastAttack?.hit || lastAttack?.attackerName !== ctx.playerStats.name) {
         return { data: {} };
       }

@@ -1,12 +1,16 @@
 // @maintained-by-ai 2026-11-28
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SingleResistanceSelectionModal from './SingleResistanceSelectionModal.jsx';
 
 // Resistance-application internals (store writes, latches, logging) are owned by
 // services/automation/handlers/class-warlock/fiendishResilienceHandler.test.js —
 // this file covers only the modal UI lane: rendering, radio semantics, exact
-// confirm payload, dismiss paths, and result-screen transitions.
+// confirm payload, dismiss paths, result-screen transitions, and the
+// committed-latch lane (fixpass#528 B4 self-apply cluster): ONE latch guards
+// BOTH dispatch paths (the #524 A8 multi-leg shape) — same-tick double-press
+// confirms/applies exactly once — while a null apply result RELEASES the
+// latch for the pinned "stays on the selection screen" retry face below.
 
 // ── Mocked modules ──
 
@@ -191,6 +195,76 @@ describe('SingleResistanceSelectionModal', () => {
     await screen.findByRole('button', { name: 'Choose Damage Type' });
     expect(screen.getByRole('button', { name: 'Choose Damage Type' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+  });
+
+  // ── Committed latch during dispatch (fixpass#528 B4 self-apply cluster;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 idiom). ONE latch guards BOTH
+  // dispatch paths (the #524 A8 multi-leg shape): the onConfirm forward (the
+  // TargetSpellPopups hosts await the spell apply BEHIND the prop THEN
+  // unmount) and the self-apply leg (awaits applyTypeChoice inline; the
+  // SecondaryModals fiendishResilience host is close-only). Raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating): the ref latch is the
+  // only guard in the window. The RELEASE leg (null apply result → retry face)
+  // is pinned by "stays on the selection screen" above — applyTypeChoice
+  // cannot reject, so no catch-release exists (contrast BastionOfLawModal).
+  describe('Committed latch during dispatch', () => {
+    it('self-apply leg: same-tick double-press applies once, commits both footer faces inert, and swaps to the result view', async () => {
+      let resolveApply;
+      fiendishResilienceHandler.applyTypeChoice.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+      render(<SingleResistanceSelectionModal {...defaultProps} />);
+      selectDamageType('Acid');
+
+      act(() => {
+        const apply = screen.getByRole('button', { name: 'Choose Damage Type' });
+        apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(fiendishResilienceHandler.applyTypeChoice).toHaveBeenCalledTimes(1);
+
+      // Committed face: both footer faces inert for the whole pending window
+      // plus the family committed-note.
+      expect(screen.getByRole('button', { name: 'Choose Damage Type' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second dispatch.
+      fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
+      expect(fiendishResilienceHandler.applyTypeChoice).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the apply result: the result view replaces the
+      // chooser — one apply for the whole cycle.
+      await act(async () => {
+        resolveApply(mockSuccessResult);
+      });
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(fiendishResilienceHandler.applyTypeChoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('onConfirm leg: same-tick double-press confirms once, commits both footer faces inert, and holds (host owns the unmount)', () => {
+      const onConfirm = vi.fn();
+      render(<SingleResistanceSelectionModal {...makeProps({ onConfirm })} />);
+      selectDamageType('Fire');
+
+      act(() => {
+        const apply = screen.getByRole('button', { name: 'Choose Damage Type' });
+        apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        apply.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith('Fire');
+      expect(fiendishResilienceHandler.applyTypeChoice).not.toHaveBeenCalled();
+
+      // Committed face persists: the forward leg has no observable settle from
+      // here (the host unmount is outside this island), so the latch holds and
+      // both footer faces stay inert with the family committed-note.
+      expect(screen.getByRole('button', { name: 'Choose Damage Type' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click — still no second confirm.
+      fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('calls onClose when Cancel is clicked', () => {

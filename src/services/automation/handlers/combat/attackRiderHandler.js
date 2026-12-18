@@ -221,7 +221,9 @@ function expandPushOrProneOptions(auto, options) {
             name: 'Prone',
             effect: 'prone',
             saveType: auto.saveType || 'STR',
-            saveDc: auto.saveDc || 'ability',
+            // ?? not ||: the option's saveDc feeds handleRiderSave's
+            // buildSaveDc — numeric 0 must ride through as 0 (#495 idiom).
+            saveDc: auto.saveDc ?? 'ability',
             saveAbility: auto.saveAbility || 'STR',
         },
     ];
