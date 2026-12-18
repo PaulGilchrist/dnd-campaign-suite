@@ -270,6 +270,9 @@ describe('triggerRevivify - edge cases', () => {
         expect(addEntry.mock.calls[0]).toEqual(['TestCampaign', {
             type: 'hp_change', targetName: 'Ally', delta: 9, currentHp: 1, maxHp: 30,
             isHealing: true, sourceName: 'Cleric', note: 'Revivify', timestamp: STAMP_MS,
+            // W11(a) ruling (2026-12-18): the -8 corpse-revive stamped the
+            // discriminator (dove/badge face, not a plain 'Healed' heart row).
+            resurrection: true,
         }]);
         expect(consoleError).not.toHaveBeenCalled();
     });
@@ -399,6 +402,11 @@ describe('triggerRevivify - edge cases', () => {
             type: 'hp_change', targetName: 'Ally', delta: 0, currentHp: 0, maxHp: 30,
             // Sign-stamp law: the honest delta-0 rescue row never carries isHealing:true.
             isHealing: false, sourceName: 'Cleric', note: 'Revivify', timestamp: STAMP_MS,
+            // W11(a) honest value: the blocked crossing never landed — the corpse
+            // STAYS dead at 0 HP, so the discriminator is false and the row keeps
+            // the neutral 'No HP Change' face (a true stamp would render the dove
+            // + 'Brought Back to Life' copy on a creature that did not revive).
+            resurrection: false,
         }]);
         // Blocked path: modifyHitPoints never runs -> no dispatch, no runtime writes.
         expect(events).toEqual([]);

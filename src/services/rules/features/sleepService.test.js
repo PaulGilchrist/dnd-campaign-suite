@@ -26,8 +26,12 @@
 // implements ("Creatures that don't sleep, such as elves"); the registry's
 // own sleep_staged description matches the service ("elves, undead,
 // constructs, and Exhaustion-immune creatures automatically succeed"). The
-// 5e-2014 charm clause is NOT service-law — charmed-only fey stay
-// GM-adjudicated (pinned behaviorally in the isSleepImmune lane).
+// 5e-2014 charm clause ("Undead and creatures immune to being charmed aren't
+// affected") IS service-law per owner ruling W12(a) (test-maintain-gated.md
+// SESSION 25 Wave 12, :161) — isSleepImmune branches on the creature's rules
+// field: 5e-context targets (the Fey Spirit rows; monsters are 5e-shared) are
+// charm-gated on the canonical condition_immunities key; the 2024 face is
+// UNCHANGED (the 2024 text carries no charm clause).
 // Strictly turn-based: no wall-clock in this service — seams only
 // (#1285/1332/1405), grep-canary below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -352,10 +356,11 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(writes).toHaveLength(0);
     });
 
-    it('isSleepImmune consults NOTHING that a short-circuit can answer: disk-driven type gate (real mixed-case rows Zombie "Undead"/Dracolich "undead"/Iron Golem "Construct" — the TYPE gate implements the 5e text), cs-level Exhaustion/Magical-Sleep immunity pre-gate, exact-match monsterType (the real "Humanoid" Bard row is NOT gated), and the exhaustion oracle answered from disk on the canonical condition_immunities key (no-legacy sweep 2026-11-16 retired the mixed-`immunities` fallback)', async () => {
+    it('isSleepImmune consults NOTHING that a short-circuit can answer: disk-driven type gate (real mixed-case rows Zombie "Undead"/Dracolich "undead"/Iron Golem "Construct" — the TYPE gate implements the 5e text), cs-level Exhaustion/Magical-Sleep immunity pre-gate, exact-match monsterType (the real "Humanoid" Bard row is NOT gated), the exhaustion oracle answered from disk on the canonical condition_immunities key (no-legacy sweep 2026-11-16 retired the mixed-`immunities` fallback), and the 5e charm clause (owner ruling W12(a)) gating the charmed-only Fey Spirit rows on that same canonical key', async () => {
         // Disk canaries — invented nothing (#1362). The 2024 text laws the
         // exhaustion check and the no-sleep clause the Trance check
-        // implements; the 5e-2014 charm clause is NOT service-law.
+        // implements; the 5e-2014 charm clause is service-law per owner
+        // ruling W12(a) (test-maintain-gated.md :161) — rules-field branch.
         const zombieRow = monsterRow('Zombie');
         expect(zombieRow.type).toBe('Undead');
         expect(zombieRow.condition_immunities).toContain('Exhaustion');
@@ -368,11 +373,12 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         const sleep2024Text = sleep2024.description.join(' ');
         expect(sleep2024Text).toContain('Immunity to the Exhaustion condition');
         expect(sleep2024Text).toContain("Creatures that don't sleep, such as elves");
-        // The 5e charm-clause gap, pinned at the row level: the Fey Spirit
-        // rows are charmed-immune with NO exhaustion immunity (the sweep made
-        // their mixed `immunities: ["charmed"]` visible on the canonical key),
-        // so the service does NOT gate them — the RAW charm clause stays
-        // GM-adjudicated. The behavioral answer rides the consult leg below.
+        // The 5e charm clause, pinned at the row level (W12(a)): the Fey
+        // Spirit rows are charmed-immune with NO exhaustion immunity (the
+        // sweep made their mixed `immunities: ["charmed"]` visible on the
+        // canonical key) — the 5e context (monsters carry no rules field →
+        // the absent-field '5e' default) gates them; the 2024 text (no charm
+        // clause) does not. The behavioral answer rides the consult leg below.
         const feySpirit = monsterRow('Fey Spirit');
         expect(ciHas(feySpirit, 'charmed')).toBe(true);
         expect(ciHas(feySpirit, 'exhaustion')).toBe(false);
@@ -395,8 +401,10 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         // Consult path answers from disk: exhaustion-immune true; 'Thug 1'
         // strips to the REAL Thug row under the faithful fake (exhaustion
         // oracle false — distinct from the unknown-name null row); a charmed-
-        // only Fey Spirit false (the 5e charm clause is not service-law).
-        expect(await isSleepImmune(campaignName, { name: 'Fey Spirit 1', type: 'npc' })).toBe(false);
+        // only Fey Spirit TRUE — the 5e charm clause is service-law (W12(a);
+        // monster rows carry no rules field → the absent-field '5e' default
+        // gates them on the canonical condition_immunities key).
+        expect(await isSleepImmune(campaignName, { name: 'Fey Spirit 1', type: 'npc' })).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Adult Blue Dracolich', type: 'npc' })).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Thug 1', type: 'npc' })).toBe(false);
         expect(await isSleepImmune(campaignName, { name: 'Not A Monster', type: 'npc' })).toBe(false);
@@ -411,7 +419,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(reads).toHaveLength(0); // immunity gate is pure cs + disk, store-inert
     });
 
-    it('isSleepImmune player face: Trance trait rides the EXACT computedStats identity into hasTranceTrait; computedStats/character-fallback immunities match case-insensitively; plain players and characters-list misses fall through false without ever consulting monsters.json (players never hit the bestiary lane)', async () => {
+    it('isSleepImmune player face: Trance trait rides the EXACT computedStats identity into hasTranceTrait; computedStats/character-fallback immunities match case-insensitively; the 5e charm clause (W12(a)) gates charm-immune characters on the roster rules field — explicit 5e AND the absent-field default honor it, 2024 skips it (2024 behavior UNCHANGED); plain players and characters-list misses fall through false without ever consulting monsters.json (players never hit the bestiary lane)', async () => {
         const tranceStats = { name: PC, race: { traits: [{ name: 'Trance' }] } };
         hasTranceTrait.mockImplementation((stats) => stats === tranceStats);
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: tranceStats }])).toBe(true);
@@ -420,6 +428,16 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         hasTranceTrait.mockImplementation(() => false);
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: { immunities: ['Magical Sleep'] } }])).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Hill', type: 'player', immunities: [] }, [{ name: 'Hill', immunities: ['exhaustion'] }])).toBe(true); // computedStats-less fallback identity
+
+        // 5e charm clause (W12(a)): the character's OWN rules field decides —
+        // explicit '5e' + charmed immunity → immune; ABSENT rules → the '5e'
+        // default (rulesFactory.js:27 idiom) + mixed-case 'Charmed' → immune.
+        expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, rules: '5e', computedStats: { immunities: ['charmed'] } }])).toBe(true);
+        expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: { immunities: ['Charmed'] } }])).toBe(true);
+        // '2024' skips the clause — the 2024 Sleep text carries NO charm
+        // clause, so a 2024 charmed-immune character still saves (the 2024
+        // gate behavior is UNCHANGED where it already lawed its gates).
+        expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, rules: '2024', computedStats: { immunities: ['charmed'] } }])).toBe(false);
 
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, CHARS)).toBe(false);
         expect(await isSleepImmune(campaignName, { name: 'Ghost', type: 'player', immunities: [] }, [])).toBe(false); // name miss → not found → false

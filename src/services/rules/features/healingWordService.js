@@ -58,22 +58,33 @@ function parseHp(value) {
     return Number.isFinite(num) ? num : null;
 }
 
-// Target's current/max HP — mirrors the shipped tier law of the shared
-// resolveTargetHpBounds (spellCastService/execution/index.js, fix 300e39c24)
-// and its healService.js:76 sibling (bug-healing-word-fabricates-monster-full-
-// hp-never-heals-board-monsters, 2026-12-04):
-//   max: the target's OWN combatSummary row maxHp (fallback: the caster's hit
-//        points, then 0);
-//   current: the runtime 'currentHitPoints' bucket first; a NON-player board
-//        row is then the law — monsters get NO runtime HP bucket from any
-//        production lane, so the retired `?? maxHp`-only arm fabricated every
-//        board monster at full HP and dead-cast the heal (CLA-303 monster law:
-//        currentHp falls back to the row's currentHp BEFORE the maxHp full-HP
-//        arm). Player rows keep the maxHp fallback — a select-baked skeleton
-//        row's 1 HP is never adopted for a PC.
-function resolveTargetHp(combatSummary, targetName, playerStats, campaignName) {
+// Target's current/max HP. The max leg is the target's OWN combatSummary row
+// maxHp ONLY — NEVER-FABRICATE law (owner ruling SESSION 25 wave 2,
+// 2026-12-18: the #378/#397 never-fabricate program GOVERNS the healer-frame
+// tail; the old "shipped tier law" mirror claim (fix 300e39c24) predates the
+// program and does not govern). The retired tail `?? parseHp(playerStats.hitPoints)
+// ?? 0` sized the target's heal from the CASTER's frame — the healer-frame
+// class the family deleted in prayerOfHealing (#1393) and massHealSpellFactory
+// (fixpass#470). Unresolvable stays unresolvable (null): the resolver logs the
+// loud refusal (console-only family law — the caster's hitPoints is no longer
+// read anywhere in this lane) and the caller returns null: no roll, no write,
+// no log, no fabricated ceiling. The current leg is UNCHANGED (CLA-303
+// board-row law, bug-healing-word-fabricates-monster-full-hp): the runtime
+// 'currentHitPoints' bucket first; a NON-player board row is then the law —
+// monsters get NO runtime HP bucket from any production lane, so the retired
+// `?? maxHp`-only arm fabricated every board monster at full HP and dead-cast
+// the heal (currentHp falls back to the row's currentHp BEFORE the maxHp
+// full-HP arm). Player rows keep the maxHp fallback — a select-baked skeleton
+// row's 1 HP is never adopted for a PC.
+function resolveTargetHp(combatSummary, targetName, campaignName) {
     const boardRow = combatSummary.creatures.find(c => c.name === targetName) || null;
-    const maxHp = parseHp(boardRow?.maxHp) ?? parseHp(playerStats.hitPoints) ?? 0;
+    const maxHp = parseHp(boardRow?.maxHp);
+    if (maxHp == null) {
+        // Loud refusal (massHealSpellFactory resolveValidatedMaxHp idiom):
+        // name the target + the stored face; the caster's frame never stands in.
+        console.error(`[healingWord] Skipping ${targetName}: unresolvable target maxHp (${boardRow ? `row maxHp=${JSON.stringify(boardRow.maxHp)}` : 'no combatSummary row'}). No roll, no write, no log — the caster's frame never stands in.`);
+        return { maxHp: null, currentHp: null };
+    }
     const storedHp = parseHp(getRuntimeValue(targetName, 'currentHitPoints', campaignName));
     const boardCurrent = boardRow && boardRow.type !== 'player' ? parseHp(boardRow.currentHp) : null;
     return { maxHp, currentHp: storedHp ?? boardCurrent ?? maxHp };
@@ -186,6 +197,12 @@ export async function triggerHealingWord(spell, metaCtx, playerStats, campaignNa
     const targetName = metaCtx?.targetName || (getTargetFromAttacker(combatSummary, playerStats.name)?.name);
     if (!targetName) return null;
 
+    // The ceiling resolves + validates BEFORE any roll (massHealSpellFactory
+    // healMassTarget idiom — zero reads past the max face); null = the loud
+    // refusal already logged (NEVER-FABRICATE ruling, SESSION 25 wave 2).
+    const { maxHp, currentHp } = resolveTargetHp(combatSummary, targetName, campaignName);
+    if (maxHp == null) return null;
+
     const maximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
     const rerollOnes = hasRerollHealingOnes(playerStats);
     const { result, displayRolls, healingRerollOriginalRolls } = rollHealingWordExpression(healExpression, maximize, rerollOnes);
@@ -193,7 +210,6 @@ export async function triggerHealingWord(spell, metaCtx, playerStats, campaignNa
 
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
     const healAmount = result.total + bonusHeal;
-    const { maxHp, currentHp } = resolveTargetHp(combatSummary, targetName, playerStats, campaignName);
     const clampedHeal = Math.min(healAmount, maxHp - currentHp);
 
     const { actualHeal, newHp } = commitHealingWordHeal({ combatSummary, targetName, clampedHeal, campaignName, maxHp, currentHp });

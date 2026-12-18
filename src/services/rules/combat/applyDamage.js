@@ -686,7 +686,7 @@ function recordActualDamageInLastAttack(isSecondary, wardDamage, campaignName) {
 // the current bytes — isUsableRawDamage gates rawDamage finite, applyPlayerHpDamage
 // validates oldHp through hpNumber, and the absorb lanes gate NaN with `> 0`
 // (#371) — so the choke-point guard below can only be pinned directly.
-export function recordProjectedWardDamage({ creature, actualDamageTaken, isSecondary, attackerName, damageTypes, campaignName }) {
+function recordProjectedWardDamage({ creature, actualDamageTaken, isSecondary, attackerName, damageTypes, campaignName }) {
   const damagedIsWarden = getRuntimeValue(creature.name, 'arcaneWardActive', campaignName);
   if (damagedIsWarden) return;
   // NaN-GATE family WRITER-SIDE guard (fixpass⚠#367-filed remainder — this

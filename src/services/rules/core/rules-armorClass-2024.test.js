@@ -10,6 +10,11 @@
 //    the unarmored Barbarian baseline this file's shield rows build on) and the
 //    !is2024 gate on the 5e Defense fighting style.
 //  - rules-armorClass.mageArmor.test.js: the mage_armor runtime-buff AC lane.
+// Owner ruling 2026-12-18 (test-maintain-gated.md, SESSION 25 Wave 2): the
+// !is2024 gate on applyProtectionItems is REMOVED — Cloak/Ring of Protection
+// +1 AC is SHARED behavior (public/data/magic-items.json carries zero 2024
+// gating; the 2024 DMG ring grants +1 AC), pinned in this file's bottom block;
+// the 5e side stays with the 5e twin ('stacks Cloak and Ring of Protection').
 // Armor rows are disk-read from public/data/equipment.json (the single shared
 // catalog — public/data/2024/ ships no equipment file), never transcribed.
 // Disk rows as read: Leather=Light base 11 (dex, no cap), Breastplate=Medium base 14
@@ -22,13 +27,13 @@ import DISK_EQUIPMENT from '../../../../public/data/equipment.json';
 
 const ARMOR_CATALOG = DISK_EQUIPMENT.filter(item => item.equipment_category === 'Armor');
 
-function stats2024({ equipped = [], abilities, passives = [], cls }) {
+function stats2024({ equipped = [], abilities, passives = [], cls, magicItems }) {
   return {
     name: 'AcTest2024',
     rules: '2024',
     class: { name: 'Fighter', ...cls },
     abilities,
-    inventory: { equipped },
+    inventory: { equipped, ...(magicItems ? { magicItems } : {}) },
     automation: { passives }
   };
 }
@@ -203,5 +208,27 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
 
     expect(ac).toBe(16);
     expect(formula).toContain('Medium Armor Master (+1)');
+  });
+
+  // Owner ruling 2026-12-18 (test-maintain-gated.md, SESSION 25 Wave 2): the
+  // !is2024 gate on applyProtectionItems is REMOVED. The items live in the SHARED
+  // magic-items catalog (public/data/magic-items.json — ac_bonus 1 on both rows,
+  // zero 2024 gating; the 2024 DMG Ring of Protection grants +1 AC), so a 2024
+  // character WITH the item gains +1 AC — the pre-fix gate made 2024 characters
+  // silently lose it. The 5e twin pins the 5e side of the same stack.
+  describe('Cloak/Ring of Protection (+1 AC each — shared catalog, ungated per owner ruling)', () => {
+    it.each([
+      { label: 'Ring of Protection grants +1 AC unarmored (10 + Dex 2 + 1)', magicItems: [{ name: 'Ring of Protection' }], ac: 13, formula: ['Ring of Protection (1)'] },
+      { label: 'Cloak of Protection grants +1 AC unarmored (10 + Dex 2 + 1)', magicItems: [{ name: 'Cloak of Protection' }], ac: 13, formula: ['Cloak of Protection (1)'] },
+      { label: 'Cloak and Ring stack +2 total (10 + Dex 2 + 1 + 1)', magicItems: [{ name: 'Cloak of Protection' }, { name: 'Ring of Protection' }], ac: 14, formula: ['Cloak of Protection (1)', 'Ring of Protection (1)'] },
+      { label: 'Ring stacks on light armor (Leather 11 + Dex 2 + 1)', magicItems: [{ name: 'Ring of Protection' }], equipped: ['Leather'], ac: 14, formula: ['Armor (11)', 'Ring of Protection (1)'] }
+    ])('$label', ({ magicItems, equipped, ac, formula }) => {
+      const playerStats = stats2024({ equipped, abilities: DEX2, magicItems });
+
+      const [actualAc, actualFormula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
+
+      expect(actualAc).toBe(ac);
+      formula.forEach(fragment => expect(actualFormula).toContain(fragment));
+    });
   });
 });

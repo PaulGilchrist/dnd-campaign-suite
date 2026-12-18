@@ -5,6 +5,7 @@ import useLog from '../../hooks/runtime/useLog.js';
 import { MOODS, DEFAULT_VOLUME, getTracksForMood, extractVideoId, buildMoodList, makeCategoryKey, CATEGORY_ICONS, DEFAULT_CUSTOM_ICON } from '../../services/ui/musicConfig.js';
 import { DEFAULT_MUSIC, normalizeMusic, pauseCommit, pauseLogEntry, stopCommit, stopLogEntry } from '../../services/ui/musicTransport.js';
 import { saveMusicOverrides, saveMusicCategories } from '../../services/ui/musicService.js';
+import { isLocalhostBrowser } from '../../services/ui/isLocalhostBrowser.js';
 import { useMusicUploads } from '../../hooks/ui/useMusicUploads.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { useTvSoundPresence } from '../../hooks/ui/useTvSoundPresence.js';
@@ -149,6 +150,41 @@ function MusicCategoryForm({ label, icon, error, disabled, onLabelChange, onIcon
         <button className="ct-btn ct-btn-primary" onClick={onSubmit} disabled={disabled}>Create</button>
         <button className="ct-btn" onClick={onCancel}>Cancel</button>
       </div>
+    </div>
+  );
+}
+
+// Locally-hosted audio upload lane (offline-ambience Item 3): GM-only
+// (SESSION 25 ruling, run2#3296) — POST /api/campaigns/:c/audio answers
+// non-localhost origins with 403, so the lane hides for player clients
+// instead of showing a dead-end affordance that only fails after a file
+// pick (the server 403 stays the enforcement point). Guard-clause idiom
+// (MusicTransportControls); kept out of MusicPlayer's body (complexity
+// cap) — pure props in.
+function MusicUploadLane({ uploadInputRef, uploading, onFileChange }) {
+  if (!isLocalhostBrowser()) return null;
+  return (
+    <div className="music-editor-upload">
+      <button
+        type="button"
+        className="ct-btn ct-btn-primary ct-btn-sm"
+        onClick={() => uploadInputRef.current && uploadInputRef.current.click()}
+        disabled={uploading}
+        title="Upload a locally-hosted audio file (offline ambience)"
+      >
+        <i className="fa-solid fa-upload"></i> {uploading ? 'Uploading…' : 'Upload audio'}
+      </button>
+      <input
+        ref={uploadInputRef}
+        type="file"
+        className="music-upload-input"
+        accept=".mp3,.ogg,.oga,.m4a,.wav,audio/*"
+        onChange={onFileChange}
+        aria-label="Upload local audio file"
+      />
+      <span className="music-editor-upload-note">
+        mp3 / ogg / m4a / wav — plays from this server, no internet needed
+      </span>
     </div>
   );
 }
@@ -1027,29 +1063,14 @@ function MusicPlayer({ campaignName, visible = true }) {
           )}
           {/* Locally-hosted ambience (offline-ambience Item 3): files upload
               into the campaign's own audio/ folder and play with no internet
-              — the YouTube textarea above stays the paste lane for videos. */}
-          <div className="music-editor-upload">
-            <button
-              type="button"
-              className="ct-btn ct-btn-primary ct-btn-sm"
-              onClick={() => uploadInputRef.current && uploadInputRef.current.click()}
-              disabled={uploading}
-              title="Upload a locally-hosted audio file (offline ambience)"
-            >
-              <i className="fa-solid fa-upload"></i> {uploading ? 'Uploading…' : 'Upload audio'}
-            </button>
-            <input
-              ref={uploadInputRef}
-              type="file"
-              className="music-upload-input"
-              accept=".mp3,.ogg,.oga,.m4a,.wav,audio/*"
-              onChange={handleAudioUpload}
-              aria-label="Upload local audio file"
-            />
-            <span className="music-editor-upload-note">
-              mp3 / ogg / m4a / wav — plays from this server, no internet needed
-            </span>
-          </div>
+              — the YouTube textarea above stays the paste lane for videos.
+              GM-only (SESSION 25 ruling, run2#3296): the lane hides for
+              player clients (see MusicUploadLane). */}
+          <MusicUploadLane
+            uploadInputRef={uploadInputRef}
+            uploading={uploading}
+            onFileChange={handleAudioUpload}
+          />
           {localTracks.length > 0 && (
             <ul className="music-editor-local-tracks">
               {localTracks.map((track) => (

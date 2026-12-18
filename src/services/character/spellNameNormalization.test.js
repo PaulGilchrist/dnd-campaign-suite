@@ -9,6 +9,14 @@
 // degrades to []. The async wrapper pins: no-spells → the SAME object with
 // ZERO loader calls (the wizard-picker no-op law) and ONE load per call
 // (the index builds once, never per name).
+//
+// The W19(a) block (owner ruling SESSION 25, 2026-12-18 — Wave 19, backlog
+// :47) extends the pins to the feat-granted spell fields in their CENSUSED
+// shapes: `shadowTouchedSpell` = a SINGLE name string, `ritualMasterSpells`
+// = an ARRAY of name strings — same boundary, same laws (byte-identical
+// passthrough, never-invent, one-load-per-call, fail-safe on a degraded
+// master list), plus the shape-tolerance refusal: a field in a NON-canonical
+// shape passes through untouched (the normalizer acts on names, never shapes).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../ui/dataLoader.js', () => ({
@@ -18,6 +26,7 @@ vi.mock('../ui/dataLoader.js', () => ({
 import { loadSpells } from '../ui/dataLoader.js';
 import {
   buildSpellCanonicalIndex,
+  normalizeSpellName,
   normalizeSpellNames,
   normalizeCharacterSpellList,
 } from './spellNameNormalization.js';
@@ -179,6 +188,128 @@ describe('spellNameNormalization.js', () => {
       const out = await normalizeCharacterSpellList({ rules: '5e', spells: entered });
       expect(out.spells).toEqual(entered);
       entered.forEach((name, i) => expect(out.spells[i]).toBe(name));
+    });
+  });
+
+  describe('normalizeSpellName — the single-name twin (W19(a) string-field leg)', () => {
+    it('maps one entered name through the SAME fold matrix as the array leg', () => {
+      const index = index5e();
+      expect(normalizeSpellName('  FIRE   BOLT ', index)).toBe('Fire Bolt');
+      expect(normalizeSpellName('Fireball', index)).toBe('Fireball');
+      // Unknown/homebrew and empty-string names pass through BYTE-IDENTICAL.
+      expect(normalizeSpellName('Boom Dagger', index)).toBe('Boom Dagger');
+      expect(normalizeSpellName('', index)).toBe('');
+    });
+
+    it('non-string values pass through untouched — shape tolerance is NOT the normalizer\'s job', () => {
+      const index = index5e();
+      expect(normalizeSpellName(undefined, index)).toBeUndefined();
+      expect(normalizeSpellName(null, index)).toBeNull();
+      expect(normalizeSpellName(42, index)).toBe(42);
+      const array = ['fireball'];
+      expect(normalizeSpellName(array, index)).toBe(array); // same reference, no element-wise map
+    });
+  });
+
+  describe('W19(a) — feat-granted spell fields at the ingest seam (shadowTouchedSpell + ritualMasterSpells)', () => {
+    it('shadowTouchedSpell is a SINGLE STRING (the census shape): drift canonicalizes like ONE name, not a list', async () => {
+      const character = { name: 'CelestialWarlock', rules: '5e', shadowTouchedSpell: '  mage   hand ' };
+      const out = await normalizeCharacterSpellList(character);
+      expect(out).not.toBe(character);
+      expect(out.shadowTouchedSpell).toBe('Mage Hand');
+      // The input is never mutated (the seam payload stays honest).
+      expect(character.shadowTouchedSpell).toBe('  mage   hand ');
+    });
+
+    it('shadowTouchedSpell unknown/homebrew and already-canonical names pass through BYTE-IDENTICAL', async () => {
+      const homebrew = await normalizeCharacterSpellList({ rules: '5e', shadowTouchedSpell: 'Boom Dagger' });
+      expect(homebrew.shadowTouchedSpell).toBe('Boom Dagger');
+      const canonical = await normalizeCharacterSpellList({ rules: '5e', shadowTouchedSpell: 'Fireball' });
+      expect(canonical.shadowTouchedSpell).toBe('Fireball');
+    });
+
+    it('shadowTouchedSpell in a NON-STRING shape passes through untouched — no element-wise map, no coercion', async () => {
+      const drifted = { rules: '5e', shadowTouchedSpell: ['fireball'] };
+      const out = await normalizeCharacterSpellList(drifted);
+      expect(out.shadowTouchedSpell).toEqual(['fireball']);
+    });
+
+    it('shadowTouchedSpell fires the loader WITHOUT a spells array — and never invents one', async () => {
+      const out = await normalizeCharacterSpellList({ rules: '5e', shadowTouchedSpell: 'mage  hand' });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(out.shadowTouchedSpell).toBe('Mage Hand');
+      expect('spells' in out).toBe(false);
+    });
+
+    it('a character whose ONLY field is a malformed shadowTouchedSpell gets the no-op law (SAME object, ZERO loads)', async () => {
+      const malformed = { name: 'Merry', rules: '5e', shadowTouchedSpell: ['fireball'] };
+      expect(await normalizeCharacterSpellList(malformed)).toBe(malformed);
+      expect(loadSpells).not.toHaveBeenCalled();
+    });
+
+    it('ritualMasterSpells is an ARRAY of strings (the census shape): element-wise canonicalization', async () => {
+      const entered = ['fireball', '  mage   hand  ', 'Boom Dagger', null];
+      const character = { name: 'HexWarlock', rules: '5e', ritualMasterSpells: entered };
+      const out = await normalizeCharacterSpellList(character);
+      expect(out).not.toBe(character);
+      expect(out.ritualMasterSpells).toEqual(['Fireball', 'Mage Hand', 'Boom Dagger', null]);
+      // The input is never mutated (the seam payload stays honest).
+      expect(character.ritualMasterSpells).toEqual(entered);
+    });
+
+    it('ritualMasterSpells in a NON-ARRAY shape (the historical string drift) passes through untouched — no coercion, no normalization', async () => {
+      const drifted = { rules: '5e', ritualMasterSpells: 'firebolt' };
+      const out = await normalizeCharacterSpellList(drifted);
+      // Shape repair is not normalization: the string stays a drifted string.
+      expect(out.ritualMasterSpells).toBe('firebolt');
+      expect(Array.isArray(out.ritualMasterSpells)).toBe(false);
+    });
+
+    it('ritualMasterSpells fires the loader WITHOUT a spells array — and never invents one', async () => {
+      const out = await normalizeCharacterSpellList({ rules: '5e', ritualMasterSpells: ['fire bolt'] });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(out.ritualMasterSpells).toEqual(['Fire Bolt']);
+      expect('spells' in out).toBe(false);
+    });
+
+    it('the extension fields normalize against the character\'s OWN ruleset list (2024-only name; 5e passes it through)', async () => {
+      const out2024 = await normalizeCharacterSpellList({
+        rules: '2024',
+        shadowTouchedSpell: 'aura of vitality',
+        ritualMasterSpells: ['aura of vitality'],
+      });
+      expect(out2024.shadowTouchedSpell).toBe('Aura of Vitality');
+      expect(out2024.ritualMasterSpells).toEqual(['Aura of Vitality']);
+
+      const out5e = await normalizeCharacterSpellList({
+        rules: '5e',
+        shadowTouchedSpell: 'aura of vitality',
+        ritualMasterSpells: ['aura of vitality'],
+      });
+      expect(out5e.shadowTouchedSpell).toBe('aura of vitality');
+      expect(out5e.ritualMasterSpells).toEqual(['aura of vitality']);
+    });
+
+    it('all three fields normalize against ONE master-list load (the index builds once per call, never per field)', async () => {
+      await normalizeCharacterSpellList({
+        rules: '5e',
+        spells: ['fireball'],
+        shadowTouchedSpell: 'mage hand',
+        ritualMasterSpells: ['fire bolt'],
+      });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(loadSpells).toHaveBeenLastCalledWith('5e');
+    });
+
+    it('a degraded master-list load ([]) fails safe on the extension fields too', async () => {
+      loadSpells.mockResolvedValueOnce([]);
+      const out = await normalizeCharacterSpellList({
+        rules: '5e',
+        shadowTouchedSpell: 'mage hand',
+        ritualMasterSpells: ['fire bolt'],
+      });
+      expect(out.shadowTouchedSpell).toBe('mage hand');
+      expect(out.ritualMasterSpells).toEqual(['fire bolt']);
     });
   });
 });

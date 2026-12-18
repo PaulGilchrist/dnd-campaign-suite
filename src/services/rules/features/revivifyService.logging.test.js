@@ -14,6 +14,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //   2. Monster row: summary-canonical bytes — maxHp straight off the summary
 //      creature (9). The strict runtime fake THROWS on any runtime read of the
 //      monster; the exact-bytes census rejects a `?? 0`-style drift (0, not 9).
+// W11(a) ruling (2026-12-18): both success rows also pin the resurrection:true
+//   discriminator (the HoUoM idiom) that renders the dove/badge face instead of
+//   a plain 'Healed' heart row — this lane owns the success-row stamp pin.
 // Sibling map (headers verified): base pins the revival happy paths, the
 //   refusal-zero-log census and the summary-POST bytes; edge pins the delta-9 /
 //   delta-0 rows, the addEntry-rejection swallow and the validate-before-consume
@@ -212,7 +215,7 @@ describe('triggerRevivify - log bytes', () => {
         vi.useRealTimers();
     });
 
-    it('PC revival logs EXACTLY one full-set hp_change row: maxHp from the runtime bucket (47, not the summary 30), note/sourceName interpolated from distinct inputs, frozen timestamp, clean console', async () => {
+    it('PC revival logs EXACTLY one full-set hp_change row: maxHp from the runtime bucket (47, not the summary 30), note/sourceName interpolated from distinct inputs, resurrection:true stamp, frozen timestamp, clean console', async () => {
         // Every slot mutually distinguishable (#1348/#1296): note 'Astral Renewal'
         // kills a hardcoded 'Revivify', sourceName != targetName kills a swap,
         // maxHp 47 (runtime hitPoints seed) != 30 (summary placeholder) kills a
@@ -241,6 +244,9 @@ describe('triggerRevivify - log bytes', () => {
             sourceName: 'Seraphina',
             note: 'Astral Renewal',
             timestamp: STAMP_MS,
+            // W11(a) ruling (2026-12-18): the resurrection discriminator —
+            // the dove/badge render contract, not a plain 'Healed' heart row.
+            resurrection: true,
         }]]);
         // Frozen caster/spell inputs survived the call untouched (#1395 purity — a
         // mutation attempt on these frozen args would itself have thrown).
@@ -273,6 +279,9 @@ describe('triggerRevivify - log bytes', () => {
             sourceName: 'Seraphina',
             note: 'Revivify',
             timestamp: STAMP_MS,
+            // W11(a) ruling (2026-12-18): the monster corpse-revive stamps the
+            // same discriminator — the face is family-wide, not player-only.
+            resurrection: true,
         }]]);
     });
 });

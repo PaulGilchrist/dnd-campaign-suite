@@ -73,8 +73,8 @@ describe('raceRules 2024 - getImmunities', () => {
         ]
       }
     };
-    // strings-only path skips deduplicateAndSort; final name-key sort is a
-    // no-op, so trait insertion order is the pinned contract
+    // strings-only path skips deduplicateAndSort and there is no final sort,
+    // so trait insertion order is the pinned contract
     expect(raceRules.getImmunities(input)).toEqual(['poison', 'charm', 'Fire']);
   });
 
@@ -94,13 +94,5 @@ describe('raceRules 2024 - getImmunities', () => {
     // deduplicateAndSort drops the duplicate; default sort is ASCII, so
     // uppercase entries precede lowercase ones — that ordering is the pin
     expect(raceRules.getImmunities(input)).toEqual(['Alpha', 'Zebra', 'poison']);
-  });
-
-  it('sorts object immunities by name via the name-key comparator', () => {
-    const input = {
-      race: { traits: [] },
-      immunities: [{ name: 'Zebra' }, { name: 'Alpha' }, { name: 'Middle' }]
-    };
-    expect(raceRules.getImmunities(input).map((i) => i.name)).toEqual(['Alpha', 'Middle', 'Zebra']);
   });
 });

@@ -163,8 +163,8 @@ function RejectDraftModal({ row, onCancel, onConfirm }) {
       onCancel={onCancel}
       onConfirm={onConfirm}
     >
-      This will permanently reject the AI draft &apos;<strong>{rowDisplayName(row)}</strong>
-      &apos; — the drafted row is destroyed. It never went live, and this{' '}
+      This will permanently reject the AI draft “<strong>{rowDisplayName(row)}</strong>
+      ” — the drafted row is destroyed. It never went live, and this{' '}
       <strong>cannot be undone</strong> (recoverable only from the AI designer&apos;s
       restore-point snapshot).
     </DeleteConfirmModal>

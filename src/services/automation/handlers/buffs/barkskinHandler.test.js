@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-12-18
-// barkskinHandler contract: selection popup shape, the AC<17 gate (with the
-// combat-summary AC fallback for EB-joined combatants, SP-013), buff
-// registration/duration clock, and campaign log entries. Re-application to a
-// target that already has Barkskin is a NO-OP (triage #15 re-application
+// barkskinHandler contract: selection popup shape, the RULESET-AWARE AC-floor
+// gate — 5e floor 16 ("can't be less than 16") / 2024 floor 17, owner ruling
+// W5(a) SESSION 25 (with the combat-summary AC fallback for EB-joined
+// combatants, SP-013), buff registration/duration clock, and campaign log
+// entries (the log line speaks the TRUE floor per ruleset). Re-application to
+// a target that already has Barkskin is a NO-OP (triage #15 re-application
 // family): no clock re-arm, no log row, no "gained" count — the popup states
 // the honest no-effect. Duration law
 // (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour' (5e) / '1 hour'
@@ -60,10 +62,10 @@ function makeAction(overrides = {}) {
     };
 }
 
-function applyFor({ action = makeAction(), targetNames, characters }) {
+function applyFor({ action = makeAction(), targetNames, characters, playerStats = makePlayerStats() }) {
     return applyBarkskin({
         action,
-        playerStats: makePlayerStats(),
+        playerStats,
         campaignName,
         targetNames,
         characters,
@@ -150,7 +152,7 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('applies barkskin buff to a target with AC below 17 (registers buff, expiration, log)', async () => {
+    it('applies barkskin buff to a target below the 5e AC floor of 16 (registers buff, expiration, log — the log speaks the true 5e floor)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         const result = await applyFor({
             targetNames: ['Ally1'],
@@ -169,16 +171,33 @@ describe('barkskinHandler.applyBarkskin', () => {
         // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 hour ⇒
         // FINITE hours×600 = 600 rounds + the ladder class until:'rest'.
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600, until: 'rest' });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining('TestWizard cast Barkskin on Ally1') });
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining("TestWizard cast Barkskin on Ally1. Target's AC becomes 16.") });
     });
 
-    it('skips targets with AC >= 17 (boundary inclusive) with no side effects', async () => {
+    it('5e caster (default rules): skips targets with AC >= 16 (boundary inclusive) with no side effects', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         const result = await applyFor({
+            targetNames: ['Ally1', 'Ally2'],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: 16 } }, { name: 'Ally2', computedStats: { armorClass: 20 } }],
+        });
+        expect(result.payload.description).toContain('Barkskin failed on all 2 target(s)');
+        expect(result.payload.description).toContain('they already have AC 16 or higher');
+        expect(result.payload.description).toContain('Ally1 (AC 16)');
+        expect(result.payload.description).toContain('Ally2 (AC 20)');
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
+    it('2024 caster: skips targets with AC >= 17 (boundary inclusive) with no side effects', async () => {
+        useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        const result = await applyFor({
+            playerStats: makePlayerStats({ rules: '2024' }),
             targetNames: ['Ally1', 'Ally2'],
             characters: [{ name: 'Ally1', computedStats: { armorClass: 17 } }, { name: 'Ally2', computedStats: { armorClass: 20 } }],
         });
         expect(result.payload.description).toContain('Barkskin failed on all 2 target(s)');
+        expect(result.payload.description).toContain('they already have AC 17 or higher');
         expect(result.payload.description).toContain('Ally1 (AC 17)');
         expect(result.payload.description).toContain('Ally2 (AC 20)');
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -186,11 +205,28 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['5e (default floor 16)', undefined, 15, 16],
+        ['2024 (floor 17)', '2024', 16, 17],
+    ])('floor boundary: %s — AC one below the floor applies and the log speaks the true floor', async (_label, rules, ac, floor) => {
+        useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        const result = await applyFor({
+            playerStats: makePlayerStats({ rules }),
+            targetNames: ['Ally1'],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: ac } }],
+        });
+        expect(result.payload.description).toContain('1 target(s) gained Barkskin');
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            description: expect.stringContaining(`Target's AC becomes ${floor}.`),
+        }));
+    });
+
     it('resolves target AC from computedStats, armorClass, combat summary, or the default 10', async () => {
-        // Every AC source below lands under the 17 floor, so the buff applies;
-        // the cases pin the resolution chain (computedStats → direct
-        // armorClass → absent-from-characters default 10) without crashing on
-        // empty/null character lists.
+        // Every AC source below lands under the ruleset AC floor (5e 16 /
+        // 2024 17 — the default caster is 5e), so the buff applies; the cases
+        // pin the resolution chain (computedStats → direct armorClass →
+        // absent-from-characters default 10) without crashing on empty/null
+        // character lists.
         const cases = [
             ['computedStats.armorClass', [{ name: 'Ally1', computedStats: { armorClass: 14 } }]],
             ['direct armorClass fallback', [{ name: 'Ally1', armorClass: 15 }]],
@@ -317,12 +353,16 @@ describe('barkskinHandler.applyBarkskin', () => {
         }
     });
 
-    it('SP-013: skips an EB-joined combatant with combat-summary AC >= 17 absent from characters', async () => {
+    it.each([
+        ['5e (default)', undefined, 16],
+        ['2024', '2024', 17],
+    ])('SP-013: skips an EB-joined combatant at the %s floor (combat-summary AC %i) absent from characters', async (_label, rules, ac) => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Knight', type: 'npc', ac: 18 }] });
-        const result = await applyFor({ targetNames: ['Knight'], characters: [] });
+        combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Knight', type: 'npc', ac }] });
+        const result = await applyFor({ targetNames: ['Knight'], characters: [], playerStats: makePlayerStats({ rules }) });
         expect(result.payload.description).toContain('Barkskin failed on all 1 target(s)');
-        expect(result.payload.description).toContain('Knight (AC 18)');
+        expect(result.payload.description).toContain(`Knight (AC ${ac})`);
+        expect(result.payload.description).toContain(`AC ${ac} or higher`);
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();
     });

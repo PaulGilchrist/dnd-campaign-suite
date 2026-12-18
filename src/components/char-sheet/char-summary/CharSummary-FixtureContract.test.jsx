@@ -13,10 +13,10 @@
 //     fixture unchanged hardcode this baseline.
 //     (Name header → CharSummary-Display.test.jsx; subtitle fallbacks and
 //     null-list guards → same file; both render this same fixture.)
-//   - The fact that the milestone checkbox mutates the PASSED-OBJECT in place
-//     (handleXpModeToggle): consumers must hand in a spread copy, so
-//     fixture-poisoning is pinned only here. The toggle's runtime-store write
-//     and the modal's "Current:" display are pinned in
+//   - The fact that the milestone checkbox NEVER rewrites the handed-in
+//     playerStats (handleXpModeToggle produces a fresh object — owner ruling
+//     2026-12-18): prop-immutability is pinned only here. The toggle's
+//     runtime-store write and the modal's "Current:" display are pinned in
 //     CharSummary-XPModes.test.jsx (its milestone→experience toggle row
 //     asserts the identical setRuntimeValue call) — not restated here.
 //
@@ -167,16 +167,18 @@ describe('untouched fixture renders the default sheet', () => {
 });
 
 // ---------------------------------------------------------------------------
-// XP-mode mutation isolation — CharSummary mutates playerStats.xpMode in
-// place, so passing the shared fixture directly would poison it for every
-// later consumer. Consumers (CharSummary-XPModes) spread a fresh copy; this
-// pin fails loudly if the mutate-in-place contract ever regresses.
+// XP-mode immutability guard — owner ruling 2026-12-18: handleXpModeToggle
+// produces a FRESH object with the changed xpMode and must NEVER rewrite the
+// handed-in playerStats prop in place (the old contract mutated it, forcing
+// every consumer to spread-copy). This pin hands in a copy and fails loudly
+// on ANY in-place rewrite of it or of the shared fixture, at any depth.
 // (Modal open/contents, suffix-switching and the store write for the same
 // toggle → CharSummary-XPModes.)
 // ---------------------------------------------------------------------------
-describe('milestone checkbox mutation cannot poison the shared fixture', () => {
-    it('the milestone toggle mutates the handed-in copy in place, leaving the shared fixture at milestone', () => {
+describe('milestone toggle cannot poison the handed-in playerStats', () => {
+    it('toggling the milestone checkbox leaves the handed-in copy and the shared fixture untouched', () => {
         const copy = { ...mockPlayerStats };
+        const pristine = JSON.parse(JSON.stringify(copy));
         renderFixture(copy);
 
         // Opening via the milestone suffix; the checkbox query below throws if
@@ -184,7 +186,9 @@ describe('milestone checkbox mutation cannot poison the shared fixture', () => {
         fireEvent.click(screen.getByText(XP_SUFFIX));
         fireEvent.click(screen.getByRole('checkbox', { name: /milestone leveling/i }));
 
-        expect(copy.xpMode).toBe('experience');
-        expect(mockPlayerStats.xpMode).toBe('milestone');
+        // Exact deep-equality against the pre-render snapshot — the old
+        // mutation pin asserted copy.xpMode === 'experience' at this spot.
+        expect(copy).toEqual(pristine);
+        expect(mockPlayerStats).toEqual(pristine);
     });
 });

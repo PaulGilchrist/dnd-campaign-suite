@@ -493,20 +493,24 @@ describe('tempTeleportHandler', () => {
             }
         });
 
-        // run2#1795 zero-slot face: consumeSpellSlot finds an empty pool and
-        // consumes NOTHING — the cast row must make no expenditure claim
-        // (exact bytes) and the slot economy must stay untouched.
-        it('moonlight_step with an exhausted level 3 pool logs no expenditure claim and writes no slot', async () => {
+        // PP120 owner ruling (test-maintain-gated.md, SESSION 25 wave 1)
+        // flips the run2#1795 zero-slot face: the slot fallback REQUIRES a
+        // spent pool slot, so an empty pool at confirm time REFUSES — the
+        // fontOfInspiration/warMagic confirm-refusal idiom (popup +
+        // logFeatureRefusal row, gate BEFORE the spend). The pre-ruling
+        // free execution (honest zero-claim cast row + full teleport) is
+        // gone; strongest-form pin: exact popup, exact refusal row, and a
+        // zero-execution census (no writes, no expiration, no token move).
+        it('moonlight_step with an exhausted level 3 pool refuses: popup + refusal row, zero execution and zero writes', async () => {
             setupMoonlightStepMocks(0);
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'moonlightStepUses') return 0;
-                if (key === 'targetEffects') return [];
                 if (key === 'spell_slots_level_3') return 0;
                 return null;
             });
             const stats = makePlayerStats({ spellAbilities: { spell_slots_level_3: 3 } });
 
-            await confirmTeleport(
+            const result = await confirmTeleport(
                 makeAction({ automation: { effect: 'moonlight_step_teleport' } }),
                 stats,
                 CAMPAIGN_NAME,
@@ -514,15 +518,38 @@ describe('tempTeleportHandler', () => {
                 3
             );
 
-            expect(writesFor('spell_slots_level_3')).toEqual([]);
+            // Refusal popup — this file's popup shape (automation_info + the
+            // auto row), warMagic confirm-refusal voice.
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Shadow of Moil',
+                    automationType: 'teleport',
+                    description: 'No level 3 spell slots available to use Shadow of Moil.',
+                    automation: { type: 'teleport', distance: '60 ft', effect: 'moonlight_step_teleport' },
+                },
+            });
+
+            // ONE log row — the logFeatureRefusal row (W13=A shape:
+            // '<feature-slug>_refused' + machine reason + "Nothing spent."),
+            // never an ability_use cast row.
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
-                type: 'ability_use',
+                type: 'automation',
+                automationType: 'shadow_of_moil_refused',
+                reason: 'no_spell_slots',
                 characterName: PLAYER_NAME,
                 abilityName: 'Shadow of Moil',
-                description: `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft. Gains Advantage on next attack roll.`,
+                description: 'Shadow of Moil refused: No level 3 spell slots available to use Shadow of Moil. Nothing spent.',
                 timestamp: FROZEN_NOW,
             });
+
+            // ZERO execution: no slot write, no uses decrement, no advantage
+            // te, no expiration, no token move — nothing touched.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(applyTeleportTokenMove).not.toHaveBeenCalled();
         });
 
         it('a rejected log write surfaces console.error once without breaking the popup', async () => {

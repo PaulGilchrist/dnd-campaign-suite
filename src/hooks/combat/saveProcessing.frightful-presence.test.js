@@ -13,8 +13,15 @@
 // Lane 6 facet 3 (2026-11-29): armRepeatSaveClause forwards the authored
 // repeat_save.duration_minutes as the service's autoSuccessMinutes — the
 // minutes:2 leg proves the thread actually forwards (not a hardcoded 1);
-// the arcanaloth-shape leg pins the row's save_type winning the repeat fork
+// the Charisma-shape leg pins the row's save_type winning the repeat fork
 // and a minutes-less row riding the service default without fabrication.
+// W1(a) ROUTING RULING (2026-12-18, .opencode/plans/test-maintain-gated.md
+// SESSION 25 Wave 1): the FP leg keys on repeat_save.condition==='frightened'
+// — NOT on the absence of `effect` — so the arcanaloth Banishing Claw legacy
+// shape (repeat_save={save_type:'Charisma'}, no condition) arms NOTHING here
+// (its turn-END repeat is owned by soulTomeTrapService). The old
+// "arcanaloth-shape rides the FP service default" pin is flipped to the
+// fixed-routing census (shape leg + disk-honest end-to-end leg below).
 // (2026-12-10 trim: the disk-verbatim duration_minutes:1 leg was redundant —
 // the end-to-end test below resolves the disk row verbatim and pins the same
 // envelope/clock; its fingerprint folded into that test.)
@@ -90,6 +97,8 @@ const campaignName = 'test-campaign';
 const DRACOLICH = 'Adult Blue Dracolich 1';
 const TARGET = 'ElderPaladin';
 const FP_ROW = monstersData.find(m => m.index === 'adult-blue-dracolich').actions.find(a => a.name === 'Frightful Presence');
+const ARCANALOTH = monstersData.find(m => m.index === 'arcanaloth');
+const BANISHING_CLAW_ROW = ARCANALOTH.actions.find(a => a.name === 'Banishing Claw (Requires Soul Tome)');
 
 // Context byte-built from the DATA row itself — the modal forwards exactly
 // these fields (buildAbilitySaveRollContext: save_dc/dc_success/
@@ -127,10 +136,11 @@ describe('MA-0048 Frightful Presence adjudication', () => {
         pendingSaveResolve({ success: false, roll: 4, total: 4, saveBonus: 0, rawRolls: [], mode: 'normal' });
         await promise;
 
-        // Row → context extraction lock (DC 18, fail-only fear, legacy FP
-        // fork: repeat_save names NO te `effect` → trackFrightfulPresence;
-        // duration_minutes:1 disk fingerprint folded in from the retired
-        // disk-verbatim leg — the envelope below pins its forwarded value).
+        // Row → context extraction lock (DC 18, fail-only fear, W1(a) FP
+        // fork: repeat_save names NO te `effect` AND keys condition:
+        // 'frightened' → trackFrightfulPresence; duration_minutes:1 disk
+        // fingerprint folded in from the retired disk-verbatim leg — the
+        // envelope below pins its forwarded value).
         expect(fpContext()).toMatchObject({
             saveDc: 18,
             dcSuccess: 'none',
@@ -182,10 +192,13 @@ describe('MA-0048 Frightful Presence adjudication', () => {
 // service-side FP_FRIGHTENED_MINUTES stopgap assumption for authored rows.
 // The minutes:2 leg proves the thread actually forwards (all seven disk FP
 // rows author duration_minutes:1, value-identical to the default — pinned
-// end-to-end by the MA-0048 test above); the arcanaloth-shape leg pins that
-// a row authoring NO minutes still rides the service default (undefined hits
-// the parameter default — nothing is fabricated here) AND that the row's
-// save_type wins the `repeatSave.save_type || saveType` repeat fork.
+// end-to-end by the MA-0048 test above); the Charisma-shape leg pins that a
+// condition-carrying row authoring NO minutes still rides the service default
+// (undefined hits the parameter default — nothing is fabricated here) AND that
+// the row's save_type wins the `repeatSave.save_type || saveType` repeat fork.
+// W1(a) (2026-12-18): the arcanaloth Banishing Claw shape (no effect, no
+// condition) is the NO-CONSUMER census — the FP leg stays barred; the old pin
+// that routed it through trackFrightfulPresence is flipped below.
 describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClause', () => {
     async function resolveWithRepeatSave(repeatSave) {
         const promise = processSaveRoll({
@@ -215,8 +228,8 @@ describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClaus
         expect(tracked.description).toContain('auto-succeeds after 2 minutes — lasts 20 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier');
     });
 
-    it('no-authored-minutes leg (arcanaloth Banishing Claw disk shape repeat_save={save_type:"Charisma"}): the row save_type wins the repeat fork over the context save, undefined minutes rides the service default (autoSuccessMinutes:1, rounds:10) — this seam fabricates nothing', async () => {
-        await resolveWithRepeatSave({ save_type: 'Charisma' });
+    it('row-save_type leg (Adult White/Gold Charisma FP disk shape, condition-keyed per W1(a)): the row save_type wins the repeat fork over the context save, undefined minutes rides the service default (autoSuccessMinutes:1, rounds:10) — this seam fabricates nothing', async () => {
+        await resolveWithRepeatSave({ condition: 'frightened', save_type: 'Charisma' });
 
         expect(runtimeStore['campaign.targetEffects']).toEqual([{
             target: TARGET, effect: 'frightful_presence', source: DRACOLICH,
@@ -225,5 +238,42 @@ describe('lane 6 facet 3: repeat_save bytes forwarded through armRepeatSaveClaus
         }]);
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration.mock.calls[0][0]).toEqual(expect.objectContaining({ rounds: 10, until: 'combat' }));
+    });
+
+    it('W1(a) no-consumer leg (arcanaloth Banishing Claw disk shape repeat_save={save_type:"Charisma"} — no effect, no condition): the FP leg stays BARRED — zero te writes, zero clocks, zero tracked logs (the misroute the ruling closed: it used to arm frightful_presence + strip a Frightened condition never held + grant immunity + log a false FP row)', async () => {
+        expect(BANISHING_CLAW_ROW.repeat_save).toEqual({ save_type: 'Charisma' }); // honest legacy non-FP disk fingerprint
+        await resolveWithRepeatSave(BANISHING_CLAW_ROW.repeat_save);
+
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(conditionLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
+    });
+
+    it('W1(a) disk-honest leg: the real arcanaloth Banishing Claw row (context byte-built from the row exactly like buildAbilitySaveRollContext) routes NO FP state — its turn-END repeat is owned by soulTomeTrapService, not this fork', async () => {
+        const promise = processSaveRoll({
+            rollType: 'save',
+            target: { name: TARGET, type: 'player' },
+            characterName: TARGET,
+            campaignName,
+            context: {
+                saveDc: BANISHING_CLAW_ROW.save_dc,
+                saveType: BANISHING_CLAW_ROW.save_type,
+                attackerName: ARCANALOTH.name,
+                actionName: BANISHING_CLAW_ROW.name,
+                dcSuccess: BANISHING_CLAW_ROW.dc_success,
+                autoDamageFormula: null,
+                saveConditions: extractConditionsFromSaveEffect(BANISHING_CLAW_ROW.save_effect),
+                successImmunity: BANISHING_CLAW_ROW.success_immunity,
+                repeatSave: BANISHING_CLAW_ROW.repeat_save,
+            },
+            logEntry: vi.fn(),
+            setPopupHtml: vi.fn(),
+        });
+        pendingSaveResolve({ success: false, roll: 4, total: 4, saveBonus: 0, rawRolls: [], mode: 'normal' });
+        await promise;
+
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(conditionLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
     });
 });

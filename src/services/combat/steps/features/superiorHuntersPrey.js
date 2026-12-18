@@ -31,7 +31,7 @@ const resolveHp = (creature) => {
 function findHuntersMarkAttacker(cs, ctx) {
   const atk = cs.creatures?.find(c => c.name === ctx.playerStats.name);
   if (atk?.concentration?.spell !== "Hunter's Mark") return null;
-  if (atk.concentration.target && atk.concentration.target !== ctx.targetName) return null;
+  if (atk.concentration.target !== ctx.targetName) return null;
   return atk;
 }
 

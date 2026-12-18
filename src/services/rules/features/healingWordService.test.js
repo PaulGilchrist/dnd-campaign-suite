@@ -34,6 +34,13 @@
  * skipSync audit: this lane performs ZERO setRuntimeValue calls (mock module would
  * throw-free-fail via strict fake if it did); writes flow through mocked
  * applyHealingToTarget / markFortifiedHealthUsed, arg-pinned once each.
+ *
+ * HEALER-FRAME law (owner ruling SESSION 25 wave 2, 2026-12-18): the max leg is
+ * the target's OWN board-row maxHp ONLY — the caster-fallback tail
+ * `?? parseHp(playerStats.hitPoints) ?? 0` is DELETED (#378/#397
+ * never-fabricate governs; the "shipped tier law" claim, fix 300e39c24, predates
+ * the program). An unresolvable ceiling is a LOUD refusal BEFORE any roll/
+ * write/log — zero store reads past the max face (pins below).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerHealingWord } from './healingWordService.js';
@@ -375,25 +382,78 @@ describe('triggerHealingWord', () => {
         }
     });
 
-    it('maxHp falls back to caster hitPoints when target absent from creatures', async () => {
+    // NEVER-FABRICATE ruling (SESSION 25 wave 2, 2026-12-18 — the #378/#397
+    // program governs the healer-frame tail; the "shipped tier law" caster-
+    // fallback claim, fix 300e39c24, predates it and does not govern). The
+    // retired tail `?? parseHp(playerStats.hitPoints) ?? 0` sized the target's
+    // heal from the CASTER's frame. DELETED: an unresolvable ceiling (target
+    // absent from the board, or a row lacking maxHp) is a LOUD refusal —
+    // console.error + null BEFORE any roll/write/log, zero store reads past
+    // the max face (massHealSpellFactory fixpass#470 idiom). The caster's
+    // hitPoints field is never read in this lane. This test FLIPS the old
+    // "maxHp falls back to caster hitPoints when target absent from creatures"
+    // pin, which encoded the fabrication (pre-fix: stored 18 < caster 25 →
+    // healed 5 against the CASTER's ceiling; stored 25 → zero-clamped at the
+    // caster frame).
+    it('target absent from creatures: loud refusal — the caster frame never stands in (ruling flip)', async () => {
         const cs = { round: 1, creatures: [] };
         getCombatContext.mockResolvedValue(cs);
         getTargetFromAttacker.mockReturnValue({ name: 'Unknown Ally' });
 
-        // phase 1: stored 18 < caster hitPoints 25 → heal lands capped-free
-        seedStore('Unknown Ally', '18');
-        rollExpression.mockReturnValueOnce({ total: 5, rolls: [2], modifier: 3 });
+        seedStore('Unknown Ally', '18'); // pre-fix headroom against the caster's 25
         const caster = makePlayerStats({ hitPoints: 25 });
-        const r1 = await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap');
-        expect(r1.healAmount).toBe(5);
-        expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Unknown Ally', 5, CAMPAIGN);
+        // a rollable expression stands by — the refusal must precede the roll
+        rollExpression.mockReturnValue({ total: 5, rolls: [2], modifier: 3 });
 
-        // explicit re-seed — phase 2: stored equals fallback max → zero
-        seedStore('Unknown Ally', '25');
-        rollExpression.mockReturnValueOnce({ total: 8, rolls: [5], modifier: 3 });
-        const r2 = await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap');
-        expect(r2.healAmount).toBe(0);
-        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+        expect(await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap')).toBeNull();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(dispatchSpy).not.toHaveBeenCalled();
+        expect(getRuntimeValue).not.toHaveBeenCalled(); // zero reads past the max face
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Skipping Unknown Ally: unresolvable target maxHp'));
+    });
+
+    // The ruling's literal face: the board row EXISTS but lacks a parseable
+    // maxHp — the old tail sized the heal off the caster's 25 anyway.
+    it.each([
+        ['maxHp key absent', { name: 'Ally', currentHp: 5 }],
+        ['maxHp blank', { name: 'Ally', maxHp: '', currentHp: 5 }],
+        ['maxHp corrupt non-numeric', { name: 'Ally', maxHp: 'abc', currentHp: 5 }],
+    ])('board row present but %s: loud refusal — no fabricated ceiling (ruling face)', async (_label, row) => {
+        getCombatContext.mockResolvedValue({ round: 1, creatures: [row] });
+        seedStore('Ally', '5'); // pre-fix: headroom 25−5 ≥ roll 8 → the heal would land
+        rollExpression.mockReturnValue({ total: 8, rolls: [4], modifier: 3 });
+        const caster = makePlayerStats({ hitPoints: 25 });
+
+        expect(await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap')).toBeNull();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(dispatchSpy).not.toHaveBeenCalled();
+        expect(getRuntimeValue).not.toHaveBeenCalled(); // zero reads past the max face
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Skipping Ally: unresolvable target maxHp'));
+    });
+
+    // The FULL retired tail (row maxHp absent AND caster hitPoints corrupt):
+    // pre-fix maxHp resolved to the fabricated 0 → clampedHeal ≤ 0 → a FALSE
+    // hp_change row (delta ≤ 0) over the zero write. Post-fix: loud refusal,
+    // zero log — the `?? 0` leg is gone with the caster leg.
+    it('row maxHp absent + caster hitPoints corrupt: refusal — not even the ?? 0 false-claim log', async () => {
+        getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Ally', currentHp: 5 }] });
+        seedStore('Ally', '5');
+        rollExpression.mockReturnValue({ total: 8, rolls: [4], modifier: 3 });
+        const caster = makePlayerStats({ hitPoints: 'abc' });
+
+        expect(await triggerHealingWord(hw5e, {}, caster, CAMPAIGN, 'testMap')).toBeNull();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(dispatchSpy).not.toHaveBeenCalled();
+        expect(consoleSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Skipping Ally: unresolvable target maxHp'));
     });
 
     it('maximized path: rollExpressionMaximized only, reroll pass bypassed', async () => {

@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 // Barrel lane for expirations.js → turnStartEffects.js: effect handlers NOT
 // pinned elsewhere — ensureArray guard (full-message pin),
 // vitalityOfTheTree_turn_start, aura_of_life_turn_start_heal (log included),
-// confusion_turn_start (delegates to handleConfusionTurnStart + logs the
-// behavior; null result ⇒ no phantom log row), and the regenerate turn seam
+// confusion_turn_start (pure delegation to handleConfusionTurnStart — the
+// wrapper writes NO log row of its own), and the regenerate turn seam
 // as one parameterized exact-HP census (fix#356(a) one-authoritative-writer:
 // typed-row expression pays once / flat-1 fallback control / inactive
 // zero-write; stateful store so every currentHitPoints write is visible).
@@ -14,10 +14,10 @@
 // turnStartEffects_innerRadiance.test.js. addExpiration queue write:
 // addExpiration.test.js / addExpiration.ba001-single-write.test.js;
 // barrel-import smoke: this file's barrel lane.
-// Prod dupe kept as an honest pin (owner ruling pending): the wrapper
-// re-logs the same turn_start_behavior entry handleConfusionTurnStart
-// already logged (flagged in confusionTurnStartHandler.test.js as "owned by
-// the turnStartEffects lane").
+// Fixed per owner ruling (test-maintain-gated.md, SESSION 25): the wrapper's
+// duplicate re-log of the turn_start_behavior entry was DROPPED —
+// confusionTurnStartHandler's log is the surviving single face (pinned live
+// in confusionTurnStartHandler.test.js); the pin below asserts wrapper silence.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -215,7 +215,7 @@ describe('applyTurnStartEffects — additional effect types', () => {
   });
 
   describe('confusion_turn_start effect', () => {
-    it('delegates to handleConfusionTurnStart and logs the behavior; logs nothing when the delegate returns null', async () => {
+    it('delegates to handleConfusionTurnStart and writes NO log row of its own; the handler\'s single log is the surviving face (owner ruling SESSION 25)', async () => {
       handleConfusionTurnStart.mockResolvedValue({ behaviorText: 'Attacks nearest creature' });
 
       await applyTurnStartEffects('TestCharacter', {
@@ -223,24 +223,19 @@ describe('applyTurnStartEffects — additional effect types', () => {
       }, 'TestCampaign');
 
       expect(handleConfusionTurnStart).toHaveBeenCalledWith('TestCharacter', 'TestCampaign');
-      expect(addEntry).toHaveBeenCalledWith('TestCampaign', {
-        type: 'condition',
-        action: 'turn_start_behavior',
-        characterName: 'TestCharacter',
-        condition: 'Confused',
-        reason: 'Confusion spell turn-start effect',
-        note: 'Attacks nearest creature',
-        timestamp: expect.any(Number),
-      });
+      // The wrapper must stay log-silent — its duplicate re-log was dropped;
+      // the handler logs the behavior exactly once (pinned live in
+      // confusionTurnStartHandler.test.js). A re-added re-log fails here.
+      expect(addEntry).not.toHaveBeenCalled();
 
       // Delegate found no confusion te (the real handler returns null then) —
-      // the wrapper must not log a phantom turn-start behavior row.
+      // equally silent, no phantom row.
       handleConfusionTurnStart.mockResolvedValue(null);
-      addEntry.mockClear();
       await applyTurnStartEffects('TestCharacter', {
         turnStartEffects: [{ type: 'confusion_turn_start' }],
       }, 'TestCampaign');
 
+      expect(handleConfusionTurnStart).toHaveBeenCalledTimes(2);
       expect(addEntry).not.toHaveBeenCalled();
     });
   });

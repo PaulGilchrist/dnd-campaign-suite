@@ -190,11 +190,18 @@ describe('wildMagicSurgeHandler', () => {
                     description: 'Wild Magic Surge can only be used once per turn.',
                 },
             });
+            // W14(a) (fixpass#684): the skip lane's row is reclassified to the
+            // fleet refusal class — one wild_magic_surge_refused row, zero game-state
+            // writes. Exact log-row census (file idiom — no objectContaining slack),
+            // full bytes including the frozen stamp (sibling: the zero-uses
+            // exhausted tests' refusal rows).
             expect(logService.addEntry.mock.calls).toEqual([['campaign', {
-                type: 'ability_use',
+                type: 'automation',
+                automationType: 'wild_magic_surge_refused',
+                reason: 'already_used_this_turn',
                 characterName: 'TestSorcerer',
                 abilityName: 'Wild Magic Surge',
-                description: 'Wild Magic Surge: already used this turn — no surge roll.',
+                description: 'Wild Magic Surge refused: already used this turn (once per turn). Nothing spent.',
                 timestamp: NOW,
             }]]);
             // refusal short-circuits before any roll or stamp

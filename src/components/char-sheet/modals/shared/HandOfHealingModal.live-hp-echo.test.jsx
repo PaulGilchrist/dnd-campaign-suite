@@ -84,7 +84,9 @@ describe('HandOfHealingModal picker - mid-dwell bucket echo adoption (display-on
     // External tab refills the fighter to full while the picker dwells open.
     seedBucket(FIGHTER, { currentHitPoints: 112, hitPoints: 112, activeConditions: [] });
 
-    expect(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP` })).toBeInTheDocument();
+    // Full refill also arms the vacancy-cue aria segment (fullHpCue, owner
+    // ruling 2026-12-18 — run2#3216).
+    expect(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP, At full HP` })).toBeInTheDocument();
     // Untouched targets keep their row snapshot (bucket-first, row fallback).
     expect(screen.getByRole('radio', { name: `Select ${MONK}, 60 of 112 HP` })).toBeInTheDocument();
     // Display-only subscription: the echo wake introduced ZERO store writes.
@@ -97,7 +99,7 @@ describe('HandOfHealingModal picker - mid-dwell bucket echo adoption (display-on
 
     seedBucket(FIGHTER, { currentHitPoints: 112, hitPoints: 112, activeConditions: [] });
 
-    fireEvent.click(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP` }));
+    fireEvent.click(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP, At full HP` }));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
 
     const note = await screen.findByText(`${FIGHTER} is already at full HP. No focus spent.`);

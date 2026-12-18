@@ -178,7 +178,7 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
     });
     externalCsWrite(board(112)); // fighter FULL at mount
     render(<HandOfHealingModal {...makePendingProps(confirmHeal)} />);
-    expect(ariaOf(FIGHTER)).toBe(`Select ${FIGHTER}, 112 of 112 HP`);
+    expect(ariaOf(FIGHTER)).toBe(`Select ${FIGHTER}, 112 of 112 HP, At full HP`);
 
     // Foreign board write damages the full target mid-dwell.
     externalCsWrite(board(40));

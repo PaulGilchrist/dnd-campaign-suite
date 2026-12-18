@@ -4,8 +4,10 @@
 // (bare 'Healed', source-paren '(<sourceName>)', note span, '— Dice maximized by
 // Supreme Healing' suffix, rollInfo/formula/bonusDetails detail legs, '+N HP'
 // delta + current/max remaining bytes) and the hp_change resurrection face
-// ('Brought Back to Life' + fa-dove + Resurrection badge, HoUoM family since
-// 2026-11-14). HealingEntry (type healing) plain bytes.
+// ('Brought Back to Life' + fa-dove + Resurrection badge — HoUoM family since
+// 2026-11-14, W11(a)-extended 2026-12-18 to every resurrection-family writer:
+// Revivify + Revivification stamp the same discriminator). HealingEntry (type
+// healing) plain bytes.
 // Trim pass 2026-12-13: HealingEntry healingName-fallback row REMOVED as a dead
 // branch. Producer census (every addEntry call site emitting type:'healing') is
 // exactly giantAncestryDispatch.js / giantAncestryTraits.js (Stones of
@@ -102,6 +104,27 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
       .toEqual(['Resurrection']);
     expect(q('.log-hp-details').textContent).toBe('+31 HP 31/112 remaining');
+  });
+
+  // W11(a) ruling (2026-12-18): the resurrection face is FAMILY-WIDE — every
+  // resurrection-family writer stamps resurrection:true on its hp_change row
+  // (HoUoM since 2026-11-14; Revivify + Revivification since W11(a)). This row
+  // mirrors revivifyService.js's stamped producer shape (delta 1 / 1 HP / note
+  // 'Revivify') so the dove + badge contract is pinned for the Revivify family
+  // too — the defect class W11(a) fixed was a Revivify row rendering as a plain
+  // 'Healed' heart row with no dove/badge.
+  it('renders a Revivify-family resurrection row (W11(a) stamp) with the dove + badge face', () => {
+    setup(Log, [hp({
+      timestamp: FIXED_TS, delta: 1, currentHp: 1, maxHp: 30,
+      sourceName: 'Cleric', note: 'Revivify', resurrection: true,
+    })]);
+    expect(q('.log-entry').className).toBe('log-entry log-hp-change log-healing log-resurrection');
+    expect(q('.log-icon i')).toHaveClass('fa-dove');
+    expect(q('.log-character').textContent).toBe('Gimli');
+    expect(q('.log-name').textContent).toBe('Brought Back to Life, Revivify');
+    expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
+      .toEqual(['Resurrection']);
+    expect(q('.log-hp-details').textContent).toBe('+1 HP 1/30 remaining');
   });
 
   // HealingEntry (type healing) reachable arm: plain heal bytes — source-paren

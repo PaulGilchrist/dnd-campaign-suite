@@ -606,13 +606,67 @@ function useOwnActiveTurn(campaignName, playerName) {
     return !!activeName && activeName === playerName;
 }
 
+// XP modal lane (modal visibility + delta input + XP mirror + XP mode)
+// hoisted out of CharSummary to keep it under the complexity ceiling — the
+// same idiom as useMountAffordances. Owner ruling 2026-12-18: the mode lane
+// keeps its OWN copy of the sheet (sheetStats); handleXpModeToggle updates it
+// with a FRESH object and NEVER rewrites the playerStats prop in place. The
+// runtime-store writes stay the persistence lane (server-first: other screens
+// see the mode through the store).
+function useXpLane(playerStats, campaignName) {
+    const [showXpModal, setShowXpModal] = React.useState(false);
+    const [xpDelta, setXpDelta] = React.useState('');
+    const [displayXp, setDisplayXp] = React.useState(playerStats?.xp ?? 0);
+    const [sheetStats, setSheetStats] = React.useState(playerStats);
+
+    React.useEffect(() => {
+        setDisplayXp(playerStats?.xp ?? 0);
+    }, [playerStats?.xp]);
+
+    // A fresh playerStats from the parent (character switch / re-derivation)
+    // replaces the copy; the prop itself is never written to.
+    React.useEffect(() => {
+        setSheetStats(playerStats);
+    }, [playerStats]);
+
+    const isInXpMode = (sheetStats?.xpMode || 'milestone') === 'experience';
+
+    const handleXpModalOpen = () => {
+        setXpDelta('');
+        setShowXpModal(true);
+    };
+
+    const handleXpSave = () => {
+        if (!xpDelta.trim()) {
+            setShowXpModal(false);
+            return;
+        }
+        const delta = parseInt(xpDelta, 10);
+        if (isNaN(delta)) {
+            setShowXpModal(false);
+            return;
+        }
+        const newXp = Math.max(0, displayXp + delta);
+        setDisplayXp(newXp);
+        setRuntimeValue(playerStats.name, 'xp', newXp, campaignName);
+        setShowXpModal(false);
+    };
+
+    const handleXpModeToggle = (e) => {
+        const newMode = e.target.checked ? 'milestone' : 'experience';
+        setSheetStats(prev => ({ ...prev, xpMode: newMode }));
+        setRuntimeValue(playerStats.name, 'xpMode', newMode, campaignName);
+        setShowXpModal(false);
+    };
+
+    return { showXpModal, setShowXpModal, xpDelta, setXpDelta, displayXp, isInXpMode, handleXpModalOpen, handleXpSave, handleXpModeToggle };
+}
+
 function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUploadClick, onSaveClick, campaignName, activeMapName, characters, onLongRest, exhaustionLevel, conditionEffects, onConditionsChange, auraComboEffects }) {
     const { setPopupHtml } = useDiceRollPopup();
     const { rollInitiative } = useLoggedDiceRoll(playerStats.name, campaignName, { characters });
     const [showShortRest, setShowShortRest] = React.useState(false);
-    const [showXpModal, setShowXpModal] = React.useState(false);
-    const [xpDelta, setXpDelta] = React.useState('');
-    const [displayXp, setDisplayXp] = React.useState(playerStats?.xp ?? 0);
+    const { showXpModal, setShowXpModal, xpDelta, setXpDelta, displayXp, isInXpMode, handleXpModalOpen, handleXpSave, handleXpModeToggle } = useXpLane(playerStats, campaignName);
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     const [showAvatarModal, setShowAvatarModal] = React.useState(false);
     // Zoom state is per-sheet: a character switch must never carry an armed (or
@@ -649,12 +703,6 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
         return () => window.removeEventListener('open-short-rest', handleOpenShortRest);
     }, []);
 
-    React.useEffect(() => {
-        setDisplayXp(playerStats?.xp ?? 0);
-    }, [playerStats?.xp]);
-
-    const isInXpMode = (playerStats?.xpMode || 'milestone') === 'experience';
-
     // Reactive cover refresh — triggers re-render when any cover-relevant runtime value changes
     // Subscribe to all character stores that might have cover-relevant values
     const coverRefresh = useSyncedState(playerStats.name, 'smiteOfProtectionActive', null, campaignName);
@@ -680,35 +728,6 @@ function CharSummary({ playerStats, onDeleteCharacter, onEditCharacter, onUpload
         const newValue = !hasInspiration;
         setHasInspiration(newValue);
     };
-
-    const handleXpModalOpen = () => {
-        setXpDelta('');
-        setShowXpModal(true);
-    };
-
-    const handleXpSave = () => {
-        if (!xpDelta.trim()) {
-            setShowXpModal(false);
-            return;
-        }
-        const delta = parseInt(xpDelta, 10);
-        if (isNaN(delta)) {
-            setShowXpModal(false);
-            return;
-        }
-        const newXp = Math.max(0, displayXp + delta);
-        setDisplayXp(newXp);
-        setRuntimeValue(playerStats.name, 'xp', newXp, campaignName);
-        setShowXpModal(false);
-    };
-
-    const handleXpModeToggle = (e) => {
-        const newMode = e.target.checked ? 'milestone' : 'experience';
-        playerStats.xpMode = newMode;
-        setRuntimeValue(playerStats.name, 'xpMode', newMode, campaignName);
-        setShowXpModal(false);
-    };
-
 
     const ctx = computeCharSummaryContext({ playerStats, campaignName, characters, conditionEffects, auraComboEffects, exhaustionLevel });
     const {

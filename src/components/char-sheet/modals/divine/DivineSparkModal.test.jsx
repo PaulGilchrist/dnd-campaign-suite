@@ -721,6 +721,66 @@ describe('DivineSparkModal', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(spendCalls()).toHaveLength(0);
     });
+
+    // W11(a) ruling (2026-12-18): Maximized meta-magic wires into the DAMAGE
+    // roll — the identical pattern to the heal lane's maximize test (the
+    // handOfUltimateMercyHandler sibling precedent). The maximized total
+    // flows through the save prompt payload, the damage resolver, the roll
+    // row, and the result view's "(Maximized)" suffix (the harm twin of the
+    // heal lane's fixpass#449 defect-2 face). The non-maximized harm path
+    // stays byte-identical (pinned by the full-payload test above).
+    it('uses the maximized roll for damage when healing maximization applies (W11a)', async () => {
+      automationService.hasHealingMaximization.mockReturnValue(true);
+      renderModal();
+
+      await act(async () => {
+        fireEvent.click(harmBtn());
+      });
+
+      expect(automationService.hasHealingMaximization).toHaveBeenCalledWith(defaultPlayerStats);
+      expect(diceRoller.rollExpressionMaximized).toHaveBeenCalledTimes(1);
+      expect(diceRoller.rollExpressionMaximized).toHaveBeenCalledWith('3d6');
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      // The maximized total rides the save prompt payload as rawDamage.
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+        damageFormula: '3d6 Radiant',
+        damageType: 'Radiant',
+        rawDamage: 20,
+      }));
+
+      await act(async () => {
+        window.dispatchEvent(dispatchSaveResult(false));
+      });
+
+      // The failed save applies the MAXIMIZED total through the resolver.
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(combatContext, 'Orc Warrior', 20, ['Radiant'], expect.objectContaining({
+        campaignName: 'test-campaign',
+        attackerName: 'Paladin1',
+      }));
+      const entry = findLogEntry('roll');
+      expect(entry).toBeDefined();
+      expect(entry[1]).toEqual({
+        type: 'roll',
+        name: 'Divine Spark',
+        characterName: 'Paladin1',
+        rollType: 'save-damage',
+        targetName: 'Orc Warrior',
+        saveDc: 13,
+        saveType: 'CON',
+        saveResult: 'failure',
+        total: 5,
+        rolls: [3],
+        bonus: 2,
+        formula: '1d20+2',
+        damageFormula: '3d6 Radiant',
+        damageType: 'Radiant',
+        rawDamage: 20,
+        finalDamage: 20,
+        timestamp: expect.any(Number),
+      });
+      expect(paragraphWithText('Orc Warrior takes 20 Radiant damage.')).toBeInTheDocument();
+      expect(screen.getByText('Damage roll: 3d6 Radiant = 20 (Maximized)')).toBeInTheDocument();
+    });
   });
 
   // ── Save result — failed save ──

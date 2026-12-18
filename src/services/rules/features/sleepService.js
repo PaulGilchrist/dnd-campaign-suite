@@ -52,19 +52,45 @@ function blocksSleepViaImmunities(immunities) {
 
 const SLEEP_IMMUNE_MONSTER_TYPES = ['undead', 'construct'];
 
+// 5e-2014 charm clause — owner ruling W12(a) (test-maintain-gated.md SESSION
+// 25 Wave 12, :161): the 5e Sleep text ("Undead and creatures immune to being
+// charmed aren't affected by this spell" — public/data/spells.json Sleep row)
+// is service-law for 5e-context creatures; charmed-only fey (the Fey Spirit
+// rows) are unaffected by the 5e Sleep spell. The 2024 Sleep text carries NO
+// charm clause — its lawed gates (exhaustion via the disk text, Trance via
+// "Creatures that don't sleep, such as elves", the type gate) are UNCHANGED.
+// Rules-field branch: the creature's OWN `rules` field decides the face —
+// '2024' skips the clause; an explicit '5e' or an ABSENT field (→ default
+// '5e', the rulesFactory.js:27 `rules || '5e'` idiom) honors it.
+function is5eCharmContext(rulesField) {
+    return (rulesField || '5e') !== '2024';
+}
+
 function playerSleepImmunity(csCreature, characters) {
     const character = (characters || []).find(ch => ch.name === csCreature.name);
     const stats = character?.computedStats || character;
     if (!stats) return false;
     if (hasTranceTrait(stats)) return true;
-    return blocksSleepViaImmunities((stats.immunities || []).map(lower));
+    if (blocksSleepViaImmunities((stats.immunities || []).map(lower))) return true;
+    // 5e charm clause (W12(a)): the character's own rules field — roster rows
+    // carry the character JSON's top-level rules (App.jsx:963
+    // `{ ...character, computedStats }` idiom); the charm immunity reads the
+    // SAME immunities key the exhaustion gate above uses.
+    if (!is5eCharmContext(character?.rules)) return false;
+    return (stats.immunities || []).map(lower).includes('charmed');
 }
 
 function monsterDataSleepImmunity(monster) {
     // condition_immunities is the canonical split key on every row since the
     // no-legacy sweep (2026-11-16) — the mixed-`immunities` fallback is gone.
     const conditionImmunities = (monster.condition_immunities || []).map(lower);
-    return conditionImmunities.includes('exhaustion');
+    if (conditionImmunities.includes('exhaustion')) return true;
+    // 5e charm clause (W12(a)): monster rows carry NO rules field — monsters
+    // .json is 5e-shared (no public/data/2024/monsters.json exists), so the
+    // bestiary face's rules context is the '5e' default (absent field, per
+    // the is5eCharmContext idiom) and the clause reads the SAME canonical
+    // condition_immunities key the exhaustion oracle above uses.
+    return conditionImmunities.includes('charmed');
 }
 
 export async function isSleepImmune(campaignName, csCreature, characters) {

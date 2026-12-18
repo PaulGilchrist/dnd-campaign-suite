@@ -2,6 +2,8 @@
 //
 // CLA-159 lane: the pending target-picker SURFACE of HandOfHealingModal.
 // Owns: every candidate listed with zero silence before a commit; the
+// `At full HP` vacancy cue on full-HP candidates (fullHpCue family — owner
+// ruling 2026-12-18, run2#3216: INFORMS, never gates); the
 // pick→Heal single-spend swap that renders the confirmHeal payload exactly
 // (double-commit = double focus spend, the Hand-of-Maktub-class defect); and
 // the terminal error stage (resolves-null / rejects) with honest copy, never a
@@ -20,7 +22,12 @@ import HandOfHealingModal from './HandOfHealingModal.jsx';
 // SecondaryTargetModal stay REAL (the empty combat-summary board makes
 // reanchorTargetsToLiveBoard a no-op, so snapshot rows render untouched).
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => []),
+  // null = the honest "no bucket truth" fingerprint (liveTargetHp storedNumber):
+  // the row-level resolveLiveTargetHp degrades to the snapshot pair — the
+  // untouched-rows claim below stays true — and the conditions read hits its
+  // `|| []` in getTargetConditions. (An `[]` return fabricates a 0/0 pair:
+  // Number([]) is 0 — it masked the real HP faces from every assertion here.)
+  getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
   useRuntimeValue: vi.fn(() => null), // display-echo subscription seam (return value unused by the heal modals)
 }));
@@ -74,7 +81,7 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     vi.clearAllMocks();
     // Re-baseline the overridable read stub (clearAllMocks keeps the factory
     // impl, but every override surface is pinned fresh here regardless).
-    useRuntimeState.getRuntimeValue.mockReturnValue([]);
+    useRuntimeState.getRuntimeValue.mockReturnValue(null);
   });
 
   it('lists every candidate with a live commit button and zero silence + no result before a heal', () => {
@@ -94,6 +101,32 @@ describe('CLA-159 HandOfHealingModal pending target picker', () => {
     expect(screen.queryByText(/Healing failed to resolve/)).not.toBeInTheDocument();
     // The label honesty set (`Heal self`, distinct `Cancel`, no `Skip`) is
     // pinned WITH its zero-spend dismiss behavior by picker-dismiss.test.jsx.
+  });
+
+  it('discloses the At full HP vacancy cue on full-HP candidates only — informs, never gates (owner ruling 2026-12-18, run2#3216)', () => {
+    const confirmHeal = vi.fn();
+    render(<HandOfHealingModal {...makePendingProps({ confirmHeal })} />);
+
+    // Full-HP candidate (Disciplined_Monk 183/183): the visible chip + radio
+    // aria segment ride the row BEFORE the commit CTA — the sibling idiom
+    // pinned face-for-face at SecondaryTargetModal.full-hp-cue.test.jsx.
+    const cue = screen.getByText('At full HP');
+    expect(cue).toHaveClass('secondary-target-full-hp');
+    expect(cue.getAttribute('title')).toContain('already at full HP');
+    expect(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' })).toBeInTheDocument();
+
+    // Wounded candidate (Bandit 1 1/11): no cue — it reflects the resolved pair.
+    expect(screen.getByText('Bandit 1').closest('.secondary-target-row')).not.toHaveTextContent('At full HP');
+
+    // The cue NEVER gates: the full-HP row still selects and the commit door
+    // dispatches with the picked name exactly once, zero writes/log rows (the
+    // commit lane's own full-HP refusal is refusal-note.test.jsx's face).
+    fireEvent.click(screen.getByRole('radio', { name: 'Select Disciplined_Monk, 183 of 183 HP, At full HP' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+    expect(confirmHeal).toHaveBeenCalledTimes(1);
+    expect(confirmHeal).toHaveBeenCalledWith('Disciplined_Monk');
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
   it('pick + Heal commits once with the picked name and swaps the picker for the result rendered exactly from the payload', async () => {

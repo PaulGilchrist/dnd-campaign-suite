@@ -203,6 +203,50 @@ describe('damageRollback', () => {
             expect(result.attackEvent.statusEffects).toBeNull();
             expect(result.attackerName).toBe('Goblin');
         });
+
+        // W16(a) ruling (test-maintain-gated.md SESSION 25, #436 follow-on 2):
+        // the reaction lane is FILTERED TO ATTACKS — a SAVE record whose
+        // targetName matches (the save-lane producers stamp targetName but NO
+        // targetAc) must NOT satisfy the reaction trigger; the attack record
+        // above still must. Mutant: drop the rollType gate in
+        // findAttackRollAgainstTarget → both pins below go RED.
+        it('refuses a SAVE record with a matching targetName — a save roll never fires a reaction', async () => {
+            // Producer-faithful save stamp (saveProcessing.js
+            // stampPlayerSaveLastAttack :70-89 shape): targetName present,
+            // NO targetAc, rollType 'save'.
+            const saveRecord = {
+                attackerName: 'Goblin',
+                targetName: 'Hero',
+                d20: 10,
+                bonus: 3,
+                total: 13,
+                saveType: 'DEX',
+                saveDc: 15,
+                saveResult: 'failure',
+                attackName: 'Fire Breath',
+                rollType: 'save',
+                isSpellDamage: true,
+                timestamp: 1,
+            };
+            getRuntimeValue.mockReturnValue(saveRecord);
+
+            const result = await findAttackRollAgainstTarget('Hero', campaignName);
+            expect(result).toEqual({ attackEvent: null, attackerName: null });
+        });
+
+        it.each([
+            ['spell-save', { rollType: 'spell-save', saveType: 'DEX', saveDc: 15 }],
+            ['save-damage', { rollType: 'save-damage', saveType: 'CON' }],
+            ['check', { rollType: 'check', checkName: 'Stealth' }],
+            ['skill', { rollType: 'skill', checkName: 'Athletics' }],
+            ['damage', { rollType: 'damage', damageType: 'Fire' }],
+            ['missing rollType (fail-closed)', { rollType: undefined }],
+        ])('refuses non-attack rollType %s even when targetName matches', async (_label, overrides) => {
+            getRuntimeValue.mockReturnValue(makeLastAttack({ targetName: 'Hero', ...overrides }));
+
+            const result = await findAttackRollAgainstTarget('Hero', campaignName);
+            expect(result).toEqual({ attackEvent: null, attackerName: null });
+        });
     });
 
     // ─── rollbackDamage ────────────────────────────────────────

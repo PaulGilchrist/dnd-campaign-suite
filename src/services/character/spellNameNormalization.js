@@ -12,6 +12,23 @@
  * picker that stores the clicked canonical `spell.name`, so normalization on
  * that lane is a byte-identical no-op.
  *
+ * W19(a) extension (owner ruling SESSION 25, 2026-12-18 — Wave 19, backlog
+ * :47 / fixpass#302 follow-on 2): the feat-granted spell-name fields ride
+ * the SAME boundary — `shadowTouchedSpell` and `ritualMasterSpells` are
+ * user-editable on the Upload lane while this normalizer covered `spells`
+ * only: the same bare-row degradation class for feat-granted spells. CENSUS
+ * of the exact shapes (2026-12-18): `shadowTouchedSpell` is a SINGLE name
+ * STRING (ShadowTouchedModal stores the clicked canonical `spell.name`;
+ * live instances test-campaign CelestialWarlock.json / HexWarlock.json
+ * "False Life", Testing G1 elarielle.json "Disguise Self"; consumers
+ * rules.js addShadowTouchedFreeCasts + spellValidation.js read it as one
+ * name); `ritualMasterSpells` is an ARRAY of name strings (RitualMasterModal
+ * stores `[...selected]`; spellCalc2024 guards Array.isArray; the live
+ * warlocks carry the five chosen rituals). Each field normalizes in its OWN
+ * canonical shape; a field in any other shape passes through untouched (the
+ * normalizer acts on NAMES, never shapes — no dual-path tolerance), and an
+ * absent field stays absent (never invented).
+ *
  * This is the ONE canonical normalizer every ingest seam calls: a
  * case/space-insensitive match against the character's OWN ruleset master
  * spell list stores the canonical spelling; unknown/homebrew names — and
@@ -59,6 +76,21 @@ export function buildSpellCanonicalIndex(masterSpells) {
 }
 
 /**
+ * Map a single entered name to its canonical spelling — the STRING-shape
+ * twin of normalizeSpellNames (W19(a): `shadowTouchedSpell` is one name,
+ * not a list). Unknown/homebrew names, non-string values, and
+ * already-canonical names pass through BYTE-IDENTICAL.
+ * @param {*} name - entered spell name (or anything else)
+ * @param {Map<string, string>} canonicalIndex - buildSpellCanonicalIndex output
+ * @returns {*} the canonical name, or the input untouched when not a string
+ */
+export function normalizeSpellName(name, canonicalIndex) {
+  if (typeof name !== 'string') return name;
+  const canonical = canonicalIndex.get(foldSpellName(name));
+  return canonical === undefined ? name : canonical;
+}
+
+/**
  * Map each entered name to its canonical spelling. Unknown/homebrew names,
  * non-string entries, and already-canonical names pass through
  * BYTE-IDENTICAL. A non-array input passes through untouched — absence is
@@ -69,25 +101,37 @@ export function buildSpellCanonicalIndex(masterSpells) {
  */
 export function normalizeSpellNames(spellNames, canonicalIndex) {
   if (!Array.isArray(spellNames)) return spellNames;
-  return spellNames.map((name) => {
-    if (typeof name !== 'string') return name;
-    const canonical = canonicalIndex.get(foldSpellName(name));
-    return canonical === undefined ? name : canonical;
-  });
+  return spellNames.map((name) => normalizeSpellName(name, canonicalIndex));
 }
 
 /**
  * The ingest-seam entry point: returns `character` (shallow copy) with its
- * `spells` array normalized against the character's own ruleset master list.
- * A character without a spells array is returned AS-IS (zero loader cost —
- * the wizard picker lane and spell-less uploads never touch the network).
+ * spell-name fields normalized against the character's own ruleset master
+ * list — the `spells` array, the single-string `shadowTouchedSpell`, and the
+ * `ritualMasterSpells` array (W19(a)). A character with NONE of the three
+ * fields present in its canonical shape is returned AS-IS (zero loader cost —
+ * the wizard-picker no-op law and spell-less uploads never touch the
+ * network). Absent fields stay absent (never invented); a field whose value
+ * is not its canonical shape passes through BYTE-IDENTICAL — the normalizer
+ * acts on names, never on shapes.
  * @param {object} character - the character payload about to be persisted
- * @returns {Promise<object>} the character with canonical-spelled spells
+ * @returns {Promise<object>} the character with canonical-spelled spell names
  */
 export async function normalizeCharacterSpellList(character) {
-  if (!Array.isArray(character.spells)) return character;
+  // Census shapes (2026-12-18): spells + ritualMasterSpells are name ARRAYS,
+  // shadowTouchedSpell is a SINGLE name string — each field normalizes in its
+  // own shape; a field in any other shape is not the normalizer's to reshape.
+  const hasSpells = Array.isArray(character.spells);
+  const hasShadowTouched = typeof character.shadowTouchedSpell === 'string';
+  const hasRitualMaster = Array.isArray(character.ritualMasterSpells);
+  if (!hasSpells && !hasShadowTouched && !hasRitualMaster) return character;
   const masterSpells = await loadSpells(character.rules === '2024' ? '2024' : '5e');
-  return { ...character, spells: normalizeSpellNames(character.spells, buildSpellCanonicalIndex(masterSpells)) };
+  const canonicalIndex = buildSpellCanonicalIndex(masterSpells);
+  const normalized = { ...character };
+  if (hasSpells) normalized.spells = normalizeSpellNames(character.spells, canonicalIndex);
+  if (hasShadowTouched) normalized.shadowTouchedSpell = normalizeSpellName(character.shadowTouchedSpell, canonicalIndex);
+  if (hasRitualMaster) normalized.ritualMasterSpells = normalizeSpellNames(character.ritualMasterSpells, canonicalIndex);
+  return normalized;
 }
 
 export default normalizeCharacterSpellList;

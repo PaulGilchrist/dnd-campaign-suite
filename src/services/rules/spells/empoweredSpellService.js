@@ -83,7 +83,11 @@ export async function executeEmpoweredReroll({ campaignName, playerStats, lastEv
         const sortedWithIndex = originalRolls
             .map((r, i) => ({ value: r, index: i }))
             .sort((a, b) => a.value - b.value);
-        rerollIndices = new Set(sortedWithIndex.slice(0, Math.min(chaMod, originalRolls.length)).map(x => x.index));
+        // Owner ruling 2026-12-18 (run2#2870): RAW "up to your Charisma modifier
+        // (minimum of one)" (classes.json Metamagic text) — the count floors at 1
+        // at chaMod≤0, so the 1 SP spend is never wasted on zero rerolls.
+        const rerollWanted = Math.max(1, Math.min(chaMod, originalRolls.length));
+        rerollIndices = new Set(sortedWithIndex.slice(0, rerollWanted).map(x => x.index));
     }
     const rerollCount = rerollIndices.size;
 

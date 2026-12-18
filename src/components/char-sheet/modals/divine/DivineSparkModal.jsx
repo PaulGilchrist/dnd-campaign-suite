@@ -51,7 +51,7 @@ function DivineSparkResultView({ result, targetName }) {
                 ) : (
                     <p><strong>{targetName}</strong> takes <strong>{result.finalDamage}</strong> {result.damageType} damage.</p>
                 )}
-                <p className="sp-note">Damage roll: {result.formula} = {result.total}</p>
+                <p className="sp-note">Damage roll: {result.formula} = {result.total}{result.maximized ? ' (Maximized)' : ''}</p>
             </>
         );
     }
@@ -240,7 +240,13 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
             return;
         }
 
-        const rollResult = rollExpression(damageExpression);
+        // W11(a) ruling (2026-12-18, test-maintain-gated.md Wave 11): the
+        // Maximized meta-magic lane wires into the DAMAGE roll — the identical
+        // pattern as the heal lane above and the handOfUltimateMercyHandler
+        // sibling (the rules allow maximizing damage rolls; #449 landed only
+        // the heal-suffix face).
+        const maximize = hasHealingMaximization(playerStats);
+        const rollResult = maximize ? rollExpressionMaximized(damageExpression) : rollExpression(damageExpression);
         if (!rollResult) {
             // Roll-gate release (#510-#512): nothing committed — the chooser
             // returns RE-ARMABLE (the abort-then-confirm charge lane depends
@@ -334,6 +340,10 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
                 saveSuccess: success,
                 saveDc,
                 saveType,
+                // W11(a): carry the maximize flag so the result view's
+                // "(Maximized)" suffix renders on a maximized damage roll —
+                // the harm twin of the heal lane's fixpass#449 defect-2 face.
+                maximized: maximize,
             });
             setRolling(false);
         };

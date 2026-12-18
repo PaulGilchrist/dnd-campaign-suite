@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 /**
  * confusion turn-start lane — confusionTurnStartHandler.js (the trio seam map
  * lives in confusionHandler.saveResults.test.js header).
@@ -16,9 +16,11 @@
  * read through (never recomputed). The te's removal ('remove_target_effect')
  * is what ends this lane's fire.
  *
- * Prod dupes flagged (owned by the turnStartEffects lane, NOT re-pinned here):
- * applyConfusionTurnStart re-logs type 'condition'/action 'turn_start_behavior'
- * with the same fields handleConfusionTurnStart already logged (double log).
+ * Fixed per owner ruling (test-maintain-gated.md, SESSION 25): the wrapper
+ * applyConfusionTurnStart's duplicate re-log of type 'condition'/action
+ * 'turn_start_behavior' was DROPPED — this handler's log is the surviving
+ * single face (pinned by the exactly-once test below). The wrapper lane
+ * (expirations_additional.test.js) now pins the wrapper's log-silence.
  *
  * Rules note: 4-band d10 table (1=move_random, 2-6=do_nothing,
  * 7-8=attack_random, 9-10=choose) + d4 direction sub-table (1=N,2=E,3=S,4=W),

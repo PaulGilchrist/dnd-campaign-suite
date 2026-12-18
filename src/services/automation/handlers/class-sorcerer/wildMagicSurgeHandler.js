@@ -38,13 +38,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!isAutoSurge) {
         const skip = await checkOncePerTurn(action.name, 'surgeUsedRound', playerName, campaignName);
         if (skip) {
-            await addEntry(campaignName, {
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: action.name,
-                description: `${action.name}: already used this turn — no surge roll.`,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error("[wildMagicSurge] Error logging refusal:", e); });
+            // W14(a) refusal row (fixpass#684): the once-per-turn SKIP lane is
+            // reclassified from the ability_use row to the fleet <feature>_refused
+            // idiom — the zero-uses refusal siblings below, with the fleet turn-latch
+            // token 'already_used_this_turn' (dreadAmbush/hurlThroughHell/psionicStrike
+            // twins). Nothing spent.
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_turn', why: 'already used this turn (once per turn).' });
             return skip;
         }
     }

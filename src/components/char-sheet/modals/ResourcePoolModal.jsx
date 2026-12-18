@@ -8,13 +8,6 @@ import './ResourcePoolModal.css'
 
 const FWD_USED_KEY = 'wildResurgenceFwdUsedRound'
 const REV_USED_KEY = 'wildResurgenceReversedThisRest'
-// Archdruid Nature Magician re-entry stamp (fixpass#546, B-sev-1 member 1) —
-// the modal's OWN used-key pattern (the FWD/REV siblings above): a module
-// constant + a commit-guard sync-mirror read + an `updates` write. Round-
-// scoped like the FWD sibling (the only scope needing NO rest-list clearing);
-// Nature Magician carries no rules frequency limit, so the marker is the
-// re-entry latch, not a displayable cap — no render-time face.
-const ARCHDRUID_USED_KEY = 'wildResurgenceArchdruidUsedRound'
 
 function maxTrackedWildShapeUses(playerStats) {
   return playerStats._trackedResources?.wildShapeUses?.max || 0
@@ -275,37 +268,53 @@ function ResourcePoolModal({ playerStats, campaignName, automation, onClose }) {
   const archdruidTargetLevel = Math.min(archdruidUses * 2, 9)
   // Regain-direction vacancy gate: only a level with an open slot can receive one.
   const archdruidCanConvert = isArchdruid && archdruidUses > 0 && archdruidUses <= currentWS && currentSlots[archdruidTargetLevel] < maxSlots[archdruidTargetLevel]
+  // Archdruid Nature Magician re-entry latch — owner ruling W11(a)
+  // (test-maintain-gated.md SESSION 25) REMOVED the fixpass#546 round-scoped
+  // marker (wildResurgenceArchdruidUsedRound): Nature Magician carries NO
+  // frequency limit in the 2024 PHB, and the round scope imposed a same-round
+  // re-conversion cap the rules don't have (out of combat getCurrentCombatRound
+  // returns 1, so the cap persisted until combat advanced the round). The
+  // #546 same-tick double-press protection now lives HERE — a modal-side ref
+  // (#532/#536 held-latch idiom): the ref guards same-tick re-entry, and the
+  // latch is claimed before the commit dispatch and HOLDS (no catch-release
+  // leg — the commit is fully synchronous, #528). Both hosts unmount this
+  // modal on onClose (CharActionModals/CharSpecialActionsModals conditional
+  // render), so a fresh open is a fresh ref: re-conversion is unlimited,
+  // matching the rules. No render-time face — the marker was never a
+  // displayable cap.
+  const archdruidCommittedRef = useRef(false)
 
   const handleArchdruidConvert = () => {
+    // #532/#536 re-entry guard: a claimed latch stands a same-tick double-
+    // press down (both clicks dispatch before React flushes the onClose
+    // unmount — the ref is the only guard in that window).
+    if (archdruidCommittedRef.current) return
     if (!archdruidCanConvert) return
     const liveSlots = readCurrentSlots(name, maxSlots)
     const liveWS = computeCurrentWildShape(name, maxWS)
-    const liveRound = getCurrentCombatRound(campaignName)
-    // The sibling arms' used-key guard, this arm's omitted member (fixpass#546,
-    // B-sev-1): the commit re-read only bounded uses-by-selection, so a
-    // same-tick double-press re-read the stale archdruidUses selection and
-    // DOUBLE-CONSUMED Wild Shape uses (second commit: uses N→N-1 + a second
-    // slot fill). The marker rides the same sync mirror (setRuntimeBatch
-    // writes the store in-tick, useRuntimeState.js:545-552), so the second
-    // press's re-read sees this round's stamp and refuses with zero writes —
-    // the FWD arm's guard shape exactly. Reject assessment (#519): the commit
-    // path is fully synchronous — setRuntimeBatch mirror-writes sync and
-    // fire-and-forgets the PATCH, the addEntry leg is already .catch'd — so
-    // nothing here can reject and no retry face exists: no catch-release leg
-    // (#528 observable-settle rule).
+    // The stale-dwell commit re-read (the sibling arms' refuse-before-spend
+    // guard, fixpass#546 B-sev-1 lineage): the render-time gates only police
+    // the render that produced the button, so a lapsed predicate refuses with
+    // zero writes, zero log rows — the modal stays open on the honest copy.
+    // NO round-scope used-key here: ruling W11(a) removed the same-round
+    // re-conversion cap (see the latch declaration above).
     if (
       archdruidUses <= 0 ||
       archdruidUses > liveWS ||
-      getRuntimeValue(name, ARCHDRUID_USED_KEY) === liveRound ||
       liveSlots[archdruidTargetLevel] >= maxSlots[archdruidTargetLevel]
     ) {
       refuseStaleCommit()
       return
     }
+    // Claim the latch BEFORE the dispatch (#532 claim-before-dispatch
+    // placement). The latch HOLDS — no catch-release leg: the commit path is
+    // fully synchronous (setRuntimeBatch mirror-writes the store in-tick,
+    // useRuntimeState.js:545-552, and fire-and-forgets the PATCH; the
+    // addEntry leg is already .catch'd — #528 no observable settle).
+    archdruidCommittedRef.current = true
     const updates = {
       wildShapeUses: liveWS - archdruidUses,
       [`spell_slots_level_${archdruidTargetLevel}`]: Math.min(maxSlots[archdruidTargetLevel], liveSlots[archdruidTargetLevel] + 1),
-      [ARCHDRUID_USED_KEY]: liveRound,
     }
     setRuntimeBatch(name, updates, campaignName)
     addEntry(campaignName, {

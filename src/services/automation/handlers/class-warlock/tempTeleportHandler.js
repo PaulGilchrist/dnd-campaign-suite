@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
@@ -319,6 +320,35 @@ export async function confirmTeleport(action, playerStats, campaignName, useExte
     // mirror consumeSpellSlot's gate BEFORE the consume call (synchronous
     // store read: same tick, same verdict) and carry the fact down.
     const slotConsumed = isSpellSlotAvailable(playerName, playerStats, campaignName, consumedSlotLevel);
+
+    // PP120 owner ruling (test-maintain-gated.md, SESSION 25 wave 1): the
+    // moonlight-step slot fallback REQUIRES a spent pool slot — the
+    // fontOfInspiration/warMagic confirm-refusal idiom (gate BEFORE the
+    // spend; the 'no_spell_slots' reason token). When the pool is empty at
+    // confirm time (the lane's slotLevel went stale between the modal open
+    // and the press), the teleport REFUSES — popup + refusal row, ZERO
+    // execution. The pre-ruling free execution (consumeSpellSlot's silent
+    // no-op under the honest zero-claim cast row) is gone: this lane either
+    // pays or refuses.
+    if (auto.effect === 'moonlight_step_teleport' && consumedSlotLevel && !slotConsumed) {
+        const refusalText = `No level ${consumedSlotLevel} spell slots available to use ${action.name}.`;
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_spell_slots',
+            why: refusalText,
+        });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: refusalText,
+                automation: auto,
+            },
+        };
+    }
 
     consumeSpellSlot(playerName, playerStats, campaignName, consumedSlotLevel);
 

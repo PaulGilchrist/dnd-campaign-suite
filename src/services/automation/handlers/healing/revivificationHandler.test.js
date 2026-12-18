@@ -301,6 +301,8 @@ describe('revivificationHandler', () => {
     expect(dispatchSpy.mock.calls.map(([ev]) => ev.type)).toEqual(['combat-summary-updated']);
     // hp_change family parity (2026-11-14 resurrection log-family split): the
     // old unregistered type:'heal' row escaped every hp_change-keyed audit.
+    // W11(a) ruling (2026-12-18): the resurrection discriminator rides the row
+    // (the HoUoM idiom) — the gate-proven crossing renders the dove/badge face.
     expect(logPoster.addEntry.mock.calls).toEqual([[campaignName, {
       type: 'hp_change',
       characterName: playerName,
@@ -312,6 +314,7 @@ describe('revivificationHandler', () => {
       sourceName: playerName,
       note: 'Revivification',
       timestamp: FROZEN_NOW,
+      resurrection: true,
     }]]);
   });
 
@@ -374,6 +377,9 @@ describe('revivificationHandler', () => {
       sourceName: playerName,
       note: 'Revivification',
       timestamp: FROZEN_NOW,
+      // W11(a) ruling (2026-12-18): the monster crossing stamps the same
+      // discriminator — the face is family-wide, not player-only.
+      resurrection: true,
     }]]);
   });
 

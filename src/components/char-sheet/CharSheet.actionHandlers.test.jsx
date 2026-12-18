@@ -164,7 +164,9 @@ vi.mock('../../services/automation/handlers/spells/animalShapesService.js', () =
 
 vi.mock('../../services/automation/handlers/spells/truePolymorphService.js', () => ({
   confirmTruePolymorphTransform: vi.fn().mockResolvedValue(undefined),
-  applyObjectTransform: vi.fn().mockResolvedValue(undefined),
+  // Contract shape (W13a): the host reads the settle — the mock must return
+  // the service's real {ok} object, never undefined.
+  applyObjectTransform: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock('./DiceRollResult.jsx', () => ({
@@ -284,6 +286,7 @@ beforeEach(() => {
   // resetTestState's clearAllMocks keeps mockReturnValue/mockResolvedValue
   // (leak class): re-baseline every mid-test-overridable stub here.
   vi.mocked(applyShieldOfFaith).mockResolvedValue(null);
+  vi.mocked(applyObjectTransform).mockResolvedValue({ ok: true });
   props = createDefaultProps();
 });
 
@@ -454,7 +457,40 @@ describe('shape-change popup confirms dispatch to their services', () => {
       campaignName: POPUP_CAMPAIGN,
       playerStats: stats,
     });
+    // Success path (W13a): the ONLY popup call is the modal's own close —
+    // a successful transform must never surface a failure popup.
+    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
+  });
+
+  it('a refused object transform ({ok:false, no_target}) surfaces the failure popup (W13a)', async () => {
+    const spell = { name: 'True Polymorph' };
+    setPopup(sharedPopupReturnValue, {
+      type: 'true_polymorph_object',
+      targetName: 'Ally One',
+      casterName: CHARACTER,
+      spell,
+      campaignName: POPUP_CAMPAIGN,
+    });
+    vi.mocked(applyObjectTransform).mockResolvedValue({ ok: false, reason: 'no_target' });
+    await renderSheet();
+
+    const modalProps = await lastModalProps('./modals/ObjectTransformModal.jsx');
+    await act(async () => { await modalProps.onConfirm('statue'); });
+
+    // The refusal is the service's (the host does not pre-check combat); the
+    // host's job is to SURFACE the {ok:false} settle — the lane's refusal idiom.
+    expect(applyObjectTransform).toHaveBeenCalledTimes(1);
+    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
+    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'True Polymorph',
+      description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+    });
+    // Honest-copy law: the surfaced copy never claims the transform happened.
+    const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
+      .find(([payload]) => payload?.type === 'automation_info');
+    expect(refusalCall[0].description).not.toMatch(/transformed/i);
   });
 });
 

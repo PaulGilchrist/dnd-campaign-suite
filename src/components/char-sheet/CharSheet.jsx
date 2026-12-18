@@ -295,15 +295,28 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
 
     const handleObjectTransformConfirm = React.useCallback(async (objectType, popupData) => {
         const targetName = popupData.targetName || popupData.casterName;
-        await applyObjectTransform({
-    targetName,
-    objectType,
-    casterName: popupData.casterName,
-    spell: popupData.spell,
-    campaignName: popupData.campaignName,
-    playerStats,
-});
-    }, [playerStats]);
+        // W13(a) ruling (test-maintain-gated Wave 13): the service's
+        // {ok:false, reason:'no_target'} settle must SURFACE — the transform
+        // stays unexecuted and the player learns why. The automation_info
+        // popup is the char-sheet lane's established refusal idiom (Grapple's
+        // no-target popup, useCharActionsBaseActions.js:450); the copy only
+        // states what happened.
+        const result = await applyObjectTransform({
+            targetName,
+            objectType,
+            casterName: popupData.casterName,
+            spell: popupData.spell,
+            campaignName: popupData.campaignName,
+            playerStats,
+        });
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'True Polymorph',
+                description: `${targetName} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`,
+            });
+        }
+    }, [playerStats, setPopupHtml]);
 
     const biDieRuntime = useRuntimeValue(playerSummary?.name, 'bardicInspirationDie', campaignName);
     const biCombatOptRuntime = useRuntimeValue(playerSummary?.name, 'bardicInspirationCombatOptions', campaignName);

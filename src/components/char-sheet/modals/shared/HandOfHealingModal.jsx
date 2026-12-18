@@ -100,6 +100,13 @@ function HandOfHealingPickerStage({ healName, creatureTargets, onPick, onSkip, o
                 {refusalNote && (
                     <p className="healing-restriction-note">{refusalNote}</p>
                 )}
+                {/* Heal-lane vacancy cue (owner ruling 2026-12-18, run2#3216):
+                    arm fullHpCue like EVERY sibling heal picker
+                    (TargetSpellPopups/CharBonusActions/MassCureWoundsModal) —
+                    SecondaryTargetModal's cue contract names the HoH family,
+                    whose commit lane refuses at full HP. The cue INFORMS ONLY
+                    (chip + aria segment on full-HP rows); rows, CTA and the
+                    refusal behavior are untouched. */}
                 <SecondaryTargetModal
                     title={`Choose target for ${healName}`}
                     titleId="hand-of-healing-target-modal-title"
@@ -113,6 +120,7 @@ function HandOfHealingPickerStage({ healName, creatureTargets, onPick, onSkip, o
                     confirmIcon="fa-hand-holding-heart"
                     showHp={true}
                     liveHp={true}
+                    fullHpCue={true}
                     campaignName={campaignName}
                 />
             </div>

@@ -41,8 +41,16 @@ export async function findLastAttack(campaignName) {
 }
 
 /**
- * Find the last attack roll targeting a specific player.
+ * Find the last ATTACK ROLL targeting a specific player.
  * Uses combatSummary.lastAttack which is the single source of truth.
+ *
+ * W16(a) ruling (test-maintain-gated.md SESSION 25, #436 follow-on 2): the
+ * reaction lane accepts ONLY attack rolls (rollType 'attack'). The save-lane
+ * producers (saveProcessing.js stampPlayerSaveLastAttack/stampNpcSaveLastAttack)
+ * stamp targetName but NO targetAc, so a targetName-only match let a SAVE
+ * record fire the Defensive Duelist / Shield / Illusory Self reactions
+ * "against" a save. Non-attack records (save, spell-save, check, damage, …)
+ * are refused here — fail-closed on a missing rollType too.
  *
  * @param {string} targetName - Name of the target to find attacks against
  * @param {string} [campaignName] - Campaign name for fetching combat context
@@ -51,6 +59,7 @@ export async function findLastAttack(campaignName) {
 export async function findAttackRollAgainstTarget(targetName, campaignName) {
     const result = await findLastAttack(campaignName);
     if (!result.attackEvent) return { attackEvent: null, attackerName: null };
+    if (result.attackEvent.rollType !== 'attack') return { attackEvent: null, attackerName: null };
     if (result.targetName === targetName) {
         return { attackEvent: result.attackEvent, attackerName: result.attackerName };
     }

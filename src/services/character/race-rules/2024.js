@@ -63,7 +63,7 @@ const raceRules = {
             immunities = deduplicateAndSort([...immunities, ...playerSummary.immunities]);
             }
 
-        return immunities.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        return immunities;
          },
     getRace: (allRaces, playerSummary) => {
         const race = cloneDeep(allRaces.find((race) => race.name === playerSummary.race.name));

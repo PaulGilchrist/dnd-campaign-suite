@@ -165,10 +165,13 @@ describe('superiorHuntersPrey', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    // Attacker/concentration gates (source :24-26). Each leg falsifies a
-    // different optional-chain/link: absent attacker drops `atk?.`; null
-    // concentration drops `concentration?.`; another spell drops the name
-    // comparison; a mark on another creature drops the :26 target guard.
+    // Attacker/concentration gates (findHuntersMarkAttacker, source :31-36).
+    // Each leg falsifies a different optional-chain/link: absent attacker
+    // drops `atk?.`; null concentration drops `concentration?.`; another spell
+    // drops the name comparison; a mark on another creature — or with NO
+    // target — drops the :34 target guard (its undefined target never equals
+    // the current target; a mark requires a target — the dead
+    // unrestricted-mark allowance was removed, owner ruling 2026-12-18).
     // Wrong-spell and wrong-target legs carry a hit-able Goblin1 mark + Orc1
     // decoy so a dropped guard would OPEN a modal — honest distinguishers.
     it.each([
@@ -177,6 +180,7 @@ describe('superiorHuntersPrey', () => {
       ['concentration null', [{ name: 'Ranger1', concentration: null }, { name: 'Orc1' }]],
       ['concentration on another spell', [{ name: 'Ranger1', concentration: { spell: 'Hex', target: 'Orc1' } }, { name: 'Orc1' }]],
       ['mark on a different target', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark", target: 'Goblin1' } }, { name: 'Orc1' }, { name: 'Goblin1' }]],
+      ['mark with no target (dead unrestricted-mark allowance removed)', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark" } }, { name: 'Orc1' }]],
     ])('%s returns prevData with no round read, modal, or latch write', async (_label, creatures) => {
       getCombatContext.mockResolvedValue({ creatures });
       getCurrentCombatRound.mockReturnValue(1);

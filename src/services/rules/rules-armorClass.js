@@ -122,7 +122,7 @@ function applyShield(armorClass, shield, contributions) {
     return armorClass;
 }
 
-// 5e-specific: Cloak and Ring of Protection
+// Shared magic-items catalog (both rulesets): Cloak and Ring of Protection
 function applyProtectionItems(armorClass, playerStats, contributions) {
     if (playerStats.inventory.magicItems && playerStats.inventory.magicItems.some(item => item.name === 'Cloak of Protection')) {
         armorClass += 1;
@@ -257,8 +257,12 @@ export function getArmorClass(allEquipment, playerStats, playerSummary) {
 
     armorClass = applyShield(armorClass, shield, contributions);
 
+    // Shared magic-items catalog: Cloak/Ring of Protection (+1 AC each) applies to
+    // BOTH rulesets — public/data/magic-items.json carries zero 2024 gating (owner
+    // ruling 2026-12-18; the former !is2024 gate made 2024 characters lose it).
+    armorClass = applyProtectionItems(armorClass, playerStats, contributions);
+
     if (!is2024(playerStats, playerSummary)) {
-        armorClass = applyProtectionItems(armorClass, playerStats, contributions);
         armorClass = applyUnarmoredDefense5e(armorClass, playerStats, dexterity, constitution, contributions);
     }
 

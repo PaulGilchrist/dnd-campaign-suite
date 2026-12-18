@@ -146,6 +146,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         sourceName: playerName,
         note: action.name,
         timestamp: Date.now(),
+        // W11(a) ruling (2026-12-18): the resurrection discriminator — the HoUoM
+        // idiom (handOfUltimateMercyHandler commitResurrection). The pre-payment
+        // gate above refuses every living target, so EVERY commit here is the
+        // death→life crossing: the literal true is honest, exactly the
+        // gate-proven unconditional stamp HoUoM commits.
+        resurrection: true,
     }).catch((e) => { console.error("[revivification] Error:", e); });
 
     return {

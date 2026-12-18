@@ -80,10 +80,17 @@ describe('CampaignBuilder draft Reject confirm gate', () => {
     // Shared role="dialog" tier (modal-shell chrome, .delete-confirm-btn action).
     const dialog = await screen.findByRole('dialog');
     expect(dialog.closest('.modal-shell-overlay')).toBeTruthy();
-    // Names the draft and states the drafted row is destroyed.
-    expect(dialog.textContent).toContain('QA Confirm NPC');
-    expect(dialog.textContent).toMatch(/drafted row is destroyed/);
-    expect(dialog.textContent).toMatch(/cannot be undone/);
+    // Verbatim pin (2026-12-02 quote-convention law, SESSION 25 W18(a) ruling:
+    // the house curly double quotes around the draft name extend to this
+    // pre-action confirm modal): full equality over the rendered body fails on
+    // ANY quote or wording drift — the loose toContain(name)/toMatch trio this
+    // replaces is what let the straight-quote drift go uncaught (the
+    // race-loser-copy.test.jsx hardened pins are the precedent).
+    expect(dialog.querySelector('p').textContent).toBe(
+      'This will permanently reject the AI draft “QA Confirm NPC” — the drafted row is ' +
+      'destroyed. It never went live, and this cannot be undone (recoverable only from ' +
+      "the AI designer's restore-point snapshot)."
+    );
     // Maps-manager delete precedent for the confirm label.
     expect(screen.getByText('Yes, Delete Permanently').closest('.delete-confirm-btn'))
       .toBeTruthy();

@@ -130,6 +130,14 @@ export async function triggerRevivify(spell, metaCtx, playerStats, campaignName,
         sourceName: casterName,
         note: spellName,
         timestamp: Date.now(),
+        // W11(a) ruling (2026-12-18): the resurrection discriminator — the HoUoM
+        // idiom (handOfUltimateMercyHandler commitResurrection) — so a Revivify
+        // resurrection renders the dove/badge face instead of a plain 'Healed'
+        // heart row (HpChangeEntry consumes resurrection === true). HONEST VALUE,
+        // same sign-stamp law as isHealing above: true only when the death→life
+        // crossing landed — the degraded-store no_healing block path leaves the
+        // corpse dead at delta 0, so its audit row keeps the neutral face.
+        resurrection: applied.actualHeal > 0,
     }).catch((e) => { console.error('[revivify] Error logging heal:', e); });
 
     // applyHealingToTarget already dispatches 'combat-summary-updated' on a non-zero delta.

@@ -722,24 +722,10 @@ async function applyExpeditiousRetreatDashOffer(activeName, campaignName) {
 }
 
 async function applyConfusionTurnStart(activeName, campaignName) {
-    const result = await handleConfusionTurnStart(activeName, campaignName);
-    if (!result) return;
-
-    // After processing turn-start behavior, set up end-of-turn save
-    // The save prompt will be triggered when the creature ends its turn
-    try {
-        await addEntry(campaignName, {
-            type: 'condition',
-            action: 'turn_start_behavior',
-            characterName: activeName,
-            condition: 'Confused',
-            reason: 'Confusion spell turn-start effect',
-            note: result.behaviorText,
-            timestamp: Date.now(),
-        });
-    } catch (e) {
-        console.error('[expirations] Error logging confusion turn-start:', e);
-    }
+    // Owner ruling (test-maintain-gated.md, SESSION 25): the handler's log is
+    // the single surviving 'turn_start_behavior' face — this wrapper must not
+    // re-log the same fields (its duplicate row was dropped).
+    await handleConfusionTurnStart(activeName, campaignName);
 }
 
 export { KEY };

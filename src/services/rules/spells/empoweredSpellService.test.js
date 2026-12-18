@@ -405,19 +405,29 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
     expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
   });
 
-  it('chaMod=0 quirk: spends 1 SP rerolling ZERO dice — diverges from disk RAW minimum-of-one (classes.json:10280), pinned as-is', async () => {
+  // Owner ruling 2026-12-18 (run2#2870, test-maintain-gated Wave 13): the 5e RAW
+  // "up to your Charisma modifier (minimum of one)" (classes.json Metamagic text)
+  // floors the reroll count at 1 — at chaMod≤0 the minimum-one reroll applies and
+  // the spent point is never wasted on zero dice. (This test WAS the honest
+  // zero-reroll/phantom-spend quirk pin; the ruling flipped it.)
+  it.each([0, -2])('chaMod=%i: RAW minimum-one reroll — exactly one die rerolled, the spend buys it', async (chaMod) => {
     const parsed = { count: 3, sides: 6, modifier: 0 };
     const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [2, 4, 6], rawDamage: 12 });
+    const characters = [{ name: 'Xander' }];
+    const summary = { round: 1, creatures: [{ name: 'Goblin' }] };
     parseExpression.mockReturnValue(parsed);
     getMaxSorceryPoints.mockReturnValue(5);
     getCurrentSorceryPoints.mockReturnValue(1);
-    stubDice([]); // zero dice rerolled — any draw throws
+    getCombatContext.mockResolvedValue(summary);
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 3, newHp: 2 });
+    stubDice([5]); // exactly ONE draw: the lowest die (the 2 @ index 0) rerolls to 5
 
     const result = await executeEmpoweredReroll({
       campaignName: CAMPAIGN,
       playerStats: makePlayerStats(),
       lastEvent,
-      chaMod: 0,
+      chaMod,
+      characters,
     });
 
     const { lastEvent: ev, ...popupRest } = result.popupState;
@@ -427,22 +437,30 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
       name: 'Metamagic - Empowered Spell',
       currentSP: 0,
       maxSP: 5,
-      chaMod: 0,
+      chaMod,
       completed: true,
       result: {
         oldTotal: 12,
-        newTotal: 12,
-        damageDifference: 0,
-        rerollCount: 0,
-        message: 'Reroll did not change the damage total.',
+        newTotal: 15, // 5+4+6 — the minimum-one reroll raised the 2 to a 5
+        damageDifference: 3,
+        rerollCount: 1,
+        rerolledDice: new Set([0]),
+        originalDice: [2, 4, 6],
+        newDice: [5, 4, 6],
+        targetCurrentHp: 2,
       },
     });
-    expect(evRest).toEqual({ ...lastEvent, rawDamage: 12, rolls: [2, 4, 6] });
-    expect(typeof timestamp).toBe('number');
-    expect(Math.random).not.toHaveBeenCalled();
-    expect(spendSorceryPoints).toHaveBeenCalledTimes(1); // phantom-spend quirk (RAW: min one die)
-    expect(applyDamageToTarget).not.toHaveBeenCalled(); // 0-delta skips reapply entirely
-    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
+    expect(evRest).toEqual({ ...lastEvent, rawDamage: 15, rolls: [5, 4, 6] });
+    expect(typeof timestamp).toBe('number'); // wall-clock stamp is metadata only — no game-state clock
+    expect(Math.random).toHaveBeenCalledTimes(1); // exactly one minimum-one draw (over-draw stub throws)
+    expect(spendSorceryPoints).toHaveBeenCalledWith('Xander', 1, CAMPAIGN, 5); // the point buys the reroll
+    expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Goblin', 3, ['Fire'], {
+      campaignName: CAMPAIGN,
+      characters,
+      ignoreResistance: false,
+      attackerName: 'Xander',
+    });
+    expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('Xander', CAMPAIGN);
   });
 
   it('a rejected damage application propagates to the awaiting caller (no floating Promise); invisibility never breaks', async () => {

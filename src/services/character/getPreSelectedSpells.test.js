@@ -58,10 +58,13 @@ describe('getPreSelectedSpells', () => {
     });
   });
 
-  // Race extraction pulls spell names from <em> markup and "know/learn X cantrip"
-  // phrases in real disk trait text. "know/learn <count> cantrips of your choice" grants
-  // are PLAYER choices and pre-select nothing (the old regex fabricated the count word
-  // itself as a spell name); definite grants surface the canonical disk-cased spell name.
+  // Race extraction pulls spell names from <em> markup, "know/learn X cantrip"
+  // phrases, and definite prepared grants ("always have the X spell prepared" —
+  // 2024 Forest Gnome) in real disk trait text. "know/learn <count> cantrips of
+  // your choice" grants are PLAYER choices and pre-select nothing (the old regex
+  // fabricated the count word itself as a spell name); choice prepared grants
+  // ("that/those spell(s) prepared") never match the capture shape; definite
+  // grants surface the canonical disk-cased spell name.
   describe.each([
     {
       label: '5e Tiefling Infernal Legacy "know the thaumaturgy cantrip" resolves to the disk-cased Thaumaturgy',
@@ -84,9 +87,14 @@ describe('getPreSelectedSpells', () => {
       expected: ['Darkness', 'Poison Spray', 'Chill Touch', 'Fire Bolt', 'Thaumaturgy'],
     },
     {
-      label: '2024 Gnome "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported)',
+      label: '2024 Gnome: prepared grant "always have the Speak with Animals spell prepared" captures the spell, and "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported)',
       formData: { rules: '2024', level: 1, race: { name: 'Gnome' } },
-      expected: ['Minor Illusion', 'Mending', 'Prestidigitation'],
+      expected: ['Speak with Animals', 'Minor Illusion', 'Mending', 'Prestidigitation'],
+    },
+    {
+      label: '2024 Forest Gnome subrace selection pre-selects the prepared grant Speak with Animals (subrace-lane regression pin; the scan-both-subraces quirk adds Rock Gnome\'s cantrips too)',
+      formData: { rules: '2024', level: 1, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
+      expected: ['Speak with Animals', 'Minor Illusion', 'Mending', 'Prestidigitation'],
     },
     {
       label: '2024 Elf traits surface nothing (Elfish Lineage table holds <em>Dancing Lights</em>/<em>Faerie Fire</em> — the lineage-skip guard is the only thing keeping them out)',

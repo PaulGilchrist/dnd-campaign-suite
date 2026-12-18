@@ -47,6 +47,12 @@ function rollOutcome(entry) {
 function saveOutcomeLabel(saveResult) {
   if (saveResult === 'success') return 'SUCCESS';
   if (saveResult === 'failure') return 'FAILURE';
+  // CLA-321 Soulstitch auto-success (owner ruling W13(b), 2026-12-18): the
+  // protection resolves the save in the target's favor WITHOUT a roll, so the
+  // prose gets its own human-readable label — never the raw machine token
+  // 'soulstitch_auto_success'. The badge face was fixed first (fixpass#46
+  // allowlist, LogRollEntry.jsx); this is the sibling prose lane, same family.
+  if (saveResult === 'soulstitch_auto_success') return 'Auto-success';
   return String(saveResult);
 }
 

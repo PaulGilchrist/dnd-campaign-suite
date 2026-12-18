@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // Deterministic contract tests for the Mantle of Inspiration lane: handle() route
-// detection, handleMantleOfInspiration (exhausted-uses refusal, modal payload),
+// detection, handleMantleOfInspiration (exhausted-uses refusal, CHA≤0 minimum-1
+// uses floor, modal payload),
 // confirmMantleOfInspiration (per-target side effects, clamp, logging). Fully mocked —
 // no wall clock, no network; Math.random is pinned wherever a Bardic Inspiration die
 // is rolled. Fixtures mirror the real data row (public/data/2024/classes.json:
@@ -126,6 +127,54 @@ describe('handleMantleOfInspiration — exhausted uses', () => {
     expect(result.payload.description).toContain('Long Rest');
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     // W13=G12c promotion (G11-a list): exactly one refusal row, logged before the popup.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'mantle_of_inspiration_refused',
+      reason: 'no_uses_remaining',
+      description: 'Mantle of Inspiration refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    }));
+  });
+});
+
+// ────────────────────────────────────────────────────────────────
+// handleMantleOfInspiration — CHA≤0 minimum-1 uses floor (W1(a))
+// ────────────────────────────────────────────────────────────────
+
+describe('handleMantleOfInspiration — minimum-1 uses floor at CHA≤0', () => {
+  beforeEach(() => resetMocks());
+
+  it.each([
+    ['CHA 8 (-1)', 8],
+    ['CHA 10 (+0)', 10],
+  ])('grants exactly one use at %s, then refuses the second press with the no-uses refusal', async (_label, cha) => {
+    // Press 1 has no stored uses key: currentUses falls back to the floored
+    // max (1), so the uses check RUNS and the spend lands. The defect made
+    // the check itself conditional on usesMax > 0 — at CHA≤0 it was silently
+    // skipped: unlimited uses, no refusal popup.
+    useRuntimeState.getRuntimeValue
+      .mockReturnValueOnce(undefined)
+      .mockReturnValue(0);
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+
+    const first = await handle(makeMantleAction(), makeBardStats({ cha }), campaignName);
+
+    expect(first.type).toBe('modal');
+    expect(first.modalName).toBe('mantleOfInspirationTarget');
+    const usesCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'bardicInspirationUses');
+    expect(usesCall).toBeDefined();
+    expect(usesCall[0]).toBe('Bard');
+    expect(usesCall[2]).toBe(0); // 1 floored use → 0 remaining after the spend
+
+    const second = await handle(makeMantleAction(), makeBardStats({ cha }), campaignName);
+
+    expect(second.type).toBe('popup');
+    expect(second.modalName).toBeUndefined();
+    expect(second.payload.description).toContain('no uses remaining');
+    expect(second.payload.description).toContain('Long Rest');
+    // The refusal spends nothing: across both presses the only write is the
+    // first press's spend, and the only log row is the refusal.
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'automation',

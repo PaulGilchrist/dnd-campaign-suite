@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-18 W16(a): digit-count + mid-word count pins added for the shared guarded NUM_WORD_PATTERN (numWordPattern.js single source)
 // featBuffService.computeFeatBuffs.2024.test.js — LANE #7/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js:531-577),
 // 2024 STRUCTURED path. Canonical seam map lives in the lane #1 header
@@ -46,7 +46,9 @@
 // text (0 of 11 disk bonus_action benefits match), resistance/saving_throw without automation
 // (disk resistance/saving_throw benefits all carry automation), weapon_mastery_choice and the
 // non-damage 'Savage Strike' name (absent from disk), 'Level 1'-named spell with non-free_spell
-// automation (branch-order probe L395→L404).
+// automation (branch-order probe L395→L404), digit-count and mid-word count probes for the
+// shared guarded NUM_WORD_PATTERN (W16(a) — disk count-words are 'three' only, so no digit
+// or compound carrier exists on disk).
 //
 // SHED: aggregate envelope + featName/featDescription stamping → #2018; 5e text rules
 // (first-match-wins + Passive Benefit fallback) → #2023; saveType resolution / SPA-cache
@@ -396,6 +398,49 @@ describe('computeFeatBuffs — 2024 structured path (single-feat parser)', () =>
       const musician = computeFeatBuffs(pickFeat('Musician'), '2024');
       expect(musician.proficiencies).toEqual([
         { name: 'Instrument Training', type: 'proficiency', isChoice: true, choose: 3, from: ['Musical Instruments'] },
+      ]);
+    });
+
+    it('honors the digit counts the shared pattern accepts — the parseInt coercion, not WORD_TO_NUM (W16(a))', () => {
+      // SYNTHETIC — zero disk carriers: disk count-words are 'three' only (Crafter/Skilled/
+      // Musician), so the digit face of NUM_WORD_PATTERN carries its own rows. Resolution
+      // path: WORD_TO_NUM misses → the /^\d+/ parseInt coercion (the ruling's honored face).
+      expect(computeFeatBuffs(
+        { benefits: [{ type: 'proficiency', name: 'Tool Proficiency', description: "You gain proficiency with 3 different Artisan's Tools of your choice" }] },
+        '2024'
+      ).proficiencies).toEqual([
+        { name: 'Tool Proficiency', type: 'proficiency', isChoice: true, choose: 3, from: ["Artisan's Tools"] },
+      ]);
+      // '10' pins the regex backtracking (the #438 idiom's two-digit row): the '1'
+      // alternative fails \s+ at '0', the engine reaches '10'.
+      expect(computeFeatBuffs(
+        { benefits: [{ type: 'proficiency', name: 'Tool Proficiency', description: 'You gain proficiency with 10 skills or tools of your choice' }] },
+        '2024'
+      ).proficiencies).toEqual([
+        { name: 'Tool Proficiency', type: 'proficiency', isChoice: true, choose: 10, from: ['skills or tools'] },
+      ]);
+    });
+
+    it('rejects mid-word count matches — the embedded "one" in "twenty-one" is not a count (W16(a))', () => {
+      // SYNTHETIC — zero disk carriers. Pre-guard, this lane's unguarded NUM_WORD_PATTERN
+      // matched the 'one' inside 'twenty-one … of your choice' → choose: 1 (a
+      // 1-discarding-twenty misread). The shared GUARDED pattern (numWordPattern.js —
+      // W16(a) single source per the SESSION 25 ruling) rejects embedded matches, so the
+      // description falls through to the generic proficiency push — this lane's
+      // unparseable contract, NOT a count-1 misread (the #438 toolValidation idiom's pin
+      // shape: 'twenty-one' is outside the modeled 1-10 vocabulary).
+      expect(computeFeatBuffs(
+        { benefits: [{ type: 'proficiency', name: 'Tool Proficiency', description: "You gain proficiency with twenty-one different Artisan's Tools of your choice" }] },
+        '2024'
+      ).proficiencies).toEqual([
+        { name: 'Tool Proficiency', type: 'proficiency' },
+      ]);
+      // The letter-joined twin: 'alone' carries an embedded 'one' — the same lookbehind face.
+      expect(computeFeatBuffs(
+        { benefits: [{ type: 'proficiency', name: 'Tool Proficiency', description: 'You gain proficiency with alone different Artisan\'s Tools of your choice' }] },
+        '2024'
+      ).proficiencies).toEqual([
+        { name: 'Tool Proficiency', type: 'proficiency' },
       ]);
     });
   });

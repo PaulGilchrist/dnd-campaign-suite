@@ -181,11 +181,13 @@ describe('triggerRevivify — death→life crossing sheds unconscious', () => {
             activeConditions: ['prone'],
         });
         // Audit trio unaffected by the fold: exactly one hp_change row,
-        // byte-identical to the proven success contract.
+        // byte-identical to the proven success contract (W11(a) resurrection
+        // discriminator included — the crossing landed, so the stamp is true).
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry.mock.calls[0]).toEqual([CAMPAIGN, {
             type: 'hp_change', targetName: 'Ally', delta: 1, currentHp: 1, maxHp: 30,
             isHealing: true, sourceName: 'Cleric', note: 'Revivify', timestamp: STAMP_MS,
+            resurrection: true,
         }]);
         expect(result.payload.formula).toBe('1 HP (revived)');
         expect(consoleError).not.toHaveBeenCalled();

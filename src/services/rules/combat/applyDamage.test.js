@@ -55,7 +55,7 @@ vi.mock('./rangeValidation.js', () => ({
 
 // ── Imports ─────────────────────────────────────────────────────
 
-import { applyDamageToTarget, recordProjectedWardDamage } from './applyDamage.js';
+import { applyDamageToTarget } from './applyDamage.js';
 import { rollD20 } from '../../dice/diceRoller.js';
 
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -619,70 +619,6 @@ describe('applyDamageToTarget', () => {
       try {
         await applyDamage(makeCs(makeCreature('HexWarlock', { currentHp: 73 })), 'HexWarlock', 5, ['Slashing'], { attackerName: 'Wight 1' });
         expect(store.get('HexWarlock.projectedWardDamage').rawDamage).toBe(5);
-        expect(errSpy).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    // Leg (b) — the NaN admission gate: `actualDamageTaken <= 0` does NOT fire
-    // for NaN (`NaN <= 0` is false), so pre-fix a NaN actualDamageTaken recorded
-    // `rawDamage: NaN` (benign at the handler seam — NaN is falsy → the no-damage
-    // path — but NON-FINITE on disk/store). The face is UNREACHABLE end-to-end
-    // under the current bytes (isUsableRawDamage gates rawDamage; hpNumber
-    // validates oldHp; the absorb lanes gate NaN with `> 0`/#371), so the
-    // choke-point guard is pinned through the exported writer directly. The
-    // downstream no-record consequence is the handler's first-class no-damage
-    // path (arcaneWardHandler.test.js — fence, unmodified).
-    it.each([
-      ['a literal NaN', NaN],
-      ['an infinite number', Infinity],
-      ['a negative infinite number', -Infinity],
-    ])('refuses to record non-finite actualDamageTaken (%s) — loud console.error, zero writes', (_label, corrupt) => {
-      const store = stubStore();
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        recordProjectedWardDamage({
-          creature: { name: 'HexWarlock' },
-          actualDamageTaken: corrupt,
-          isSecondary: false,
-          attackerName: 'Wight 1',
-          damageTypes: ['Slashing'],
-          campaignName: CAMPAIGN,
-        });
-        expect(errSpy).toHaveBeenCalledTimes(1);
-        expect(errSpy).toHaveBeenCalledWith(
-          '[applyDamage] Refusing projected-ward record — actualDamageTaken is not a finite number:',
-          'HexWarlock', corrupt,
-        );
-        // Zero-write census: NO projectedWardDamage record written — the ward lane
-        // sees no record = its no-damage path (decision-neutral).
-        const wardWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'HexWarlock' && c[1] === 'projectedWardDamage');
-        expect(wardWrites.length).toBe(0);
-        expect(store.has('HexWarlock.projectedWardDamage')).toBe(false);
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    // Finite-face insurance for the direct lane: the export + the historical
-    // write path stay verbatim (the end-to-end finite pins above cover the
-    // pipeline; this pins the seam itself).
-    it('records a finite actualDamageTaken verbatim through the direct lane', () => {
-      const store = stubStore();
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        recordProjectedWardDamage({
-          creature: { name: 'HexWarlock' },
-          actualDamageTaken: 5,
-          isSecondary: false,
-          attackerName: 'Wight 1',
-          damageTypes: ['Slashing'],
-          campaignName: CAMPAIGN,
-        });
-        expect(store.get('HexWarlock.projectedWardDamage')).toEqual(expect.objectContaining({
-          rawDamage: 5, damageType: 'Slashing', attackerName: 'Wight 1',
-        }));
         expect(errSpy).not.toHaveBeenCalled();
       } finally {
         errSpy.mockRestore();

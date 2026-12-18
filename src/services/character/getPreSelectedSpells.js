@@ -88,6 +88,29 @@ function extractSpellsFromDescription(description, result) {
   while ((match = cantripPattern.exec(description)) !== null) {
     resolveCantripGrant(match[1].trim(), description, result);
   }
+
+  // Definite prepared grants ("You also always have the Speak with Animals spell
+  // prepared" — 2024 Forest Gnome) name one specific spell. Player-choice grants
+  // never match this shape: they say "always have that/those spell(s) prepared"
+  // (2024 Fey Touched / Magic Initiate / Ritual Caster), and Fey/Shadow Touched's
+  // definite spells are the hardcoded grants in extractFeatSpells.
+  const preparedPattern = /\balways\s+have\s+the\s+([\w\s]+?)\s+spell\s+prepared\b/gi;
+  while ((match = preparedPattern.exec(description)) !== null) {
+    const spellName = match[1].trim();
+    const cantrip = CANONICAL_CANTRIP_BY_LOWER.get(spellName.toLowerCase());
+    if (cantrip) {
+      pushUnique(result.cantrips, cantrip);
+      continue;
+    }
+    const spell = CANONICAL_SPELL_BY_LOWER.get(spellName.toLowerCase());
+    if (spell) {
+      pushUnique(result.spells, spell);
+      continue;
+    }
+    console.error(
+      `[getPreSelectedSpells] Unresolvable prepared grant "${spellName}" in "${description.slice(0, 140)}" — pre-selecting nothing`
+    );
+  }
 }
 
 function extractRaceSpells(raceData, version = '5e') {

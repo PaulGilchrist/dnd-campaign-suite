@@ -291,20 +291,23 @@ describe('ResourcePoolModal archdruid conversion', () => {
   });
 });
 
-// ── Archdruid same-tick double-press latch (fixpass#546, B-sev-1 member 1) ──
-// The arm omitted its siblings' FWD/REV_USED_KEY sync-mirror guard, so a
-// same-tick double-press re-read the stale archdruidUses selection and
-// DOUBLE-CONSUMED Wild Shape uses (the second commit would take uses 1→0 plus
-// a second slot fill). The harness mirrors production's synchronous mirror:
-// setRuntimeBatch writes the bucket in-tick (useRuntimeState.js:545-552), so
-// the second press's commit re-read sees the ARCHDRUID stamp and stands down.
-// Mutant-discriminating: without the marker write the second press re-commits
-// (times(2) + wildShapeUses 0). Raw-dispatchEvent shape (#511/#521): both
-// clicks dispatch BEFORE React can re-render — the used-key marker is the only
-// guard in this window.
+// ── Archdruid same-tick double-press latch (fixpass#546, B-sev-1 member 1;
+// re-shaped by owner ruling W11(a) to the modal-side ref latch) ──
+// The arm omitted its siblings' re-entry guard, so a same-tick double-press
+// re-read the stale archdruidUses selection and DOUBLE-CONSUMED Wild Shape
+// uses (the second commit would take uses 1→0 plus a second slot fill).
+// #546 landed the round-scoped ARCHDRUID_USED_KEY sync-mirror guard; ruling
+// W11(a) removed that round cap (Nature Magician carries NO frequency limit
+// in the 2024 PHB) and moved the re-entry guard to a modal-side ref (#532/
+// #536 held-latch idiom). The harness mirrors production's synchronous
+// mirror: setRuntimeBatch writes the bucket in-tick
+// (useRuntimeState.js:545-552). Mutant-discriminating: without the ref guard
+// the second press re-commits (times(2) + wildShapeUses 0). Raw-
+// dispatchEvent shape (#511/#521): both clicks dispatch BEFORE React can
+// re-render — the ref latch is the only guard in this window.
 
 describe('ResourcePoolModal archdruid same-tick double-press', () => {
-  it('commits ONE conversion with the ARCHDRUID marker write — the second press stands down', () => {
+  it('commits ONE conversion — the second press stands down on the ref latch', () => {
     // Mirror bucket: 2 uses, level 2 at runtime 1 / max 3 (vacancy for the gain).
     const mirror = { wildShapeUses: 2, spell_slots_level_2: 1 };
     useRuntimeState.getRuntimeValue.mockImplementation((name, key) => mirror[key] ?? null);
@@ -320,19 +323,65 @@ describe('ResourcePoolModal archdruid same-tick double-press', () => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
 
-    // ONE conversion: uses 2→1 (not 2→0), one slot fill, the round stamp.
+    // ONE conversion: uses 2→1 (not 2→0), one slot fill — and the payload is
+    // EXACT: the removed round marker must not ride the write (ruling W11(a)).
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
       'Druid1',
       {
         wildShapeUses: 1,
         spell_slots_level_2: 2,
-        wildResurgenceArchdruidUsedRound: 1,
       },
       'test-campaign'
     );
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(handleClose).toHaveBeenCalledTimes(1);
+
+    // User-face re-click after the flush — the HELD latch stands it down too
+    // (the #532 held-latch leg; the host's unmount is outside this island).
+    fireEvent.click(button);
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Archdruid unlimited re-conversion (owner ruling W11(a), SESSION 25) ──
+// The fixpass#546 round-scoped marker capped re-conversion within a round —
+// and out of combat getCurrentCombatRound returns 1, so the cap persisted
+// until combat advanced. Nature Magician carries NO frequency limit in the
+// 2024 PHB: the cap is REMOVED, the re-entry guard is the modal-side ref
+// latch (#532/#536 idiom), and the host unmounts the modal on onClose — a
+// fresh open is a fresh latch, so re-conversion is unlimited.
+
+describe('ResourcePoolModal archdruid unlimited re-conversion', () => {
+  it('converts again in the SAME round from a fresh modal open — no round cap, no marker in either payload', () => {
+    // Out-of-combat round: getCurrentCombatRound stays 1 — the pre-fix
+    // round-scoped marker refused this second conversion.
+    combatData.getCurrentCombatRound.mockReturnValue(1);
+    const mirror = { wildShapeUses: 2, spell_slots_level_2: 0 };
+    useRuntimeState.getRuntimeValue.mockImplementation((name, key) => mirror[key] ?? null);
+    useRuntimeState.setRuntimeBatch.mockImplementation((name, updates) => {
+      Object.assign(mirror, updates);
+    });
+
+    // First open + conversion (1 use -> level 2); the host unmounts on close.
+    const first = renderModal(makePlayerStats(), ARCH);
+    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i }));
+    expect(mirror.wildShapeUses).toBe(1);
+    first.unmount();
+
+    // Second open, SAME round, 1 use left: the fresh modal carries a fresh
+    // ref latch — the conversion is unlimited (matches the 2024 PHB).
+    renderModal(makePlayerStats(), ARCH);
+    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i }));
+
+    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledTimes(2);
+    expect(mirror.wildShapeUses).toBe(0);
+    expect(mirror.spell_slots_level_2).toBe(2);
+    expect(logService.addEntry).toHaveBeenCalledTimes(2);
+    // Neither commit payload carries the removed round marker.
+    for (const call of useRuntimeState.setRuntimeBatch.mock.calls) {
+      expect(call[1]).not.toHaveProperty('wildResurgenceArchdruidUsedRound');
+    }
   });
 });
 

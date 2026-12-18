@@ -874,24 +874,34 @@ async function grantExhaustionClause({ context, campaignName, attackerName, appl
 }
 
 // MA-0048/MA-0610: failed-save repeat-save arm (complexity hoist out of
-// applySaveOutcome). GENERIC fork — an authored repeat_save object that names
-// its te via `effect` routes to the generic turn-END repeat-save roller
-// (repeatSaveService); every legacy row (Frightful Presence:
-// repeat_save={condition:'frightened', save_type, duration_minutes} with NO
-// `effect`) stays on the FP-specific trackFrightfulPresence leg. Lane 6 (2026-11-29):
-// the authored duration_minutes byte now rides the call as autoSuccessMinutes —
-// all seven FP disk rows author duration_minutes:1, so behavior is value-
-// identical to the service's FP_FRIGHTENED_MINUTES stopgap (removed reliance),
-// and a row that authors NO minutes (arcanaloth Banishing Claw's
-// repeat_save={save_type:'Charisma'}) still lands on the service default
-// (undefined hits the = FP_FRIGHTENED_MINUTES parameter default — the service
-// guard owns any sub-1-minute refusal, this seam fabricates nothing).
+// applySaveOutcome). GENERIC fork — W1(a) ROUTING RULING (2026-12-18,
+// .opencode/plans/test-maintain-gated.md SESSION 25 Wave 1): an authored
+// repeat_save object that names its te via `effect` routes to the generic
+// turn-END repeat-save roller (repeatSaveService); the FP-specific
+// trackFrightfulPresence leg fires ONLY for rows keyed
+// condition:'frightened' (all seven FP disk rows + both roarService stamps
+// author exactly that shape). The fork keys on the CONDITION KEY — never on
+// the ABSENCE of `effect` — so a non-FP legacy-shape row can no longer
+// misroute into the FP leg (the arcanaloth Banishing Claw's
+// repeat_save={save_type:'Charisma'} used to arm a frightful_presence te +
+// strip a Frightened condition never held + grant immunity + log a false
+// "Frightful Presence" row). Such rows arm NOTHING here: the live instance's
+// turn-END repeat is owned by soulTomeTrapService (the soulTomeTrap clause
+// arms the banished_demiplane te and applySoulTomeTrapTurnEnd drives the
+// escape repeats). Lane 6 (2026-11-29): the authored duration_minutes byte
+// rides the FP call as autoSuccessMinutes — all seven FP disk rows author
+// duration_minutes:1, so behavior is value-identical to the service's
+// FP_FRIGHTENED_MINUTES parameter default (the service guard owns any
+// sub-1-minute refusal, this seam fabricates nothing).
 async function armRepeatSaveClause({ saveSuccess, context, campaignName, attackerName, applyTarget, saveDc, saveType }) {
     if (saveSuccess !== false || !context?.repeatSave) return;
     if (context.repeatSave.effect) {
         await grantRepeatSaveEffect({ campaignName, attackerName, targetName: applyTarget, repeatSave: context.repeatSave, saveDc, saveType });
         return;
     }
+    // W1(a): no `effect` te key + no frightened condition key → this seam
+    // arms nothing (never the FP leg — see the block comment).
+    if (String(context.repeatSave.condition || '').toLowerCase() !== 'frightened') return;
     await trackFrightfulPresence({ campaignName, attackerName, targetName: applyTarget, saveType: context.repeatSave.save_type || saveType, saveDc, autoSuccessMinutes: context.repeatSave.duration_minutes });
 }
 

@@ -276,6 +276,7 @@ export async function handleCombatSuperiorityGrantAttack(action, playerStats, ca
 }
 
 export async function handleCombatSuperioritySweepingAttack(action, playerStats, campaignName, _mapName) {
+    const maneuverName = action.automation?.maneuverName;
     const secondaryTargetName = action.automation?.secondaryTargetName;
     if (!secondaryTargetName) {
         return {
@@ -287,7 +288,16 @@ export async function handleCombatSuperioritySweepingAttack(action, playerStats,
             },
         };
     }
-    return executeSweepingAttack(action, playerStats, campaignName, secondaryTargetName);
+    // W19(a) unify (fixpass#699): the maneuver name is read with the sibling
+    // dispatcher idiom — action.automation?.maneuverName, the canonical shape
+    // for an automation row — and stamped onto the action handed to the
+    // executor, whose own contract is the top-level action.maneuverName (the
+    // shape the modal-confirm payload leg passes). A row that carries the name
+    // under `automation` now reaches the log lanes instead of falling to the
+    // stock 'Sweeping Attack' default; a nameless row stamps undefined and the
+    // default keeps the stock bytes. ONE canonical read — no top-level
+    // dual-read tolerance.
+    return executeSweepingAttack({ ...action, maneuverName }, playerStats, campaignName, secondaryTargetName);
 }
 
 export async function handleCombatSuperiorityMovement(action, playerStats, campaignName, _mapName) {

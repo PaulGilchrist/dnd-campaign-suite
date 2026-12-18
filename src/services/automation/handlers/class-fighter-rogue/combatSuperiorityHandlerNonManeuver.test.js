@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-18
 // combatSuperiorityHandlerNonManeuver.test.js — export-contract lane for the
 // non-maneuver dispatchers re-exported through the combatSuperiorityHandler
-// barrel: handleCombatSuperioritySkillCheck and
-// handleCombatSuperiorityCommandingPresenceReaction (maneuverName guard +
-// delegation to their dedicated executors — the routed-level guard messages are
-// pinned at a different contract level by combatSuperiorityHandler.test.js),
-// plus onCombatSuperioritySelected's multi-selection contract (empty-array
+// barrel: handleCombatSuperioritySkillCheck,
+// handleCombatSuperiorityCommandingPresenceReaction, and
+// handleCombatSuperioritySweepingAttack (guard + delegation to their dedicated
+// executors — the routed-level guard messages are pinned at a different
+// contract level by combatSuperiorityHandler.test.js; the sweeping pin owns
+// the W19(a) maneuver-name read unify, fixpass#699), plus
+// onCombatSuperioritySelected's multi-selection contract (empty-array
 // clear, valid/invalid filtering with the join-message format, falsy-ruleset
 // fallback) and its no-selection guard.
 //
@@ -21,9 +23,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handleCombatSuperioritySkillCheck,
     handleCombatSuperiorityCommandingPresenceReaction,
+    handleCombatSuperioritySweepingAttack,
     onCombatSuperioritySelected,
 } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../../ui/logService.js';
+import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import * as dataLoader from '../../../../services/ui/dataLoader.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -65,6 +70,13 @@ vi.mock('../../../../services/ui/logService.js', () => ({
     addEntry: vi.fn(async () => {}),
 }));
 
+// The sweeping pin drives the executor's 5 ft gate branch — default true
+// matches the real function's no-active-map behaviour (the Commanding
+// Presence modal pin's de facto result); the sweeping pin overrides per-test.
+vi.mock('../../../rules/combat/rangeCheck.js', () => ({
+    isWithinRange: vi.fn(async () => true),
+}));
+
 vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn().mockResolvedValue({
         creatures: [
@@ -97,6 +109,21 @@ const makeSelectionAction = () => ({
     name: 'Test',
     automation: { type: 'combat_superiority' },
 });
+
+// Pending sweep stash for the dispatcher pin — the MN-018 stash shape the
+// executors write (combatSuperiorityUtils.sweeping.test.js fixture parity).
+// The 5 ft gate branch reads primaryTarget/secondaryTargets; the roll fields
+// ride along for shape parity.
+const SWEEP_PENDING = {
+    dieValue: 9,
+    damageType: 'slashing',
+    primaryTarget: 'Thug 1',
+    targetName: 'Thug 1',
+    originalTotal: 14,
+    originalD20Roll: 3,
+    attackBonus: 7,
+    secondaryTargets: [{ name: 'Thug 2', type: 'monster', ac: 11 }],
+};
 
 /* ------------------------------------------------------------------ */
 /*  handleCombatSuperioritySkillCheck                                  */
@@ -190,6 +217,49 @@ describe('handleCombatSuperiorityCommandingPresenceReaction', () => {
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commandingPresenceReaction');
         expect(result.payload.onTargetSelected).toBeDefined();
+    });
+});
+
+/* ------------------------------------------------------------------ */
+/*  handleCombatSuperioritySweepingAttack                              */
+/* ------------------------------------------------------------------ */
+
+describe('handleCombatSuperioritySweepingAttack', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    // The secondary-target guard popup is pinned at the routing level by
+    // combatSuperiorityHandler.test.js. This pin owns the W19(a) unify
+    // (fixpass#699): the maneuver name is read with the sibling dispatcher
+    // idiom — action.automation?.maneuverName, the canonical automation-row
+    // shape — and delivered to the executor's top-level contract (the shape
+    // the modal-confirm payload leg passes; the executor-side name
+    // interpolation is pinned in combatSuperiorityUtils.sweeping.test.js).
+    // The 5 ft gate branch is the minimal observable: no damage path, and the
+    // row's name reaches BOTH the log abilityName and the description — a
+    // nameless row would log the stock 'Sweeping Attack' default instead.
+    it('reads the maneuver name from automation (sibling idiom) and delivers it to the log lanes', async () => {
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'pendingSweepingAttack') return { ...SWEEP_PENDING };
+            return undefined;
+        });
+        isWithinRange.mockResolvedValueOnce(false);
+
+        const result = await handleCombatSuperioritySweepingAttack(
+            { name: 'Test', automation: { maneuverName: 'Custom Sweep', secondaryTargetName: 'Thug 2' } },
+            makePlayerStats(),
+            'test-campaign',
+            null
+        );
+
+        expect(result.type).toBe('popup');
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Custom Sweep',
+            description: 'Custom Sweep: Thug 2 is not within 5 feet of Thug 1 — no damage.',
+        });
     });
 });
 

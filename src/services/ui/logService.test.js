@@ -267,6 +267,42 @@ describe('logService', () => {
                 .toBe('Goblin rolls initiative: 4 (+0)');
         });
 
+        // CLA-321 Soulstitch auto-success prose lane (owner ruling W13(b),
+        // 2026-12-18; fixpass#46 family — the badge face was fixed first via
+        // the LogRollEntry.jsx SAVE_SUCCESS_RESULTS allowlist; this is the
+        // sibling PROSE lane). The protection resolves the save WITHOUT a roll;
+        // producers stamp saveResult:'soulstitch_auto_success'. saveOutcomeLabel
+        // must render the ruled human-readable 'Auto-success' label — never the
+        // raw machine token — at BOTH consumers the ruling cites:
+        // describeSaveRoll (:125, rollType:'save' rows) and describeOtherRoll
+        // (:137, any other row carrying saveResult). Census note: every live
+        // token-carrying producer stamps rollType:'save-damage' rows, which
+        // route to describeDamageRoll (prose = damage equation; the save face
+        // is the badge) — these pins guard the shared helper's contract where
+        // the label actually runs.
+        it('labels Soulstitch auto-success saves in prose, never the raw machine token', () => {
+            // describeSaveRoll lane: save-row shape (the live rollType:'save'
+            // producers stamp saveResult/saveType/saveDc — SavePromptModal.jsx
+            // :233-236) carrying the ruled token value.
+            expect(stampAuditText({
+                type: 'roll', characterName: 'EvasiveFighter', rollType: 'save',
+                saveType: 'con', name: 'Hold Person', total: 16, bonus: 3, saveDc: 15,
+                saveResult: 'soulstitch_auto_success',
+            }).message)
+                .toBe('EvasiveFighter makes the CON saving throw against Hold Person: 16 +3 vs DC 15 — Auto-success');
+            // describeOtherRoll lane: the helper's second cited consumer. Row
+            // shape mirrors the live evasion row (logEvasionRoll,
+            // handleNpcSaveDamage.js:658-672 — the only live describeOtherRoll
+            // rollType carrying saveResult; its producer computes
+            // success/failure), carrying the ruled token value.
+            expect(stampAuditText({
+                type: 'roll', characterName: 'EvasiveFighter', rollType: 'evasion',
+                name: 'Evasion', targetName: 'EvasiveFighter', saveType: 'dex', saveDc: 15,
+                saveResult: 'soulstitch_auto_success', dcSuccess: 'none',
+            }).message)
+                .toBe('EvasiveFighter rolls Evasion — Auto-success');
+        });
+
         it('never yields empty text for a bare typed entry (no producer can be text-rejected again)', () => {
             for (const type of ['buff', 'summons', 'spell_effect', 'music', 'write_rejected']) {
                 const stamped = stampAuditText({ type });

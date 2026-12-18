@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-18
 // Lane: locally-hosted ambience in the per-mood track editor (offline-
 // ambience backlog Item 3). Uploads become canonical { kind:'local' } draft
 // rows beside the YouTube textarea, save through the SAME overrides PATCH,
 // and never strand files on disk: an unsaved-draft upload is unlinked when
 // the row is removed or the draft discarded, while files a SAVE drops are
 // left to the server supersede prune (zero client DELETE on that lane).
+// The upload lane is GM-only (SESSION 25 ruling, run2#3296): the audio
+// route 403s non-localhost origins, so the editor hides the upload
+// affordance for player clients — the visitor face is pinned below.
 // Harness mirrors MusicPlayer.custom-categories.test.jsx; the ambience engine
 // is mocked, upload/DELETE fetches ride a stub server (real musicService).
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -21,6 +24,13 @@ vi.mock('../../services/ui/ambiencePlayer.js', () => ({
   stop: vi.fn(),
   setVolume: vi.fn(),
   dispose: vi.fn(),
+}));
+
+// GM-lane origin predicate (DenialExplainer.test.jsx idiom): the upload
+// lane renders for the GM host only; the visitor face flips the holder.
+const host = vi.hoisted(() => ({ localhost: true }));
+vi.mock('../../services/ui/isLocalhostBrowser.js', () => ({
+  isLocalhostBrowser: () => host.localhost,
 }));
 
 const mockAddEntry = vi.fn().mockResolvedValue({});
@@ -99,6 +109,7 @@ function renderPlayer() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  host.localhost = true;
   getStore('campaign').delete('music');
   uploads = [];
   deletes = [];
@@ -112,6 +123,24 @@ describe('MusicPlayer local-audio editor lane', () => {
   // (The upload control's existence is proven by every test below driving
   // getByLabelText('Upload local audio file'); its kit-tier styling pin lives
   // in MusicPlayer.kit-classes.test.jsx's lane.)
+  // SESSION 25 ruling (run2#3296): POST /api/campaigns/:c/audio answers
+  // non-localhost origins with 403 — the upload lane must not render for
+  // player clients (the server 403 stays the enforcement point; the UI no
+  // longer shows a dead-end affordance that only fails after a file pick).
+  // The GM face rides the default holder (jsdom's localhost origin).
+  it('a player client never sees the upload lane — the rest of the editor stays (delegable duty)', () => {
+    host.localhost = false;
+    stubServers();
+    renderPlayer();
+    openEditor();
+    expect(screen.queryByRole('button', { name: /Upload audio/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Upload local audio file')).not.toBeInTheDocument();
+    expect(document.querySelector('.music-editor-upload')).toBeNull();
+    // The paste lane + Save are open to every client (music delegation law).
+    expect(textarea()).toBeInTheDocument();
+    expect(screen.getByText('Save')).toBeInTheDocument();
+  });
+
   it('a successful upload lands a draft local row and Save stores the canonical mixed override', async () => {
     const stub = stubServers();
     renderPlayer();

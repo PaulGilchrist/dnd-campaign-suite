@@ -240,28 +240,29 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
     const playerName = playerStats.name;
 
     const bardicDieSize = getBardicDieSize(playerStats);
-    const usesMax = getAbilityModifier(playerStats, 'Charisma');
+    // W1(a) minimum-1 floor (owner ruling, SESSION 20): uses = max(1, CHA
+    // modifier). The former raw-modifier gate made the uses check itself
+    // conditional — at CHA≤0 the check was silently skipped and Mantle of
+    // Inspiration had unlimited uses. The disk row spends one Bardic
+    // Inspiration use per activation, and every bard has at least one.
+    const usesMax = Math.max(1, getAbilityModifier(playerStats, 'Charisma'));
 
-    if (usesMax > 0) {
-        const currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
-        // usesMax and currentUses available via handleMantleOfInspiration params
-        if (currentUses <= 0) {
-            // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
-            // refusal was popup-only; log before the popup (nothing spent).
-            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
-            return {
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: action.name,
-                    description: `${action.name} has no uses remaining. Recharges on a Long Rest.`,
-                    automation: auto,
-                },
-            };
-        }
-        await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
-        // decremented to currentUses - 1
+    const currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
+    if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
+        // refusal was popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} has no uses remaining. Recharges on a Long Rest.`,
+                automation: auto,
+            },
+        };
     }
+    await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
 
     const dieRoll = rollDie(bardicDieSize);
     const tempHp = 2 * dieRoll;

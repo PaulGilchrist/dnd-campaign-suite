@@ -8,6 +8,16 @@ import { clauseDurationRounds, clauseDurationClock } from '../../../rules/effect
 
 const BARKSKIN_BUFF_NAME = 'Barkskin';
 
+// AC floor is RULESET-AWARE (owner ruling W5(a), SESSION 25 adjudication):
+// neither disk automation row carries a floor field — the numbers live in the
+// spell TEXT only: 5e spells.json "the target's AC can't be less than 16" vs
+// 2024 spells.json "an Armor Class of 17 if its AC is lower than that". The
+// floor follows the casting character's rules field — the spell list the cast
+// draws from (rulesFactory.js:27 defaults a falsy rules field to '5e').
+function barkskinAcFloor(playerStats) {
+    return playerStats.rules === '2024' ? 17 : 16;
+}
+
 function getBarkskinDuration(spell) {
     return spell.duration || 'Up to 1 hour';
 }
@@ -69,10 +79,10 @@ function getActiveBuffList(targetName, campaignName) {
     return Array.isArray(activeBuffs) ? activeBuffs : [];
 }
 
-function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, expiry, campaignName, skippedTargets, alreadyTargets }) {
+function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, expiry, acFloor, campaignName, skippedTargets, alreadyTargets }) {
     const targetAc = targetCharacter?.computedStats?.armorClass ?? targetCharacter?.armorClass ?? 10;
 
-    if (targetAc >= 17) {
+    if (targetAc >= acFloor) {
         skippedTargets.push({ name: targetName, ac: targetAc });
         return false;
     }
@@ -104,15 +114,16 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
         type: 'ability_use',
         characterName: casterName,
         abilityName: BARKSKIN_BUFF_NAME,
-        description: `${casterName} cast ${BARKSKIN_BUFF_NAME} on ${targetName}. Target's AC becomes 17.`,
+        description: `${casterName} cast ${BARKSKIN_BUFF_NAME} on ${targetName}. Target's AC becomes ${acFloor}.`,
     }).catch((e) => { console.error('[barkskin] Error logging:', e); });
 
     return true;
 }
 
 // SP-013: EB-joined combatants are absent from the PC characters list —
-// resolve their AC from the combat summary so AC>=17 targets skip honestly
-// instead of defaulting to 10 and logging a false "AC becomes 17".
+// resolve their AC from the combat summary so targets at or above the
+// ruleset AC floor skip honestly instead of defaulting to 10 and logging a
+// false "AC becomes <floor>".
 function buildTargetAcFallbackMap(campaignName) {
     const csAcMap = {};
     const creatures = (getCombatSummary(campaignName) || {}).creatures || [];
@@ -142,6 +153,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     const duration = getBarkskinDuration(spell);
     const expiry = parseBarkskinDurationExpiry(duration);
     const casterName = playerStats.name;
+    const acFloor = barkskinAcFloor(playerStats);
     const csAcMap = buildTargetAcFallbackMap(campaignName);
 
     let appliedTargets = [];
@@ -156,6 +168,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     casterName,
     duration,
     expiry,
+    acFloor,
     campaignName,
     skippedTargets,
     alreadyTargets,
@@ -164,7 +177,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
         }
     }
 
-    const popupDescription = buildDescription(appliedTargets, skippedTargets, alreadyTargets, targetNames.length);
+    const popupDescription = buildDescription(appliedTargets, skippedTargets, alreadyTargets, targetNames.length, acFloor);
     const popupPayload = {
         type: 'automation_info',
         name: action.name,
@@ -178,7 +191,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     };
 }
 
-function buildDescription(applied, skipped, already, totalRequested) {
+function buildDescription(applied, skipped, already, totalRequested, acFloor) {
     const parts = [];
 
     if (applied.length > 0) {
@@ -193,7 +206,7 @@ function buildDescription(applied, skipped, already, totalRequested) {
     if (skipped.length > 0) {
         const skippedDetails = skipped.map(s => `${s.name} (AC ${s.ac})`).join(', ');
         if (skipped.length === totalRequested) {
-            parts.push(`Barkskin failed on all ${totalRequested} target(s) — they already have AC 17 or higher: ${skippedDetails}.`);
+            parts.push(`Barkskin failed on all ${totalRequested} target(s) — they already have AC ${acFloor} or higher: ${skippedDetails}.`);
         } else {
             parts.push(`Barkskin would not improve: ${skippedDetails}.`);
         }

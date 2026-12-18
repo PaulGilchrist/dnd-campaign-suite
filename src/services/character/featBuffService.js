@@ -1,5 +1,6 @@
 import { findFeat } from '../shared/featFinder.js';
 import { resolveFeatChosenAbility } from '../shared/abilityLookup.js';
+import { NUM_WORD_PATTERN } from './numWordPattern.js';
 
 /**
  * Feat Buff Service
@@ -133,7 +134,6 @@ function parse5eBenefitText(text) {
 }
 
 const WORD_TO_NUM = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-const NUM_WORD_PATTERN = '(?:one|two|three|four|five|six|seven|eight|nine|ten|1|2|3|4|5|6|7|8|9|10)';
 const ALL_SKILLS_LIST = 'Acrobatics, Animal Handling, Arcana, Athletics, Deception, History, Insight, Intimidation, Investigation, Medicine, Nature, Perception, Performance, Persuasion, Religion, Sleight of Hand, Stealth, Survival';
 
 function parse2024AbilityScoreIncrease(benefit, feat, buffs) {

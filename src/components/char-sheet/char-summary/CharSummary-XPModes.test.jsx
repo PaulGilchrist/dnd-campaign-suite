@@ -21,9 +21,9 @@
 //     active/bonus gating, and its contribution to the AC total
 //
 // NOT owned here (delegated — do not re-add):
-//   - Milestone-checkbox mutation isolation of the shared fixture (the
-//     toggle mutates the handed-in object in place, so consumers must hand
-//     in a spread copy) → CharSummary-FixtureContract.test.jsx
+//   - Milestone-checkbox immutability of the handed-in playerStats (the
+//     toggle produces a fresh object and never rewrites the prop — owner
+//     ruling 2026-12-18) → CharSummary-FixtureContract.test.jsx
 //   - XP subtitle rerender on playerStats.xp prop change, window events
 //     → CharSummary-EventHandlers.test.jsx
 //   - "(milestone)" subtitle row content → CharSummary-Display.test.jsx
@@ -140,8 +140,9 @@ vi.mock('../../../services/automation/handlers/buffs/deathWardHandler.js', () =>
 // Helpers
 // ---------------------------------------------------------------------------
 
-// XP-mode fixture with a fresh per-test object (the milestone toggle mutates
-// playerStats.xpMode in place, so the shared mock must never be handed in).
+// XP-mode fixture with a fresh per-test object — per-render independence;
+// the toggle never mutates the handed-in prop (owner ruling 2026-12-18,
+// pinned by CharSummary-FixtureContract).
 const xpStats = (xp = 2300) => ({ ...mockPlayerStats, xp, xpMode: 'experience' });
 
 function renderSummary(stats) {
