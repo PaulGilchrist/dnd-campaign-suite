@@ -6,6 +6,7 @@ import { getCurrentCombatRound } from '../../../../services/encounters/combatDat
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
@@ -446,29 +447,45 @@ async function sweepSecondTarget({ playerStats, campaignName, secondaryTargetNam
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const applyResult = await applyDamageToTarget(cs, secondaryTargetName, dieValue, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
-    const actualDamage = applyResult?.finalDamage ?? dieValue;
+    // fixpass#660 (??-raw face — the #628/#646/#652 family law): the old
+    // `applyResult?.finalDamage ?? dieValue` claimed the RAW superiority die on
+    // an engine REFUSAL (null applyResult) or an INTERCEPTED row (finalDamage
+    // absent — damageDealt carries the applied amount), fabricating the
+    // 'takes N damage' popup + log claim and stamping a secondary_damage te row
+    // with the fabricated value. Honest read: resolveAppliedDamage — null on
+    // refusal (loud engine contract), damageDealt on intercept, the applied
+    // number otherwise; the te row and the damage claim gate on != null so a
+    // refusal claims NO damage (the engine's own refusal row carries the fact).
+    const actualDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
 
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    storedEffects.push({
-        target: secondaryTargetName,
-        source: 'Sweeping Attack',
-        option: 'Sweeping Attack',
-        effect: 'secondary_damage',
-        value: actualDamage,
-        damageType: damageType,
-        duration: 'instant',
-        saveType: null,
-        saveDc: null,
-        saveAbility: null,
-    });
-    writeTargetEffectsBucket(storedEffects, campaignName);
+    if (actualDamage != null) {
+        const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+        storedEffects.push({
+            target: secondaryTargetName,
+            source: 'Sweeping Attack',
+            option: 'Sweeping Attack',
+            effect: 'secondary_damage',
+            value: actualDamage,
+            damageType: damageType,
+            duration: 'instant',
+            saveType: null,
+            saveDc: null,
+            saveAbility: null,
+        });
+        writeTargetEffectsBucket(storedEffects, campaignName);
+    }
 
-    const description = `Original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName}, which takes ${actualDamage} ${damageType} damage (same type as the original attack).`;
+    const description = actualDamage != null
+        ? `Original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName}, which takes ${actualDamage} ${damageType} damage (same type as the original attack).`
+        : `Original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName} — no damage applied.`;
+    const logClaim = actualDamage != null
+        ? `${actualDamage} ${damageType} damage (same type as the attack on ${targetName || 'the original target'})`
+        : 'no damage applied';
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: maneuverName,
-        description: `${maneuverName}: original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName} — ${actualDamage} ${damageType} damage (same type as the attack on ${targetName || 'the original target'}).`,
+        description: `${maneuverName}: original attack roll ${attackTotal} vs AC ${secondAc} hits ${secondaryTargetName} — ${logClaim}.`,
     }).catch((e) => { console.error('[MN-018:log-error]', e); });
 
     return { description, actualDamage };

@@ -15,7 +15,7 @@ function makeKey(playerName, name, suffix) {
  * @param {string} name - Name of the feature/automation
  * @param {string} suffix - Suffix for the key (e.g., 'chosenType', 'chosenTypes')
  * @param {string} [campaignName] - Optional campaign name override
- * @returns {*} The stored value or undefined
+ * @returns {*} The stored value or null (the store returns null for missing keys)
  */
 export function getChosenRuntimeValue(playerStats, name, suffix, campaignName) {
     const key = makeKey(playerStats.name, name, suffix);

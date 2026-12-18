@@ -23,7 +23,12 @@ function resolveReactionSaveDc(auto, playerStats, prof) {
     if (auto.saveDcExpression && !saveDc) {
         saveDc = evaluateAutoExpression(auto.saveDcExpression, playerStats)
     }
-    return saveDc || null
+    // Cluster saveDc contract (fixpass#629, the save.js resolveAbilitySaveDc
+    // sibling): a declared NUMBER rides through as-is — the typeof leg keeps an
+    // authored 0 at 0 (#495 buildSaveDc contract; || would collapse it into
+    // the handler's DC-10 error leg); tokens ride through; absent/'' render
+    // null — honest absence, NEVER a fabricated DC.
+    return typeof saveDc === 'number' ? saveDc : saveDc || null
 }
 
 export const reactionHandlers = {
@@ -149,9 +154,15 @@ export const reactionHandlers = {
             type: 'beguiling_defenses',
             name: feature.name,
             saveType: auto.saveType || 'WIS',
+            // beguiling_defenses routes the 'ability' leg through getSaveDc with
+            // saveAbility; the else-leg carries the SAME cluster contract
+            // (fixpass#629, the save.js charm_person-exception sibling): number
+            // passthrough — an authored 0 stays 0 (#495 idiom; || would collapse
+            // it into buildSaveDc's DC-10 error leg) — token passthrough, honest
+            // null absence, never a fabricated DC.
             saveDc: auto.saveDc === 'ability'
                 ? getSaveDc(playerStats, auto.saveAbility || 'CHA', prof)
-                : auto.saveDc || null,
+                : (typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null),
             saveAbility: auto.saveAbility || 'CHA',
             damageType: auto.damageType || 'Psychic',
             uses: auto.uses || 1,

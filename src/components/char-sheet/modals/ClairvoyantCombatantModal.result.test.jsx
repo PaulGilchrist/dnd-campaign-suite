@@ -127,15 +127,18 @@ function makeProps(overrides = {}) {
   };
 }
 
-// Exact result-screen copy the component renders per branch (component :278/:280).
-function screenCopy({ targetName = TARGET, saveType = 'Wisdom' } = {}, success) {
+// Exact result-screen copy the component renders per branch (component :363/:365/:367).
+// featureName interpolates the single-source name (#636/#654 naming law): a custom
+// action name renders on every face, never the factory default.
+function screenCopy({ targetName = TARGET, saveType = 'Wisdom' } = {}, success, featureName = FEATURE) {
   return success
-    ? `${targetName} succeeded on ${saveType} save — Clairvoyant Combatant has no effect.`
-    : `${targetName} failed ${saveType} save — Clairvoyant Combatant active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`;
+    ? `${targetName} succeeded on ${saveType} save — ${featureName} has no effect.`
+    : `${targetName} failed ${saveType} save — ${featureName} active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`;
 }
 
-// Exact save_result log payload the component commits per branch (descriptions :182/:198).
-function exactSaveResult({ targetName = TARGET, saveType = 'Wisdom', saveDc = 13 } = {}, success, roll, total) {
+// Exact save_result log payload the component commits per branch (descriptions :254/:270).
+// featureName interpolates the single-source name (#636/#654 naming law).
+function exactSaveResult({ targetName = TARGET, saveType = 'Wisdom', saveDc = 13 } = {}, success, roll, total, featureName = FEATURE) {
   return {
     type: 'save_result',
     characterName: PLAYER,
@@ -146,8 +149,8 @@ function exactSaveResult({ targetName = TARGET, saveType = 'Wisdom', saveDc = 13
     saveRoll: roll,
     saveTotal: total,
     description: success
-      ? `${targetName} succeeded on ${saveType} save (rolled ${roll} + ${total - roll} = ${total} vs DC ${saveDc}) — Clairvoyant Combatant has no effect.`
-      : `${targetName} failed ${saveType} save (rolled ${roll} + ${total - roll} = ${total} vs DC ${saveDc}) — Clairvoyant Combatant active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`,
+      ? `${targetName} succeeded on ${saveType} save (rolled ${roll} + ${total - roll} = ${total} vs DC ${saveDc}) — ${featureName} has no effect.`
+      : `${targetName} failed ${saveType} save (rolled ${roll} + ${total - roll} = ${total} vs DC ${saveDc}) — ${featureName} active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`,
     timestamp: expect.any(Number),
   };
 }
@@ -171,9 +174,13 @@ afterEach(() => {
 // escaped-render lane reads container to inspect the result body).
 async function arm(props = {}) {
   const onClose = props.onClose || vi.fn();
-  const renderResult = render(<ClairvoyantCombatantModal {...makeProps({ ...props, onClose })} />);
+  const merged = makeProps({ ...props, onClose });
+  // The roll button reads the single-source featureName (#636/#654), so the
+  // click targets the action's actual name — custom or default.
+  const featureName = merged.action.name || FEATURE;
+  const renderResult = render(<ClairvoyantCombatantModal {...merged} />);
   const addSpy = vi.spyOn(window, 'addEventListener');
-  fireEvent.click(screen.getByRole('button', { name: /Clairvoyant Combatant/ }));
+  fireEvent.click(screen.getByRole('button', { name: featureName }));
   await waitFor(() => {
     expect(addSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
   });
@@ -196,46 +203,52 @@ async function arm(props = {}) {
 
 describe('ClairvoyantCombatantModal - result screen', () => {
   // ── Result screen: exact copy + exact save_result log per branch.
-  //    Both branches ride DISTINCT handler-voice props — result copy and log description are
-  //    pure prop templates, so distinct-prop cases strictly subsume the default-prop ones
-  //    (Goblin1/Wisdom/13 rendering stays witnessed by the close-contract test below). ──
+  //    Both branches ride DISTINCT handler-voice props AND a custom feature name
+  //    (#636/#654 naming law) — result copy and log description are pure prop
+  //    templates, so the custom-name cases are the discriminators (a hardcoded
+  //    face would log/show the factory default on either arm). The default-prop
+  //    rendering stays witnessed by the close-contract + escaped-render tests below. ──
 
   it.each([
     {
-      label: 'failed save, distinct target/save props',
+      label: 'failed save, custom feature name + distinct target/save props',
       success: false,
       roll: 3,
       total: 17,
       props: { targetName: 'Yagra', saveType: 'Constitution', saveDc: 18, action: { name: 'Spectral Sight' } },
     },
     {
-      label: 'successful save, distinct target/save props',
+      label: 'successful save, custom feature name + distinct target/save props',
       success: true,
       roll: 12,
       total: 20,
-      props: { targetName: 'Bogil', saveType: 'Strength', saveDc: 12 },
+      props: { targetName: 'Bogil', saveType: 'Strength', saveDc: 12, action: { name: 'Psychic Sight' } },
     },
   ])('resolves to the result screen on $label: exact full-line copy, header, and one exact save_result log', async (t) => {
     const { resolveSave } = await arm(t.props);
     const ctx = t.props;
+    // The single-source feature name both cases drive every face off (#636/#654
+    // naming law): each case carries a custom name, so a hardcoded face would
+    // log/show the factory default instead of the action's claimed name.
+    const featureName = ctx.action?.name || FEATURE;
 
     await resolveSave(t.success, t.roll, t.total);
 
     // Exact full-line result copy in the result body — rendered nowhere else.
-    const copy = screenCopy(ctx, t.success);
+    const copy = screenCopy(ctx, t.success, featureName);
     expect(screen.getByText(copy)).toBeInTheDocument();
     expect(document.querySelectorAll('.sp-body')).toHaveLength(1);
     expect(document.querySelector('.sp-body').textContent).toBe(copy);
     // Result header keeps the live action name (distinct-name case pins props flow).
-    expect(screen.getByText(ctx.action?.name || FEATURE)).toBeInTheDocument();
-    expect(screen.queryByText(screenCopy(ctx, !t.success))).not.toBeInTheDocument();
+    expect(screen.getByText(featureName)).toBeInTheDocument();
+    expect(screen.queryByText(screenCopy(ctx, !t.success, featureName))).not.toBeInTheDocument();
 
     // save_result content owned here: EXACTLY ONE save_result row per resolution
     // (a duplicate row would pass a last-call-only pin), with the exact payload on
     // the last log call. The first call is the confirm-lane ability_use entry;
     // arm-side count/lifecycle is pinned in .confirm.jsx.
     expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(1);
-    expect(addEntry).toHaveBeenLastCalledWith(CAMPAIGN, exactSaveResult(ctx, t.success, t.roll, t.total));
+    expect(addEntry).toHaveBeenLastCalledWith(CAMPAIGN, exactSaveResult(ctx, t.success, t.roll, t.total, featureName));
   });
 
   // ── Escaped-render regression (fixpass#31 injection-audit twin of #1957): the result

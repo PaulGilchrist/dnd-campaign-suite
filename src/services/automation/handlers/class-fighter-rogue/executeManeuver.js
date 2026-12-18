@@ -6,6 +6,7 @@ import { getCurrentCombatRound } from '../../../../services/encounters/combatDat
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getMonsterData } from '../../../npcs/monsterUtils.js';
 import { executeGrantAttackManeuver } from './executeActionManeuvers.js';
@@ -270,8 +271,17 @@ async function applyDamageBonusRider({ maneuver, targetName, dieValue, playerSta
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const dmgType = lastAttack.damageType || maneuver.damageType || 'force';
     const applyResult = await applyDamageToTarget(cs, targetName, dieValue, [dmgType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
-    if (applyResult && applyResult.finalDamage > 0) {
-        return ` ${targetName} takes ${applyResult.finalDamage} ${dmgType} damage.`;
+    // fixpass#669 (INTERCEPT-BLIND face class — the #667 template): the old
+    // `applyResult && applyResult.finalDamage > 0` read the DECOY `finalDamage: 0`
+    // the interceptors stamp onto an INTERCEPTED row (applyDamage.js:852 — the
+    // applied amount rides damageDealt on EVERY intercept row), so the
+    // pending-prompt rider's 'takes N damage' sentence vanished for damage the
+    // engine HAD applied (the feature intercepted the drop-to-0, not the
+    // application). Honest read: resolveAppliedDamage — damageDealt on intercept,
+    // null on refusal (loud engine contract), the applied number otherwise.
+    const finalDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+    if (finalDamage > 0) {
+        return ` ${targetName} takes ${finalDamage} ${dmgType} damage.`;
     }
     return '';
 }

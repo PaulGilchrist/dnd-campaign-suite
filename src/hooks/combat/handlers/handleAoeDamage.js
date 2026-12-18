@@ -5,6 +5,7 @@ import { getAllyList } from '../../useAllySelection.js';
 import { loadCombatSummary } from '../../../services/encounters/combatData.js';
 import { endInvisibilityOnHostileAction } from '../../../services/rules/features/invisibilityService.js';
 import { readAoeContext, hasSoulstitchProtection, clearSoulstitchStamp } from '../loggedDiceRollUtils.js';
+import { resolveAppliedDamage } from './damageHandlerUtils.js';
 import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
 
 function reducedAllyResult(creatureName, applyResult, extra) {
@@ -27,10 +28,12 @@ async function applyZeroDamageResults({ combatSummary, creatures, damageType, ca
     }
 }
 
-function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData }) {
+async function processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData }) {
     const nonCarefulAffected = affected.filter(a => !isCarefulAlly(a.creature.name));
     const carefulAffected = affected.filter(a => isCarefulAlly(a.creature.name));
-    npcResults.push(...processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, heightenTarget, mapData }));
+    // fixpass#649: processAoeNpcs is async (awaits the engine per NPC) — awaited
+    // here so the spread lands the resolved results, not a Promise.
+    npcResults.push(...await processAoeNpcs({ combatSummary, affected: nonCarefulAffected, rawDamage: adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName: casterName, characters, heightenTarget, mapData }));
     return carefulAffected.filter(a => a.creature.type === 'npc');
 }
 
@@ -40,7 +43,17 @@ async function processNonSaveCreatures({ combatSummary, affected, isCarefulAlly,
 
     for (const { creature } of nonCarefulAffected) {
         const applyResult = await applyDamageToTarget(combatSummary, creature.name, adjustedTotal, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: casterName });
-        if (applyResult && applyResult.finalDamage > 0) {
+        // fixpass#671 (INTERCEPT-BLIND census site 2): the old raw gate
+        // `applyResult.finalDamage > 0` read the DECOY `finalDamage: 0` the
+        // interceptors stamp onto an INTERCEPTED row (applyDamage.js:852 — the
+        // applied amount rides damageDealt on EVERY intercept row; Relentless
+        // Rage carries NO finalDamage key), so the invisibility break
+        // under-claimed whenever a zero-HP interceptor absorbed the hit. This
+        // non-save lane applies to EVERY affected creature — the loop has NO
+        // type filter and `affected` includes players (getAffectedCreatures
+        // takes players + npcs), so every interceptor is reachable here.
+        const appliedDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+        if (appliedDamage > 0) {
             endInvisibilityOnHostileAction(casterName, campaignName);
         }
         npcResults.push({ creatureName: creature.name, finalDamage: applyResult?.finalDamage, newHp: applyResult?.newHp, damageReduced: applyResult?.damageReduced, saveSuccess: null });
@@ -87,13 +100,31 @@ function buildAoeLastAttackData({ casterName, overlayLabel, saveType, saveDc, fo
         targetName: overlayLabel,
         rollType: 'aoe-damage',
         saveType: saveType || null,
-        saveDc: saveDc || null,
+        // ?? not ||: an authored numeric saveDc: 0 must ride into the lastAttack
+        // record — the aoe-damage log row stamps saveDc raw, and the lastAttack
+        // consumers (MonsterCardHelpers / monsterSpellReflection /
+        // reactionBonusHandler) read it with != null, so 0 stays distinguishable
+        // from the honest null absence (#495; #613 honest-null contract).
+        saveDc: saveDc ?? null,
         damageFormula: formula || null,
         damageName: name || null,
         damageType: damageType || null,
         rawDamage: adjustedTotal,
         primaryDamage: adjustedTotal,
         primaryDamageType: damageType || null,
+        // fixpass#661 (attack-lane stamp law mirrored — the AOE-cast summary
+        // face of #658's plural census): this stamp OVERWRITES lastAttack
+        // AFTER applyDamageToTarget already stamped the PLURAL damageTypes per
+        // affected creature (applyDamage.js stampLastAttack /
+        // buildLastAttackUpdate), so the summary must carry the plural itself —
+        // without it, strict readers (Thought Shield gate
+        // reactionDamageHandler.js:1050, feature text "whenever a creature
+        // deals psychic damage to you"; Energy Redirection :1251;
+        // damageReductionHandler matchesTrigger) see NO type on the AOE hit
+        // and refuse. Canonical shape: the array whose [0] IS the singular
+        // stamp (same falsy leg as the `|| null` above); filter(Boolean)
+        // drops a missing type to [] — honest, never [null].
+        damageTypes: [damageType].filter(Boolean),
         actualDamage: adjustedTotal,
         damageApplied: adjustedTotal > 0,
         statusEffects: context?.statusEffects || null,
@@ -160,7 +191,7 @@ export function createAoeDamageHandler(deps) {
         const carefulAllyResults = [];
 
         if (saveDc && saveType) {
-            const carefulNpcs = processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData });
+            const carefulNpcs = await processSaveNpcs({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, saveDc, saveType, dcSuccess, campaignName, casterName, characters, heightenTarget, npcResults, mapData });
             await applyZeroDamageResults({ combatSummary, creatures: carefulNpcs, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
         } else {
             await processNonSaveCreatures({ combatSummary, affected, isCarefulAlly, adjustedTotal, damageType, campaignName, characters, casterName, npcResults, carefulAllyResults });

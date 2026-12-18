@@ -100,8 +100,10 @@ function trackSaveLedger() {
   return ledger;
 }
 
-async function armPrompt() {
-  fireEvent.click(screen.getByRole('button', { name: /Clairvoyant Combatant/ }));
+// The roll button reads the single-source featureName (#636/#654 naming law), so
+// the click targets the action's actual name; default props keep the factory name.
+async function armPrompt(name = /Clairvoyant Combatant/) {
+  fireEvent.click(screen.getByRole('button', { name }));
   await waitFor(() => expect(createSaveListener).toHaveBeenCalled());
   return createSaveListener.mock.results.at(-1).value.promptId;
 }
@@ -185,6 +187,21 @@ describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
     expect(await screen.findByText(`<b>Bolgor</b>'s save was dismissed — ${FEATURE} has no effect.`)).toBeInTheDocument();
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
+
+  // Custom feature name reaches the dismissed result body (#636/#654 naming law):
+  // the dismissed copy interpolates the single-source featureName, so a renamed
+  // action shows ITS name — never the factory default. Mutant-discriminating:
+  // reverting the dismissed copy to the hardcoded literal fails the findByText
+  // (it would read "Clairvoyant Combatant" while the custom name is expected).
+  it('the dismissed copy shows the custom feature name, not the factory default', async () => {
+    render(<ClairvoyantCombatantModal {...makeProps({ action: { name: 'Psychic Sight' } })} />);
+    const promptId = await armPrompt('Psychic Sight');
+
+    await dispatchDismissed(promptId);
+
+    expect(await screen.findByText(`${TARGET}'s save was dismissed — Psychic Sight has no effect.`)).toBeInTheDocument();
+    expect(screen.queryByText(/Clairvoyant Combatant/)).not.toBeInTheDocument();
   });
 
   it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {

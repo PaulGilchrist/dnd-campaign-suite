@@ -55,7 +55,9 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 }));
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => ({ finalDamage: 5, newHp: 15, oldHp: 20, damageReduced: false })),
+    // fixpass#649: async contract — the engine is async (applyDamage.js:1286);
+    // a sync mock hides the un-awaited shape (the census class).
+    applyDamageToTarget: vi.fn(async () => ({ finalDamage: 5, newHp: 15, oldHp: 20, damageReduced: false })),
 }));
 
 vi.mock('../../../rules/combat/applyHealing.js', () => ({

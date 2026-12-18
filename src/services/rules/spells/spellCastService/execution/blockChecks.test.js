@@ -10,7 +10,10 @@
 //
 // GATE ENUMERATION (blockChecks.js, all exports):
 //   checkBlockedBySpellcastingBuff(spell, playerStats, campaignName)
-//     gate: buffs.find(b=>b.blocksSpellcasting)      disk owner: classes.json
+//     gate: buffs.find(b=>b.blocksSpellcasting) + the WW2 reverting leg
+//       (isWindWalkReverting — direction-blind phase check; the mid-transformation
+//       refusal names the ACTUAL direction in its why clause per fix#496;
+//       blockChecks.js :52-70)      disk owner: classes.json
 //       (Wild Shape, effect 'shape_shift' → sibling lane) and classes.json
 //       (Rage: no auto.effect → combat/combatStanceHandler.js:310 effect||'stance'
 //       → buff effect 'stance' → refusalType 'stance_refused' — pinned here, B2).

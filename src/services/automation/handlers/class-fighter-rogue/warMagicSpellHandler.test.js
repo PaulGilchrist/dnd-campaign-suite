@@ -957,6 +957,97 @@ describe('warMagicSpellHandler', () => {
             expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Vampiric Touch</b> (level 3 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
         })
 
+        // fixpass#660 (??-raw face — the #628/#646/#652 family law): the
+        // engine-refusal leg of resolveWarMagicSpellDamage. The retired
+        // `applyResult?.finalDamage ?? spellDamage` claimed the RAW rolled 15
+        // (Magic Missile's three darts) on a null applyResult — a 'Spell dealt
+        // 15' popup + damage log row + invisibility break for damage the engine
+        // NEVER applied. The honest read (resolveAppliedDamage) is null on
+        // refusal: no claim anywhere. fixpass#667 extended the SAME contract to
+        // the weapon leg (INTERCEPT-BLIND face class): the retired
+        // `applyResult?.finalDamage || 0` fabricated a resolved zero there too
+        // — the null face now claims NOTHING on either leg.
+        it('claims no damage on an engine refusal — no popup claim, no damage numbers, no invisibility break', async () => {
+            setupConfirm()
+            applyDamageToTarget.mockResolvedValue(null)
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Magic Missile')
+
+            expect(applyDamageToTarget).toHaveBeenCalled()
+            // The fleet honest-null contract speaks for the refusal — once per
+            // leg (spell + weapon), both loud...
+            expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.')
+            // ...and the handler claims NOTHING for either leg: no 'Spell
+            // dealt N' sentence, no spell damage row, no weapon damage number
+            // in the popup (the null face claims nothing, never a fabricated
+            // zero), no invisibility break.
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12')
+            expect(logEntries().some(e => e.name === 'Magic Missile (Wight 1)')).toBe(false)
+            // The weapon damage row still commits (the roll happened) but its
+            // finalDamage is the honest null — no fabricated zero.
+            expect(logEntries().find(e => e.rollType === 'damage' && e.name === 'War Magic (weapon attack)')).toMatchObject({ finalDamage: null })
+            expect(endInvisibilityOnHostileAction.mock.calls).toEqual([])
+
+            consoleSpy.mockRestore()
+        })
+
+        // fixpass#667 (INTERCEPT-BLIND face class): the weapon leg on an
+        // INTERCEPTED row — the engine APPLIED the damage, then a feature
+        // intercepted the drop-to-0 (applyDamage.js:852 stamps damageDealt on
+        // every intercept row; the synchronous interceptors' spread leaves a
+        // DECOY finalDamage: 0). The dealt amount belongs to the claim: the
+        // damage row, the popup, AND the invisibility break all ride
+        // damageDealt — a hostile action that dealt damage broke it.
+        it('claims the INTERCEPTED weapon damage (damageDealt) — damage row, popup, and invisibility break ride the dealt amount, never the decoy finalDamage: 0', async () => {
+            setupConfirm()
+            // Spell leg resolves normally (15 Force); the weapon leg (raw 5)
+            // lands on a Relentless Endurance intercept row.
+            applyDamageToTarget
+                .mockResolvedValueOnce({ finalDamage: 15 })
+                .mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 5, oldHp: 50, interceptedFeature: 'Relentless Endurance' })
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Magic Missile')
+
+            // The weapon damage row + popup claim the intercept's DEALT 5 —
+            // the decoy finalDamage: 0 never surfaces.
+            expect(logEntries().find(e => e.rollType === 'damage' && e.name === 'War Magic (weapon attack)')).toMatchObject({ finalDamage: 5, total: 5 })
+            expect(result.payload.description).toContain('Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
+            // The intercept mitigated the drop-to-0, NOT the application: a
+            // hostile action that dealt damage still breaks invisibility —
+            // spell leg + weapon leg, two breaks.
+            expect(endInvisibilityOnHostileAction.mock.calls).toEqual([
+                ['TestFighter', mockCampaignName],
+                ['TestFighter', mockCampaignName],
+            ])
+        })
+
+        // fixpass#660 (??-raw face, siphon-heal leg): on an engine refusal the
+        // fabricated RAW finalDamage fed the 'half_damage' dispatch — Vampiric
+        // Touch healed floor(raw/2) for damage that was NEVER applied. The
+        // honest null reaches the dynamic-heal dispatch, which refuses a
+        // non-finite finalDamage loudly per its own no-fallback law: NO heal,
+        // NO hp_change row, NO 'Spell healed' sentence.
+        it('dispatches NO siphon heal on an engine refusal — the half_damage dispatch refuses the null loudly', async () => {
+            setupConfirm({ spells: [vampiricTouch], slots: 3 })
+            applyDamageToTarget.mockResolvedValue(null)
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks, spellAbilities: { toHit: 7 } }), mockCampaignName, 'Vampiric Touch')
+
+            expect(applyDamageToTarget).toHaveBeenCalled()
+            expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.')
+            // The dynamic-heal capability's own no-fallback law refuses the
+            // non-finite finalDamage — no heal amount fabricated.
+            expect(consoleSpy).toHaveBeenCalledWith('[dynamicHeal] half_damage heal refused: finalDamage is not finite (null) — no heal amount fabricated.')
+            expect(applyHealingToTarget.mock.calls).toEqual([])
+            expect(logEntries().some(e => e.type === 'hp_change')).toBe(false)
+            expect(result.payload.description).toContain('Spell dealt no damage.')
+            expect(result.payload.description).not.toContain('Spell healed')
+
+            consoleSpy.mockRestore()
+        })
+
         it('loud-skips a heal spell whose expression resolves to nothing — slot already spent, refusal row says so, weapon still fires', async () => {
             const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
             setupConfirm({ spells: [{ ...cureWounds, name: 'Broken Heal', heal_at_slot_level: {} }] })

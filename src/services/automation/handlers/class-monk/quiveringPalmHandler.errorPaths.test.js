@@ -1,9 +1,11 @@
 // @maintained-by-ai 2026-12-10
 // Seam map for the quiveringPalm cluster: THIS file owns the applyShockwave()
 // error lanes — both addEntry(...).catch() sites (the '[quiveringPalm] Error:'
-// tag on the save-damage prompt and final-result logs) and the canonical
-// ?? no-finalDamage detector in applyShockwaveDamage (a damage result without
-// finalDamage must NOT log a spurious resistance-adjust error). Sibling lanes:
+// tag on the save-damage prompt and final-result logs) and the
+// resolveAppliedDamage detector in applyShockwaveDamage (a damage result
+// without an applied number must NOT log a spurious resistance-adjust error;
+// the null refusal carries the fleet's loud honest-null contract — fixpass#660).
+// Sibling lanes:
 // handle() log catches → catchCoverage.test.js / successCatch.test.js;
 // shockwave edge cases + the resistance-adjust console.error →
 // shockwave.test.js; DC resolution → saveDc.test.js; happy popup copy → .test.js.
@@ -125,12 +127,12 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     consoleSpy.mockRestore();
   });
 
-  // Canonical ?? no-finalDamage detector: the damage result is read AFTER the
-  // awaited engine call (fixpass#630), so a result WITHOUT finalDamage (or the
-  // null refusal) must be treated as "no resistance adjustment" — never a
-  // spurious 'Damage adjusted by resistances' error. The resolved result shape
-  // below is the async engine contract (applyDamage.js:1286) and discriminates
-  // the ?? operator.
+  // resolveAppliedDamage detector (fixpass#630 async read + fixpass#660
+  // honest-null contract): the damage result is read AFTER the awaited engine
+  // call, so a result WITHOUT an applied number (no finalDamage, no intercept
+  // damageDealt) reads as "no resistance adjustment" — never a spurious
+  // 'Damage adjusted by resistances' error. The resolved result shape below is
+  // the async engine contract (applyDamage.js:1286).
   it('does not log a spurious resistance-adjust error when the damage result lacks finalDamage', async () => {
     applyDamageToTarget.mockResolvedValue({});
 
@@ -141,6 +143,27 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     // Guard against vacuity: the damage lane must actually have been reached.
     expect(applyDamageToTarget).toHaveBeenCalled();
     expect(consoleSpy).not.toHaveBeenCalled();
+    expect(result.payload.finalDamage).toBe(55);
+
+    consoleSpy.mockRestore();
+  });
+
+  // fixpass#660 (??-raw face — the #628/#646/#652 family law): the
+  // null-refusal leg. The retired `applyResult?.finalDamage ?? finalDamage`
+  // read the refusal as "processed, unadjusted" — total silence where the
+  // fleet contract demands the loud honest-null error. The detector still
+  // claims NO resistance adjustment (nothing was applied), but the refusal now
+  // speaks via resolveAppliedDamage.
+  it('speaks the fleet loud refusal contract on a null apply result — no spurious adjusted error', async () => {
+    applyDamageToTarget.mockResolvedValue(null);
+
+    const consoleSpy = vi.spyOn(console, 'error');
+
+    const result = await applyShockwave(makeAction(), makePlayerStats(), campaignName, 'Goblin');
+
+    expect(applyDamageToTarget).toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+    expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('Damage adjusted by resistances'));
     expect(result.payload.finalDamage).toBe(55);
 
     consoleSpy.mockRestore();

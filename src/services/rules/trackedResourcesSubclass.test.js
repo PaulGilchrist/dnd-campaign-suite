@@ -9,7 +9,7 @@
 //     null-preserve-existing, falsy-0-apply, registry adds, unknown ignore)
 //   trackedResourcesAdditional...   -> remaining seed lanes + disk law census
 //   trackedResourcesOwnership...    -> non-owner ABSENT census (40 keys on a
-//     real-disk Fighter bucket), case-dup collapse, latch classification
+//     real-disk Fighter bucket), latch classification
 //   restRules lanes                 -> re-arm seams (LONG_REST_RESOURCES)
 // PRESERVED-CITED-BY: naturesVeilHandler.test.js:9 cites this file for the
 //   tireless/naturesVeil max DEFINITION — the Ranger ladder pins max(WIS,1)

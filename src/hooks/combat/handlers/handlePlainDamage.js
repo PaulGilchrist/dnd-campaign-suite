@@ -97,15 +97,49 @@ function rollWeakeningBreathReduction(attacker) {
     return { weakeningReduction: roll?.total || 0, weakeningBreathRoll: roll?.total ?? null };
 }
 
+// fixpass#662 (Resistance use settlement, face 1): the ability_use row moved
+// OUT of the roll — the row is an APPLIED claim ("reduced damage by N" — the
+// #628 canon: the row claims exactly what was applied), and the roll happens
+// BEFORE the hit's resolution is knowable (the FT-015 intercept skip and the
+// Path-3 malformed-formula refusal can still skip the primary leg the
+// reduction shaped). The row + the skip release settle at resolution
+// (settleResistanceUse below); the once-per-turn CLAIM stays here,
+// synchronous, BEFORE the first await (#580 same-tick doctrine — a same-tick
+// second damage roll must see the claim and cannot double-spend the use).
 function rollResistanceReduction(target, damageType, campaignName) {
     const resTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const resEffectOnTarget = resTargetEffects.find(te => te.target === target?.name && te.effect === 'resistance_damage_reduction');
     const applies = resEffectOnTarget && damageType && resEffectOnTarget.chosenType?.toLowerCase() === damageType.toLowerCase();
-    if (!applies) return { resistanceReduction: 0, resistanceRoll: null };
-    if (getRuntimeValue(target?.name, 'resistanceUsedThisTurn', campaignName) === true) return { resistanceReduction: 0, resistanceRoll: null };
+    if (!applies) return { resistanceReduction: 0, resistanceRoll: null, resistanceRolled: false };
+    if (getRuntimeValue(target?.name, 'resistanceUsedThisTurn', campaignName) === true) return { resistanceReduction: 0, resistanceRoll: null, resistanceRolled: false };
     const resRoll = rollExpression('1d4');
     const resistanceReduction = resRoll?.total || 0;
     setRuntimeValue(target?.name, 'resistanceUsedThisTurn', true, campaignName);
+    return { resistanceReduction, resistanceRoll: resRoll?.total ?? null, resistanceRolled: true };
+}
+
+// fixpass#662 (Resistance use settlement, face 1): adjudicated at RESOLUTION —
+// after rollAndApplySecondaryPlainDamage knows the hit's shape. On
+// primaryLegSkipped (the rolled reductions never reached the engine — the
+// FT-015 Boon-intercept skip, the Path-3 malformed-formula refusal) the
+// creature never took reduced damage, so (a) NO ability_use row — the rolled
+// value is not what applied (#628 canon; the row used to log at ROLL time
+// and claim a reduction that never landed), and (b) the once-per-turn claim
+// RELEASES — the RAW economy is per BENEFIT (2024: "the creature reduces the
+// total damage taken by 1d4. A creature can benefit from this spell only once
+// per turn." — public/data/2024/spells.json Resistance): no benefit, no
+// consumption. The release writes the same false shape the turn-boundary
+// re-arm writes (turnStartEffects.clearResistanceUsedThisTurnFlags), awaited
+// per that lane's sequential-write discipline (pitfall 21). Otherwise the
+// reduction shaped the total that DID reach the engine — the #624
+// engine-refusal edge included (there the reduced total reached the engine,
+// #659's documented adjudication): the row logs exactly as before.
+async function settleResistanceUse({ target, resistanceRolled, resistanceReduction, primaryLegSkipped, campaignName }) {
+    if (!resistanceRolled) return;
+    if (primaryLegSkipped) {
+        await setRuntimeValue(target?.name, 'resistanceUsedThisTurn', false, campaignName);
+        return;
+    }
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: target?.name,
@@ -113,7 +147,6 @@ function rollResistanceReduction(target, damageType, campaignName) {
         description: `${target?.name} reduced damage by ${resistanceReduction} (1d4) via Resistance.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[resistance] Error:", e); });
-    return { resistanceReduction, resistanceRoll: resRoll?.total ?? null };
 }
 
 function withRayReduction(applyResult, rayReduction) {
@@ -138,7 +171,18 @@ async function rollAndApplySecondaryDamage({ combatSummary, target, context, sec
     const secondaryRawDamage = secondaryTotal;
     const secondaryIgnoreResistance = (context?.playerStats && hasIgnoreResistance(context.playerStats, secondaryDamageType)) || false;
     const secondaryApplyResultData = await applyDamageToTarget(combatSummary, target.name, secondaryRawDamage, [secondaryDamageType], { campaignName, characters: characters, ignoreResistance: secondaryIgnoreResistance, attackerName: characterName, suppressHpLog: true, damageSequenceId, skipConcentration: true });
-    const secondaryFinalDamage = secondaryApplyResultData?.finalDamage ?? secondaryRawDamage;
+    // fixpass#652 (secondary-leg ??-face, #613 honest-null contract — the
+    // secondary sibling of #646's landed primary-leg fix): the old
+    // `secondaryApplyResultData?.finalDamage ?? secondaryRawDamage` claimed the
+    // RAW roll total on an engine REFUSAL (null applyResult — corrupt-HP leg /
+    // unusable raw) or an INTERCEPTED row (damageDealt, never finalDamage), and the fabricated number fed totalDamageDealt → the
+    // hp_change delta/oldHp frame, the breakdown chip, the log/popup
+    // secondaryFinalDamage fields, and the MA-1645 secondary-scope rider pool
+    // (resolveHitRiderDamage). Honest read: null on refusal (loud engine
+    // contract), damageDealt on intercept, the applied number otherwise; the
+    // breakdown consumer gates on != null (see buildDamageBreakdown) so a
+    // refusal claims NO chip.
+    const secondaryFinalDamage = resolveAppliedDamage(secondaryApplyResultData, secondaryApplyResultData?.intercepted);
     if (secondaryApplyResultData && secondaryApplyResultData.finalDamage > 0) {
         endInvisibilityOnHostileAction(characterName, campaignName);
     }
@@ -207,7 +251,18 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
     const secondaryDamageType = context.autoDamageSecondaryDamageType;
     const damageSequenceId = `seq_${Date.now()}_${Math.random()}`;
     const secondaryOutcome = await rollAndApplySecondaryDamage({ combatSummary, target, context, secondaryFormula, secondaryName, secondaryDamageType, damageSequenceId, campaignName, characters, characterName });
-    if (!secondaryOutcome) return { applyResult: null, secondaryResult: null, secondaryFinalDamage: 0 };
+    // fixpass#662 (Path-3 refusal edge — malformed secondary formula): the
+    // secondary roll resolved null (neither dice nor constant — a data-
+    // authoring face; the 2026-12-18 read-only check found every authored
+    // secondary formula in monsters.json + both spells.json parses cleanly,
+    // so no LIVE row reaches this edge today), and the whole compound hit
+    // bails HERE — the primary pool (reducedTotal) never reaches the engine
+    // either. Same unconsumed-reduction class as the FT-015 skip below: the
+    // rolled reductions only ever shaped the never-applied primary pool, so
+    // the skip is stamped explicitly — buildReductionDisclosure gates on it
+    // (no-claim baseline) and settleResistanceUse releases the once-per-turn
+    // claim + suppresses the applied-claim row.
+    if (!secondaryOutcome) return { applyResult: null, secondaryResult: null, secondaryFinalDamage: 0, primaryLegSkipped: true };
 
     // FT-015: when the SECONDARY leg alone reduced a Boon-of-Recovery holder
     // to 0 HP, checkBoonOfRecoveryLastStand rewrote HP to its granted floor
@@ -220,7 +275,15 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
     // re-kill at HP 1).
     if (secondaryOutcome.applyResult?.intercepted && secondaryOutcome.applyResult?.interceptedFeature === 'Boon of Recovery') {
         clearReTriggeredSequence(damageSequenceId);
-        return { applyResult: secondaryOutcome.applyResult, secondaryResult: secondaryOutcome.secondaryResult, secondaryFinalDamage: 0 };
+        // fixpass#659 (intercept-path disclosure, FT-015): the skip is stamped
+        // EXPLICITLY — one of the TWO returns where the rolled reductions never
+        // reached the engine (the other: the Path-3 malformed-formula refusal
+        // above, #662): the primary pool (reducedTotal) is never applied, and
+        // the hit's applied damage is the secondary leg's damageDealt, which
+        // never saw them. buildReductionDisclosure gates on it; a PRIMARY-leg
+        // Boon intercept (the normal return below) keeps the flag absent — the
+        // primary DID apply, the reductions were consumed, disclosure stands.
+        return { applyResult: secondaryOutcome.applyResult, secondaryResult: secondaryOutcome.secondaryResult, secondaryFinalDamage: 0, primaryLegSkipped: true };
     }
 
     const totalConcentrationDamage = reducedTotal + secondaryOutcome.secondaryResult.total;
@@ -452,14 +515,18 @@ async function applyDamageForTarget({ context, target, combatSummary, characters
     const attacker = attackerName || characterName;
     const { rayReduction, rayOfEnfeebleRoll } = rollRayOfEnfeebleReduction(attacker);
     const { weakeningReduction, weakeningBreathRoll } = rollWeakeningBreathReduction(attacker);
-    const { resistanceReduction, resistanceRoll } = rollResistanceReduction(target, damageType, campaignName);
+    const { resistanceReduction, resistanceRoll, resistanceRolled } = rollResistanceReduction(target, damageType, campaignName);
     const reducedTotal = Math.max(0, adjustedTotal - rayReduction - weakeningReduction - resistanceReduction);
     const ignoreResistance = (context?.playerStats && hasIgnoreResistance(context.playerStats, damageType)) || false;
 
-    const { applyResult, secondaryResult, secondaryFinalDamage } = await rollAndApplySecondaryPlainDamage({
+    const { applyResult, secondaryResult, secondaryFinalDamage, primaryLegSkipped } = await rollAndApplySecondaryPlainDamage({
         context, combatSummary, target, reducedTotal, damageType, ignoreResistance, rayReduction, characters, campaignName, characterName, name, lastAttack,
     });
-    return { applyResult, secondaryResult, secondaryFinalDamage, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll };
+    // fixpass#662: the Resistance use settles at RESOLUTION — the row (an
+    // applied claim) or the claim release, gated on the same skip flag the
+    // disclosure builder reads (one decision point, one flag).
+    await settleResistanceUse({ target, resistanceRolled, resistanceReduction, primaryLegSkipped, campaignName });
+    return { applyResult, secondaryResult, secondaryFinalDamage, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll };
 }
 
 function resolveCurrentHp(target) {
@@ -467,7 +534,43 @@ function resolveCurrentHp(target) {
     return target.type === 'player' ? (getRuntimeValue(target.name, 'currentHitPoints') ?? target.currentHp) : target.currentHp;
 }
 
-function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
+// fixpass#659 (intercept-path disclosure adjudication, FT-015 lane): the six
+// reduction fields are APPLIED-CLAIM fields — every consumer renders them as
+// damage adjustments (LogRollEntry RollModifierBadges '-1d8 [Enfeeblement]: -N'
+// / '-1d4 [Resistance]: -N'; DiceRollResult RollAdjustmentNotices the same
+// notices), and the lane contract stamps only what applied (#628's finalDamage
+// canon — "the row claims exactly what was applied"; #613 honest-null). On the
+// FT-015 Boon-intercept path the primary leg is SKIPPED: the rolled reductions
+// only ever shaped the skipped primary pool, and the hit's applied damage is
+// the secondary leg's damageDealt, which never saw them — disclosing the rolled
+// values claims a reduction ledger that never applied (the row's '→ N final'
+// summary would not reconcile), while the engine's own stamped record agrees
+// (the intercept return carries no withRayReduction stamp — #639). Honest
+// shape: the no-claim fields — the same baseline the builders stamp when no
+// reduction rolled at all. The refusal path (null applyResult) keeps
+// disclosing (#624's pin): there the reduced total DID reach the engine.
+function buildReductionDisclosure({ primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
+    if (primaryLegSkipped) {
+        return {
+            rayOfEnfeebleReduction: 0,
+            rayOfEnfeebleRoll: null,
+            weakeningBreathReduction: 0,
+            weakeningBreathRoll: null,
+            resistanceReduction: 0,
+            resistanceRoll: null,
+        };
+    }
+    return {
+        rayOfEnfeebleReduction: rayReduction,
+        rayOfEnfeebleRoll: rayOfEnfeebleRoll,
+        weakeningBreathReduction: weakeningReduction || 0,
+        weakeningBreathRoll: weakeningBreathRoll ?? null,
+        resistanceReduction,
+        resistanceRoll,
+    };
+}
+
+function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
     return {
         type: 'roll',
         characterName,
@@ -493,16 +596,11 @@ function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls
         gwfApplied: gwfDisplayRolls !== gwfBaseRolls,
         gwfOriginalRolls: gwfDisplayRolls !== gwfBaseRolls ? gwfBaseRolls : null,
         gwfDisplayRolls: gwfDisplayRolls,
-        rayOfEnfeebleReduction: rayReduction,
-        rayOfEnfeebleRoll: rayOfEnfeebleRoll,
-        weakeningBreathReduction: weakeningReduction || 0,
-        weakeningBreathRoll: weakeningBreathRoll ?? null,
-        resistanceReduction,
-        resistanceRoll,
+        ...buildReductionDisclosure({ primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }),
     };
 }
 
-function buildPlainPopupData({ name, formula, rolls, modifier, context, target, damageType, adjustedTotal, total, isCrit, gwfBaseRolls, gwfDisplayRolls, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
+function buildPlainPopupData({ name, formula, rolls, modifier, context, target, damageType, adjustedTotal, total, isCrit, gwfBaseRolls, gwfDisplayRolls, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
     return {
         type: 'damage',
         name,
@@ -523,12 +621,7 @@ function buildPlainPopupData({ name, formula, rolls, modifier, context, target, 
         gwfOriginalRolls: gwfDisplayRolls !== gwfBaseRolls ? gwfBaseRolls : null,
         gwfDisplayRolls: gwfDisplayRolls,
         tavernBrawlerRerolls: context?.tavernBrawlerRerolls || null,
-        rayOfEnfeebleReduction: rayReduction,
-        rayOfEnfeebleRoll: rayOfEnfeebleRoll,
-        weakeningBreathReduction: weakeningReduction || 0,
-        weakeningBreathRoll: weakeningBreathRoll ?? null,
-        resistanceReduction,
-        resistanceRoll,
+        ...buildReductionDisclosure({ primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }),
     };
 }
 
@@ -549,9 +642,21 @@ function applyPopupApplyResult(popupData, { applyResult, appliedDamage, targetMa
 }
 
 // Store damage rolls for later access (e.g., Piercer feat) — merge into existing lastAttack
-async function storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, applyResult }) {
+async function storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, appliedDamage }) {
     const { attackerName, targetName, attackName, spellName, statusEffects, affectedTargets } = context || {};
     const existingLastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
+    // fixpass#646 (??-face sweep, #613 honest-null contract; sibling of #628
+    // site 9's buildSaveAttackDamageFields canon): the old
+    // `applyResult?.finalDamage ?? adjustedTotal` claimed the RAW pre-
+    // application total on an engine REFUSAL (null applyResult) or an
+    // INTERCEPTED row (finalDamage absent — damageDealt carries the applied
+    // amount), and `damageApplied: true` was a CONSTANT — the 'resolved' gates
+    // in monsterJinx/GuardianProtection/RedirectAttack read exactly these two
+    // fields, so a refused hit stamped a dealt one. Honest shape: the damage
+    // ACTUALLY applied — 0 on refusal and on a resolved floor (damageApplied
+    // false), the applied number otherwise; damageApplied is the engine-
+    // processed predicate, never a constant.
+    const actualDamage = appliedDamage ?? 0;
     setRuntimeValue('campaign', 'lastAttack', {
         ...existingLastAttack,
         // Always populate from context to ensure attack-based spells have these fields
@@ -563,9 +668,18 @@ async function storeDamageLastAttack({ context, campaignName, target, damageType
         rawDamage: adjustedTotal,
         primaryDamage: adjustedTotal,
         primaryDamageType: damageType,
-        damageTypes: [damageType],
-        actualDamage: applyResult?.finalDamage ?? adjustedTotal,
-        damageApplied: true,
+        // fixpass#668 (plural-gap line remainder — #658's stamp law): the
+        // family's ONE canonical shape — damageTypes: [damageType].filter(Boolean)
+        // (handleAoeDamage buildAoeLastAttackData · damageRollback
+        // storeSpellLastAttack · handleNpcSaveDamage buildSaveLastAttackEntry ·
+        // useLoggedDiceRollEventHandlers buildSaveAttackDamageFields): the
+        // array NEVER contains undefined. The old unconditional [damageType]
+        // stamped [undefined] on an untyped hit — honest today only because
+        // the sole caller gates on `popupData.damageType` (untyped plain hits
+        // skip storage, pinned); the helper now owns its shape honesty.
+        damageTypes: [damageType].filter(Boolean),
+        actualDamage,
+        damageApplied: actualDamage > 0,
         statusEffects: statusEffects || null,
         affectedTargets: affectedTargets || [target?.name].filter(Boolean),
     }, campaignName);
@@ -1106,7 +1220,7 @@ function applyHitPullClause({ hitClause, target, attackerName, campaignName, log
         characterName: target.name,
         condition: 'Pulled Toward',
         reason: `${hitClause.attackName} — pulls ${target.name} ${distanceFt} feet straight toward ${attackerName}`,
-        note: `${target.name} (Medium or smaller) is pulled ${distanceFt} ft toward ${attackerName}. Token move is GM-enforced advisory — no token-position consumer in this engine (§42 gridless).`,
+        note: `${target.name} (Medium or smaller) is pulled ${distanceFt} ft toward ${attackerName}. Token move is GM-enforced advisory — no token-position consumer in this engine (gridless).`,
         timestamp: Date.now(),
     });
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));
@@ -1282,7 +1396,12 @@ function buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedD
     const damageBreakdown = appliedDamage != null
         ? buildDamageBreakdownEntries(applyResult, damageType, appliedDamage)
         : [];
-    if (secondaryResult) {
+    // fixpass#652: the secondary leg's mirror of the primary gate above — a
+    // REFUSED secondary (finalDamage null — the leg was never processed) claims
+    // NO breakdown chip: the renderer draws one damage-type chip per entry, so
+    // a refusal chip would print a damage type (and a null amount) that never
+    // landed. Reachable on the mixed face — secondary refused + primary applied.
+    if (secondaryResult && secondaryResult.finalDamage != null) {
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
     return damageBreakdown;
@@ -1345,6 +1464,7 @@ export function createPlainDamageHandler(deps) {
         let applyResult = null;
         let secondaryResult = null;
         let secondaryFinalDamage = 0;
+        let primaryLegSkipped = false;
         let rayReduction = 0;
         let rayOfEnfeebleRoll = null;
         let weakeningReduction = 0;
@@ -1353,7 +1473,7 @@ export function createPlainDamageHandler(deps) {
         let resistanceRoll = null;
 
         if (target) {
-            ({ applyResult, secondaryResult, secondaryFinalDamage, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll } = await applyDamageForTarget({
+            ({ applyResult, secondaryResult, secondaryFinalDamage, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll } = await applyDamageForTarget({
                 context, target, combatSummary, characters, campaignName, characterName, attackerName, damageType, adjustedTotal, name,
             }));
         }
@@ -1369,7 +1489,7 @@ export function createPlainDamageHandler(deps) {
 
         const isCrit = context?.isAutoCrit || false;
 
-        const logEntryData = buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
+        const logEntryData = buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
         assignSecondaryFields(logEntryData, secondaryResult, SECONDARY_LOG_SUFFIXES);
         logEntry(logEntryData);
 
@@ -1400,7 +1520,7 @@ export function createPlainDamageHandler(deps) {
 
         handleOverchannelSelfDamage(characterName, campaignName, context, logEntry, characters);
 
-        const popupData = buildPlainPopupData({ name, formula, rolls, modifier, context, target, damageType, adjustedTotal, total, isCrit, gwfBaseRolls, gwfDisplayRolls, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
+        const popupData = buildPlainPopupData({ name, formula, rolls, modifier, context, target, damageType, adjustedTotal, total, isCrit, gwfBaseRolls, gwfDisplayRolls, primaryLegSkipped, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
 
         assignSecondaryFields(popupData, secondaryResult, SECONDARY_POPUP_SUFFIXES);
 
@@ -1413,7 +1533,7 @@ export function createPlainDamageHandler(deps) {
         setPopupHtml(popupData);
 
         if (popupData.rolls && popupData.damageType) {
-            await storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, applyResult });
+            await storeDamageLastAttack({ context, campaignName, target, damageType, adjustedTotal, displayRolls, appliedDamage });
         }
 
         await runFollowupTargets({ context, combatSummary, target, campaignName, characterName, characters, name, formula, modifier, damageType, adjustedTotal, displayRolls, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry });

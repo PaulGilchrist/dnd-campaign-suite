@@ -127,7 +127,11 @@ describe('MA-1016 modal: Fog Cloud chip → 1/Day-gated advisory cast', () => {
     const cast = abilityUses('Fog Cloud')[1];
     expect(cast.description).toMatch(/^Ice Mephit 1 casts Fog Cloud via Spellcasting \(Charisma\)\./);
     expect(cast.description).not.toMatch(/spell save DC/);
-    expect(cast.description).toMatch(/Fog zones have no engine consumer \(§70\)/);
+    // §-class banned from the rendered advisory (#656 de-frame — the fog
+    // obscurement absence is VERIFIED TRUE at current bytes); the operational
+    // "GM places ... GM-enforced" clause stays pinned.
+    expect(cast.description).not.toContain('§');
+    expect(cast.description).toContain('GM places the fog cloud and adjudicates obscurement and duration');
     expect(_rollSavingThrow).not.toHaveBeenCalled();
     expect(_rollAttack).not.toHaveBeenCalled();
   });

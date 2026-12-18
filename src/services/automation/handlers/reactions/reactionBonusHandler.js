@@ -126,9 +126,21 @@ function describeBendFateEvent(lastAttack, attackerName, isAttack, isCheck, isSa
 
 // Hit→Miss reversal: undo the original damage (if any) via healing.
 async function undoHitDamage(cs, lastAttack, campaignName) {
-    const rawDamage = lastAttack.primaryDamage || lastAttack.rawDamage || 0;
-    if (rawDamage > 0) {
-        const healResult = applyHealingToTarget(cs, lastAttack.targetName, rawDamage, campaignName);
+    // fixpass#657 (the #628 family law + #637's precedent at
+    // reactionDamageHandler:1054 + #655's FACE 1 portent twin): the undo
+    // restores what the engine ACTUALLY APPLIED — the honest stamp every
+    // damage-lane producer carries (storeDamageLastAttack's
+    // `actualDamage: appliedDamage ?? 0`, handlePlainDamage.js:577-590;
+    // applyDamage's recordActualDamageInLastAttack stamps the post-ward value
+    // at :1332) and the undo module's own contract heals (damageRollback.js:314,
+    // actualDamage-first). The old `primaryDamage || rawDamage || 0` read the
+    // PRE-APPLICATION total: on a resisted hit it healed more than the target
+    // lost, and on a refused/immune hit (raw > 0, applied 0) it fabricated a
+    // heal out of damage that was never applied. Absent reads as honest 0 →
+    // no undo (nothing was applied).
+    const appliedDamage = lastAttack.actualDamage ?? 0;
+    if (appliedDamage > 0) {
+        const healResult = applyHealingToTarget(cs, lastAttack.targetName, appliedDamage, campaignName);
         if (healResult) {
             return ` → The attack now misses! Undid ${healResult.actualHeal} damage.`;
         }

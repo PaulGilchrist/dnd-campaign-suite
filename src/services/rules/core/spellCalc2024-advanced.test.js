@@ -5,15 +5,15 @@
 // unlock levels — Speak with Animals 1, Beast Sense 2, Commune with Nature 10).
 //
 // Owned elsewhere — cited, not duplicated:
-//  - 'returns null when class level has no spellcasting and getHighestMajorLevel returns nothing'
-//    — spellCalc2024.test.js:60 (covers the old Berserker-null test folded from this file)
-//  - 'falls back to getHighestMajorLevel when class_levels lack spellcasting'
-//    — spellCalc2024.test.js:120 (covers the old lv3 fallback-grant test folded from this file;
+//  - 'returns null when class level and the resolved major have no spellcasting'
+//    — spellCalc2024.test.js (covers the old Berserker-null test folded from this file)
+//  - 'supplies the major spellcasting table when class_levels lack spellcasting'
+//    — spellCalc2024.test.js (covers the old lv3 fallback-grant test folded from this file;
 //    its Wisdom-header fixture was disk-inaccurate — the class's own Intelligence wins)
 //  - 'returns spell abilities from class level spellcasting' (header DC math 8+3+2)
-//    — spellCalc2024.test.js:86
+//    — spellCalc2024.test.js
 //  - 'marks all spells Always prepared for non-wizard 2024 classes'
-//    — spellCalc2024.test.js:235
+//    — spellCalc2024.test.js
 //  - Wild Heart per-spell ritual stamps (_ritualOnly/_ritualFeature/casting_time 'Ritual',
 //    per-spell Wisdom) and lv10 lv5-slotless survival — spellCalc2024-wildheart-rituals.test.js
 //    (CLA-234). This file only pins the header-ability selection and the major.spells level gate.

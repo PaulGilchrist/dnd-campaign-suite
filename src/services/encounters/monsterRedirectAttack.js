@@ -164,7 +164,7 @@ function buildRedirectGrantedLog({ monsterName, action, lastAttack, allyName, ra
     automationType: 'redirect_attack_granted',
     characterName: monsterName,
     abilityName: action?.name || 'Redirect Attack',
-    description: `${monsterName} Redirect Attack: ${allyName} becomes the target of ${lastAttack?.attackerName}'s ${lastAttack?.attackName || 'attack'} — the pending attack now lands on ${allyName} (press Done to commit it against ${allyName}). Position swap GM-enforced (gridless advisory, §70); the ${rangeFt}-ft adjacency and ${allyName}'s Small/Medium eligibility are GM-checked (§42 advisory). Reaction spent — 1 per round.`,
+    description: `${monsterName} Redirect Attack: ${allyName} becomes the target of ${lastAttack?.attackerName}'s ${lastAttack?.attackName || 'attack'} — the pending attack now lands on ${allyName} (press Done to commit it against ${allyName}). Position swap GM-enforced (gridless advisory); the ${rangeFt}-ft adjacency and ${allyName}'s Small/Medium eligibility are GM-adjudicated. Reaction spent — 1 per round.`,
     timestamp: Date.now(),
   };
 }
@@ -299,7 +299,7 @@ export async function consumePendingRedirectOnResolve(campaignName, context, com
     automationType: 'redirect_attack_applied',
     characterName: pending.by,
     abilityName: 'Redirect Attack',
-    description: `Redirect Attack resolved: ${pending.attackerName}'s ${pending.attackName || 'attack'} now targets ${pending.newTarget} — damage applies to ${pending.newTarget} (${pending.originalTarget} unharmed). Position swap GM-enforced (gridless advisory, §70).`,
+    description: `Redirect Attack resolved: ${pending.attackerName}'s ${pending.attackName || 'attack'} now targets ${pending.newTarget} — damage applies to ${pending.newTarget} (${pending.originalTarget} unharmed). Position swap GM-enforced (gridless advisory).`,
     timestamp: Date.now(),
   });
   return { newTarget: pending.newTarget, originalTarget: pending.originalTarget };

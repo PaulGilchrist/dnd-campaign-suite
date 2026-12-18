@@ -16,8 +16,10 @@
 // regressed) and none carries the clause in save_effect — the two synthetic
 // inputs each kill a distinct guard that disk data cannot.
 // MA-0362 cite-skip: the formula-leg text-sourced branch (:526-527) is owned by
-// MonsterCardModal.ma0860-githzerai-zerth-spellcasting.test.jsx:196 (and
-// spellDamageLegFailCondition itself by MonsterCardModal.spellcasting-barlgura.test.jsx:191).
+// MonsterCardModal.ma0860-githzerai-zerth-spellcasting.test.jsx (file-level —
+// the old :196 line cite is dead at 157 lines) and spellDamageLegFailCondition
+// itself by MonsterCardModal.spellcasting-barlgura.test.jsx 'MA-0362
+// spellDamageLegFailCondition — Frightened sourced from the spell text' describe.
 import { describe, it, expect } from 'vitest';
 import { spellDamagelessSaveCondition, spellConditionDurationNote, spellSaveLegOutcome } from './MonsterCardHelpers.js';
 import spellsData from '../../../public/data/spells.json';

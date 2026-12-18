@@ -408,6 +408,51 @@ describe('save-result event', () => {
         }));
     });
 
+    // fixpass#671 (INTERCEPT-BLIND census site 7 pins — the #652 sibling-lane
+    // completion). Mutants: revert the secondary gate to
+    // `secondaryApplyResultData.finalDamage > 0` → the decoy 0 silences the
+    // invisibility claim (RED); revert the value to `?? secondaryData.total` →
+    // the decoy 0 stamps the combined row (RED).
+    it('secondary leg intercepted: invisibility fires on damageDealt and the log carries the applied amount, not the decoy (#671)', async () => {
+        applyDamageToTarget
+            .mockReturnValueOnce({ finalDamage: 0, newHp: 15, damageReduced: true }) // primary — resolved zero (gate silent)
+            .mockReturnValueOnce({ intercepted: true, finalDamage: 0, newHp: 1, oldHp: 6, damageDealt: 5, interceptedFeature: 'Undying Sentinel' }); // secondary — INTERCEPTED
+        createSavePrompt('p671i', {
+            autoDamageSecondaryFormula: '1d10', autoDamageSecondaryName: 'Secondary',
+            autoDamageSecondaryDamageType: 'necrotic',
+        });
+        await fire({ promptId: 'p671i' });
+
+        // The primary resolved a zero, so the ONLY dealt damage is the
+        // intercepted secondary's damageDealt — the raw gate read the decoy 0.
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1);
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', CAMPAIGN);
+        const combined = findLogEntry(e => e.note === 'combined_save_damage_roll');
+        expect(combined.secondaryFinalDamage).toBe(5); // damageDealt, not the decoy 0
+    });
+
+    it('refused secondary leg claims NO damage and NO breakdown chip — honest null, not the raw roll total (#671)', async () => {
+        applyDamageToTarget
+            .mockReturnValueOnce({ finalDamage: 5, newHp: 10, oldHp: 15, damageReduced: false }) // primary — applied 5
+            .mockReturnValueOnce(null); // secondary — REFUSED (null)
+        createSavePrompt('p671r', {
+            autoDamageSecondaryFormula: '1d10', autoDamageSecondaryName: 'Secondary',
+            autoDamageSecondaryDamageType: 'necrotic',
+        });
+        await fire({ promptId: 'p671r' });
+
+        const hpCall = addEntry.mock.calls.find(c => c[1]?.type === 'hp_change');
+        // The refused secondary contributes NOTHING — no chip, and the hp_change
+        // delta carries the primary's 5 alone (the old ??-face claimed the raw
+        // 10 roll total → delta -15). Mutant: revert the breakdown consumer's
+        // != null gate → a null-amount necrotic chip appears (RED).
+        expect(hpCall[1].delta).toBe(-5);
+        expect(hpCall[1].damageBreakdown).toEqual([
+            expect.objectContaining({ damageType: 'fire', amount: 5 }),
+        ]);
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1); // primary only
+    });
+
     // --- overchannel self-damage: CLA-244 dicePerLevel = max(2, useCount) x spellLevel ---
     it('rolls overchannel backlash as max(2,useCount)x spellLevel d12, silent below useCount 2', async () => {
         createSavePrompt('p19', { overchannelActive: true, overchannelUseCount: 3, overchannelSpellLevel: 2 });
@@ -491,6 +536,30 @@ describe('save-result event', () => {
         createSavePrompt('p29');
         await fire({ promptId: 'p29' });
         expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'lastAttack', expect.anything(), CAMPAIGN);
+    });
+
+    // fixpass#658 (attack-lane stamp law mirrored — the player sibling of the
+    // handleNpcSaveDamage buildSaveLastAttackEntry hunk): the save row
+    // OVERWRITES lastAttack after applyDamageToTarget already stamped the
+    // PLURAL damageTypes, so the entry must carry the plural itself — the
+    // strict plural readers (Thought Shield gate reactionDamageHandler.js:1050,
+    // feature text "whenever a creature deals psychic damage to you"; Energy
+    // Redirection :1251; damageReductionHandler matchesTrigger) otherwise see
+    // NO type on a save-based hit and refuse. Mutant-discriminating: revert
+    // the buildSaveAttackDamageFields hunk → RED.
+    it('stamps damageTypes plural mirroring the singular stamp ([] when untyped)', async () => {
+        createSavePrompt('p658');
+        await fire({ promptId: 'p658' });
+        const lastAttackCall = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackCall[2]).toMatchObject({ damageType: 'fire', primaryDamageType: 'fire', damageTypes: ['fire'] });
+        expect(lastAttackCall[2].damageTypes[0]).toBe(lastAttackCall[2].primaryDamageType);
+
+        // Untyped face (condition-only save): honest [] — never [null].
+        createSavePrompt('p658u', { damageType: null });
+        await fire({ promptId: 'p658u' });
+        const untypedCall = setRuntimeValue.mock.calls.filter(c => c[1] === 'lastAttack').pop();
+        expect(untypedCall[2].damageTypes).toEqual([]);
+        expect(untypedCall[2].damageType).toBeNull();
     });
 });
 

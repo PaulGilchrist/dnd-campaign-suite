@@ -16,7 +16,9 @@
 //   - Web confirm payload/clear:        useSpellMetamagicFlow.webStamp.test.js (SP-126)
 //   - SP-100 Revivify confirm success/refusal cast-row bytes:
 //                                       useSpellMetamagicFlow.revivifyRefusal.test.js
-//   - exposed return-value surface:     useSpellMetamagicFlow.returnValue.test.js
+//   - exposed return-value surface:     useSpellMetamagicFlow.handler-guards.test.js
+//                                       + spellGates.host-audit.test.js
+//                                       (returnValue.test.js retired)
 //   - per-handler payload internals:    useSpellMetamagicFlow/useSimpleSpellHandlers.*.test.js
 // Adding a spec to SIMPLE_SPELL_SPECS? Add one row to SPELL_ROWS below (Web/Revivify
 // stay out — their confirm legs are fully owned by the dedicated lanes above).

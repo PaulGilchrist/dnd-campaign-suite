@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-18
 // Portent (Divination Wizard) automation handler. Deterministic pure-behaviour suite:
 // guard clauses, portentDiceChoice modal payload contract, and applyPortentChoice
 // outcome math / pool / log behavior (consumed by CharSpecialActions.jsx).
@@ -193,6 +193,29 @@ describe('Portent Handler', () => {
             expect(result.payload.context.oldSuccess).toBe(false);
         });
 
+        // fixpass#655 FACE 2: the save lane stamps an authored numeric saveDc: 0
+        // (saveProcessing.js rides it raw) — the portent context transport must
+        // ride it too; the old `|| null` re-collapsed it. MUTANT NOTE: reverting
+        // findMostRecentEvent's saveDc leg to `|| null` reddens the pin below
+        // (null) — the DC-0 save flip then claimed no outcome note downstream.
+        it('rides an authored saveDc: 0 into the portent context', async () => {
+            mockPortentDice('[15, 8]');
+            mockLastAttack({
+                rollType: 'save',
+                attackerName: 'Wizard',
+                d20: 3,
+                bonus: 4,
+                saveType: 'wisdom',
+                saveResult: 'failure',
+                saveDc: 0,
+                timestamp: makeTimestamp(),
+            });
+
+            const result = await handle(mockAction, mockPlayerStats, mockCampaignName);
+
+            expect(result.payload.context.saveDc).toBe(0);
+        });
+
         it('sorts dice options in descending order', async () => {
             mockPortentDice('[8, 15, 3]');
             mockLastAttack({
@@ -319,7 +342,14 @@ describe('Portent Handler', () => {
             expect(rollExpression).toHaveBeenCalledWith('1d8+3');
         });
 
-        it('reports hit becomes miss and rolls back damage capped at maxHitPoints', async () => {
+        // fixpass#655 FACE 1 FLIP: the undo heals the APPLIED damage, never the
+        // pre-application raw total — the fixture is the resistance face (raw 12
+        // → applied 6 after halving; storeDamageLastAttack stamps rawDamage +
+        // primaryDamage + actualDamage together, handlePlainDamage.js:566-580).
+        // MUTANT NOTE: reverting undoHitDamage to `primaryDamage || rawDamage || 0`
+        // prints "Undid 12 damage." — the description pin below reddens (the HP
+        // write caps at 20 either way; the claim sentence is the discriminator).
+        it('reports hit becomes miss and rolls back the APPLIED damage, capped at maxHitPoints', async () => {
             getRuntimeValue.mockImplementation((_name, key, _campaign) => {
                 if (key === 'portentDice') return '[15, 8]';
                 if (key === 'currentHitPoints') return 18;
@@ -332,8 +362,9 @@ describe('Portent Handler', () => {
                 d20: 16,
                 hit: true,
                 attackerName: 'TestWizard',
-                primaryDamage: 5,
-                rawDamage: 5,
+                primaryDamage: 12,
+                rawDamage: 12,
+                actualDamage: 6,
             };
 
             const result = await applyPortentChoice(hitToMissArgs(eventData, {
@@ -343,7 +374,7 @@ describe('Portent Handler', () => {
             }));
 
             expect(result.payload.description).toBe(
-                'Target: TestWizard<br/>Attack vs Goblin: Original d20(16) + 6 = 22 → Portent d20(8) + 6 = <strong>14</strong><br/><i>The attack now misses! Undid 5 damage.</i>'
+                'Target: TestWizard<br/>Attack vs Goblin: Original d20(16) + 6 = 22 → Portent d20(8) + 6 = <strong>14</strong><br/><i>The attack now misses! Undid 6 damage.</i>'
             );
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'Goblin',
@@ -353,6 +384,10 @@ describe('Portent Handler', () => {
             );
         });
 
+        // fixpass#655 FACE 1 FLIP: same applied-value contract, uncapped face.
+        // The HP write is byte-identical to the pre-fix pin (18 + 5 = 23) — the
+        // fixture carries the resistance split (raw 12, applied 5) so the mutant
+        // reader (18 + 12 = 30) reddens the write pin.
         it('heals uncapped when maxHitPoints is null', async () => {
             getRuntimeValue.mockImplementation((_name, key, _campaign) => {
                 if (key === 'portentDice') return '[15, 8]';
@@ -366,8 +401,9 @@ describe('Portent Handler', () => {
                 d20: 16,
                 hit: true,
                 attackerName: 'TestWizard',
-                primaryDamage: 5,
-                rawDamage: 5,
+                primaryDamage: 12,
+                rawDamage: 12,
+                actualDamage: 5,
             };
 
             await applyPortentChoice(hitToMissArgs(eventData, {
@@ -381,6 +417,47 @@ describe('Portent Handler', () => {
                 'Goblin',
                 'currentHitPoints',
                 23,
+                mockCampaignName
+            );
+        });
+
+        // fixpass#655 FACE 1 regression (the #628/#637 family face): a refused or
+        // immunity-floor hit stamps rawDamage > 0 with actualDamage 0 — the engine
+        // never applied the damage, so the portent undo must heal NOTHING (the old
+        // ||-reader fabricated a heal + a false "Undid N damage" claim). Row 2 is
+        // the CONTRACT guard: behavior-identical under the old reader (no mutation
+        // can discriminate) — it pins the `?? 0` honest-absent leg against a
+        // future raw-fallback regression (#619's mutant-note convention).
+        it.each([
+            ['engine-resolved 0 (refusal/immunity floor)', { primaryDamage: 12, rawDamage: 12, actualDamage: 0 }],
+            ['damage fields never stamped', {}],
+        ])('does not undo damage that was never applied — %s', async (_label, damageFields) => {
+            getRuntimeValue.mockImplementation((_name, key, _campaign) => {
+                if (key === 'portentDice') return '[15, 8]';
+                if (key === 'currentHitPoints') return 18;
+                if (key === 'maxHitPoints') return 20;
+                return undefined;
+            });
+
+            const eventData = {
+                ...baseAttackEvent(),
+                d20: 16,
+                hit: true,
+                attackerName: 'TestWizard',
+                ...damageFields,
+            };
+
+            const result = await applyPortentChoice(hitToMissArgs(eventData, {
+                ...baseContext(),
+                oldTotal: 22,
+                oldHit: true,
+            }));
+
+            expect(result.payload.description).not.toContain('Undid');
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(
+                'Goblin',
+                'currentHitPoints',
+                expect.anything(),
                 mockCampaignName
             );
         });
@@ -553,6 +630,20 @@ describe('Portent Handler', () => {
             result = await applySave(baseSaveEvent(), { ...baseSaveContext(), oldSuccess: null }, 15);
             expect(result.payload.description).not.toContain('now succeeds');
             expect(result.payload.description).not.toContain('now fails');
+        });
+
+        // fixpass#655 FACE 2 consumer leg: computeSaveOutcomeNote's == null gate
+        // must SEE the authored 0 — a DC-0 save always succeeds, so the failure→
+        // success flip must claim the note. The old `|| null` re-collapsed the 0
+        // one hop downstream of the transport, leaving it behavior-inert.
+        // MUTANT NOTE: reverting the consumer leg to `|| null` reddens this pin
+        // (no outcome note).
+        it('reports the failure→success flip for an authored saveDc: 0', async () => {
+            mockPortentDice('[15, 8]');
+
+            const result = await applySave(baseSaveEvent(), { ...baseSaveContext(), saveDc: 0 }, 15);
+
+            expect(result.payload.description).toContain('The save now succeeds!');
         });
     });
 

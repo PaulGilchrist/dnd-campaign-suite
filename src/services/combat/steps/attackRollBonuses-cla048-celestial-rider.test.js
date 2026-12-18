@@ -8,10 +8,11 @@
 // faithful rollExpression spy (constants → null, NdM → LOUD throw: dice riders are
 // sibling-owned), real parseConstant ('6' → 6). Zero RNG in this file.
 //
-// Lane split (no re-drive, #936): dice-expression rider application, latch-inert/round
-// consumption, targetless/riderless/buffless guards, and the bonusValue<=0 zero-guard are
-// CANON in sibling attackRollDamageSteps-automationBonuses.test.js and
-// attackRollDamageSteps-natural20-celestial.test.js — both run THIS SAME step via
+// Lane split (no re-drive, #936; post-#2208 trim): dice-expression rider application,
+// latch-inert/round consumption, and targetless/riderless/buffless guards are CANON in
+// sibling attackRollDamageSteps-natural20-celestial.test.js; the bonusValue<=0 zero-guard
+// stays CANON in sibling attackRollDamageSteps-automationBonuses.test.js (its '0' row is
+// the ONLY falsifier of the <=0 sub-condition) — both run THIS SAME step via
 // buildAttackRollDamageSteps (attackRollDamageSteps.js imports the builder).
 // The step never logs (celestialRevelationHandler owns the single ability_use entry —
 // negative-pinned in t1) and never touches targetEffects/addExpiration: speed_reduction te

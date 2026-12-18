@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('findFeat — exact-then-stripped name lookup over caller table (pure, disk rows)', () => {
-  it('disk law: every real row in BOTH tables resolves to identity, silently; census 0 parenthetical rows', () => {
+  it('disk law: every real row in BOTH tables resolves to identity, silently; census 0 top-level parenthetical names', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Census: quantifies the disk shape the X-labeled synthetic rows below rely on.
     expect(feats5e.filter(f => /\(/.test(f.name)).length).toBe(0);
@@ -59,9 +59,9 @@ describe('findFeat — exact-then-stripped name lookup over caller table (pure, 
     expect(feats5e).toStrictEqual(before);
   });
 
-  it('branch order: exact hit beats stripped hit; stripped fallback finds the REAL row when exact misses (X synthetic — census: 0 disk rows carry parentheses); both hits log-silent', () => {
+  it('branch order: exact hit beats stripped hit; stripped fallback finds the REAL row when exact misses (X synthetic — census: 0 disk rows carry top-level parenthetical names); both hits log-silent', () => {
     const alert = feats5e.find(f => f.name === 'Alert');
-    const Xvariant = { name: 'Alert (Variant)', description: 'STRUCT* synthetic precedence probe — no disk feats row contains parentheses (census test 1)' };
+    const Xvariant = { name: 'Alert (Variant)', description: 'STRUCT* synthetic precedence probe — no disk feats row carries a top-level parenthetical name (census test 1)' };
     const table = [...feats5e, Xvariant];
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(findFeat('Alert (Variant)', table)).toBe(Xvariant); // exact arm wins over stripped arm

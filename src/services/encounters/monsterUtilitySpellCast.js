@@ -21,15 +21,34 @@ import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { MONSTER_RECHARGE_KEY, monsterRechargeGate, spendMonsterRecharge, buildRechargeRefusalPopup, buildRechargeRefusalLog } from './monsterRecharge.js';
 import { MONSTER_SPELL_USES_KEY, monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalPopup, buildAbilitySaveRefusalLog } from './monsterAbilityUses.js';
 
-// MA-1016: fog/invisibility zone states have no engine consumer either —
-// the wall copy stays byte-identical (ma1014 pins), honest per-family
-// advisory for the widened innate rows (Ice Mephit "Fog Cloud", imp
-// "Invisibility").
+// MA-1016: honest per-family advisory for the widened innate rows — Ice
+// Mephit "Fog Cloud" is the only fog/utility row the lane arms (the app-wide
+// isUtilitySpellCastRow census pins exactly ice-devil/Ice Wall +
+// ice-mephit/Fog Cloud); the imp "Invisibility" migrated OFF this lane to
+// monster_self_buff in MA-1019, so the invisib branch is a latent defensive
+// arm. §-in-rendered-copy adjudication (#656, the #640 merits law — a
+// documented divergence CANNOT sanctify a false claim):
+//   * fog / wall — consumer-absence VERIFIED TRUE at current bytes: no engine
+//     consumer adjudicates obscurement or wall/zone mechanics (the registry
+//     canon lair_spectral_eyes/lair_slimy_ground carry the same "the GM
+//     applies the operational rule" adjudication); this lane arms NO
+//     zone/te/clock, so the GM places the object and adjudicates it.
+//     Map-wall cover (coverService) + overlay AoE membership
+//     (spellOverlayService) are separate GM-tooling lanes, not consumers of
+//     this cast's object. The engine-absence framing is dropped from the
+//     rendered copy per the #616 register idiom — the rationale lives here.
+//   * invisib — STALE CONFESSION, corrected on the merits (the
+//     lair_insect_cloud precedent: the claim went stale when a consumer
+//     landed): monster-side invisibility IS engine-consumed when the row
+//     routes to the self-buff lane (te `invisible` + clock + enders dropped
+//     on attack/cast/Enlarge — monsterSelfBuff endSelfBuffOnTrigger). This
+//     advisory lane arms no state, so the copy names the self-buff consumer +
+//     this cast's advisory nature instead of the false general absence.
 function zoneAdvisoryNote({ spellName, action }) {
   const text = `${spellName || ''} ${action?.description || ''}`;
-  if (/fog/i.test(text)) return ' Fog zones have no engine consumer (§70) — GM places the fog cloud and adjudicates obscurement and duration. GM-enforced for monsters.';
-  if (/invisib/i.test(text)) return ' Invisibility has no monster-side consumer (§70) — GM adjudicates the hidden state and its RAW enders. GM-enforced for monsters.';
-  return ' Wall/zone objects have no engine consumer (§70) — GM places the wall and adjudicates area placement, positioning saves and duration. GM-enforced for monsters.';
+  if (/fog/i.test(text)) return ' GM places the fog cloud and adjudicates obscurement and duration. GM-enforced for monsters.';
+  if (/invisib/i.test(text)) return ' Invisibility is engine-consumed on the monster self-buff lane (te + clock armed; enders dropped on attack/cast/Enlarge); this advisory cast arms no state — GM adjudicates the hidden state. GM-enforced for monsters.';
+  return ' GM places the wall and adjudicates area placement, positioning saves and duration. GM-enforced for monsters.';
 }
 
 export function buildUtilitySpellCastLog({ monsterName, spellName, spell, action, castLevel }) {

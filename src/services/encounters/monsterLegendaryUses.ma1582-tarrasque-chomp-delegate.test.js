@@ -112,7 +112,7 @@ describe('MA-1582 resolver-through-production: Chomp lands the REAL Bite attack 
   });
 });
 
-describe('MA-1582 Chomp pays its RAW cost-2 through the shared gate (MA-1883 closed; generics cited MA-0021:79-110)', () => {
+describe('MA-1582 Chomp pays its RAW cost-2 through the shared gate (MA-1883 closed; generics cited by the MA-0021 describes in monsterLegendaryUses.test.js)', () => {
   let store;
   let logs;
   let deps;

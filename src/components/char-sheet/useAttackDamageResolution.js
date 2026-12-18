@@ -29,7 +29,14 @@ function mergeDamagePipelineCtx(ctx, pendingCtxOverrides, pipelineCtx) {
         autoDamageSecondaryFormula: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'autoDamageSecondaryFormula'),
         autoDamageSecondaryName: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'autoDamageSecondaryName'),
         autoDamageSecondaryDamageType: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'autoDamageSecondaryDamageType'),
-        saveDc: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'saveDc'),
+        // ?? not || on the saveDc leg ONLY (fixpass#655 FACE 3 — the THIRD
+        // transport face in the file, the #647 family): an authored numeric
+        // saveDc: 0 rides from EITHER merge leg (pipelineCtx, or the pending
+        // overrides — buildNormalizedCtx passes it raw); the generic || helper
+        // collapsed it (0 is falsy). The landed minimalCtx twins (fixpass#647)
+        // carry the same ?? null shape; the sibling legs stay on the helper —
+        // matching the twins' adjudicated per-field shapes (strings → || null).
+        saveDc: pipelineCtx?.saveDc ?? pendingCtxOverrides?.saveDc ?? null,
         saveType: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'saveType'),
         dcSuccess: pipelineCtxValue(pipelineCtx, pendingCtxOverrides, 'dcSuccess'),
         tavernBrawlerRerolls: pipelineCtxValue(pipelineCtx, null, 'tavernBrawlerRerolls'),
@@ -56,7 +63,12 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
             autoDamageSecondaryFormula: o.autoDamageSecondaryFormula || null,
             autoDamageSecondaryName: o.autoDamageSecondaryName || null,
             autoDamageSecondaryDamageType: o.autoDamageSecondaryDamageType || null,
-            saveDc: o.saveDc || null,
+            // ?? not ||: an authored numeric saveDc: 0 rides the autoDamage
+            // transport (buildNormalizedCtx passes it raw) into the minimalCtx —
+            // || collapsed it to null, erasing the 0≠null distinction the
+            // lastAttack consumers read with != null (#495/#629 idiom). null
+            // stays the honest no-save value. Hook twin :515.
+            saveDc: o.saveDc ?? null,
             saveType: o.saveType || null,
             dcSuccess: o.dcSuccess || null,
             metamagicTwinTarget: o.metamagicTwinTarget || null,
@@ -512,7 +524,9 @@ export default function useAttackDamageResolution({
                 autoDamageSecondaryFormula: o.autoDamageSecondaryFormula || null,
                 autoDamageSecondaryName: o.autoDamageSecondaryName || null,
                 autoDamageSecondaryDamageType: o.autoDamageSecondaryDamageType || null,
-                saveDc: o.saveDc || null,
+                // ?? not ||: authored saveDc: 0 rides the minimalCtx — the
+                // standalone twin carries the full rationale (#495/#629 idiom).
+                saveDc: o.saveDc ?? null,
                 saveType: o.saveType || null,
                 dcSuccess: o.dcSuccess || null,
                 tavernBrawlerRerolls: pipelineCtx?.tavernBrawlerRerolls || null,

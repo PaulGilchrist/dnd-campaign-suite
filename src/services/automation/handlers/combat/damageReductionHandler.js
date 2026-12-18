@@ -64,9 +64,10 @@ function matchesTrigger(lastAttack, trigger) {
     }
 
     if (trigger === 'falling') {
-        // CLA-315: Slow Fall triggers on FALL damage only. The app has no
-        // fall-damage producer yet; only a lastAttack explicitly stamped
-        // trigger === 'falling' by a GM fall tool passes. Weapon attacks
+        // CLA-315: Slow Fall triggers on FALL damage only. The in-app producer
+        // is the GM 'Falling' te chip lane (fallDamage.js, CLA-315), which
+        // stamps trigger === 'falling' onto the lastAttack; only a lastAttack
+        // explicitly stamped trigger === 'falling' passes. Weapon attacks
         // must never satisfy it (was failing open on any lastAttack).
         return lastAttack.trigger === 'falling' || lastAttack.attackEvent?.trigger === 'falling';
     }

@@ -9,8 +9,9 @@
 // fallthrough. Owned elsewhere: the 1–9 dart matrix on both ruleset disks +
 // loud data-hole throws (spellDamageUtils.magicMissileDarts.test.js), gate
 // registration / producer keys (spellGates.host-audit.test.js), hook-level gate
-// wiring (useSpellMetamagicFlow.gate.test.js), slot payment on confirm
-// (useSpellMetamagicFlow.sp075-magicMissile-upcast.test.js).
+// wiring (useSpellMetamagicFlow.gate.test.js — no Magic Missile leg post-trim;
+// registration is pinned by host-audit and the gate payload by this lane), slot
+// payment on confirm (useSpellMetamagicFlow.sp075-magicMissile-upcast.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../public/data/spells.json';
 

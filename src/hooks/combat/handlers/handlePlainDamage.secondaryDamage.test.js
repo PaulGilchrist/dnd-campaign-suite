@@ -114,6 +114,7 @@ import { rollExpression, rollExpressionDoubled } from '../../../services/dice/di
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../../services/encounters/combatData.js';
 import { applyDamageToTarget, clearReTriggeredSequence } from '../../../services/rules/combat/applyDamage.js';
+import { addEntry } from '../../../services/ui/logService.js';
 import { endInvisibilityOnHostileAction } from '../../../services/rules/features/invisibilityService.js';
 import { createLogDamageAndShow } from '../useLoggedDiceRollDamage.js';
 
@@ -179,6 +180,7 @@ describe('handlePlainDamage secondary-damage rider', () => {
 
     const damageLog = () => deps.logEntry.mock.calls[0][0];
     const popupData = () => deps.setPopupHtml.mock.calls[0][0];
+    const resistanceUseRows = () => addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use' && c[1]?.abilityName === 'Resistance');
 
     it('secondary rolls first and applies before primary, legs share damageSequenceId, concentration carries the combined total, sequence cleared after', async () => {
         rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
@@ -288,6 +290,42 @@ describe('handlePlainDamage secondary-damage rider', () => {
         expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', 'test-campaign');
     });
 
+    // fixpass#652 (secondary-leg ??-face, #613 honest-null contract — the
+    // secondary sibling of #646's landed primary-leg fix and #650's adjudicated
+    // refusal shape): the SECONDARY leg refuses (engine null) while the primary
+    // applies. The old `?? secondaryRawDamage` fed the RAW roll total into
+    // totalDamageDealt (the hp delta/oldHp frame), the breakdown chip, the
+    // log/popup secondaryFinalDamage fields, and the MA-1645 secondary-scope
+    // rider pool. Mutant-discriminating: revert either hunk (producer or
+    // breakdown gate) → RED.
+    it('secondary refusal: hp delta counts the primary leg only, NO secondary chip, secondaryFinalDamage null — never the raw roll total', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        rollExpression.mockReturnValueOnce({ total: 10, rolls: [6, 4], modifier: 0 });
+        // Secondary leg applies FIRST and REFUSES (engine null); the primary
+        // leg then applies 5.
+        applyDamageToTarget.mockReturnValueOnce(null).mockReturnValueOnce(leg(5, 8));
+
+        await elBlast();
+
+        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        // The roll facts stay on the row; the APPLIED claim is the codebase's
+        // no-claim marker (null), on both log and popup.
+        expect(damageLog().secondaryFinalDamage).toBeNull();
+        expect(damageLog().secondaryTotal).toBe(10);
+        expect(popupData().secondaryFinalDamage).toBeNull();
+        const hpEntry = addEntry.mock.calls.find((c) => c[1]?.type === 'hp_change');
+        expect(hpEntry).toBeDefined();
+        // Honest delta: the primary leg's 5 — the raw fallthrough would claim
+        // 5 + 10 = 15.
+        expect(hpEntry[1].delta).toBe(-5);
+        // The refused secondary claims NO breakdown chip (force primary only)
+        // — the secondary mirror of the #628 site-8 family gate.
+        expect(hpEntry[1].damageBreakdown).toEqual([
+            { damageType: 'force', amount: 5, resisted: false, status: null },
+        ]);
+        errSpy.mockRestore();
+    });
+
     // MA-0530: flat_damage_secondary constant ("1" — Cultist Ritual Sickle) has
     // no dice: resolveSecondaryRoll resolves it dice-less via parseConstant and
     // flat NEVER doubles on crit (CLA-281 — rollExpressionDoubled returns null).
@@ -384,6 +422,93 @@ describe('handlePlainDamage secondary-damage rider', () => {
             expect(popupData().targetCurrentHp).toBe(72);
         });
 
+        // fixpass#659 (intercept-path disclosure adjudication, FT-015 lane): on
+        // the skip the rolled reductions NEVER applied — the primary pool they
+        // shaped is never applied and the hit's damage is the secondary leg's
+        // damageDealt. The row/popup claim NO reduction (the baseline no-claim
+        // shape every consumer reads as "no adjustment"), never the rolled
+        // values — a rolled-but-unconsumed disclosure implies a reduction
+        // ledger that never applied. Mutant-discriminating: drop the builder
+        // gate OR the skip flag → the rolled values flow → RED.
+        it('FT-015 skip: rolled reductions disclose NO claim — the skipped primary pool never applied', async () => {
+            getRuntimeValue.mockImplementation((key, prop) => {
+                if (key === 'campaign' && prop === 'targetEffects') {
+                    return [
+                        { target: 'TestFighter', effect: 'ray_of_enfeeble_debuff' },
+                        { target: 'TestFighter', effect: 'weakening_breath', damageSubtractDie: '1d6' },
+                        { target: 'Disciplined_Monk', effect: 'resistance_damage_reduction', chosenType: 'slashing' },
+                    ];
+                }
+                return null;
+            });
+            // Roll consumption order: ray 1d8, weakening 1d6, resistance 1d4
+            // (the three reductions); flameSword's queued Once then lands on the
+            // secondary 3d6. All three reductions roll; the skip consumes none.
+            rollExpression
+                .mockReturnValueOnce({ total: 5, rolls: [5], modifier: 0 })
+                .mockReturnValueOnce({ total: 3, rolls: [3], modifier: 0 })
+                .mockReturnValueOnce({ total: 2, rolls: [2], modifier: 0 });
+            applyDamageToTarget.mockReturnValueOnce({
+                intercepted: true, finalDamage: 0, newHp: 72, damageDealt: 10, oldHp: 5,
+                interceptedFeature: 'Boon of Recovery', damageReduced: true, resistanceDetails: [],
+            });
+
+            await flameSword();
+
+            // Precondition: the rolls DID happen (the te's stand, the dice
+            // rolled) — only the disclosure is suppressed.
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            const noClaim = {
+                rayOfEnfeebleReduction: 0,
+                rayOfEnfeebleRoll: null,
+                weakeningBreathReduction: 0,
+                weakeningBreathRoll: null,
+                resistanceReduction: 0,
+                resistanceRoll: null,
+            };
+            expect(damageLog()).toMatchObject(noClaim);
+            expect(popupData()).toMatchObject(noClaim);
+            // The applied claim is the secondary leg's damageDealt — the number
+            // the reductions never touched.
+            expect(damageLog().finalDamage).toBe(10);
+        });
+
+        // fixpass#662 (Resistance use settlement on the skip — face 1): the
+        // rolled reduction used to leave its ability_use row at ROLL time and
+        // consume the once-per-turn claim, though the reduction never applied.
+        // The row is an APPLIED claim (#628 canon) and the RAW economy is per
+        // BENEFIT (2024: "can benefit from this spell only once per turn"):
+        // on the skip the use leaves NO row and the claim RELEASES. Mutant-
+        // discriminating: revert settleResistanceUse → the row logs and the
+        // latch stays claimed → RED.
+        it('FT-015 skip: the rolled Resistance use leaves NO row and RELEASES the once-per-turn claim', async () => {
+            getRuntimeValue.mockImplementation((key, prop) => {
+                if (key === 'campaign' && prop === 'targetEffects') {
+                    return [{ target: 'Disciplined_Monk', effect: 'resistance_damage_reduction', chosenType: 'slashing' }];
+                }
+                if (prop === 'resistanceUsedThisTurn') return false;
+                return null;
+            });
+            // Roll consumption: the resistance 1d4 claims first; flameSword's
+            // queued Once then lands on the secondary 3d6.
+            rollExpression.mockReturnValueOnce({ total: 2, rolls: [2], modifier: 0 });
+            applyDamageToTarget.mockReturnValueOnce({
+                intercepted: true, finalDamage: 0, newHp: 72, damageDealt: 10, oldHp: 5,
+                interceptedFeature: 'Boon of Recovery', damageReduced: true, resistanceDetails: [],
+            });
+
+            await flameSword();
+
+            // Precondition: the use DID roll and claim at roll time (the claim
+            // stays synchronous — #580 same-tick doctrine).
+            expect(rollExpression).toHaveBeenCalledWith('1d4');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'resistanceUsedThisTurn', true, 'test-campaign');
+            // The resolution skip: NO applied-claim row, and the claim releases.
+            expect(resistanceUseRows()).toHaveLength(0);
+            expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'resistanceUsedThisTurn', false, 'test-campaign');
+        });
+
         it('Relentless Endurance intercept and non-intercepted second legs both keep the primary leg', async () => {
             queueLegs({ intercepted: true, finalDamage: 0, newHp: 1, damageDealt: 10, oldHp: 5, interceptedFeature: 'Relentless Endurance', damageReduced: false }, leg(5, 1));
 
@@ -401,6 +526,70 @@ describe('handlePlainDamage secondary-damage rider', () => {
             await flameSword();
 
             expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    // fixpass#662 (Path-3 refusal edge — malformed secondary formula): the
+    // secondary roll resolves null (neither dice nor constant — a data-
+    // authoring face; no live row reaches it today) and the WHOLE compound hit
+    // bails BEFORE the primary leg — the reduced total never reaches the
+    // engine. Same unconsumed-reduction class as the FT-015 skip: the rolled
+    // reductions disclose NO claim, the row claims no damage, and the rolled
+    // Resistance use leaves no row + releases its once-per-turn claim.
+    // Mutant-discriminating: drop the skip flag on the refusal return → the
+    // rolled values disclose (resistanceReduction: 3 flows) → RED.
+    describe('malformed secondary formula refusal (Path 3)', () => {
+        it('the whole hit bails — no engine call, no-claim disclosure, no false reduction row', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((key, prop) => {
+                if (key === 'campaign' && prop === 'targetEffects') {
+                    return [{ target: 'Goblin', effect: 'resistance_damage_reduction', chosenType: 'fire' }];
+                }
+                if (prop === 'resistanceUsedThisTurn') return false;
+                return null;
+            });
+            // The reduction rolls honestly (1d4 → 3); the malformed secondary
+            // formula ('garbage') resolves null — neither dice nor constant.
+            rollExpression.mockImplementation((expr) => (expr === '1d4' ? { total: 3, rolls: [3], modifier: 0 } : null));
+
+            await run({
+                name: 'Flame Sword',
+                formula: '4d6+7',
+                total: 21,
+                rolls: [4, 5, 6, 6],
+                modifier: 7,
+                context: {
+                    targetName: 'Goblin',
+                    damageType: 'fire',
+                    autoDamageSecondaryFormula: 'garbage',
+                    autoDamageSecondaryName: 'Flame Sword',
+                    autoDamageSecondaryDamageType: 'fire',
+                },
+            });
+
+            // The whole hit bailed: the engine was NEVER called (the secondary
+            // bailed on the malformed roll; the primary leg was skipped).
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            // Precondition: the Resistance use rolled + claimed at roll time.
+            expect(rollExpression).toHaveBeenCalledWith('1d4');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'resistanceUsedThisTurn', true, 'test-campaign');
+            // No-claim disclosure on row + popup (the skip flag gates the builder).
+            const noClaim = {
+                rayOfEnfeebleReduction: 0,
+                rayOfEnfeebleRoll: null,
+                weakeningBreathReduction: 0,
+                weakeningBreathRoll: null,
+                resistanceReduction: 0,
+                resistanceRoll: null,
+            };
+            expect(damageLog()).toMatchObject(noClaim);
+            expect(popupData()).toMatchObject(noClaim);
+            // The row claims NO damage (nothing applied — the honest-null marker).
+            expect(damageLog().finalDamage).toBeNull();
+            // The rolled-but-unapplied use leaves no row and releases the claim.
+            expect(resistanceUseRows()).toHaveLength(0);
+            expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'resistanceUsedThisTurn', false, 'test-campaign');
+            errSpy.mockRestore();
         });
     });
 });

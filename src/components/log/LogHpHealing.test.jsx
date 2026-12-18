@@ -7,14 +7,13 @@
 // ('Brought Back to Life' + fa-dove + Resurrection badge, HoUoM family since
 // 2026-11-14). HealingEntry (type healing) plain bytes.
 // Trim pass 2026-12-13: HealingEntry healingName-fallback row REMOVED as a dead
-// branch — the producer census (every addEntry call site emitting type:'healing')
-// is exactly giantAncestryDispatch.js:181 / giantAncestryTraits.js:228 (Stones of
-// Endurance, live via automation/index.js:496), and NEITHER emits healingName or
-// sourceName: both author `source`, a field HealingEntry never reads, so the live
-// row renders 'Healed (undefined)' — filed as a SOURCE BUG, deliberately not
-// pinned here (never enshrine broken bytes; the fix + its test land together).
-// The healingName leg of the label expression (LogHpHealingEntry.jsx:221) is dead
-// code pending that source cleanup. Cut pass 2026-12-14 (fixpass#198):
+// branch. Producer census (every addEntry call site emitting type:'healing') is
+// exactly giantAncestryDispatch.js / giantAncestryTraits.js (Stones of
+// Endurance, live via the automation/index.js stones_endurance registration);
+// both emit `sourceName`, which is the field HealingEntry reads for its
+// 'Healed (<sourceName>)' label — so the live row is fully sourced and the
+// old 'Healed (undefined)' face is retired. The healingName leg is gone from
+// the label expression entirely. Cut pass 2026-12-14 (fixpass#198):
 // HealingEntry resurrection arm (fa-dove / 'Brought Back to Life'), popupText
 // leg and amount-absent leg REMOVED as live-proof dead — the producer census
 // above (the sole two type:'healing' writers) emits none of those fields and

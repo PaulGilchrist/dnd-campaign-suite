@@ -300,9 +300,11 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     expect(condWrites).toHaveLength(1);
     expect(condWrites[0][2]).toEqual(['poisoned']);
     // logs: ONE 'Sleep ends (shaken awake)' condition-removed row (wake lane,
-    // per-instance source stamped) + ONE ability_use row (confirm seam, factory
-    // defaultFeatureName literal pinned by #1957). handleConfirm finds the
-    // conditions already gone → its own condition strip/logs are inert.
+    // per-instance source stamped) + ONE ability_use row (confirm seam — the
+    // abilityName rides the dispatched action.name interpolation of the
+    // single-source displayName; #625 landed this, #1957's value unchanged).
+    // handleConfirm finds the conditions already gone → its own condition
+    // strip/logs are inert.
     const conditionLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'condition');
     expect(conditionLogs).toHaveLength(1);
     expect(conditionLogs[0][1]).toEqual({

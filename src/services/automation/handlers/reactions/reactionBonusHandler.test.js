@@ -57,6 +57,16 @@
 // pre-check lane with a zero-mutation toggleBuff census (mutant-discriminating:
 // revert to toggle-first → the census goes RED); the activation commit census
 // gained the isBuffActive leg ahead of toggleBuff.
+// @maintained-by-ai 2026-12-18 — fixpass#657 (the #655 FACE 1 portent twin —
+// #628/#637 undo-reader family): undoHitDamage read the RAW damage total
+// (`primaryDamage || rawDamage || 0`) instead of the applied value — over-heal
+// on resisted hits + a fabricated heal/claim on refused/immune hits. It now
+// reads `actualDamage ?? 0` (the producer canon: storeDamageLastAttack always
+// stamps it, handlePlainDamage.js:577-590). The hit→miss rollback pin FLIPPED
+// to the resistance face (raw 8 → applied 5, mutant-discriminating on the
+// heal-amount call pin); a refused/immune regression added (applied 0 → zero
+// heals, no "Undid" claim); the zero-recorded-damage pin stays as the
+// never-stamped contract guard.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -447,17 +457,45 @@ describe('reactionBonusHandler main lane', () => {
             expect(errSpy).toHaveBeenCalledWith('[Bend Luck] Error:', err);
         });
 
-        it('hit→miss penalty reversal rolls back damage via healing', async () => {
-            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: true, primaryDamage: 8, rawDamage: 8 };
+        // fixpass#657 FLIP (the #655 FACE 1 portent twin — #628/#637 family law):
+        // the undo heals the APPLIED damage, never the pre-application raw total —
+        // the fixture is the resistance face (raw 8 → applied 5 after halving;
+        // storeDamageLastAttack stamps rawDamage + primaryDamage + actualDamage
+        // together, handlePlainDamage.js:577-590). The old fixture pinned the raw
+        // shape (no actualDamage, heal 8). MUTANT NOTE: reverting undoHitDamage to
+        // `primaryDamage || rawDamage || 0` heals 8 — the applyHealingToTarget
+        // call pin below reddens.
+        it('hit→miss penalty reversal rolls back the APPLIED damage via healing', async () => {
+            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: true, primaryDamage: 8, rawDamage: 8, actualDamage: 5 };
             const cs = { lastAttack, creatures: [{ name: 'Goblin' }] };
             getCombatContext.mockReturnValue(cs);
-            applyHealingToTarget.mockReturnValue({ actualHeal: 8, oldHp: 15, newHp: 23 });
+            applyHealingToTarget.mockReturnValue({ actualHeal: 5, oldHp: 15, newHp: 20 });
 
             const result = await invokeChoice({ lastAttack, mode: 'penalty' });
 
-            expect(applyHealingToTarget.mock.calls).toEqual([[cs, 'Goblin', 8, CAMPAIGN]]);
+            expect(applyHealingToTarget.mock.calls).toEqual([[cs, 'Goblin', 5, CAMPAIGN]]);
             expect(result.payload.description).toBe(
-                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>Attack: d20(12) + 5-3 = <strong>14</strong> vs AC 16 → MISS → The attack now misses! Undid 8 damage.');
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>Attack: d20(12) + 5-3 = <strong>14</strong> vs AC 16 → MISS → The attack now misses! Undid 5 damage.');
+        });
+
+        // fixpass#657 regression (the #628/#637 family face — #655 FACE 1's shape):
+        // a refused or immunity-floor hit stamps rawDamage > 0 with actualDamage 0
+        // — the engine never applied the damage, so the Bend Fate undo must heal
+        // NOTHING and claim nothing (the old ||-reader fabricated a heal of damage
+        // the target never lost). The never-stamped contract-guard face (no damage
+        // fields at all) already lives in the 'zero recorded damage' pin below —
+        // behavior-identical under both readers, it guards the `?? 0` honest-absent
+        // leg against a future raw-fallback regression (#619's convention).
+        it('refused/immune hit (raw > 0, applied 0) heals nothing — no fabricated undo claim', async () => {
+            const lastAttack = { ...baseLastAttack, targetAc: 16, hit: true, primaryDamage: 8, rawDamage: 8, actualDamage: 0 };
+            const cs = { lastAttack, creatures: [{ name: 'Goblin' }] };
+            getCombatContext.mockReturnValue(cs);
+
+            const result = await invokeChoice({ lastAttack, mode: 'penalty' });
+
+            expect(applyHealingToTarget.mock.calls).toEqual([]);
+            expect(result.payload.description).toContain('The attack now misses!');
+            expect(result.payload.description).not.toContain('Undid');
         });
 
         it('hit→miss with zero recorded damage still declares a miss without healing', async () => {

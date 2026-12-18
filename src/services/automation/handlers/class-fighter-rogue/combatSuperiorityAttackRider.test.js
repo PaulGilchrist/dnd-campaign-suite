@@ -12,6 +12,7 @@
 // effect implementations (combatSuperiorityHandlerManeuver-attack).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeAttackRiderManeuver } from './combatSuperiorityHandler.js';
+import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 
@@ -447,6 +448,111 @@ describe('executeAttackRiderManeuver - attack_rider options', () => {
             characterName: 'TestFighter',
             abilityName: 'Brutal Strike',
         });
+    });
+
+    // fixpass#667 (INTERCEPT-BLIND face class): the Brutal Strike rider on an
+    // INTERCEPTED row — the engine APPLIED the die damage, then a feature
+    // intercepted the drop-to-0 (applyDamage.js:852 stamps damageDealt on
+    // every intercept row; the synchronous interceptors' spread leaves a DECOY
+    // finalDamage: 0). The retired `result?.finalDamage > 0` gate read the
+    // decoy and dropped the rider's damage sentence for damage that WAS
+    // applied — the dealt amount belongs to the claim.
+    it('Brutal Strike on an INTERCEPTED row claims the dealt damageDealt — never the decoy finalDamage: 0', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 4, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        // The intercept mitigated the drop-to-0, NOT the application: the
+        // sentence claims the DEALT 4 (damageDealt), not the decoy 0.
+        expect(result.payload.description).toContain('Goblin takes 4 force damage');
+    });
+
+    // fixpass#667: the null-refusal leg of the same face — the honest-null
+    // contract speaks loudly and the rider claims NO damage sentence.
+    it('Brutal Strike on an engine refusal makes no damage claim — loud null contract, no sentence', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce(null);
+        const consoleSpy = vi.spyOn(console, 'error');
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        expect(result.payload.description).not.toContain('Goblin takes');
+
+        consoleSpy.mockRestore();
+    });
+
+    // fixpass#669 (OVER-CLAIM face — the #628 family law): the base LOG entry
+    // used to claim `${targetName} takes ${dieValue} … damage` UNCONDITIONALLY
+    // — an over-claim on engine refusal. The row claims exactly what was
+    // APPLIED: refusal ⇒ NO claim in the log either.
+    it('Brutal Strike LOG entry makes NO damage claim on an engine refusal — the #628 row-claims-what-was-applied law', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce(null);
+        const consoleSpy = vi.spyOn(console, 'error');
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.logEntries[0].description).not.toContain('takes');
+
+        consoleSpy.mockRestore();
+    });
+
+    // fixpass#669: the same law on an INTERCEPTED row — the log claims the
+    // APPLIED amount (damageDealt; resistance shrank the die 4 → 2 before
+    // Relentless Endurance intercepted the drop-to-0), never the die value
+    // nor the decoy finalDamage: 0.
+    it('Brutal Strike LOG entry claims the applied damageDealt on an INTERCEPTED row — never the die value nor the decoy 0', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 2, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.logEntries[0].description).toContain('Goblin takes 2 force damage');
+        expect(result.payload.description).toContain('Goblin takes 2 force damage');
+    });
+
+    // fixpass#669: the honest engine-resolved 0 (immunity/resistance floor) —
+    // neither lane claims damage (the old LOG entry claimed the die regardless).
+    it('Brutal Strike makes NO damage claim on an honest engine 0 — neither lane claims', async () => {
+        getRuntimeValue.mockImplementation(withDice('Brutal Strike'));
+        applyDamageToTarget.mockResolvedValueOnce({ finalDamage: 0, newHp: 27 });
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Brutal Strike',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin', damageType: 'slashing' }
+        );
+
+        expect(result.payload.description).not.toContain('takes');
+        expect(result.logEntries[0].description).not.toContain('takes');
     });
 });
 

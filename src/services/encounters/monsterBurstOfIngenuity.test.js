@@ -213,11 +213,15 @@ describe('MA-1510 resolver press', () => {
     });
 
     expect(store.logs).toHaveLength(1);
+    // §-class banned from the rendered grant copy (the #633/#634
+    // semantic-inverse shape); the retained operational clause stays pinned.
+    expect(store.logs[0].description).not.toContain('§');
+    expect(store.logs[0].description).toContain('30-ft proximity GM-enforced (gridless advisory)');
     expect(store.logs[0]).toMatchObject({
       type: 'ability_use',
       characterName: SPHINX,
       abilityName: 'Burst of Ingenuity',
-      description: `${SPHINX} uses Burst of Ingenuity (Reaction) — ${ROLLER} gains +2 on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory, §42). 2/Day · 1 left today.`,
+      description: `${SPHINX} uses Burst of Ingenuity (Reaction) — ${ROLLER} gains +2 on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory). 2/Day · 1 left today.`,
     });
 
     // Holder-scoped: latch/uses key ONLY the card owner; the bystander's decoy stamp survives untouched.
@@ -277,7 +281,11 @@ describe('MA-1510 resolver press', () => {
     expect(r.remaining).toBe(0);
     const spendWrite = setRV.mock.calls.find(c => c[1] === 'monsterReactionUses');
     expect(spendWrite).toEqual([SPHINX, 'monsterReactionUses', { burst_of_ingenuity: 2, other_reaction: 5 }, CAMPAIGN]);
-    expect(store.logs[0].description).toBe(`${SPHINX} uses Burst of Ingenuity (Reaction) — ${ROLLER} gains +2 on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory, §42). 2/Day · 0 left today.`);
+    // §-class banned from the rendered spend log copy (the #633/#634
+    // semantic-inverse shape); the retained operational clause stays pinned.
+    expect(store.logs[0].description).not.toContain('§');
+    expect(store.logs[0].description).toContain('30-ft proximity GM-enforced (gridless advisory)');
+    expect(store.logs[0].description).toBe(`${SPHINX} uses Burst of Ingenuity (Reaction) — ${ROLLER} gains +2 on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory). 2/Day · 0 left today.`);
     expect(store.buffs[ROLLER]).toHaveLength(1);
   });
 });

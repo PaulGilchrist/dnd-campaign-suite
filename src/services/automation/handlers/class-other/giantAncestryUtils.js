@@ -71,10 +71,16 @@ export function resolveAncestryUses(playerStats, optName, campaignName) {
     return { usesKey, currentUses };
 }
 
-export function applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats }) {
+export async function applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats }) {
     const characters = cs?.creatures?.filter(c => c.type === 'player') || [];
-    const applyResult = applyDamageToTarget(cs, targetName, damageResult?.total ?? 0, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
-    return { actualDamage: applyResult?.finalDamage ?? damageResult?.total ?? 0, oldHp: applyResult?.oldHp, newHp: applyResult?.newHp };
+    // fixpass#649 (backlog :1185): ASYNC engine (applyDamage.js:1286) — un-awaited,
+    // the `?? damageResult?.total ?? 0` fallback ALWAYS fired (Promise.finalDamage is
+    // undefined), so all 6 callers (popups/logs) carried the fabricated
+    // pre-resistance roll total and undefined oldHp/newHp. Awaited, `?.` keeps the
+    // honest null-refusal leg (#613 contract) — no fabricated fallback (the damage
+    // popup's applied row already gates on finalDamage !== undefined).
+    const applyResult = await applyDamageToTarget(cs, targetName, damageResult?.total ?? 0, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
+    return { actualDamage: applyResult?.finalDamage, oldHp: applyResult?.oldHp, newHp: applyResult?.newHp };
 }
 
 export async function logAncestryDamageRoll({ campaignName, playerStats, optName, targetName, damageType, actualDamage, formula, damageResult }) {

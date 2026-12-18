@@ -1,18 +1,18 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-18
 /**
  * faerieFire TRIO lane #1909 — faerieFireSummary template + runtime-store fallbacks
  * (faerieFireHandler.js). Canonical TRIO SEAM MAP lives in faerieFireHandler.handle.test.js
  * header (#1907).
- *  - #1909 THIS FILE — owns faerieFireSummary L142-148 FULL-STRING template pins:
+ *  - #1909 THIS FILE — owns faerieFireSummary FULL-STRING template pins:
  *        affected branch (counts, affected-list results.join(' '), saved count, immunity
  *        note present/omitted legs, advantage/Dim-Light tail) and all-saved branch
  *        (immune note appended / trailing-space empty note). The 'immunity and advantage
  *        notes in summary' full-string pin is the load-bearing pin shed here by #1908's
  *        23→18 trim (verified live here 2026-10-16 — #1908 pins only the outlineTarget
- *        LOG note, never the popup summary). Plus runtime-store fallbacks L30-31/L49-50/
- *        L67-68 (null AND non-array legs via it.each), per-site addEntry .catch()
+ *        LOG note, never the popup summary). Plus runtime-store fallbacks
+ *        (null AND non-array legs via it.each), per-site addEntry .catch()
  *        exercises (isolated rejection so each console.error hit proves its own catch
- *        block: L79/L99/L110/L139/L193/L213), and the concentration-DC proficiency
+ *        block), and the concentration-DC proficiency
  *        fallback (areaSpellUtils.js L28: spellAbilities.saveDc missing → 8 + (proficiency||2)).
  *  - #1907 faerieFireHandler.handle.test.js — handle orchestration (selection, prompt
  *        options, immunity-gate COUNTS incl. 'dex'/'Dexterity' variant table, mixed-dispatch
@@ -21,7 +21,8 @@
  *  - #1908 faerieFireHandler.save-handling.test.js — outlineTarget/recordFaerieFireSaveSuccess
  *        internals incl. addTargetResult payloads and log envelopes. Dropped here:
  *        'should handle save result with undefined roll and total' (byte-identical to #1908
- *        'should call addTargetResult with failure details') and the explicit roll/total
+ *        'should record the failed save: condition-applied note, save_result envelope,
+ *        and rollback result') and the explicit roll/total
  *        pass-through pin (#1908 owns the payload lane; fallback leg pinned there).
  *
  * Kept name-stable for sibling cross-references (#1907 header):
@@ -31,11 +32,14 @@
  * negative leg of hasDexImmunity anywhere in the trio (siblings use no-array or DEX-immune
  * creatures only), so it is load-bearing despite living in the handle-adjacent zone.
  *
- * Caller liveness (verified at source 2026-10-16): automation/index.js L274 import +
- * L586 dynamic dispatch `faerie_fire: handleFaerieFire`; automationRouter.js L255 routes
- * 'faerie_fire' to specialActions; meta from rules/features/faerieFireService.js L10;
- * live te consumers conditionEffects.js L510, clearExpirationEffects.js L163/L435
- * ('remove_faerie_fire'), concentrationService.js L334, ConditionEffectBadges.jsx L75.
+ * Caller liveness (re-verified at source 2026-12-18): automation/index.js
+ * (handleFaerieFire import + the `faerie_fire: handleFaerieFire` HANDLER_MAP
+ * registration) — faerie_fire is NOT routed via automationRouter.js (the 2026-10-16
+ * header's L255 specialActions cite was wrong; dispatch is the index.js HANDLER_MAP,
+ * per #1908's header); meta from rules/features/faerieFireService.js;
+ * live te consumers: conditionEffects.js's faerie_fire lane, clearExpirationEffects.js's
+ * handleRemoveFaerieFire ('remove_faerie_fire'), concentrationService.js's clearFaerieFire,
+ * ConditionEffectBadges.jsx's faerie_fire teTypes.
  *
  * Lane patterns: exact full-string toEqual pins on the summary's own composition (empty
  * immuneNote produces a visible double/trailing space — pinned, not normalized); it.each

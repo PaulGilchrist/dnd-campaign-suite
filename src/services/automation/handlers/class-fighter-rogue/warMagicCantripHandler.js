@@ -10,6 +10,7 @@ import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveSpellDamageAtLevel } from '../../../rules/core/spellDamageUtils.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isActionCastingTime } from './warMagicSpellHandler.js';
 
 // CLA-381: once-per-turn latch (CLA-342/CLA-371 family) — stamped at the
@@ -174,7 +175,15 @@ async function resolveSpellAttackOutcome({ campaignName, playerStats, playerName
 async function applyCantripDamage({ cs, campaignName, playerName, targetName, spellDamage, spellRolls, spellDamageType, formula, characters, selectedSpellName }) {
     if (spellDamage <= 0) return spellDamage;
     const applyResult = await applyDamageToTarget(cs, targetName, spellDamage, [spellDamageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
-    const finalDamage = applyResult?.finalDamage ?? spellDamage;
+    // fixpass#660 (??-raw face — the #628/#646/#652 family law): the old
+    // `applyResult?.finalDamage ?? spellDamage` claimed the RAW rolled total on
+    // an engine REFUSAL (null applyResult) or an INTERCEPTED row (finalDamage
+    // absent — damageDealt carries the applied amount), fabricating the damage
+    // log row, the invisibility break, and the popup 'Dealt N damage' claim.
+    // Honest read: resolveAppliedDamage — null on refusal (loud engine
+    // contract), damageDealt on intercept, the applied number otherwise; the
+    // `> 0` gate below claims nothing on a refusal (null > 0 is false).
+    const finalDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
     if (finalDamage > 0) {
         endInvisibilityOnHostileAction(playerName, campaignName);
         addEntry(campaignName, {

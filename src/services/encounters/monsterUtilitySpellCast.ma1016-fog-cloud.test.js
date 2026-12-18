@@ -116,12 +116,17 @@ describe('MA-1016 Fog Cloud fresh press — 1/Day spend at resolve, decoys inert
     expect(logs[0]).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Fog Cloud' });
     expect(logs[0].description).toBe('Ice Mephit 1 uses Fog Cloud — 1 use spent, 0 left today (resets at dawn, GM-enforced for monsters).');
     // Advisory verbatim: ability-no-DC parenthetical (#218 anti-"DC Unknown"),
-    // disk duration, honest §70 fog note — no save DC, no round countdown.
+    // disk duration — no save DC, no round countdown. §-class banned from the
+    // rendered advisory (#656): the engine-absence framing is dropped (the
+    // fog obscurement absence is VERIFIED TRUE at current bytes — #640 merits
+    // law) and the operational "GM places ... GM-enforced" clauses stay pinned.
     expect(logs[1]).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Fog Cloud' });
+    expect(logs[1].description).not.toContain('§');
+    expect(logs[1].description).toContain('GM places the fog cloud and adjudicates obscurement and duration');
     expect(logs[1].description).toBe(
       'Ice Mephit 1 casts Fog Cloud via Spellcasting (Charisma). No spell components required. '
-      + 'Concentration (Up to 1 hour). Fog zones have no engine consumer (§70) — GM places the '
-      + 'fog cloud and adjudicates obscurement and duration. GM-enforced for monsters.'
+      + 'Concentration (Up to 1 hour). GM places the fog cloud and adjudicates obscurement and '
+      + 'duration. GM-enforced for monsters.'
     );
   });
 });
@@ -210,7 +215,7 @@ describe('MA-1016 at-will innate twin — no uses bytes means no gate, honest in
   };
   const FAERIE_SPELL = { name: 'Greater Invisibility', level: 4, concentration: true, duration: 'Up to 1 minute' }; // spells.json verbatim
 
-  it('resolves ungated with ZERO monsterSpellUses write and the §70 invisibility advisory', async () => {
+  it('resolves ungated with ZERO monsterSpellUses write and the invisibility advisory', async () => {
     const store = {};
     const deps = {
       addEntry: vi.fn(() => Promise.resolve()),
@@ -233,11 +238,20 @@ describe('MA-1016 at-will innate twin — no uses bytes means no gate, honest in
 
     const logs = deps.addEntry.mock.calls.map(c => c[1]);
     expect(logs.length).toBe(1); // advisory cast only — no spend log
+    // §-class banned from the rendered advisory (#656 stale-confession merits
+    // fix, the #640 law — a documented divergence CANNOT sanctify a false
+    // claim): the false "no monster-side consumer" claim is corrected — the
+    // monster self-buff lane IS the invisibility consumer (te + clock + enders
+    // dropped on attack/cast/Enlarge); this advisory cast arms no state. The
+    // operational tail stays pinned.
+    expect(logs[0].description).not.toContain('§');
+    expect(logs[0].description).toContain('engine-consumed on the monster self-buff lane');
     expect(logs[0].description).toBe(
       'Faerie Dragon Adult 1 casts Greater Invisibility via Spellcasting (Charisma). '
-      + 'No spell components required. Concentration (Up to 1 minute). Invisibility has no '
-      + 'monster-side consumer (§70) — GM adjudicates the hidden state and its RAW enders. '
-      + 'GM-enforced for monsters.'
+      + 'No spell components required. Concentration (Up to 1 minute). Invisibility is '
+      + 'engine-consumed on the monster self-buff lane (te + clock armed; enders dropped on '
+      + 'attack/cast/Enlarge); this advisory cast arms no state — GM adjudicates the hidden '
+      + 'state. GM-enforced for monsters.'
     );
   });
 });

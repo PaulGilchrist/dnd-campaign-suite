@@ -5,10 +5,10 @@
 // getCombatContext arm in handle()), resistance-adjust console.error,
 // rollExpression-null rawDamage 0, saveResult ?? payload fallbacks, and the
 // zero-saveBonus saveFormula ('1d20', no '+0') pin. Cluster seam map:
-// addEntry rejection catches and the canonical ?? no-finalDamage detector →
-// errorPaths.test.js; real DC resolution → saveDc.test.js; handle()/refusal
-// lanes → handle.test.js, nullContext.test.js, catchCoverage.test.js,
-// successCatch.test.js; happy popup + half-damage-on-save → .test.js.
+// addEntry rejection catches and the resolveAppliedDamage detector (incl. the
+// null-refusal contract) → errorPaths.test.js; real DC resolution →
+// saveDc.test.js; handle()/refusal lanes → handle.test.js, nullContext.test.js,
+// catchCoverage.test.js, successCatch.test.js; happy popup + half-damage-on-save → .test.js.
 // A full mock baseline is set in beforeEach — tests never rely on mock
 // leakage from a preceding test (clearAllMocks preserves implementations).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -177,6 +177,30 @@ describe('quiveringPalmHandler.applyShockwave — edge cases', () => {
     // Popup reports the handler-computed finalDamage; the discrepancy is
     // surfaced via console.error, not silently rewritten into the payload.
     expect(result.payload.finalDamage).toBe(55);
+
+    consoleSpy.mockRestore();
+  });
+
+  // fixpass#660 (??-raw face, intercept leg): an INTERCEPTED apply row carries
+  // the applied amount under damageDealt (applyDamage.js:852), never
+  // finalDamage — the retired `?? finalDamage` read fell it through to the RAW
+  // input, blind to the resistance adjustment the intercept frame had already
+  // applied. The honest detector reports the applied 30.
+  it('detects the resistance-adjusted damageDealt on an intercepted row', async () => {
+    const action = makeAction({
+      damageExpression: '10d12',
+      damageType: 'Force',
+    });
+
+    applyDamageToTarget.mockResolvedValue({ intercepted: true, damageDealt: 30 });
+
+    const consoleSpy = vi.spyOn(console, 'error');
+
+    await applyShockwave(action, makePlayerStats(), campaignName, 'Goblin');
+
+    expect(consoleSpy).toHaveBeenCalledWith(
+      '[quiveringPalm] Damage adjusted by resistances: 55 → 30'
+    );
 
     consoleSpy.mockRestore();
   });

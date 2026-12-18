@@ -19,7 +19,8 @@
 // 2026-12-12 maintain pass (17 -> 14 its, rows trimmed/strengthened):
 //   REMOVED tranceOfOrder lane — trackedResourcesOwnership.test.js (c) owns
 //     the strictly stronger form (grant-present fixture, all four latch keys,
-//     registry absence + LONG_REST registration coherence).
+//     registry absence); the LONG_REST registration coherence leg now lives in
+//     restRules-longRest.test.js.
 //   CONSOLIDATED the three per-feature disk law censuses (darkOnesLuck,
 //     naturalRecovery, cosmicOmen) into one byte-exact census test.
 //   REMOVED non-owner ABSENT rows already pinned by the Ownership 40-key
@@ -151,7 +152,8 @@ describe('computeTrackedResources — additional seed lanes', () => {
   // tranceOfOrderUses (CLA-364 BUG-A, handler-owned null-as-available latch)
   // is NOT retested here: trackedResourcesOwnership.test.js (c) owns the
   // strictly stronger form — grant-present fixture, all four latch keys,
-  // registry absence and LONG_REST registration coherence.
+  // registry absence (the LONG_REST registration coherence leg now lives in
+  // restRules-longRest.test.js).
 
   // resolveAdrenalineRushMax — gated on specialActions.effect === 'bonus_action_dash'.
   // improve ghost-keys: the dash grant is the OWNERSHIP — miss arms now

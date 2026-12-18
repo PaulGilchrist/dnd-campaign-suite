@@ -94,9 +94,9 @@ export function buildAutoChecklist(links) {
 /**
  * Merge auto-generated items into an existing checklist, preserving the
  * done-state of items that survive and dropping stale auto items.
- * Rows loaded from designer output can even be null/undefined — they are
- * dropped once here, so the byId Map and the custom-items face both derive
- * from the clean rows and neither can dereference a null.
+ * Rows can even be null/undefined — they are dropped once here, so the byId
+ * Map and the custom-items face both derive from the clean rows and neither
+ * can dereference a null.
  */
 export function mergeChecklist(existingChecklist, links) {
   const existing = (Array.isArray(existingChecklist) ? existingChecklist : []).filter(item => item);
@@ -112,9 +112,9 @@ export function mergeChecklist(existingChecklist, links) {
 }
 
 /**
- * Progress counts over a session checklist. Rows loaded from designer output
- * can even be null/undefined (same input source as mergeChecklist) — they are
- * dropped once here, so neither the count nor the filter dereferences a null.
+ * Progress counts over a session checklist. Rows can even be null/undefined
+ * (same input source as mergeChecklist) — they are dropped once here, so
+ * neither the count nor the filter dereferences a null.
  */
 export function checklistProgress(checklist) {
   const items = (Array.isArray(checklist) ? checklist : []).filter(item => item);
@@ -129,7 +129,8 @@ export function checklistProgress(checklist) {
  * row legitimately carries the GM-owned lifecycle fields (playedAt/checklist
  * — seeded by getDefaultSessionData and persisted to sessions.json) plus
  * structured contingency rows ({id,ifText,thenText,branch}; rows loaded from
- * designer output can even be bare strings or null), but sessionSchema is
+ * designer output can even be bare strings — null items fail the STRING_LIST
+ * validator), but sessionSchema is
  * additionalProperties:false with a STRING_LIST contingencies — so every
  * editor-sourced refine died at the server preflight before the model was
  * ever called. These three are planner/GM-owned — the model must never

@@ -19,8 +19,8 @@
 //     naturesVeil, stonecunning, stonesEndurance, stormsThunder, preserveLife,
 //     applyServerOverride EXTRA arms (registry adds, null-for-new-key, unknown,
 //     non-object, purity identity asserts)
-//   trackedResourcesOwnership.test.js   -> non-owner bucket census, case-dup
-//     collapse (retired twins), handler-owned latch classification, tranceOfOrder
+//   trackedResourcesOwnership.test.js   -> non-owner bucket census,
+//     handler-owned latch classification, tranceOfOrder
 //   psionicStrikeHandler.thrustRestGate.test.js -> telekineticThrustUses seed
 //   restRules-shortRest.superiorityFs010.test.js -> superiority short-rest byte;
 //     its header delegates the max-count computation HERE
@@ -287,8 +287,9 @@ describe('computeTrackedResources', () => {
 
   // Second Wind is NOT re-pinned here: trackedResources.secondWind.test.js
   // owns the resolver + seed lane (5e canon 1 ignoring stray 2024 columns,
-  // 2024 disk table verbatim). The retired lower-case twins are owned by
-  // trackedResourcesOwnership.test.js (case-dup collapse census).
+  // 2024 disk table verbatim). The retired lower-case twins are pinned by
+  // this file's registry golden (the case-dup census was CUT from
+  // trackedResourcesOwnership.test.js).
   it('actionSurgeUses: 5e reads the EXACT-level class_specific row (miss -> ABSENT); 2024 ladder 17->2, 2->1, <2 ABSENT; non-fighter ABSENT', () => {
     const f = (rules, level, classLevels = [], name = 'Fighter') => basePlayerStats({
       rules, level, class: wizardClass({ name, class_levels: classLevels }),

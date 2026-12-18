@@ -17,7 +17,8 @@
 // Generic gate/expend/refusal/regain vocabulary is owned by
 // monsterLegendaryUses.test.js (MA-0021) — cited, not re-driven here; the
 // 4-token legendaryExpendGate fingerprint table (and its byte-identical twin
-// in ma1581) was removed as a transitive duplicate of MA-0021 :79-110.
+// in ma1581) was removed as a transitive duplicate of the MA-0021 generics in
+// monsterLegendaryUses.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   legendaryHeaderAction,

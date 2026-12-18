@@ -226,7 +226,13 @@ function storeRollContextAndSuperiorityPrompt({ characterName, campaignName, con
             weaponType: damageType === 'ranged' ? 'ranged' : 'melee',
             isUnarmedStrike: isUnarmedStrike || false,
             targetName: targetName,
-            saveDc: saveDc || null,
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // attackContext WRITE — the #629 consumer leg (combatSuperiorityQueries.js
+            // handleAttackRiderPrompt, ?? character spec) is behavior-inert against a
+            // writer that collapses 0 at write time (#495 idiom; the attack.js site-8
+            // sibling). null stays the honest 'no save authored' value the consumer
+            // resolves from the character's own spec.
+            saveDc: saveDc ?? null,
             saveType: saveType || null,
             timestamp: Date.now(),
         },

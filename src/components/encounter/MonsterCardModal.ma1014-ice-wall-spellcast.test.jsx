@@ -98,8 +98,11 @@ describe('MA-1014 modal: Ice Wall chip → recharge-gated advisory cast', () => 
     expect(cast.description).toContain('(spell save DC 17, Intelligence)');
     // modal-side castLevel parse (spellCastLevelFromSpellcasting on the row text)
     expect(cast.description).toContain('Level 8 version.');
-    // BY-family distinct byte: wall variant (service pins generic §70; ma1016 pins fog)
-    expect(cast.description).toMatch(/Wall\/zone objects have no engine consumer \(§70\)/);
+    // BY-family distinct byte: wall variant (§-class banned from the rendered
+    // advisory #656 de-frame — the wall absence is VERIFIED TRUE at current
+    // bytes; the service ma1014 test pins the same bytes, ma1016 the fog sibling).
+    expect(cast.description).not.toContain('§');
+    expect(cast.description).toContain('GM places the wall and adjudicates area placement, positioning saves and duration');
     expect(abilityUses('Ice Wall').length).toBe(1);
     expect(_rollSavingThrow).not.toHaveBeenCalled();
     expect(_rollAttack).not.toHaveBeenCalled();

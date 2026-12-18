@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-18
 /**
  * confusion TRIO seam map — two modules, three lanes (full map header:
  * confusionHandler.saveResults.test.js #1889):
@@ -12,8 +12,9 @@
  *        ability_use log CONTENT (exact own-composition entry incl. promptId),
  *        action-name flow-through, and popup summary strings (full own-composition
  *        pins: all-fail / all-save / mixed).
- *        Production liveness verified 2026-10-16: dispatched via automation/
- *        index.js L257 import + L589 `confusion: handleConfusion`. handle() calls
+ *        Production liveness re-verified 2026-12-18: dispatched via
+ *        automation/index.js (handleConfusion import + confusion registration).
+ *        handle() calls
  *        NO applyEndOfTurnConfusionSave/removeConfusionEffect — those live only
  *        in confusionTurnStartHandler.js (#1891's module); their zero-prod-caller
  *        audit stays with #1891, untouched here.

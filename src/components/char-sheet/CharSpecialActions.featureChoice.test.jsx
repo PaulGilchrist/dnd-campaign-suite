@@ -127,9 +127,10 @@ describe('CharSpecialActions - Feature Choice Modal', () => {
         expect(handler).toHaveBeenCalledTimes(1);
         expect(handler).toHaveBeenCalledWith(playerStats, 'test', chosen);
         // Routing seam: the component forwards result.payload verbatim into the
-        // setPopupHtml HTML-string channel. SOURCE BUG (reported, not laundered):
-        // CharSpecialActions.jsx:412/:420 pass the raw automation_info OBJECT here,
-        // unlike the showPayloadPopup formatter (:112) every other lane uses.
+        // popup channel (the identity pin below is the contract). The former
+        // "SOURCE BUG" claim — that the raw automation_info OBJECT bypassed the
+        // showPayloadPopup formatter — was NOT-REPRODUCING (run2#1912/#1913):
+        // renderPopup's object-face support renders the payload as-is.
         expect(capturedPopup).toBe(result.payload);
       });
       expect(screen.queryByText('Choose your option:')).not.toBeInTheDocument();

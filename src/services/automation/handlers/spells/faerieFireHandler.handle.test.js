@@ -1,32 +1,35 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-18
 /**
- * faerieFire TRIO lane #1907 — handle() orchestration (faerieFireHandler.js L150-228).
+ * faerieFire TRIO lane #1907 — handle() orchestration (faerieFireHandler.js).
  * TRIO SEAM MAP (this header is the trio's canonical map; siblings back-to-back):
- *  - #1907 THIS FILE — handle orchestration: combat-context validation popup L155-158
+ *  - #1907 THIS FILE — handle orchestration: combat-context validation popup
  *        (three input classes: null context, context missing .creatures, empty creatures),
- *        target selection via selectFaerieTargets L114-119 (default-all-except-caster,
+ *        target selection via selectFaerieTargets (default-all-except-caster,
  *        metaCtx.targets filter, caster excluded FROM an explicit selection, empty-after-
- *        filter popup L163-165), storeSpellLastAttack payload L167-173, per-target loop
- *        SHAPE L183-225: immunity gate counts and prompt-skip (hasDexImmunity L20-26 case
+ *        filter popup), storeSpellLastAttack payload, per-target loop
+ *        SHAPE: immunity gate counts and prompt-skip (hasDexImmunity case
  *        normalization 'dex'/'Dexterity' — the trio has no helpers lane, so the variant
  *        table pins here), exact-key createSaveListener option pins incl. heightenTarget
- *        disadvantage L204, and mixed-outcome branch dispatch proven by reaches-applier
+ *        disadvantage, and mixed-outcome branch dispatch proven by reaches-applier
  *        smoke (failed leg lands the campaign targetEffects write, saved leg lands none).
  *  - #1908 faerieFireHandler.save-handling.test.js — owns save-handling OUTCOMES:
- *        outlineTarget internals L28-111 (te SHAPE, activeBuffs shape, addExpiration
+ *        outlineTarget internals (te SHAPE, activeBuffs shape, addExpiration
  *        enqueue, Invisible-condition removal, addTargetResult payloads, log envelopes),
- *        recordFaerieFireSaveSuccess internals L121-140, and registerSpellConcentration
+ *        recordFaerieFireSaveSuccess internals, and registerSpellConcentration
  *        content (areaSpellUtils.js L25-31 via its combatData/concentrationService mocks).
- *  - #1909 faerieFireHandler.summary.test.js — owns faerieFireSummary L142-148 template
+ *  - #1909 faerieFireHandler.summary.test.js — owns faerieFireSummary template
  *        composition (full-string/contains pins, immune-note omission, all-saved branch)
  *        plus null/non-array runtime-store fallbacks and addEntry .catch() exercises.
  *
- * Caller liveness (verified at source 2026-10-16): dispatched via automation/index.js
- * L274/L586 `faerie_fire: handleFaerieFire`; automationRouter.js L255 routes
- * 'faerie_fire' to specialActions; automation meta produced by
- * rules/features/faerieFireService.js. Live consumers of the te this handler emits:
- * conditionEffects.js L510, clearExpirationEffects.js L163/L435 ('remove_faerie_fire'),
- * concentrationService.js L334, ConditionEffectBadges.jsx L75.
+ * Caller liveness (re-verified at source 2026-12-18): dispatched via automation/index.js
+ * (handleFaerieFire import + the `faerie_fire: handleFaerieFire` HANDLER_MAP registration)
+ * — faerie_fire is NOT routed via automationRouter.js (the 2026-10-16 header's L255
+ * specialActions cite was wrong; dispatch is the index.js HANDLER_MAP, per #1908's
+ * header). Automation meta produced by rules/features/faerieFireService.js. Live
+ * consumers of the te this handler emits: conditionEffects.js's faerie_fire lane,
+ * clearExpirationEffects.js's handleRemoveFaerieFire ('remove_faerie_fire'),
+ * concentrationService.js's clearFaerieFire, ConditionEffectBadges.jsx's faerie_fire
+ * teTypes.
  *
  * Sibling-overlap flags (exact test names):
  *  - #1909 'should handle all targets being the caster' duplicates this lane's

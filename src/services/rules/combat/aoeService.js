@@ -64,7 +64,7 @@ function resolveNpcSaveDisadvantage({ creature, campaignName, damageType, height
   return false;
 }
 
-export function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, heightenTarget, mapData }) {
+export async function processAoeNpcs({ combatSummary, affected, rawDamage, damageType, saveDc, saveType, dcSuccess, campaignName, attackerName, characters, heightenTarget, mapData }) {
   const results = [];
   for (const { creature } of affected) {
     if (creature.type !== 'npc') continue;
@@ -75,13 +75,19 @@ export function processAoeNpcs({ combatSummary, affected, rawDamage, damageType,
     const evasionEffects = creature.evasionEffects || [];
     const hasEvasion = hasEvasionForSave(evasionEffects, normalizeSaveType(saveType));
     const finalDamage = isSoulstitchProtected ? 0 : computeDamageAfterEvasion(rawDamage, saveResult.success, dcSuccess, hasEvasion);
-    const applyResult = applyDamageToTarget(combatSummary, creature.name, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
+    // fixpass#649 (backlog :1185): ASYNC engine (applyDamage.js:1286) — un-awaited,
+    // the `?? finalDamage` fallback ALWAYS fired (Promise.finalDamage is undefined),
+    // so results carried pre-resistance damage and undefined newHp/damageReduced.
+    // Awaited, `?.` keeps the honest null-refusal leg (#613 contract) — no
+    // fabricated fallback (the sibling non-save lane in handleAoeDamage.js already
+    // reads applyResult?.finalDamage un-fallbacked).
+    const applyResult = await applyDamageToTarget(combatSummary, creature.name, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
     results.push({
       creatureName: creature.name,
       saveSuccess: isSoulstitchProtected ? true : saveResult.success,
       saveRoll: saveResult.roll,
       saveBonus: saveResult.bonus,
-      finalDamage: applyResult?.finalDamage ?? finalDamage,
+      finalDamage: applyResult?.finalDamage,
       newHp: applyResult?.newHp,
       damageReduced: applyResult?.damageReduced,
       soulstitchProtected: isSoulstitchProtected,

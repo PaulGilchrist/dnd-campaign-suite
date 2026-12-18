@@ -68,7 +68,6 @@ async function applyDamageTypeModifiers(ctx, ps, dmgMods) {
 async function resolveDamageTypeModifierChoice(ctx, mod, ps) {
   const normalOption = mod.options.find(o => o.name !== 'Force');
   const forceOption = mod.options.find(o => o.name === 'Force');
-  let chosenType = normalOption?.damageType || ctx.attack.damageType;
 
   const cs = await getCombatContext(ctx.campaignName);
   const target = cs ? getTargetFromAttacker(cs, ps.name) : null;
@@ -79,7 +78,12 @@ async function resolveDamageTypeModifierChoice(ctx, mod, ps) {
     const isResisted = target.resistances?.some(r => r.toLowerCase() === lower);
 
     if (isImmune || isResisted) {
-      chosenType = forceOption.damageType;
+      // fixpass#648 (site E — dead-assignment removal, #628 site-6 verdict class):
+      // the former function-scope `let chosenType = normalOption?.damageType ||
+      // ctx.attack.damageType` was DEAD — chosenType is read ONLY after the
+      // overwrite below (the non-immune fall-through return never reads it).
+      // Removed; the declaration now lives with its single reader.
+      const chosenType = forceOption.damageType;
       ctx.attack.damageType = chosenType;
       const reason = isImmune ? 'immune to' : 'resists';
       addEntry(ctx.campaignName, {
@@ -190,7 +194,15 @@ export function buildOverchannelStep() {
       const r = rollExpression(costFormula);
       if (r) {
         const cs = await loadCombatSummary(ctx.campaignName);
-        const app = applyDamageToTarget(cs, ctx.playerStats.name, r.total, ['Necrotic'], { campaignName: ctx.campaignName, characters: null, ignoreResistance: true, attackerName: ctx.playerStats.name });
+        // fixpass#651 (async-propagation trio site 3 — #460/#630 idiom): the engine
+        // is ASYNC (applyDamage.js:1286) — un-awaited, `app` was a pending Promise
+        // and the log row below ALWAYS stamped finalDamage: undefined (the
+        // damage-reduction leg, LogRollEntry.jsx:251, never rendered for
+        // overchannel rows). Awaited (the handler was already async), the row
+        // stamps the RESOLVED engine value and lands AFTER the engine's own
+        // hp_change — the #630 class-level ordering consequence (the engine's
+        // self-persist + serialized write queue converge).
+        const app = await applyDamageToTarget(cs, ctx.playerStats.name, r.total, ['Necrotic'], { campaignName: ctx.campaignName, characters: null, ignoreResistance: true, attackerName: ctx.playerStats.name });
         addEntry(ctx.campaignName, { type: 'roll', characterName: ctx.playerStats.name, rollType: 'overchannel-damage', name: 'Overchannel', formula: costFormula, rolls: r.rolls, total: r.total, modifier: r.modifier, damageType: 'Necrotic', targetName: ctx.playerStats.name, finalDamage: app?.finalDamage, note: 'Overchannel self-damage (ignores resistance/immunity)' }).catch((e) => { console.error("[damagePipeline] Error:", e); });
         return { data: {} };
       }
@@ -282,7 +294,8 @@ async function requestPoisonedWeaponsSave(ctx) {
   const targetName = lastAttack.targetName;
   const saveDc = computePoisonSaveDc(ctx.playerStats);
 
-  const { promise } = createSaveListener(ctx.campaignName, poisonSavePromptData(ctx, lastAttack, targetName, saveDc));
+  const promptData = poisonSavePromptData(ctx, lastAttack, targetName, saveDc);
+  const { promise } = createSaveListener(ctx.campaignName, promptData);
 
   addEntry(ctx.campaignName, {
     type: 'save_result',
@@ -290,7 +303,15 @@ async function requestPoisonedWeaponsSave(ctx) {
     targetName: targetName,
     saveType: 'CON',
     saveDc: saveDc,
-    description: `Poisoned weapon: ${targetName} must make a DC ${saveDc} CON save or take ${lastAttack.damageType || 'weapon'} damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.`,
+    // fixpass#648 (site B — display-literal fabrication, #628 sites 1-3 family):
+    // the old `${lastAttack.damageType || 'weapon'}` fabricated a 'weapon' damage
+    // type whenever the recorded attack carried none — 'weapon' is not a damage
+    // type in this engine. Honest absent face per the landed poisonSavePromptData
+    // pattern: the prompt's OWN null-absent damageType (same lastAttack read, two
+    // key names across writers) — the type leg reads that same value (single
+    // source) and is gated out when absent (the logSaveLapsed optional-copy-leg
+    // idiom); the present face is byte-identical.
+    description: `Poisoned weapon: ${targetName} must make a DC ${saveDc} CON save or take ${promptData.damageType ? `${promptData.damageType} ` : ''}damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.`,
     success: null,
   }).catch((e) => { console.error("[attackRollPostDamage:log-error]", e); });
 
@@ -419,7 +440,10 @@ function buildPoisonOutcomeDescription(targetName, saveDc, primaryDmg, primaryTy
   const totalDmg = primaryDmg + actualPoisonDamage;
   let desc = `<strong>${targetName}</strong> failed the CON save (DC ${saveDc}).`;
   if (primaryDmg > 0) {
-    desc += `<br/>Took <strong>${primaryDmg} ${primaryType}</strong> + <strong>${actualPoisonDamage} Poison</strong> = <strong>${totalDmg} total damage</strong>.`;
+    // fixpass#648 (site A consumer — null-honest type gate): the type leg drops
+    // when the attack's damage type is unrecorded; present face byte-identical.
+    const typeLeg = primaryType ? ` ${primaryType}` : '';
+    desc += `<br/>Took <strong>${primaryDmg}${typeLeg}</strong> + <strong>${actualPoisonDamage} Poison</strong> = <strong>${totalDmg} total damage</strong>.`;
   } else {
     desc += `<br/>Took <strong>${actualPoisonDamage} Poison damage</strong>.`;
   }
@@ -526,7 +550,16 @@ async function applyFailedPoisonSaveOutcome(ctx, saveDc) {
   addCondition({ combatSummary: cs, creatureName: targetName, conditionDef, dc: saveDc, ability: 'CON', getRuntimeValue, setRuntimeValue, campaignName: ctx.campaignName, playerStats: ctx.playerStats });
 
   const primaryDmg = lastAttack?.primaryDamage || 0;
-  const primaryType = lastAttack?.primaryDamageType || 'weapon';
+  // fixpass#648 (site A — display-literal fabrication, #628 sites 1-3 family):
+  // the old `|| 'weapon'` fabricated a 'weapon' damage type on every face where
+  // the un-awaited proceedWithDamage handoff had not yet stamped
+  // primaryDamageType (the common race face) or the attack carried no type —
+  // 'weapon' is not a damage type in this engine. Honest absent face: null via
+  // the canonical two-key fold (poisonSavePromptData's own read — damageType
+  // rides two key names across lastAttack writers); both consumers (the popup
+  // builder + the ability_use row) gate the type leg so null never renders.
+  // The `primaryDamage || 0` numeric leg stays (#480 numeric-default class).
+  const primaryType = lastAttack?.damageType || lastAttack?.primaryDamageType || null;
   ctx.setPopupHtml?.({
     type: 'automation_info',
     name: 'Poisoned Weapons',
@@ -557,7 +590,11 @@ async function applyFailedPoisonSaveOutcome(ctx, saveDc) {
     type: 'ability_use',
     characterName: ctx.playerStats.name,
     abilityName: 'Poisoned Weapons',
-    description: `Poison dose triggered on ${targetName} — target failed CON save (DC ${saveDc}), took ${poisonDamageClaim} (plus ${primaryDmg} ${primaryType} damage) and gained Poisoned condition.`,
+    // fixpass#648 (site A consumer — null-honest type gate, same idiom as the
+    // popup builder): the type word drops when the attack's damage type is
+    // unrecorded; the numeric claim stays (#480 numeric-default class); present
+    // face byte-identical.
+    description: `Poison dose triggered on ${targetName} — target failed CON save (DC ${saveDc}), took ${poisonDamageClaim} (plus ${primaryDmg}${primaryType ? ` ${primaryType}` : ''} damage) and gained Poisoned condition.`,
     targetName: targetName,
   }).catch((e) => { console.error("[attackRollPostDamage:log-error]", e); });
 }

@@ -141,9 +141,9 @@ describe('SP-075 Magic Missile — confirm lane pays the upcast slot', () => {
         ...spell,
       });
     });
-    // Gate armed the pending at the effective-level dart total (full totals
-    // matrix lives in spellGates.magicMissile.test.js — this only proves confirm
-    // had pending state to consume before cfClearPending).
+    // Gate armed the pending at the effective-level dart total (the full totals
+    // matrix lives in spellDamageUtils.magicMissileDarts.test.js — this only
+    // proves confirm had pending state to consume before cfClearPending).
     expect(result.current.pendingMagicMissile.totalMissiles).toBe(darts);
 
     await act(async () => {

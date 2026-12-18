@@ -7,10 +7,12 @@
 // RAW residual: the row prose offers a Counterspell-OR-Shield choice; the
 // gated seam resolves Counterspell only (accepted per MA-0300 pattern).
 // Trim #518-map: generic counterspell seams cited-removed — uses arithmetic
-// + plain-row null-negative gated-reaction.test.js:62-69; CLA-322 check
-// arithmetic :198-208; auto/check press walk + spend + cast stamp :219-242;
-// zero-spend refusals incl. no-spell trigger and same-round latch
-// :244-259 (mage twin ma1120:104/:116 repeats latch+trigger too);
+// + plain-row null-negative → gated-reaction.test.js 'MA-0006 gated monster
+// reaction registry'; CLA-322 check arithmetic :198-208; auto/check press walk
+// + spend + cast stamp :219-242; zero-spend refusals incl. no-spell trigger
+// and same-round latch → gated-reaction.test.js 'MA-0013 resolveMonsterGatedReaction
+// — Counterspell' (the mage twin ma1120 keeps only its disk lock + registry
+// arm — its ownership map routes the latch/trigger refusals to that describe);
 // formatActionUsage string passthrough usage.test.js:10; At-Will press
 // ladder ma0300:77-102. The ≥3 d20+INT leg was dropped as self-ref
 // (#517 catch — spellAbilityMod was test-injected); the archmage's INT +5

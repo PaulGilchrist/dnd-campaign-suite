@@ -286,7 +286,13 @@ describe('MA-0891 press economy', () => {
     expect(spend).toMatchObject({ type: 'ability_use', characterName: BOSS, abilityName: 'Redirect Attack' });
     expect(spend.description).toBe(`${BOSS} uses Redirect Attack (Reaction) against ${ATTACKER}'s Scimitar — ${ALLY} is armed as the redirect target.`);
     expect(granted).toMatchObject({ type: 'automation', automationType: 'redirect_attack_granted', characterName: BOSS, abilityName: 'Redirect Attack' });
-    expect(granted.description).toBe(`${BOSS} Redirect Attack: ${ALLY} becomes the target of ${ATTACKER}'s Scimitar — the pending attack now lands on ${ALLY} (press Done to commit it against ${ALLY}). Position swap GM-enforced (gridless advisory, §70); the 5-ft adjacency and ${ALLY}'s Small/Medium eligibility are GM-checked (§42 advisory). Reaction spent — 1 per round.`);
+    // §-class banned from the rendered grant copy (the #633/#634 semantic-inverse
+    // shape): the adjacency/eligibility clause rides the registry idiom
+    // "GM-adjudicated" and the operational "gridless advisory" clause stays pinned.
+    expect(granted.description).not.toContain('§');
+    expect(granted.description).toContain('GM-adjudicated');
+    expect(granted.description).toContain('gridless advisory');
+    expect(granted.description).toBe(`${BOSS} Redirect Attack: ${ALLY} becomes the target of ${ATTACKER}'s Scimitar — the pending attack now lands on ${ALLY} (press Done to commit it against ${ALLY}). Position swap GM-enforced (gridless advisory); the 5-ft adjacency and ${ALLY}'s Small/Medium eligibility are GM-adjudicated. Reaction spent — 1 per round.`);
   });
 
   it.each([
@@ -357,7 +363,11 @@ describe('MA-0891 resolve consumer (Done → victim swap)', () => {
     expect(deps.store.logs).toHaveLength(3); // spend + granted + applied
     const applied = deps.store.logs[2];
     expect(applied).toMatchObject({ type: 'automation', automationType: 'redirect_attack_applied', characterName: BOSS, abilityName: 'Redirect Attack' });
-    expect(applied.description).toBe(`Redirect Attack resolved: ${ATTACKER}'s Scimitar now targets ${ALLY} — damage applies to ${ALLY} (${BOSS} unharmed). Position swap GM-enforced (gridless advisory, §70).`);
+    // §-class banned from the rendered applied copy (the #633/#634
+    // semantic-inverse shape); the retained operational clause stays pinned.
+    expect(applied.description).not.toContain('§');
+    expect(applied.description).toContain('Position swap GM-enforced (gridless advisory)');
+    expect(applied.description).toBe(`Redirect Attack resolved: ${ATTACKER}'s Scimitar now targets ${ALLY} — damage applies to ${ALLY} (${BOSS} unharmed). Position swap GM-enforced (gridless advisory).`);
   });
 
   it.each([

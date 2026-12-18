@@ -154,6 +154,7 @@ const lastAttackStamp = {
   attackScope: 'aoe',
   damageFormula: null,
   damageType: null,
+  damageTypes: [],
   damageOnSuccess: 0,
   damageOnFailure: 0,
   targetResults: [],
@@ -294,6 +295,10 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
 
       // Zone-placement commit: the _stinkingCloud_<caster> tracking store the
       // turn-start sweep (areaSave lane) reads at every turn start.
+      // fixpass#663 (#482 idiom): the automation-less, spell-less shape claims
+      // NO duration — the fabricated 'Concentration, up to 1 minute' fallback
+      // fired on EVERY production cast (the service-synthesized envelope never
+      // carries a duration). The claim now rides the authored byte only.
       expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')).toEqual([[
         'TestWizard',
         '_stinkingCloud_TestWizard',
@@ -305,10 +310,11 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
           saveType: 'CON',
           radius: 20,
           timestamp: FROZEN_NOW,
-          duration: 'Concentration, up to 1 minute',
         },
         campaignName,
       ]]);
+      expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')[0][2].duration)
+        .toBeUndefined();
       expect(writesFor('campaign', 'lastAttack')).toEqual([[
         'campaign', 'lastAttack', lastAttackStamp, campaignName,
       ]]);
@@ -503,6 +509,15 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
       // ≥1 minute ⇒ FINITE minutes×10 count (owner duration law
       // 2026-11-29: 1 round = 6 seconds) + until:'combat' marker.
       expect(addExpiration.mock.calls).toEqual([[zoneExpiration(40, 'combat')]]);
+    });
+
+    it('the tracking claim rides action.spell.duration when automation omits one (fixpass#663)', async () => {
+      await handle(makeAction({}, {}, { duration: '4_minutes' }), makePlayerStats(), campaignName, null);
+
+      // #482 idiom: the claim rides the SAME authored-byte parse as the clock
+      // above — the spell row's byte, never a laundered literal.
+      expect(writesFor('TestWizard', '_stinkingCloud_TestWizard')[0][2].duration)
+        .toBe('4_minutes');
     });
 
     it('an unmatched duration string arms no zone expiration', async () => {

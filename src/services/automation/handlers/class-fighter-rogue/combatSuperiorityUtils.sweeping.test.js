@@ -92,6 +92,60 @@ describe('executeSweepingAttack — MN-018 original-roll vs AC + real damage', (
         });
     });
 
+    // fixpass#660 (??-raw face — the #628/#646/#652 family law): the
+    // engine-refusal leg of sweepSecondTarget. The retired
+    // `applyResult?.finalDamage ?? dieValue` claimed the RAW 9 on a null
+    // applyResult — a 'takes 9 slashing damage' popup + log claim AND a
+    // secondary_damage te row stamped with the fabricated value. The honest
+    // read (resolveAppliedDamage) is null on refusal: the roll still hit, but
+    // NO damage is claimed and NO te row is written (the engine's own refusal
+    // row carries the fact).
+    it('claims no damage on an engine refusal — hit stays, damage claim and te row vanish', async () => {
+        armPending();
+        applyDamageToTarget.mockResolvedValueOnce(null);
+        const consoleSpy = vi.spyOn(console, 'error');
+
+        const result = await executeSweepingAttack({ automation: { secondaryTargetName: 'Thug 2' } }, stats(), CAMPAIGN, 'Thug 2');
+
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        // The fleet honest-null contract speaks for the refusal...
+        expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        // ...the roll outcome stays honest, the damage claim is gone...
+        expect(result.payload.description).toBe('Original attack roll 14 vs AC 11 hits Thug 2 — no damage applied.');
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+            type: 'ability_use',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Sweeping Attack',
+            description: 'Sweeping Attack: original attack roll 14 vs AC 11 hits Thug 2 — no damage applied.',
+        });
+        // ...and NO secondary_damage te row is written (nothing was dealt).
+        expect(setRuntimeValue.mock.calls.some(c => c[1] === 'targetEffects')).toBe(false);
+
+        consoleSpy.mockRestore();
+    });
+
+    // fixpass#660 (??-raw face, intercept leg): an INTERCEPTED apply row
+    // carries the applied amount under damageDealt (applyDamage.js:852), never
+    // finalDamage — the retired read fell it through to the RAW 9. The honest
+    // claim is the applied 5, on the popup, the log, AND the te row value.
+    it('claims the applied damageDealt on an intercepted row, never the raw die', async () => {
+        armPending();
+        applyDamageToTarget.mockResolvedValueOnce({ intercepted: true, damageDealt: 5 });
+
+        const result = await executeSweepingAttack({ automation: { secondaryTargetName: 'Thug 2' } }, stats(), CAMPAIGN, 'Thug 2');
+
+        expect(result.payload.description).toBe('Original attack roll 14 vs AC 11 hits Thug 2, which takes 5 slashing damage (same type as the original attack).');
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+            type: 'ability_use',
+            characterName: 'EvasiveFighter',
+            abilityName: 'Sweeping Attack',
+            description: 'Sweeping Attack: original attack roll 14 vs AC 11 hits Thug 2 — 5 slashing damage (same type as the attack on Thug 1).',
+        });
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
+            expect.objectContaining({ target: 'Thug 2', effect: 'secondary_damage', value: 5 }),
+        ]), CAMPAIGN);
+    });
+
     it('MISSES (no damage) when the original attack total is below the second creature AC', async () => {
         // originalTotal 0 exercises the originalD20Roll + attackBonus fallback (1 + 7 = 8).
         armPending({ ...pending, originalTotal: 0, originalD20Roll: 1 });

@@ -116,7 +116,11 @@ vi.mock('../../combat/automation/automationService.js', () => ({
 }));
 
 vi.mock('../../rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn(() => ({ finalDamage: 42 })),
+  // fixpass#651 (async-propagation trio site 3, #630 test idiom): the real engine
+  // is ASYNC (applyDamage.js:1286) — a SYNC mock hides the un-awaited shape (the
+  // census class): under no-await the log row stamps finalDamage: undefined and
+  // the CLA-244 pin below goes RED. Async face only.
+  applyDamageToTarget: vi.fn(async () => ({ finalDamage: 42 })),
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -307,6 +311,39 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         });
         expect(result).toEqual({ data: {} });
       }
+    });
+
+    // fixpass#651 (async-propagation trio site 3 — the log-row face): the engine is
+    // ASYNC (applyDamage.js:1286); the site stamped `finalDamage: app?.finalDamage`
+    // on the UN-AWAITED result — the row ALWAYS carried undefined (the
+    // damage-reduction leg, LogRollEntry.jsx:251, never rendered for overchannel
+    // rows). The await landed (the handler was already async). This regression pins
+    // the RESOLVED face: the row stamps the engine's ACTUAL finalDamage — a value
+    // distinct from the factory mock's 42, so it proves the row reads the engine
+    // result, never a constant. Mutant-discriminating: drop the await → the row
+    // stamps undefined (Promise face) → the pin below goes RED.
+    it('fixpass#651 regression: the log row stamps the RESOLVED engine finalDamage — never undefined from the un-awaited Promise', async () => {
+      applyDamageToTarget.mockImplementationOnce(() => Promise.resolve({ finalDamage: 17 }));
+      const ctx = makeCtx({ overchannelActive: true, overchannelUseCount: 2, overchannelSpellLevel: 1 });
+
+      const result = await steps[16].handler(ctx);
+
+      expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+        type: 'roll',
+        characterName: 'TestChar',
+        rollType: 'overchannel-damage',
+        name: 'Overchannel',
+        formula: '2d12',
+        rolls: [7, 7],
+        total: 14,
+        modifier: 0,
+        damageType: 'Necrotic',
+        targetName: 'TestChar',
+        finalDamage: 17,
+        note: 'Overchannel self-damage (ignores resistance/immunity)',
+      });
+      expect(result).toEqual({ data: {} });
     });
 
     it('#1044-attack-twin null cost roll refuses the metamagic: loud console.error + §5 refusal log + stripped base bytes (never the old {data:{}} free ride)', async () => {
@@ -588,6 +625,95 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         damageType: null,
         rawDamage: 11,
         sourceName: null,
+      });
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
+    // fixpass#648 (sites A/B — display-literal fabrication, #628 sites 1-3
+    // family): the prompt-row description and the outcome row/popup carried
+    // `${lastAttack.damageType || 'weapon'}` / `lastAttack?.primaryDamageType
+    // || 'weapon'` — fabricating a 'weapon' DAMAGE TYPE on every face where
+    // the recorded attack carried none (the roll-phase writer stamps
+    // damageType null for typeless attacks; primaryDamageType rides the
+    // un-awaited proceedWithDamage handoff, absent on the common race face).
+    // Honest shape: the prompt's own null-absent damageType (the
+    // poisonSavePromptData fold) + gated copy legs — the type word drops, the
+    // numeric claims stay (#480 numeric-default class). Mutant-discriminating:
+    // revert either `|| 'weapon'` → the pinned rows claim 'weapon' (RED);
+    // revert the fold to primaryDamageType-only → the race row loses
+    // 'slashing' (RED); drop a type-leg gate → 'null' renders (RED).
+    it('poison armed, hit, failed save, damage type ABSENT → NO fabricated \'weapon\' type in the prompt row, outcome row, or popup — type legs gate, numeric claims stay', async () => {
+      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+      runtimeStore.set('campaign|lastAttack', {
+        hit: true,
+        targetName: 'Goblin',
+        primaryDamage: 11,
+      });
+      createSaveListener.mockImplementation(() => ({
+        promptId: 'prompt-1',
+        promise: Promise.resolve({ success: false }),
+      }));
+      loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', currentHp: 30 }] });
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
+
+      const result = await steps[17].handler(ctx);
+
+      expect(addEntry).toHaveBeenCalledTimes(2); // prompt row + ability_use row
+      expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
+        type: 'save_result',
+        characterName: 'TestChar',
+        targetName: 'Goblin',
+        saveType: 'CON',
+        saveDc: 13,
+        description: 'Poisoned weapon: Goblin must make a DC 13 CON save or take damage plus 2d8 Poison damage and gain the Poisoned condition until the end of your next turn.',
+        success: null,
+      });
+      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Poisoned Weapons',
+        description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11 damage) and gained Poisoned condition.',
+        targetName: 'Goblin',
+      });
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name: 'Poisoned Weapons',
+        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
+      });
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
+    it('poison armed, hit, failed save, primaryDamageType ABSENT but damageType present (the un-awaited-handoff race face) → the outcome claims the recorded damageType, never \'weapon\'', async () => {
+      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+      runtimeStore.set('campaign|lastAttack', {
+        hit: true,
+        targetName: 'Goblin',
+        damageType: 'slashing',
+        primaryDamage: 11,
+      });
+      createSaveListener.mockImplementation(() => ({
+        promptId: 'prompt-1',
+        promise: Promise.resolve({ success: false }),
+      }));
+      loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', currentHp: 30 }] });
+      const setPopupHtml = vi.fn();
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats, setPopupHtml });
+
+      const result = await steps[17].handler(ctx);
+
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Poisoned Weapons',
+        description: 'Poison dose triggered on Goblin — target failed CON save (DC 13), took 10 Poison damage (plus 11 slashing damage) and gained Poisoned condition.',
+        targetName: 'Goblin',
+      });
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name: 'Poisoned Weapons',
+        description: '<strong>Goblin</strong> failed the CON save (DC 13).<br/>Took <strong>11 slashing</strong> + <strong>10 Poison</strong> = <strong>21 total damage</strong>.<br/><br/><em>Condition lasts until the end of your next turn.</em>',
       });
       expect(result).toEqual({ data: { _done: true } });
     });

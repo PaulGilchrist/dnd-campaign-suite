@@ -335,6 +335,35 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
     expect(lastEvent.rawDamage).toBe(12);
   });
 
+  // fixpass#671 (INTERCEPT-BLIND census site 8 pin): the delta apply on a
+  // PLAYER target can be intercepted — the raw gate read the DECOY/absent
+  // finalDamage of the intercept row. Mutant: revert the gate to
+  // `applyResult.finalDamage > 0` and this pin reddens (the Relentless-Rage
+  // shape carries NO finalDamage key → undefined > 0 is false → the
+  // invisibility break never fires for damage the engine HAD applied).
+  it('zero-HP interception on the delta apply: invisibility fires on damageDealt, not the decoy/absent finalDamage (#671)', async () => {
+    const parsed = { count: 4, sides: 6, modifier: 1 };
+    const lastEvent = makeEvent({ damageFormula: '4d6+1', rolls: [5, 2, 4, 1], rawDamage: 12 });
+    parseExpression.mockReturnValue(parsed);
+    getMaxSorceryPoints.mockReturnValue(5);
+    getCurrentSorceryPoints.mockReturnValue(2);
+    getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin' }] });
+    // Relentless-Rage-shaped intercept row (applyDamage.js:852): NO finalDamage
+    // key — the applied amount rides damageDealt.
+    applyDamageToTarget.mockResolvedValue({ intercepted: true, newHp: 1, oldHp: 8, damageDealt: 7, interceptedFeature: 'Relentless Rage' });
+    stubDice([6, 3]);
+
+    await executeEmpoweredReroll({
+      campaignName: CAMPAIGN,
+      playerStats: makePlayerStats(),
+      lastEvent,
+      chaMod: 2,
+      characters: [{ name: 'Xander' }],
+    });
+
+    expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('Xander', CAMPAIGN);
+  });
+
   it('negative delta refunds |delta| through the HEAL lane — the damage lane never sees a negative; SP 1→0 boundary spent honestly; tie picks first index', async () => {
     // fix#345 FLIP (was: "negative delta is reapplied"): the damage lane
     // loud-refuses negatives (applyDamage.js:985 fix#143), so the reduction

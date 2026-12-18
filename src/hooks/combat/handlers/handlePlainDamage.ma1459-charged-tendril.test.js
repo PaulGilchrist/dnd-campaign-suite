@@ -160,8 +160,13 @@ describe('MA-1459 Shambling Mound Charged Tendril pulled_toward producer', () =>
         const grant = logged().find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Pulled Toward');
         expect(grant).toBeTruthy();
         expect(grant.reason).toBe('Charged Tendril — pulls Bandit 1 5 feet straight toward Shambling Mound 1');
-        expect(grant.note).toMatch(/GM-enforced/);
-        expect(grant.note).toMatch(/token/i);
+        // fixpass#659 (§-in-rendered-copy residual, the #653/#656 idiom): the
+        // §-marker is banned from the rendered grant copy (the #633/#634
+        // semantic-inverse shape); the retained operational clause stays
+        // pinned byte-exact — the §-regression failure is the guard assertion.
+        expect(grant.note).not.toContain('§');
+        expect(grant.note).toContain('(gridless)');
+        expect(grant.note).toBe('Bandit 1 (Medium or smaller) is pulled 5 ft toward Shambling Mound 1. Token move is GM-enforced advisory — no token-position consumer in this engine (gridless).');
     });
 
     it('SIZE GATE: a Large victim is refused with pull_refused log, zero te — damage legs still land', async () => {

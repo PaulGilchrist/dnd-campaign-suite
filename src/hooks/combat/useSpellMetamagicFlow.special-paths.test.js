@@ -17,7 +17,8 @@
 //    reaching onExecute via the hook surface) and the pendingMultiTarget
 //    fallback when no modal setter is wired (Power Word forces the second-
 //    target lane even with no post-cast-rider spread).
-//  - Hook initial-shape census is owned by returnValue.test.js.
+//  - Hook initial-shape census is owned by spellGates.host-audit.test.js (dynamic
+//    producer enumeration — replaced the retired returnValue.test.js list).
 // Verified against useSpellMetamagicGates.js handleNonSorcererCast +
 // refundGreaterRestorationNoEffects (useSimpleSpellHandlers.js) and
 // public/data/spells.json / public/data/2024/spells.json (PWH lv9, GR lv5).

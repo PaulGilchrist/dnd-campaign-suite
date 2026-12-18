@@ -13,7 +13,7 @@
  *                      on EMPTY stores; there the clock queue presence is pinned only as key-set +
  *                      length-1 — depth/shape deferred TO this lane. Also createSaveListener args,
  *                      ability_use payload, listener lifecycle, Pact Magic, addEntry rejection
- * - .edgeCases.jsx   — 2 tests (2026-12-13): FULL LIFECYCLE on populated live stores (arm
+ * - .edgeCases.jsx   — 3 runs (1 it + 2-case it.each; 2026-12-13): FULL LIFECYCLE on populated live stores (arm
  *                      preserves foreign entries in all three channels; success strips exactly
  *                      this grant while the unrelated Blessing clock survives) + the TRUTHY
  *                      NON-ARRAY arm-guard faces (activeBuffs jsx:103, queue jsx:74). Queue

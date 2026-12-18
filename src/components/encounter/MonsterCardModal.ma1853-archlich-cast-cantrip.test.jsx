@@ -109,7 +109,7 @@ describe('MA-1853 monsters.json data: archlich Cast Cantrip legendary row', () =
     }
   });
 
-  it('numerics traced to sources: 4d10 + 120 ft are Fire Bolt\'s spells.json bytes (level-20 ladder key "17"), and it is the ranged cantrip of the four (+14 prose and cantrip list byte-locked at ma1850:40/:170)', () => {
+  it('numerics traced to sources: 4d10 + 120 ft are Fire Bolt\'s spells.json bytes (level-20 ladder key "17"), and it is the ranged cantrip of the four (+14 prose and cantrip list byte-locked at the "MA-1850 monsters.json data lock" describe)', () => {
     const fb = spellsData.find(s => s.name === 'Fire Bolt');
     expect(fb.level).toBe(0);
     expect(fb.attack_type).toBe('ranged');

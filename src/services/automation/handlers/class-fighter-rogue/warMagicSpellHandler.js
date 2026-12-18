@@ -7,6 +7,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts, resolveHealExpression } from '../../../rules/core/spellDamageUtils.js';
 import { applyDynamicHealAfterDamage, resolveDynamicHealToken } from '../../../rules/combat/dynamicHeal.js';
@@ -170,7 +171,20 @@ async function applyWeaponHitDamage({ playerName, targetName, damageFormula, dam
     const rawDamage = rollResult?.total || 0;
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const applyResult = await applyDamageToTarget(getCombatSummary(campaignName), targetName, rawDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
-    const finalDamage = applyResult?.finalDamage || 0;
+    // fixpass#667 (INTERCEPT-BLIND face class — the #628/#646/#660 family law):
+    // the old `applyResult?.finalDamage || 0` read the DECOY `finalDamage: 0`
+    // the synchronous interceptors' spread stamps onto an INTERCEPTED row
+    // (applyDamage.js:852 — the applied amount rides damageDealt on EVERY
+    // intercept row; Relentless Rage's async row carries no finalDamage at
+    // all), so the weapon leg claimed 0 dealt damage, skipped the invisibility
+    // break, and stamped the damage row + popup with a fabricated zero — while
+    // the HP leg had ALREADY applied the damage (the feature intercepted the
+    // drop-to-0, not the application). Honest read: resolveAppliedDamage —
+    // damageDealt on intercept, null on refusal (loud engine contract), the
+    // applied number otherwise — the SAME read as this handler's spell leg
+    // (resolveWarMagicSpellDamage, fixpass#660); the two legs of one War Magic
+    // action make one contract about the same engine row.
+    const finalDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
     if (finalDamage > 0) {
         endInvisibilityOnHostileAction(playerName, campaignName);
     }
@@ -283,7 +297,18 @@ async function resolveWarMagicSpellDamage({ action, spell, selectedSpellName, pl
     }
 
     const applyResult = await applyDamageToTarget(cs, targetName, spellDamage, [spell.damage?.damage_type || 'Force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
-    const finalDamage = applyResult?.finalDamage ?? spellDamage;
+    // fixpass#660 (??-raw face — the #628/#646/#652 family law): the old
+    // `applyResult?.finalDamage ?? spellDamage` claimed the RAW rolled total on
+    // an engine REFUSAL (null applyResult) or an INTERCEPTED row (finalDamage
+    // absent — damageDealt carries the applied amount), fabricating the damage
+    // log row, the invisibility break, the popup 'Spell dealt N damage' claim —
+    // and the 'half_damage' siphon heal below (floor(finalDamage/2)) would
+    // heal on damage that was NEVER applied. Honest read: resolveAppliedDamage
+    // — null on refusal (loud engine contract; the dynamic-heal dispatch
+    // refuses a non-finite finalDamage loudly per its own no-fallback law,
+    // mirroring handlePlainDamage's landed pass-through), damageDealt on
+    // intercept, the applied number otherwise.
+    const finalDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
     if (finalDamage > 0) {
         endInvisibilityOnHostileAction(playerName, campaignName);
         addEntry(campaignName, {
@@ -448,7 +473,11 @@ function buildWeaponLine(weapon) {
     // autoRerollHandler/shadowyDodgeHandler/gloriousDefenseHandler idiom),
     // never a fabricated AC or a MISS claim.
     const outcome = weapon.hit == null ? 'N/A' : weapon.hit ? (weapon.isCrit ? 'CRITICAL HIT' : 'Hit') : 'Miss';
-    const damagePart = weapon.hit ? `, ${weapon.finalDamage} ${weapon.damageType} damage` : '';
+    // fixpass#667: the damage part claims only what the engine RESOLVED — a
+    // number claims it (a resolved 0 — immunity/resistance floor — stays the
+    // honest claim), while the honest-null refusal (resolveAppliedDamage's
+    // null contract) claims NOTHING instead of a fabricated zero.
+    const damagePart = weapon.hit && weapon.finalDamage != null ? `, ${weapon.finalDamage} ${weapon.damageType} damage` : '';
     return `${outcome} — d20(${weapon.d20Roll}) + ${weapon.totalAttack - weapon.d20Roll} = ${weapon.totalAttack} vs AC ${weapon.ac != null ? weapon.ac : '—'}${damagePart}`;
 }
 

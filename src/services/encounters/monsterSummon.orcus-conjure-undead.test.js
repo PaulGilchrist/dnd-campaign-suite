@@ -27,9 +27,10 @@
 //    deleted).
 //  - summon registry/despawn/lifecycle: summonedCreatureService.test.js
 //    (#1067 CLOSED owner) — cited, lifecycle not re-driven here;
-//  - "Conjure Undead (1/Day)" row-name legendary-axis inertness:
-//    monsterLegendaryUses.ma1962-orcus-creeping-death-advisory.test.js :116 —
-//    different axis; constant-count twin axis: sun-wukong lane (MA-2009).
+//  - "Conjure Undead (1/Day)" row-name legendary-axis inertness: the 'Orcus
+//    family axes' family-map bullet in monsterLegendaryUses.ma1962-orcus-
+//    creeping-death-advisory.test.js — different axis; constant-count twin
+//    axis: sun-wukong lane (MA-2009).
 //
 // OLD -> NEW MAP:
 //  disk data shape ....................... test 1 (strengthened: full options incl.

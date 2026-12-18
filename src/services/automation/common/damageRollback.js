@@ -182,6 +182,17 @@ export function storeSpellLastAttack(campaignName, config) {
         attackScope: attackScope || 'aoe',
         damageFormula: damageFormula || null,
         damageType: damageType || null,
+        // fixpass#661 (attack-lane stamp law mirrored — the spell-save face of
+        // #658's plural census): the plural canon rides beside the singular —
+        // strict readers (Thought Shield gate reactionDamageHandler.js:1050,
+        // feature text "whenever a creature deals psychic damage to you";
+        // Energy Redirection :1251; damageReductionHandler matchesTrigger)
+        // read damageTypes ONLY, so a typed spell-save stamp must carry it.
+        // filter(Boolean) drops a missing type (every condition-only caller)
+        // to an honest [] — never [null]. The per-hit applyDamageToTarget
+        // stamp merges over this base (buildLastAttackUpdate spread — the
+        // hit's plural wins), so a damage-carrying cast never loses its type.
+        damageTypes: [damageType].filter(Boolean),
         damageOnSuccess: damageOnSuccess || 0,
         damageOnFailure: damageOnFailure || 0,
         targetResults: [],

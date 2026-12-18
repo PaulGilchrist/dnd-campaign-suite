@@ -4,6 +4,7 @@ import { getCombatContext } from '../combat/damageUtils.js';
 import { applyDamageToTarget } from '../combat/applyDamage.js';
 import { applyHealingToTarget } from '../combat/applyHealing.js';
 import { endInvisibilityOnHostileAction } from '../features/invisibilityService.js';
+import { resolveAppliedDamage } from '../../../hooks/combat/handlers/damageHandlerUtils.js';
 
 // fix#464: the builder emits damageTypes [] when the damage popup carries no
 // type (DiceRollResult.handlers.js:112); ?.length covers absent AND empty.
@@ -136,7 +137,18 @@ export async function executeEmpoweredReroll({ campaignName, playerStats, lastEv
         // the damage lane (mirror choose-higher sibling CharSheet.handlers.js:325).
         const applyResult = await applyDamageToTarget(combatSummary, lastEvent.targetName, damageDifference, lastEvent.damageTypes, { campaignName, characters: characters, ignoreResistance: false, attackerName: name });
 
-        if (applyResult && applyResult.finalDamage > 0) {
+        // fixpass#671 (INTERCEPT-BLIND census site 8): the old raw gate
+        // `applyResult.finalDamage > 0` read the DECOY `finalDamage: 0` the
+        // interceptors stamp onto an INTERCEPTED row (applyDamage.js:852 — the
+        // applied amount rides damageDealt on EVERY intercept row; Relentless
+        // Rage carries NO finalDamage key), so the invisibility break
+        // under-claimed when the reroll DELTA dropped a player target to 0 and
+        // an interceptor absorbed it. The lane IS player-reachable: the target
+        // is the original spell event's targetName and the app's spell-target
+        // pickers present every present creature (no type filter), so the
+        // rerolled spell can have hit a player ally.
+        const appliedDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+        if (appliedDamage > 0) {
             endInvisibilityOnHostileAction(name, campaignName);
         }
 

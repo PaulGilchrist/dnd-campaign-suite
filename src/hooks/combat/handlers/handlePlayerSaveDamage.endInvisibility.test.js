@@ -220,8 +220,9 @@ describe('handlePlayerSaveDamage - endInvisibilityOnHostileAction', () => {
         it('leaves invisibility intact when nothing lands (zero damage, or null apply result)', async () => {
             const handler = createPlayerSaveDamageHandler(makeDeps());
 
-            // adjustedTotal 1 → floor(1/2) = 0 applied damage; a null apply result
-            // is guarded defensively by applyResult?.finalDamage > 0.
+            // adjustedTotal 1 → floor(1/2) = 0 applied damage; a null apply
+            // result refuses honestly through resolveAppliedDamage (null > 0 is
+            // false — no claim, #613 contract).
             for (const [adjustedTotal, applyResult] of [[1, { newHp: 20, finalDamage: 0 }], [5, null]]) {
                 applyDamageToTarget.mockResolvedValue(applyResult);
 
@@ -230,6 +231,31 @@ describe('handlePlayerSaveDamage - endInvisibilityOnHostileAction', () => {
                 expect(result).toBe(true);
                 expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
             }
+        });
+
+        // fixpass#671 (INTERCEPT-BLIND census site 1 pin): the raw gate read the
+        // DECOY/absent finalDamage of an INTERCEPTED row — Mutant: revert the
+        // gate to `applyResult.finalDamage > 0` and this pin reddens (the
+        // Relentless-Rage shape carries NO finalDamage key → undefined > 0 is
+        // false → invisibility never fires for damage the engine HAD applied).
+        it('ends invisibility on a zero-HP interception — damageDealt, not the decoy/absent finalDamage (#671)', async () => {
+            const deps = makeDeps();
+            const handler = createPlayerSaveDamageHandler(deps);
+
+            // Relentless-Rage-shaped intercept row (applyDamage.js:852): NO
+            // finalDamage key — the applied amount rides damageDealt.
+            applyDamageToTarget.mockResolvedValue({ intercepted: true, newHp: 1, oldHp: 3, damageDealt: 2, interceptedFeature: 'Relentless Rage' });
+
+            const result = await invoke(handler, route, 5);
+
+            expect(result).toBe(true);
+            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    finalDamage: 2,
+                    damageApplied: true,
+                })
+            );
         });
     });
 });

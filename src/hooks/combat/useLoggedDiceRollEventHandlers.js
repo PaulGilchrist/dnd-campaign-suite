@@ -95,8 +95,23 @@ function computeSecondaryRoll(pending) {
 
 async function applySecondaryDamage({ combatSummary, pendingTargetName, secondaryData, campaignName, charactersRef, attacker }) {
     const secondaryApplyResultData = await applyDamageToTarget(combatSummary, pendingTargetName, secondaryData.total, [secondaryData.damageType], { campaignName, characters: charactersRef.current, ignoreResistance: secondaryData.ignoreResistance, attackerName: attacker, suppressHpLog: true, ...{ skipConcentration: true } });
-    const secondaryFinalDamage = secondaryApplyResultData?.finalDamage ?? secondaryData.total;
-    if (secondaryApplyResultData && secondaryApplyResultData.finalDamage > 0) {
+    // fixpass#671 (INTERCEPT-BLIND census site 7 — the #652 sibling-lane
+    // completion): the old raw gate `secondaryApplyResultData.finalDamage > 0`
+    // read the DECOY `finalDamage: 0` the interceptors stamp onto an
+    // INTERCEPTED row (applyDamage.js:852 — the applied amount rides
+    // damageDealt on EVERY intercept row; Relentless Rage carries NO
+    // finalDamage key), and the adjacent `?? secondaryData.total` value read
+    // fabricated the RAW roll total on a refusal — the same pair #652 fixed in
+    // handleNpcSaveDamage's secondary leg. This PC-prompt-seam lane IS
+    // player-reachable (pending.targetName carries the player prompts
+    // handlePlayerSaveDamage/handleAoeDamage queue), and the lane's OWN primary
+    // leg already reads honestly (:596 resolveAppliedDamage) — proof the lane
+    // receives intercepted rows. One honest read feeds the gate AND the return
+    // value (#667/#669 template — derive once, never two readings of one
+    // result); the breakdown consumer gates on != null below (#652
+    // consumer-side follow-through).
+    const secondaryFinalDamage = resolveAppliedDamage(secondaryApplyResultData, secondaryApplyResultData?.intercepted);
+    if (secondaryFinalDamage > 0) {
         endInvisibilityOnHostileAction(attacker, campaignName);
     }
     return {
@@ -242,6 +257,19 @@ function buildSaveAttackDamageFields(pending, detail, appliedDamage) {
         rawDamage: pending.rawDamage || 0,
         primaryDamage: pending.rawDamage || 0,
         primaryDamageType: pending.damageType || null,
+        // fixpass#658 (attack-lane stamp law mirrored): this entry OVERWRITES
+        // lastAttack after applyDamageToTarget already stamped the PLURAL
+        // damageTypes (applyDamage.js buildLastAttackUpdate — the law
+        // handlePlainDamage storeDamageLastAttack also follows with
+        // damageTypes: [damageType]). Without the plural, strict readers —
+        // the Thought Shield gate (reactionDamageHandler.js:1050, feature
+        // text "whenever a creature deals psychic damage to you"), Energy
+        // Redirection (:1251) and damageReductionHandler matchesTrigger —
+        // see NO type on a save-based hit and refuse ("dealt unknown
+        // damage"). Canonical shape: the array whose [0] IS the singular
+        // stamp (same falsy leg as the `|| null` above); filter(Boolean)
+        // drops a missing type to [] — honest, never [null].
+        damageTypes: [pending.damageType].filter(Boolean),
         actualDamage,
         damageApplied: actualDamage > 0,
         statusEffects: pending.statusEffects || null,
@@ -458,7 +486,13 @@ function buildSaveDamageBreakdown(applyResult, pending, appliedDamage, secondary
     const damageBreakdown = appliedDamage != null
         ? buildDamageBreakdownEntries(applyResult, pending.damageType, appliedDamage)
         : [];
-    if (secondaryResult) {
+    // fixpass#671 (#652 consumer-side follow-through, mirroring
+    // handleNpcSaveDamage.writeNpcDamageOutcome's secondary gate): the
+    // secondary leg's value is now the honest resolveAppliedDamage read —
+    // NULL on a refused leg — so a refused secondary claims NO chip (the
+    // renderer draws one damage-type chip per entry; a null-amount chip would
+    // print a damage type that never landed).
+    if (secondaryResult && secondaryResult.finalDamage != null) {
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
     return damageBreakdown;

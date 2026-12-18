@@ -19,7 +19,8 @@
  * - pre-load defaults and ref seeding            -> useMapLoader.init.test.js
  * - create-new-map bytes (miss / load reject)    -> useMapLoader.createNew.test.js
  * - travelInit derivation from loaded travelState -> useMapLoader.travelState.test.js
- * - fitVersion stamp law (claims, dwell, carry)  -> useMapLoader.fit-stamp.test.js
+ * - fitVersion stamp law (claims + raw-stamp reporting) -> useMapLoader.fit-stamp.test.js;
+ *   fitVersion dwell + loaded-trip carry -> THIS file (the 'Owns here' carry census above)
  * - store-vs-file trip reconcile/quiet-adopt     -> useMapLoader.quiet-adopt-reconcile.test.js
  * Container tests (HexMap*.test.jsx) mock this hook wholesale, so the real
  * setter/ref/persistence contract is verified only in this file.

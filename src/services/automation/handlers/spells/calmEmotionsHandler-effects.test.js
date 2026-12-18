@@ -479,7 +479,7 @@ describe('applyCalmEmotionsIndifferent — delegated advisory te (SP-020 B3)', (
       characterName: TARGET,
       condition: 'Indifferent (Calm Emotions)',
       reason: 'Calm Emotions spell',
-      note: 'EnemyGoblin is Indifferent toward creatures it was hostile toward (GM-enforced advisory — no attitude consumer). Indifference ends if EnemyGoblin takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.',
+      note: 'EnemyGoblin is Indifferent toward creatures it was hostile toward (GM-enforced advisory). Indifference ends if EnemyGoblin takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.',
       timestamp: expect.any(Number),
     });
   });

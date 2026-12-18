@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-18
 // handle() edge-case lane for quiveringPalmHandler: resource/cost RESOLUTION defaults —
 // `auto.cost?.amount || 3`, `auto.cost?.resource || 'kiPoints'`, `?? maxResource` fallback,
 // resourceLabel ternary, and monkFocusPointMax's optional-chain crash guard.
@@ -13,6 +13,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // ── Mocks ──────────────────────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+  // deleteRuntimeKey: targetEffectsBucket.js (LIVE via the handler) imports it
+  // for the drain-to-evict empty-bucket branch — mock surface must match the
+  // module's imports even though no leg here empties the bucket.
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
 }));

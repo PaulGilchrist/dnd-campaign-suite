@@ -12,6 +12,7 @@ import { getCombatSummary } from '../../../../../services/encounters/combatData.
 import { rollExpression, rollExpressionMaximized, applyHealingRerollOnes } from '../../../../dice/diceRoller.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes } from '../../../../combat/automation/automationService.js';
 import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
+import { resolveAppliedDamage } from '../../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { writeTargetEffectsBucket } from '../../../../combat/conditions/targetEffectsBucket.js'
 import { deriveMagicMissileDarts } from '../../../core/spellDamageUtils.js';
 
@@ -638,11 +639,24 @@ async function applyMissileDamage({ combatSummary, targetName, totalTargetDamage
     }
     const ignoreResistance = resolveIgnoreResistance(playerStats);
     const applyResult = await applyDamageToTarget(combatSummary, targetName, totalTargetDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: casterName });
-    if (applyResult && applyResult.finalDamage > 0) {
+    // fixpass#671 (INTERCEPT-BLIND census site 9 — the #652/#630 face family):
+    // the old raw gate `applyResult.finalDamage > 0` read the DECOY
+    // `finalDamage: 0` the interceptors stamp onto an INTERCEPTED row
+    // (applyDamage.js:852 — the applied amount rides damageDealt on EVERY
+    // intercept row; Relentless Rage carries NO finalDamage key), and the
+    // adjacent `?? totalTargetDamage` value read fabricated the RAW volley total
+    // on a refusal — the lane IS player-reachable: gateMagicMissile
+    // (spellGates.js:581-595) offers every present creature via
+    // getCsAndTargets (spellGateHelpers.js:18 — no type filter), so a player
+    // ally can take the volley and an interceptor can absorb a dart-driven
+    // drop-to-0. One honest read feeds the gate AND the returned value
+    // (#667/#669 template — derive once, never two readings of one result).
+    const appliedDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+    if (appliedDamage > 0) {
         endInvisibilityOnHostileAction(casterName, campaignName);
     }
     return {
-        finalDamage: applyResult?.finalDamage ?? totalTargetDamage,
+        finalDamage: appliedDamage,
         damageReduced: applyResult?.damageReduced,
         isShieldActive,
     };

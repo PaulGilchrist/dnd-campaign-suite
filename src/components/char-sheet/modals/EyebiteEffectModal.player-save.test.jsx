@@ -13,9 +13,11 @@
  *                                  effect-agnostic template substitution, so one effect per
  *                                  branch is the minimum here), immunity gate aura-logging
  *                                  arm, 'monster'/type-less routing, store bookkeeping,
- *                                  inertness on that seam. Gate byte-exact rows are pinned
- *                                  there; here the gate is pinned only for its player-lane
- *                                  consequences: no prompt, dead listener, stats-source pick.
+ *                                  inertness on that seam. The immunity gate's shared
+ *                                  byte-exact rows are pinned HERE (the gate runs BEFORE
+ *                                  the lane split — the npc-save side keeps only its
+ *                                  aura-logging arm), plus the player-lane consequences:
+ *                                  no prompt, dead listener, stats-source pick.
  * - .save-dismissed.test.jsx    — the save-dismissed drain lane (pending-prompt only).
  * This lane owns: exact sendSavePrompt payload, LIVE store resolution of a dispatched
  * save-result (fail appends, pass writes nothing, the aura-suppression arm :59-82 in
@@ -386,7 +388,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(diceRoller.rollD20).not.toHaveBeenCalled();
             expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
 
-            // Gate preamble (byte-exact gate rows pinned in .npc-save.test.jsx): one rollback
+            // Gate preamble (the shared gate byte-exact rows — pinned in this lane): one rollback
             // store, one 'immune' target result, zero store writes.
             expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()]]);
             expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, {

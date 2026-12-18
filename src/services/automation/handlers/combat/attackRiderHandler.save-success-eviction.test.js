@@ -11,8 +11,9 @@
 // attackRiderHandler.log-honesty.test.js; handle()/dispatch routing by
 // attackRiderHandler.test.js; Shield Bash save flow by
 // attackRiderHandler.save-flow.test.js; VT primary-save threading by
-// attackRiderHandler.vt-primary-save.test.js; repeatSave descriptors and the
-// Poison-success eviction by attackRiderHandler.repeat-save-descriptor.test.js;
+// attackRiderHandler.vt-primary-save.test.js; repeatSave turn-END descriptors by
+// attackRiderHandler.repeat-save-descriptor.test.js (the Poison-success eviction
+// is owned by THIS file);
 // failed-save condition/clock grants by attackRiderHandler.daze-expiry.test.js.
 // Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

@@ -300,6 +300,48 @@ describe('#633-f/u-1 adjudicated residuals', () => {
   });
 });
 
+// #674 model-absence sibling adjudication (2026-12-18): the three #640-F1
+// same-class siblings the #633-f/u-1 block left unpoliced are ADJUDICATED at
+// current bytes — all three confessions TRUE (indifferent: zero attitude
+// consumers · dream_plane: zero contested-check consumers · sand_cloud: the
+// rows author boolean repeat_save with no repeat_turn_end, so the H3
+// zoneRepeatTurnEndService gate never arms — but the consumer INFRA exists,
+// so the framing goes anyway: the copy must not imply the class is absent).
+// All three get the #640 DROP-class rewrite: consumer-absence framing out of
+// the rendered copy, operational content + the GM-enforced idiom kept,
+// rationale in registry source comments (#616). The dream_plane cadence
+// clause is #640's KEEP — untouched. Clause-specific banned phrases over the
+// EXACT old clause strings (the #640 guard shape; the #633 falsifier stays
+// byte-as-is — no vocabulary-wide extension), + operational-content
+// toContain pins for the rewritten entries (clause-deletion mutants die on
+// the pins). The indifferent handler-note twin (calmEmotionsHandler.js)
+// rides its own exact-byte fixture pin in calmEmotionsHandler-effects.test.js.
+describe('#674 model-absence siblings adjudicated', () => {
+  it('the adjudicated consumer-absence framings stay out of every rendered description', () => {
+    const banned = [
+      'no attitude consumer',
+      'no contested-check consumer',
+      'no NPC turn-end zone-save consumer',
+    ];
+    for (const def of TARGET_EFFECT_DEFINITIONS) {
+      for (const phrase of banned) {
+        expect(def.description, `${def.effect}: ${phrase}`).not.toContain(phrase);
+      }
+    }
+  });
+
+  it.each([
+    ['indifferent', ['Indifferent toward creatures it was hostile toward', 'GM-enforced advisory', 'Indifference ends if the target takes damage']],
+    ['lair_dream_plane', ['Charisma check contested by the dragon', 'Reappearance placement is GM-enforced']],
+    ['lair_sand_cloud', ['badge-click repeat save enforced for PCs', 'NPC turn-end auto-repeat and 1-minute expiry are GM-enforced']],
+  ])('te "%s" keeps its operational content after the adjudication', (effect, phrases) => {
+    const def = getEffectDefinition(effect);
+    for (const phrase of phrases) {
+      expect(def.description, `${effect}: ${phrase}`).toContain(phrase);
+    }
+  });
+});
+
 describe('getEffectDefinition', () => {
   it('returns undefined for unknown/empty keys — honest lookup, no throw', () => {
     expect(getEffectDefinition('nonexistent_effect')).toBeUndefined();

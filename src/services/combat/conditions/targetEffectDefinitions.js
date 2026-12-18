@@ -749,9 +749,18 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // Attitude handoff: advisory-only. The engine has no attitude/hostility
+    // model to consume this te (fixpass#674 merits trace 2026-12-18: zero
+    // attitude consumers in src — the producer calmEmotionsHandler + the
+    // spell-end cleanup clearExpirationEffects are the whole consumer set;
+    // the NPC-manager `attitude` field is unrelated roleplay metadata). The
+    // damage-breaks-indifference + spell-end restore are GM calls. The
+    // absence rationale stays dev-side per the #616 register; the rendered
+    // copy keeps the operational clause + the GM-enforced idiom (#640-F1
+    // model-absence sibling adjudication).
     effect: 'indifferent',
     label: 'Indifferent (Calm Emotions)',
-    description: 'Target is Indifferent toward creatures it was hostile toward, at the caster\u2019s choice (GM-enforced advisory \u2014 no attitude consumer). Indifference ends if the target takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.',
+    description: 'Target is Indifferent toward creatures it was hostile toward, at the caster\u2019s choice (GM-enforced advisory). Indifference ends if the target takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.',
     icon: 'fa-handshake',
     cls: 'effect-neutral',
     group: 'Spells',
@@ -1315,9 +1324,15 @@ const TARGET_EFFECT_DEFINITIONS = [
     // grantDreamPlaneBanishment arms it unconditionally). The clock field
     // values stay dev-side per the #616 idiom; the rendered copy keeps the
     // behavioral fact in player words (#633-f/u-1 adjudication).
+    // Contested-check clause: the engine runs no Charisma-contest consumer
+    // (fixpass#674 merits trace 2026-12-18: zero — saveProcessing's grant
+    // lane arms the banish te + the round-wrap removal only; the badge
+    // tooltip is display-only), so the early-escape contest is a GM call.
+    // Absence rationale dev-side per the #616 register (#640-F1 sibling;
+    // the cadence clause below is #640's KEEP — untouched).
     effect: 'lair_dream_plane',
     label: 'Dream Plane (Lair)',
-    description: 'Banished to a dream plane by a gold dragon\'s lair action: the target is banished to an imagined plane until the effect ends on initiative count 20 on the next round (cadence engine-clocked: the expiry matures at the initiative-20 round wrap when enforcement: zones is on; while off, it is a nearest-seam approximation rather than the RAW cadence). Escaping early requires an action and a Charisma check contested by the dragon\'s — GM-enforced (no contested-check consumer). Reappearance placement is GM-enforced.',
+    description: 'Banished to a dream plane by a gold dragon\'s lair action: the target is banished to an imagined plane until the effect ends on initiative count 20 on the next round (cadence engine-clocked: the expiry matures at the initiative-20 round wrap when enforcement: zones is on; while off, it is a nearest-seam approximation rather than the RAW cadence). Escaping early requires an action and a Charisma check contested by the dragon\'s — GM-enforced. Reappearance placement is GM-enforced.',
     icon: 'fa-cloud-moon',
     cls: 'effect-debuff',
     group: 'Lair',
@@ -1351,9 +1366,22 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source', 'dc'],
   },
   {
+    // NPC turn-end auto-repeat merits (fixpass#674, 2026-12-18): the
+    // turn-END zone-save consumer INFRASTRUCTURE exists —
+    // zoneRepeatTurnEndService (H3 §17, the insect-cloud class) consumes
+    // te.repeatTurnEnd + a save DC — but the sand-cloud rows never arm that
+    // gate: monsters.json authors zone.repeat_save as a BOOLEAN (no
+    // repeat_turn_end), so zoneTeForAction stamps repeatTurnEnd:false and
+    // ma0610ZoneDescriptors maps only OBJECT-shaped repeat_save. The
+    // absence is TRUE for this te, yet the framing is dropped anyway: the
+    // copy must not imply the consumer class doesn't exist. The real engine
+    // leg is the PC badge-click repeat save (blinded condition meta →
+    // createRollConditionSaveHandler); the NPC auto-repeat + 1-minute
+    // expiry (no engine clock on the condition) stay GM-enforced. Rationale
+    // dev-side per the #616 register (#640-F1 sibling).
     effect: 'lair_sand_cloud',
     label: 'Sand Cloud (Lair)',
-    description: 'Inside a swirling sand cloud (20-foot radius, lair action): blinded. CON save (DC 15) when the cloud appears; on a failed save the target is Blinded for 1 minute. A creature can repeat the CON save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save enforced for PCs (DC stamped on condition meta); NPC turn-end auto-repeat and 1-minute expiry are GM-enforced (no NPC turn-end zone-save consumer). Lasts until the dragon dismisses it, uses this lair action again, or dies.',
+    description: 'Inside a swirling sand cloud (20-foot radius, lair action): blinded. CON save (DC 15) when the cloud appears; on a failed save the target is Blinded for 1 minute. A creature can repeat the CON save at the end of each of its turns, ending the effect on itself on a success — badge-click repeat save enforced for PCs (DC stamped on condition meta); NPC turn-end auto-repeat and 1-minute expiry are GM-enforced. Lasts until the dragon dismisses it, uses this lair action again, or dies.',
     icon: 'fa-smog',
     cls: 'effect-debuff',
     group: 'Lair',

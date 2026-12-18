@@ -14,7 +14,9 @@
 // NOT owned here (do not duplicate):
 //   removal dispatch payloads + non-localhost zero remove affordances → CreatureCard.badgeRemoval.test.jsx (#2252)
 //   badge-GATE (showBadge) + card state classes → CreatureCard.rendering.test.jsx (#2212)
-//   condition/concentration break-click dispatch → CreatureCard.conditions.test.jsx
+//   condition break-click dispatch + non-ST own-name concentration-× →
+//     CreatureCard.conditions.test.jsx; the ST holder-concentration break leg →
+//     CreatureCard.secondTurnBadges.test.jsx
 //   ConditionEffectBadges-hosted te badges + resolveEffectTone tier folding →
 //     ConditionEffectBadges.* family + conditionDisplay.test.js
 //   te keys vs registry census → #2200 family (card-hosted badges are static

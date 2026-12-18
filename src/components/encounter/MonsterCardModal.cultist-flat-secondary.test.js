@@ -2,7 +2,9 @@
 // MA-0530: Cultist Ritual Sickle flat "plus 1 Necrotic" rider — authored flat_damage_secondary: 1
 // rides the MA-0426 autoDamageSecondaryFormula transport as the dice-less constant formula "1" (Necrotic);
 // dice-bearing twins (MA-0426/0427) stay byte-identical. CLA-281 constant/crit locks owned upstream
-// (diceRoller.test.js:290/:354, ma0747-composite-damage.test.jsx:54-57; seam: secondaryDamage.test.js:292) — cut here.
+// (diceRoller.test.js:290/:354; ma0747-composite-damage.test.jsx 'MA-0747 composite flat-primary +
+// dice-secondary auto-damage' describe; seam: secondaryDamage.test.js 'MA-0530 flat constant
+// secondary' describe) — cut here.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';

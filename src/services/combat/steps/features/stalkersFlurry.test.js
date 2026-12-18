@@ -354,7 +354,8 @@ describe('resolved option lanes', () => {
 });
 
 // fixpass#42 census blocker: this lane used to write a BARE NUMBER to the
-// usedRound key, keeping oncePerTurn.js's legacy numeric read branches live.
+// usedRound key — the legacy numeric read branches that tolerated it have
+// since been removed from oncePerTurn.js.
 // The writer now delegates to markOncePerTurn — the faces below run the REAL
 // helper functions (importActual past the file mock) against a stub store on
 // this lane's own key/holder, proving the object stamp the lane writes is the

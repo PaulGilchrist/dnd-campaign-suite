@@ -61,7 +61,7 @@ export async function handleFiresBurn(action, playerStats, campaignName, option)
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
     const cs = await getCombatContext(campaignName);
-    const { actualDamage, oldHp, newHp } = applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats });
+    const { actualDamage, oldHp, newHp } = await applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats });
 
     await logAncestryDamageRoll({ campaignName, playerStats, optName, targetName, damageType, actualDamage, formula: opt.damage, damageResult });
 
@@ -89,7 +89,7 @@ export async function handleFrostsChill(action, playerStats, campaignName, optio
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
     const cs = await getCombatContext(campaignName);
-    const { actualDamage, oldHp, newHp } = applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats });
+    const { actualDamage, oldHp, newHp } = await applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats });
 
     await applySpeedReductionEffect(targetName, optName, speedReduction, campaignName, playerStats.name);
 
@@ -260,7 +260,7 @@ export async function handleStormsThunder(action, playerStats, campaignName, opt
     const damageType = opt.damageType || 'Thunder';
 
     const cs = await getCombatContext(campaignName);
-    const { actualDamage, oldHp, newHp } = applyAncestryDamage({ cs, targetName: attackerName, damageResult, damageType, campaignName, playerStats });
+    const { actualDamage, oldHp, newHp } = await applyAncestryDamage({ cs, targetName: attackerName, damageResult, damageType, campaignName, playerStats });
 
     await addEntry(campaignName, {
         type: 'ability_use',

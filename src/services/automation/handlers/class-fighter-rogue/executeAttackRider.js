@@ -17,6 +17,7 @@ import {
     buildManeuverSaveDescription,
 } from './combatSuperiorityUtils.js';
 import { validateSizeLimit } from './executeManeuver.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // fixpass#327 (PP96 deferral): the caller carries the maneuver's own name
@@ -66,6 +67,7 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
 
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
+    let finalDamage = 0;
     if (cs && targetName) {
         // fixpass#630 (census :1163): the engine is ASYNC (applyDamage.js:1286) —
         // un-awaited, `result.finalDamage` read a Promise (always undefined), so
@@ -73,16 +75,33 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
         // `?.` keeps the null-refusal contract (engine returns null when the
         // target/damage is refused — no throw on the null leg).
         const result = await applyDamageToTarget(cs, targetName, dieValue, [maneuver.damageType || 'force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
-        if (result?.finalDamage > 0) {
-            description += ` ${targetName} takes ${result.finalDamage} ${maneuver.damageType || 'force'} damage.`;
-        }
+        // fixpass#667 (INTERCEPT-BLIND face class — the #628/#646 family law):
+        // the old `result?.finalDamage > 0` read the DECOY `finalDamage: 0`
+        // the synchronous interceptors' spread stamps onto an INTERCEPTED row
+        // (applyDamage.js:852 — the applied amount rides damageDealt on EVERY
+        // intercept row), so the rider's 'takes N damage' sentence vanished for
+        // damage the engine HAD applied (the feature intercepted the drop-to-0,
+        // not the application). Honest read: resolveAppliedDamage — damageDealt
+        // on intercept, null on refusal (loud engine contract; the #630 `?.`
+        // no-throw null leg stays intact via result?.intercepted), the applied
+        // number otherwise.
+        finalDamage = resolveAppliedDamage(result, result?.intercepted);
     }
+    // fixpass#669 (OVER-CLAIM face — the #628 family law): the base LOG entry
+    // used to claim `${targetName} takes ${dieValue} … damage` UNCONDITIONALLY
+    // — an over-claim on engine refusal (null), immunity/resistance 0, and any
+    // applied amount below the die. One honest claim sentence, derived once
+    // from the applied value, feeds BOTH lanes: nothing applied ⇒ no claim.
+    const damageClaim = finalDamage > 0
+        ? ` ${targetName} takes ${finalDamage} ${maneuver.damageType || 'force'} damage.`
+        : '';
+    description += damageClaim;
 
     const logEntry = {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: maneuver.name,
-        description: `${maneuver.name}: ${dieDescription} ${targetName} takes ${dieValue} ${maneuver.damageType || 'force'} damage.`,
+        description: `${maneuver.name}: ${dieDescription}${damageClaim}`,
     };
 
     return {

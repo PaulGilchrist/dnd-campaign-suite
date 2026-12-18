@@ -51,6 +51,13 @@ describe('MA-0882 Incite Rampage grant-reaction chip (MonsterAction press lane)'
     expect(chip.getAttribute('title')).toContain(INCITE_ROW.automation.effect);
     expect(chip.getAttribute('title')).toContain(`${INCITE_ROW.automation.range_ft} ft`);
     expect(chip.getAttribute('title')).toContain(`Recharge ${INCITE_ROW.recharge}`);
+    // Idiom-alignment guard (the #633/#634 semantic-inverse shape): the
+    // Rampage-prerequisite clause rides the registry incite_rampage idiom
+    // "GM-adjudicated" — the non-idiomatic "GM-checked" variant and the
+    // §-class are both banned from this rendered tooltip.
+    expect(chip.getAttribute('title')).not.toContain('GM-checked');
+    expect(chip.getAttribute('title')).not.toContain('§');
+    expect(chip.getAttribute('title')).toContain('GM-adjudicated');
     fireEvent.click(chip);
     expect(onGrantReactionRow).toHaveBeenCalledTimes(1);
     expect(onGrantReactionRow.mock.calls[0][0]).toBe(INCITE_ROW);

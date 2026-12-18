@@ -400,11 +400,12 @@ describe('useModalHandlers - open hand from flurry', () => {
         });
 
         // fixpass#481 sibling 2 — HOST-LANE re-dispatch: the modal's own
-        // dispatchedRef is bypassed on this lane (OpenHandTechniqueModal's
-        // handleApply returns early through the onConfirm prop path), so the
+        // dispatchedRef is NO LONGER bypassed here — handleApply commits it
+        // BEFORE the onConfirm branch (fixpass#488R Face 1 / #492), and the
         // host latch (openHandFromFlurryInFlight, keyed on the lane state
-        // object) is the only guard. A re-click during the host-side await
-        // must not dispatch a second technique against the same target.
+        // object) stands beside it across the host-side await. A re-click
+        // during the await must not dispatch a second technique against the
+        // same target.
         it('blocks a re-click during the host-side await — one dispatch per confirm', async () => {
             let resolveApply;
             applyOpenHandTechnique.mockImplementation(() => new Promise((resolve) => { resolveApply = resolve; }));

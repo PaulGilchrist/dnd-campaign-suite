@@ -93,8 +93,8 @@ export function resolveAoESaveEvasion({ characters, detail, targetName, saveType
 }
 
 // Name channel for the rollType:'evasion' ledger entry (logQuickRollEvasion
-// name convention, useLoggedDiceRollSaves.js:173; Leading Evasion mirror of
-// handleNpcSaveDamage.js:593).
+// name convention @useLoggedDiceRollSaves.js; Leading Evasion mirror of the
+// handleNpcSaveDamage.js logEvasionRoll name convention).
 export function evasionLedgerName(evasion) {
     if (evasion.hasOwnEvasion) return 'Evasion';
     if (evasion.hasSharedEvasion) return 'Leading Evasion';

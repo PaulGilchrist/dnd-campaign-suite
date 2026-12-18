@@ -198,15 +198,19 @@ describe('MA-1020 apply — ONE merged cs POST stamps the Speed dict; NO clock, 
     expect(applied).toBeTruthy();
     expect(applied.characterName).toBe('Imp 1');
     expect(applied.abilityName).toBe('Shape-Shift');
+    // §-class banned from the rendered shape-shift copy (the #633/#634/#653
+    // semantic-inverse shape): the persistent-self-state operational clauses
+    // (no expiration clock / At Will revert path) stay pinned.
+    expect(applied.description).not.toContain('§');
     expect(applied.description).toContain('shape-shifts into Raven');
     expect(applied.description).toContain('walk 20 ft., fly 60 ft.');
     expect(applied.description).toContain('no expiration clock');
-    expect(applied.description).toContain('§70');
     expect(deps.logs.some(e => e.type === 'ability_use')).toBe(false); // At Will zero spend
     expect(deps.logs.every(e => e.type === 'automation')).toBe(true);
     expect(JSON.stringify(deps.writes[0])).not.toMatch(/expir|shape_shifted/); // no clock, no te §70
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Raven'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('walk 20 ft., fly 60 ft.'));
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('§'));
   });
 
   it('True Form: clears stamp + marker with ONE POST and logs the restored stat-block Speed read from disk (imp backstop: walk 20 ft., fly 40 ft.)', async () => {
@@ -223,8 +227,12 @@ describe('MA-1020 apply — ONE merged cs POST stamps the Speed dict; NO clock, 
     expect(impEntry.shapeShiftForm).toBeUndefined();
     const reverted = deps.logs.find(e => e.automationType === 'shape_shift_reverted');
     expect(reverted).toBeTruthy();
+    // §-class banned from the rendered revert copy (the #656 semantic-inverse
+    // shape): the restored stat-block Speed clause stays pinned.
+    expect(reverted.description).not.toContain('§');
     expect(reverted.description).toContain('walk 20 ft., fly 40 ft.');
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('walk 20 ft., fly 40 ft.'));
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('§'));
   });
 });
 

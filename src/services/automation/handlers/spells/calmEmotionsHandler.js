@@ -263,7 +263,7 @@ export async function applyCalmEmotionsIndifferent({
         characterName: targetName,
         condition: 'Indifferent (Calm Emotions)',
         reason: 'Calm Emotions spell',
-        note: `${targetName} is Indifferent toward creatures it was hostile toward (GM-enforced advisory — no attitude consumer). Indifference ends if ${targetName} takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.`,
+        note: `${targetName} is Indifferent toward creatures it was hostile toward (GM-enforced advisory). Indifference ends if ${targetName} takes damage or witnesses an ally take damage; attitude returns to normal when the spell ends.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[calmEmotions] Error:', e); });
 }

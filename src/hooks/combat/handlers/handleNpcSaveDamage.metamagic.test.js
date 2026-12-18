@@ -72,6 +72,7 @@ import { hasPotentCantrip } from '../loggedDiceRollUtils.js';
 import { getCoronaSaveDisadvantage } from '../../../services/combat/auras/coronaAuraUtils.js';
 import { getElderChampionSaveDisadvantage } from '../../../services/combat/auras/elderChampionAuraUtils.js';
 import { applyDamageToTarget, rollSaveForCreature } from '../../../services/rules/combat/applyDamage.js';
+import { endInvisibilityOnHostileAction } from '../../../services/rules/features/invisibilityService.js';
 import { createNpcSaveDamageHandler } from './handleNpcSaveDamage.js';
 
 describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
@@ -156,6 +157,28 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             }));
             expect(deps.setPopupHtml).toHaveBeenCalledTimes(2);
             expect(deps.setPopupHtml.mock.calls[1][0](undefined)).toEqual(expect.objectContaining(twinPopupPatch));
+        });
+
+        // fixpass#671 (INTERCEPT-BLIND census site 5 pin): the twin lane IS
+        // player-reachable (unfiltered twinTarget resolution — the primary lane
+        // is dispatch-gated to NPCs, so the twin is the only player-facing
+        // apply here). Mutant: revert the twin gate to
+        // `twinApplyResult.finalDamage > 0` and this pin reddens — the primary
+        // is a resolved zero (raw gate silent) and the ONLY dealt damage rides
+        // the intercepted row's damageDealt (Relentless-Rage shape, NO
+        // finalDamage key), so the raw gate never fires.
+        it('ends invisibility when the twinned hit is intercepted and the primary is a resolved zero (#671)', async () => {
+            const fn = createFn();
+            applyDamageToTarget.mockImplementation((_summary, targetName) => (
+                targetName === 'Orc'
+                    ? { intercepted: true, newHp: 1, oldHp: 3, damageDealt: 10, interceptedFeature: 'Relentless Rage' }
+                    : { finalDamage: 0, newHp: 13, damageReduced: true }
+            ));
+
+            await callHandler(fn, { metamagicTwinTarget: 'Orc', playerStats: { name: 'TestWizard' } });
+
+            expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1);
+            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
         });
 
         it('skips twin damage when twin target is the primary or not in combat', async () => {

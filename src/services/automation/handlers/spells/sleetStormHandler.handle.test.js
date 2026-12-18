@@ -1,4 +1,11 @@
 // @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 14→14 cases (all distinct branches kept; one assertion STRENGTHENED — already-tracked concentration-list guard now pins non-vacuity that the prone application still lands; two redundant assertions trimmed — '1_minute' verbatim-duration leg delegated to the unknown-duration test (same `auto.duration ||` branch), sanitize-test mapName tail delegated to the full-payload tracking pin; header de-staled vs current bytes — handle L36-179 / applySleetStormProneTarget L188-290, #1822 DURATION-POLICY divergence marked RESOLVED (source now runs the canonical clauseDurationRounds/clauseDurationClock parsers, zoneDurationClock.js deliberately unmocked), stale Infinity/no-rounds claim replaced with the {10,'combat'} backstop, dispatch/consumer line refs re-verified (index.js:561/:539, expireStaleEffects.js:42-57, clearExpirationEffects.js:583/:632, greaseAreaSaveHandler.js:30-36/:143-147), writeTargetEffectsBucket indirection noted, mock-factory export refs re-audited 2026-12-13)
+// fixpass#663 2026-12-18 — DURATION-DEFAULT FLEET (14→14, one pin FLIPPED):
+//   sleetStormHandler.js:71's fabricated tracking-duration fallback REMOVED
+//   (#482 idiom — the claim rides the SAME parse as the zone clock, auto.duration
+//   only; the service-synthesized production envelope carries no duration, so the
+//   literal fired on EVERY cast). The full-shape tracking pin now pins the
+//   NO-claim shape + explicit toBeUndefined; RAW_DEFAULT_DURATION constant retired;
+//   mutant-proved (revert → the flipped pin RED).
 // ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
 // lane (this) — #1961 .handle CAST-TIME: application/tracking/duration-
 //   expiration/concentration-registration of handle() (L36-179) +
@@ -279,8 +286,6 @@ const zoneExpiration = (rounds, caster = casterName, sleetKey = TRACKING_KEY, un
   until,
 });
 
-const RAW_DEFAULT_DURATION = 'Concentration, up to 1 minute';
-
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('sleetStormHandler.handle — cast time (#1961)', () => {
@@ -534,7 +539,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
   });
 
   describe('tracking store write', () => {
-    it('writes the exact tracking payload: hardcoded DEX, buildSaveDc-threaded DC, RAW default duration, frozen timestamp', async () => {
+    it('writes the exact tracking payload: hardcoded DEX, buildSaveDc-threaded DC, frozen timestamp, NO fabricated duration (fixpass#663)', async () => {
       await castOnGoblin();
 
       // Exact key set — no extra fields. Consumed LIVE by
@@ -542,6 +547,11 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       // saveType:'DEX' here survives the contradicted automation 'CON'
       // (hardcoded :68); saveDc 17 is the buildSaveDc output, distinguishable
       // from automation.saveDc 8 and spellAbilities.saveDc 13.
+      // fixpass#663 (#482 idiom): the duration claim rides the SAME parse as
+      // the zone clock (auto.duration only) — the automation-less production
+      // envelope (sleetStormService synthesizes no duration) claims NO
+      // duration; the laundered 'Concentration, up to 1 minute' fallback is
+      // GONE. Undefined drops on store serialization.
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === TRACKING_KEY,
       );
@@ -556,10 +566,10 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
           saveType: 'DEX',
           radius: 20, // 20-foot-radius cylinder, hardcoded :69
           timestamp: FROZEN_NOW,
-          duration: RAW_DEFAULT_DURATION,
         },
         campaignName,
       ]);
+      expect(trackingCall[2].duration).toBeUndefined();
     });
 
     it('sanitizes caster spaces consistently across tracking key, concentration key, and expiration sleetKey', async () => {
@@ -622,10 +632,10 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       await castOnGoblin({ duration: 'unknown' });
 
       // Undefined/absent duration rides the SAME no-match branch — its
-      // default-'Concentration, up to 1 minute' tracking leg is pinned in the
-      // full-shape tracking test. This is also the canonical verbatim-
-      // passthrough pin for truthy durations (the '1_minute' test delegates
-      // to this pin — same `auto.duration ||` branch).
+      // NO-claim tracking leg is pinned in the full-shape tracking test
+      // (fixpass#663: the fabricated default is gone). This is also the
+      // canonical verbatim-passthrough pin for truthy durations (the
+      // '1_minute' test delegates to this pin — same `auto.duration` read).
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === TRACKING_KEY,

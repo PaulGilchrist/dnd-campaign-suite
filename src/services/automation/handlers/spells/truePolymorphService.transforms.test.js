@@ -20,7 +20,7 @@
 //     with NO target routes through confirmTruePolymorphTransform to the
 //     summon seam'.
 //   · confirm stat merge / tempHp policy / recast snapshot clobber → #1983
-//     'in-place MERGE, not replace...' + 'PIN: recast-overwrites-first-snapshot...'.
+//     'in-place MERGE, not replace...' + 'recast preserves the FIRST snapshot...'.
 //   · confirm te stamp strict table (passes an EXPLICIT mode) → #1983
 //     'targetEffects stamp: exact strict table...'.
 //   · concentration DC math (14 on array abilities / +0 contrast) → #1983

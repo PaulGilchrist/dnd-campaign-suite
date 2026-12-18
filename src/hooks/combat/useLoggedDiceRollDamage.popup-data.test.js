@@ -510,7 +510,9 @@ describe('useLoggedDiceRollDamage popup data (plain + save lanes)', () => {
                 npcs: [],
             });
             getAffectedCreatures.mockReturnValue([]);
-            processAoeNpcs.mockReturnValue([]);
+            // fixpass#649: async contract — processAoeNpcs is async; sync return
+            // hides the caller's missing await (the census class).
+            processAoeNpcs.mockResolvedValue([]);
 
             const fn = createFn();
             await fn({ name: 'Fireball', formula: '8d6', total: 20, rolls: [3, 4, 5, 2, 3, 3], modifier: 0, context: {

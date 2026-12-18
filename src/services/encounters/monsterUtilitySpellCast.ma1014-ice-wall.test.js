@@ -91,13 +91,18 @@ describe('MA-1014 Ice Wall chip — available press spends at resolve', () => {
     expect(logs[0]).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Ice Wall' });
     expect(logs[0].description).toMatch(/uses Ice Wall — Recharge 6/);
     expect(logs[1]).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Wall of Ice' });
-    // CLA-325 advisory verbatim: DC/ability/level/no-components/concentration
-    // + honest §70 zero-consumer wall note (GM places the wall, rolls no save).
+    // CLA-325 advisory verbatim: DC/ability/level/no-components/concentration.
+    // §-class banned from the rendered advisory (#656): the engine-absence
+    // framing is dropped (the wall/zone absence is VERIFIED TRUE at current
+    // bytes — #640 merits law) and the operational "GM places ... GM-enforced"
+    // clauses stay pinned.
+    expect(logs[1].description).not.toContain('§');
+    expect(logs[1].description).toContain('GM places the wall and adjudicates area placement, positioning saves and duration');
     expect(logs[1].description).toBe(
       'Ice Devil 1 casts Wall of Ice via Spellcasting (spell save DC 17, Intelligence). '
       + 'Level 8 version. No spell components required. Concentration (Up to 10 minutes). '
-      + 'Wall/zone objects have no engine consumer (§70) — GM places the wall and adjudicates '
-      + 'area placement, positioning saves and duration. GM-enforced for monsters.'
+      + 'GM places the wall and adjudicates area placement, positioning saves and duration. '
+      + 'GM-enforced for monsters.'
     );
   });
 });

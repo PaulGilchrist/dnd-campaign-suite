@@ -264,6 +264,7 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
     // downstream lanes (executeManeuver, spellThief) key on this record.
     // -----------------------------------------------------------------------
     it('stamps lastAttack even when the target is not in combat summary', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         loadCombatSummary.mockResolvedValue({
             creatures: [{ name: 'OtherCreature', type: 'npc', currentHp: 10, maxHp: 10 }],
         });
@@ -276,9 +277,14 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
         }));
 
         // The write survives the missing roster entry: targetName/attackName
-        // come from context, damage fields carry the raw adjusted total (no
-        // apply ran), and affectedTargets falls back to [] because there is
-        // no resolved target to name.
+        // come from context, the raw roll rides rawDamage/primaryDamage, and
+        // affectedTargets falls back to [] because there is no resolved target
+        // to name. fixpass#646 (??-face sweep, #613 honest-null contract):
+        // with NO apply ran (target absent), the applied fields are honest —
+        // actualDamage 0 + damageApplied false (the engine-processed
+        // predicate), never the old `?? adjustedTotal` raw claim with
+        // `damageApplied: true` hardcoded (the gated backlog :356 pin this
+        // test carried — "damageApplied:true even when ... no apply ran").
         expect(lastAttackWrites()).toEqual([
             ['campaign', 'lastAttack', {
                 attackerName: 'TestFighter',
@@ -289,11 +295,12 @@ describe('useLoggedDiceRollDamage — lastAttack persistence (wrapper lane)', ()
                 primaryDamage: 5,
                 primaryDamageType: 'fire',
                 damageTypes: ['fire'],
-                actualDamage: 5,
-                damageApplied: true,
+                actualDamage: 0,
+                damageApplied: false,
                 statusEffects: null,
                 affectedTargets: [],
             }, 'test-campaign'],
         ]);
+        errSpy.mockRestore();
     });
 });

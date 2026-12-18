@@ -338,7 +338,7 @@ function GrantReactionLink({ action, attackerCannotAct, rechargeState, onGrantRe
   const spentClass = rechargeOut ? ' mc-dice-link-spell-spent' : '';
   const clickable = !attackerCannotAct && !!onGrantReactionRow;
   return (
-    <span className={`mc-dice-link mc-dice-link-grantreaction${spentClass}`} data-kind="grantreaction" onClick={clickable ? () => onGrantReactionRow(action) : undefined} role="button" tabIndex={0} title={`Grant Reaction — ${action.name}: te ${action.automation.effect} on an armed target within ${action.automation.range_ft || 60} ft, Recharge ${action.recharge || '5-6'} (Rampage prerequisite GM-checked)`}>
+    <span className={`mc-dice-link mc-dice-link-grantreaction${spentClass}`} data-kind="grantreaction" onClick={clickable ? () => onGrantReactionRow(action) : undefined} role="button" tabIndex={0} title={`Grant Reaction — ${action.name}: te ${action.automation.effect} on an armed target within ${action.automation.range_ft || 60} ft, Recharge ${action.recharge || '5-6'} (Rampage prerequisite GM-adjudicated)`}>
       <i className="fa-solid fa-fire" /> Incite
     </span>
   );

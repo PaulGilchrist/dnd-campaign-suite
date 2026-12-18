@@ -18,7 +18,7 @@ import utils from '../../../services/ui/utils.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { getHolyAuraTargets } from '../../../services/automation/handlers/buffs/holyAuraHandler.js';
 import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
-import { findTargetByContext } from './damageHandlerUtils.js';
+import { findTargetByContext, resolveAppliedDamage } from './damageHandlerUtils.js';
 import { abilitySaveDisadvantageActive } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 
 function computeIndomitableMax(level) {
@@ -75,7 +75,31 @@ async function applyForcedSuccessSave({ context, combatSummary, target, characte
 
     const applyResult = await applyDamageToTarget(combatSummary, target.name, autoSuccessDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: characterName, suppressHpLog: false, ...{ isSpellDamage: true } });
 
-    if (applyResult && applyResult.finalDamage > 0) {
+    // fixpass#652 (popup raw/constant face, #613 honest-null contract — the
+    // forced-success sibling of #646's landed primary-leg fixes): the save is
+    // FORCED to succeed here, but the APPLY is a full engine apply —
+    // resistance/immunity shrink it, a zero-HP interceptor owns damageDealt
+    // instead of finalDamage, and a corrupt-HP/unusable-raw leg REFUSES (null).
+    // The old stamps claimed the PRE-APPLY input (`finalDamage:
+    // autoSuccessDamage`) under a CONSTANT `damageApplied: true` (and a
+    // constant `damageReduced: false`) — a refusal or a reduced hit rendered a
+    // damage verdict the engine never made; the happy-path pins masked the
+    // divergence by mocking finalDamage === autoSuccessDamage. Honest shape:
+    // the resolveAppliedDamage contract + the >0 engine-processed gate + the
+    // engine's own damageReduced (the family canon — both sibling lanes stamp
+    // applyResult's fields, never constants/raws).
+    const appliedDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+
+    // fixpass#671 (INTERCEPT-BLIND census site 1): the old raw gate
+    // `applyResult.finalDamage > 0` read the DECOY `finalDamage: 0` the
+    // interceptors stamp onto an INTERCEPTED row (applyDamage.js:852 — the
+    // applied amount rides damageDealt on EVERY intercept row; Relentless
+    // Rage carries NO finalDamage key), so the invisibility break under-claimed
+    // on a forced-success hit a zero-HP interceptor had already absorbed (the
+    // target lane is player-only — :312 guard — so every interceptor is
+    // reachable here). One honest read feeds the gate AND the popup below
+    // (#667/#669 template — derive once, never two readings of one result).
+    if (appliedDamage > 0) {
         endInvisibilityOnHostileAction(characterName, campaignName);
     }
     setPopupHtml({
@@ -95,9 +119,9 @@ async function applyForcedSuccessSave({ context, combatSummary, target, characte
         saveType,
         dcSuccess,
         saveResult: { success: true, roll: 20, total: saveDc, bonus: 0 },
-        finalDamage: autoSuccessDamage,
-        damageApplied: true,
-        damageReduced: false,
+        finalDamage: appliedDamage,
+        damageApplied: appliedDamage > 0,
+        damageReduced: applyResult?.damageReduced,
         [popupFlag]: true,
         gwfApplied: gwfDisplayRolls !== gwfBaseRolls,
         gwfOriginalRolls: gwfDisplayRolls !== gwfBaseRolls ? gwfBaseRolls : null,

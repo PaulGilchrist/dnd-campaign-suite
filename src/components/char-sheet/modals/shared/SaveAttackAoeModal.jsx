@@ -481,15 +481,17 @@ function resolveEvasionFinalDamage({ evasion, targetName, rawDamage, success, dc
     return circleOfPowerZeroOnSave(targetName, success, dcSuccess, campaignName) ? 0 : damage;
 }
 
-// Human-readable zero-on-save attribution for the prompt lane log (mirrors the
-// logQuickRollEvasion name channel, useLoggedDiceRollSaves.js:161).
+// Human-readable zero-on-save attribution for the prompt lane log — the
+// 'Circle of Power'/'Evasion' vocabulary overlaps the evasion ledger-name
+// channel (logQuickRollEvasion @useLoggedDiceRollSaves.js), but this is the
+// zero-damage attribution, not the ledger entry's name.
 function resolvePromptZeroOnSaveReason({ evasion, success, rawDamage, finalDamage }) {
     if (!success || rawDamage <= 0 || finalDamage > 0) return null;
     return evasion.hasCircleOfPower && !evasion.featureEvasionActive ? 'Circle of Power' : 'Evasion';
 }
 
-// rollType:'evasion' ledger entry (logEvasionRoll handleNpcSaveDamage.js:588 /
-// logQuickRollEvasion useLoggedDiceRollSaves.js:167 convention) — fire on
+// rollType:'evasion' ledger entry (logEvasionRoll @handleNpcSaveDamage.js /
+// logQuickRollEvasion @useLoggedDiceRollSaves.js convention) — fire on
 // EVERY adjudicated evasion save, success AND failure (fail still pays the
 // floor-half).
 // Prompt-leg adjudication: evasion fold + zero attribution + ledger entry,

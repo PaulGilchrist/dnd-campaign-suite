@@ -226,7 +226,7 @@ export async function resolveSpiritualWeaponMoveAndAttack(playerStats, campaignN
         type: 'ability_use',
         characterName: casterName,
         abilityName: `${FORCE_BUFF_NAME}: Move & Attack`,
-        description: `${casterName} moved the Spiritual Weapon force up to ${force.moveRangeFt || MOVE_RANGE_FT} feet and repeated the melee spell attack against ${targetName} (within ${force.attackRangeFt || ATTACK_RANGE_FT} ft of the force; range gate ${nearForce ? 'pass' : 'fail'}).`,
+        description: `${casterName} moved the Spiritual Weapon force up to ${force.moveRangeFt || MOVE_RANGE_FT} feet and repeated the melee spell attack against ${targetName} (within ${force.attackRangeFt || ATTACK_RANGE_FT} ft of the force; range gate pass).`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[spiritualWeaponService:move-log-error]', e); });

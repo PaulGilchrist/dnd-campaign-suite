@@ -8,8 +8,9 @@
 //   into ONE merged setRuntimeBatch (HP + deathSaves/deathFailures/isDead, CLA-092),
 //   hp_change heal log.
 // - burst gate centered on the healed target, not the caster (source-keyed isWithinRange
-//   mock — Handler.test.js 'filters creatures by ally range and attack range' keys by
-//   target name only and cannot catch a caster-centred regression).
+//   mock — the Handler lane's old 'filters creatures by ally range and attack range'
+//   test is gone; its current range pins are strict (source, target) pairs on the
+//   modal-payload leg, so this lane's centering pin stands on its own seam).
 // The burst-damage full-args pin was ADOPTED by the ConfirmPath lane
 // ('handles multiple targets by applying damage to each', quad-canonical) and is
 // dropped here — damage fanout is not this seam's claim.

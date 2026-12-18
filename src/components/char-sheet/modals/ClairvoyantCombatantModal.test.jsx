@@ -250,6 +250,20 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     expect(screen.getByText(t.expected, { selector: '.sp-header' })).toBeInTheDocument();
   });
 
+  // ── Roll-button featureName resolution (#636/#654 naming law) ──
+  // The roll button reads the single-source featureName, so a renamed action shows
+  // ITS name on the button — never the factory default. Mutant-discriminating:
+  // reverting the button to the hardcoded literal fails the custom case (the
+  // button reads "Clairvoyant Combatant" while the custom name is expected).
+  it.each([
+    { label: 'the custom action name', action: { name: 'Spectral Sight' }, expected: 'Spectral Sight' },
+    { label: 'the default on a missing action name', action: {}, expected: FEATURE },
+  ])('roll button shows $label', (t) => {
+    renderModal({ action: t.action });
+
+    expect(screen.getByRole('button', { name: t.expected })).toBeInTheDocument();
+  });
+
   // ── Close behavior ──
 
   it('Cancel calls onClose exactly once with no args and triggers no confirm-side effects', () => {

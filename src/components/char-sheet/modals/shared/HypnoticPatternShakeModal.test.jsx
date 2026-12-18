@@ -6,8 +6,9 @@
  *
  * Mocked seams: the automation engine (executeHandler), the campaign log
  * (addEntry), and the action economy (chargeSlot/chargeSlotState). The REAL
- * refusalLog helper runs over the mocked addEntry, so the
- * hypnotic_shake_refused row shape is pinned here. The economy no-op when
+ * refusalLog helper runs over the mocked addEntry, so the refusal row shape
+ * (shake_out_stupor_refused slug by default) is pinned here. The economy
+ * no-op when
  * enforcement is OFF is owned by chargeEconomy.test.js — not re-proven here.
  *
  * Owner rulings pinned below:
@@ -71,7 +72,7 @@ afterEach(() => {
 });
 
 describe('HypnoticPatternShakeModal', () => {
-  it('renders header, range instructions, one radio per target, and a disabled Shake Free button; an empty target list renders no radios and stays disabled', () => {
+  it('renders header, range instructions, one radio per target, and a disabled Shake Out Stupor button; an empty target list renders no radios and stays disabled', () => {
     const { unmount } = render(<HypnoticPatternShakeModal {...makeProps()} />);
     expect(screen.getByText('Shake Out Stupor')).toBeInTheDocument();
     expect(screen.getByText(/within 60 feet/)).toBeInTheDocument();
@@ -81,27 +82,27 @@ describe('HypnoticPatternShakeModal', () => {
     ['Orc Warrior', 'Goblin A', 'Goblin B'].forEach(name => {
       expect(screen.getByText(name)).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: 'Shake Free (none)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Shake Out Stupor (none)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     unmount();
 
     render(<HypnoticPatternShakeModal {...makeProps({ targets: [] })} />);
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.getByRole('button', { name: 'Shake Free (none)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Shake Out Stupor (none)' })).toBeDisabled();
   });
 
-  it('enables Shake Free with the selected target name and updates it when selection switches', () => {
+  it('enables the Shake Out Stupor button with the selected target name and updates it when selection switches', () => {
     render(<HypnoticPatternShakeModal {...makeProps()} />);
     const radios = screen.getAllByRole('radio');
 
     fireEvent.click(radios[1]);
     expect(radios[1].checked).toBe(true);
-    expect(screen.getByRole('button', { name: 'Shake Free (Goblin A)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Shake Out Stupor (Goblin A)' })).toBeEnabled();
 
     fireEvent.click(radios[2]);
     expect(radios[2].checked).toBe(true);
     expect(radios[1].checked).toBe(false);
-    expect(screen.getByRole('button', { name: 'Shake Free (Goblin B)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Shake Out Stupor (Goblin B)' })).toBeEnabled();
   });
 
   it('Cancel closes and spends nothing: overlay/modal clicks never dismiss, no run, no charge', () => {
@@ -134,7 +135,7 @@ describe('HypnoticPatternShakeModal', () => {
     expect(screen.getByText(expectedName)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: `${expectedName} (Orc Warrior)` }));
     await waitFor(() => {
       expect(executeHandler).toHaveBeenCalledWith(
         {
@@ -159,18 +160,29 @@ describe('HypnoticPatternShakeModal', () => {
     expect(addEntry.mock.calls[0][1].abilityName).toBe(action.name);
   });
 
+  // fixpass#654 (#484/#625/#636 naming law): the chooser button reads
+  // displayName — a custom feature name is never overridden by a hardcoded
+  // label on the button face. Mutant: reverting the button to a hardcoded
+  // string ('Shake Free') turns this RED.
+  it('chooser button label carries a custom featureName (single-source law — the button reads displayName)', () => {
+    render(<HypnoticPatternShakeModal {...makeProps({ featureName: 'Custom Shake' })} />);
+    expect(screen.getByRole('button', { name: 'Custom Shake (none)' })).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    expect(screen.getByRole('button', { name: 'Custom Shake (Orc Warrior)' })).toBeEnabled();
+  });
+
   it('replaces the target list and action buttons with a processing message, then closes when the shake resolves', async () => {
     let resolveHandler;
     executeHandler.mockReturnValue(new Promise(resolve => { resolveHandler = resolve; }));
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
 
     expect(screen.getByText('Shaking target free...')).toBeInTheDocument();
     expect(screen.queryByText(/Select a creature/)).not.toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
-    expect(screen.queryByRole('button', { name: /Shake Free/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Shake Out Stupor/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 
     await act(async () => { await resolveHandler({ success: true }); });
@@ -182,7 +194,7 @@ describe('HypnoticPatternShakeModal', () => {
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(executeHandler).toHaveBeenCalledTimes(1);
     expect(addEntry).not.toHaveBeenCalled();
@@ -196,7 +208,7 @@ describe('HypnoticPatternShakeModal', () => {
       const onClose = vi.fn();
       render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
       fireEvent.click(screen.getAllByRole('radio')[0]);
-      fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
 
       // Processing message shows while the (doomed) automation is in flight.
       expect(screen.getByText('Shaking target free...')).toBeInTheDocument();
@@ -225,7 +237,7 @@ describe('HypnoticPatternShakeModal economy charge — W9=B charge-on-resolve', 
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
     expect(chargeSlot).toHaveBeenCalledTimes(1);
@@ -246,7 +258,7 @@ describe('HypnoticPatternShakeModal economy charge — W9=B charge-on-resolve', 
     // Open + select: nothing charged yet (press-time gate deferred it).
     fireEvent.click(screen.getAllByRole('radio')[0]);
     expect(chargeSlot).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(order).toEqual(['handler', 'log', 'charge']);
   });
@@ -254,16 +266,16 @@ describe('HypnoticPatternShakeModal economy charge — W9=B charge-on-resolve', 
 
 // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY (the
 // SleepShakeModal twin). 'exhausted' forecast at confirm ⇒ refuse: the REAL
-// shared refusalLog lane runs over the mocked addEntry here, so the
-// hypnotic_shake_refused row shape itself is pinned (the Sleep twin pins the
+// shared refusalLog lane runs over the mocked addEntry here, so the refusal
+// row shape itself is pinned (the Sleep twin pins the
 // logFeatureRefusal CALL instead).
 describe('HypnoticPatternShakeModal exhausted-economy deny — G8a=B', () => {
-  it('exhausted at confirm: no run, no ability_use row, no charge, no close; error face + hypnotic_shake_refused row', async () => {
+  it('exhausted at confirm: no run, no ability_use row, no charge, no close; error face + shake_out_stupor_refused row', async () => {
     chargeSlotState.mockImplementation(() => 'exhausted');
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' }));
     await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
 
     expect(executeHandler).not.toHaveBeenCalled();
@@ -272,11 +284,11 @@ describe('HypnoticPatternShakeModal exhausted-economy deny — G8a=B', () => {
     expect(screen.getByText(/no Action remaining this turn/)).toBeInTheDocument();
     expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'automation',
-      automationType: 'hypnotic_shake_refused',
+      automationType: 'shake_out_stupor_refused',
       reason: 'no action remaining',
       characterName: 'Wizard1',
-      abilityName: 'Hypnotic Shake',
-      description: 'Hypnotic Shake refused: Wizard1 has no Action remaining this turn. Nothing spent.',
+      abilityName: 'Shake Out Stupor',
+      description: 'Shake Out Stupor refused: Wizard1 has no Action remaining this turn. Nothing spent.',
     }));
   });
 
@@ -286,7 +298,7 @@ describe('HypnoticPatternShakeModal exhausted-economy deny — G8a=B', () => {
     const onClose = vi.fn();
     render(<HypnoticPatternShakeModal {...makeProps({ onClose })} />);
     fireEvent.click(screen.getAllByRole('radio')[0]);
-    const btn = screen.getByRole('button', { name: 'Shake Free (Orc Warrior)' });
+    const btn = screen.getByRole('button', { name: 'Shake Out Stupor (Orc Warrior)' });
     fireEvent.click(btn);
     await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
     expect(onClose).not.toHaveBeenCalled();
@@ -297,5 +309,32 @@ describe('HypnoticPatternShakeModal exhausted-economy deny — G8a=B', () => {
     expect(chargeSlot).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledTimes(2); // refusal, then the real ability_use
     expect(addEntry.mock.calls[1][1].type).toBe('ability_use');
+  });
+
+  // fixpass#654 (#484/#625/#636 naming law): the refusal row's featureName is
+  // the single-source displayName — a custom feature's refusal never logs a
+  // name the action never claimed. The automationType slug follows the name
+  // fleet-wide (refusalLog.js featureSlug). Mutant: reverting the refusal to
+  // a hardcoded string turns this RED.
+  it('G8a=B deny carries a CUSTOM featureName into the refusal row — abilityName + description + slug all follow displayName', async () => {
+    chargeSlotState.mockImplementation(() => 'exhausted');
+    const onClose = vi.fn();
+    render(<HypnoticPatternShakeModal {...makeProps({ onClose, featureName: 'Custom Shake' })} />);
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Shake (Orc Warrior)' }));
+    await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
+
+    expect(executeHandler).not.toHaveBeenCalled();
+    expect(chargeSlot).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Custom Shake refused/)).toBeInTheDocument();
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      type: 'automation',
+      automationType: 'custom_shake_refused',
+      reason: 'no action remaining',
+      characterName: 'Wizard1',
+      abilityName: 'Custom Shake',
+      description: 'Custom Shake refused: Wizard1 has no Action remaining this turn. Nothing spent.',
+    }));
   });
 });

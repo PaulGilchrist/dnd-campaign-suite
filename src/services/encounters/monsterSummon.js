@@ -29,6 +29,7 @@ import { addEntry } from '../ui/logService.js';
 import { registerTargetEffect } from '../combat/conditions/targetEffectDefinitions.js';
 import { rollDie, rollExpression } from '../dice/diceRoller.js';
 import { applyDamageToTarget } from '../rules/combat/applyDamage.js';
+import { resolveAppliedDamage } from '../../hooks/combat/handlers/damageHandlerUtils.js';
 import { getCombatSummary } from './combatData.js';
 import { getNextUniqueMonsterName, getMonsterSaveBonuses } from './encounterToInitiative.js';
 import { resolveMonsterIRV } from '../npcs/monsterIrvUtils.js';
@@ -96,9 +97,9 @@ function summonDurationTail({ action, plural, durationMinutes, campaignName }) {
     if (zonesClockEnforcementLive(campaignName)) {
       return { sep: ', ', tail: `${plural ? 'remain' : 'remains'} ${durationMinutes} minutes (combat-scoped — despawn when this combat ends, swept at the next initiative roll or a rest; enforcement: zones; dismissing early stays with the GM).` };
     }
-    return { sep: ', ', tail: `${plural ? 'remain' : 'remains'} ${durationMinutes} minutes (expiry clock, dismiss-as-action and "can't summon other ${plural ? 'creatures' : 'creature'}" are §70 GM-enforced residuals).` };
+    return { sep: ', ', tail: `${plural ? 'remain' : 'remains'} ${durationMinutes} minutes (expiry clock, dismiss-as-action and "can't summon other ${plural ? 'creatures' : 'creature'}" are GM-enforced residuals).` };
   }
-  return { sep: '. ', tail: action.automation.advisory || `${plural ? 'remain' : 'remains'} animate until destroyed (GM-adjudicated, §70).` };
+  return { sep: '. ', tail: action.automation.advisory || `${plural ? 'remain' : 'remains'} animate until destroyed (GM-adjudicated).` };
 }
 
 export function buildSummonSpawnLog({ monsterName, action, summonedNames, countRoll = null, durationMinutes, campaignName }) {
@@ -122,8 +123,15 @@ export function buildSummonSpawnLog({ monsterName, action, summonedNames, countR
 // summoner takes the authored self_damage_formula damage. Rolled via
 // diceRoller, applied through the canonical applyDamageToTarget seam
 // (resistances + currentHp + hp_change log), self psychic damage roll
-// logged with full detail.
-export function buildSummonSelfDamageLog({ monsterName, action, damageRoll }) {
+// logged with full detail. fixpass#670 (LOG-ROW COPY over-claim face —
+// the #628 family law): the copy claims ONLY what was applied (`applied`
+// — #668's producer feeds the resolveAppliedDamage read); refusal (null)
+// claims no damage, the roll detail (rolls/total) stays a fact either way.
+export function buildSummonSelfDamageLog({ monsterName, action, damageRoll, applied }) {
+  const damageType = action.automation.self_damage_type || 'psychic';
+  const claim = applied != null
+    ? ` — it takes ${applied} ${damageType} damage (rolled ${damageRoll.rolls.join(' + ')})`
+    : '';
   return {
     type: 'roll damage',
     characterName: monsterName,
@@ -131,9 +139,9 @@ export function buildSummonSelfDamageLog({ monsterName, action, damageRoll }) {
     name: `${action.name} failed summon backlash`,
     rolls: damageRoll.rolls,
     total: damageRoll.total,
-    damageType: action.automation.self_damage_type || 'psychic',
+    damageType,
     formula: action.automation.self_damage_formula,
-    description: `${monsterName}'s ${action.name} attempt fails — it takes ${damageRoll.total} ${action.automation.self_damage_type || 'psychic'} damage (rolled ${damageRoll.rolls.join(' + ')}).`,
+    description: `${monsterName}'s ${action.name} attempt fails${claim}.`,
     timestamp: Date.now(),
   };
 }
@@ -160,9 +168,30 @@ async function applySummonSelfDamage({ action, monsterName, campaignName, combat
     console.error(`[monsterSummon] unparsable self_damage_formula "${action.automation.self_damage_formula}"`);
     return null;
   }
-  await log(campaignName, buildSummonSelfDamageLog({ monsterName, action, damageRoll }));
   const result = await apply(combatSummary, monsterName, damageRoll.total, [action.automation.self_damage_type || 'psychic'], { campaignName, characters: [], attackerName: monsterName });
-  return { ...damageRoll, applied: result?.finalDamage ?? 0 };
+  // fixpass#668 (?raw face — the #628/#646/#652/#660 family law, #613
+  // honest-null contract): the old `result?.finalDamage ?? 0` fabricated a
+  // resolved "0 damage" verdict on an engine REFUSAL (null result — the
+  // empty-board fallback above, unusable raw, the corrupt-HP leg),
+  // indistinguishable from a real immunity 0, and read an INTERCEPTED row's
+  // damageDealt (applyDamage.js interceptZeroHitPoints stamps it; finalDamage
+  // is absent on intercept rows) as 0. Honest read: resolveAppliedDamage —
+  // null on refusal (loud engine contract), damageDealt on intercept, the
+  // applied number otherwise; the popup selfNote gates on != null, so a
+  // refusal claims NO self-damage.
+  const applied = resolveAppliedDamage(result, result?.intercepted);
+  // fixpass#670 (LOG-ROW COPY over-claim face — the #628 family law): the
+  // roll-detail row used to write BEFORE apply and unconditionally claim
+  // "it takes N psychic damage" — damage an engine refusal never applied,
+  // and on the intercept/resistance legs the ROLL total instead of the
+  // applied value. The write moves below the #668 producer so the copy
+  // claims ONLY what was applied — the builder's != null gate is the
+  // popup selfNote's gate (one story in log + popup; refusal keeps the
+  // roll record with no damage claim, #669's log-entry-no-claim shape).
+  // Ordering consequence per #651's precedent: the row lands AFTER the
+  // engine's hp_change row.
+  await log(campaignName, buildSummonSelfDamageLog({ monsterName, action, damageRoll, applied }));
+  return { ...damageRoll, applied };
 }
 
 function summonFlipNote(verdict) {
@@ -184,9 +213,9 @@ function summonPopupStay(durationMinutes, action, campaignName) {
     if (zonesClockEnforcementLive(campaignName)) {
       return `, for ${durationMinutes} ${durationMinutes === 1 ? 'minute' : 'minutes'} (combat-scoped — despawn when this combat ends, swept at the next initiative roll or a rest; enforcement: zones).`;
     }
-    return `, for ${durationMinutes} ${durationMinutes === 1 ? 'minute' : 'minutes'} (§70 expiry GM-enforced).`;
+    return `, for ${durationMinutes} ${durationMinutes === 1 ? 'minute' : 'minutes'} (expiry GM-enforced).`;
   }
-  return `. ${action?.automation?.advisory || 'Duration and corpse eligibility are GM-adjudicated (§70).'}`;
+  return `. ${action?.automation?.advisory || 'Duration and corpse eligibility are GM-adjudicated.'}`;
 }
 
 export function buildSummonPopup({ monsterName, summonedNames, verdict, remaining, countRoll = null, durationMinutes = 10, action = null, campaignName = null }) {
@@ -194,7 +223,11 @@ export function buildSummonPopup({ monsterName, summonedNames, verdict, remainin
   const usesNote = remaining != null ? ` ${remaining} use(s) left today (resets at dawn, GM-enforced).` : '';
   if (!summonedNames || summonedNames.length === 0) {
     const dmg = verdict.selfDamage;
-    const selfNote = dmg ? ` ${monsterName} takes ${dmg.applied} ${dmg.damageType || 'psychic'} damage (rolled ${dmg.rolls.join(' + ')}).` : '';
+    // fixpass#668: the applied-damage claim gates on != null — an engine
+    // refusal (resolveAppliedDamage's honest null) claims NO self-damage in
+    // the popup (#670: the roll-detail log row's copy claims the SAME
+    // applied value — one story in log + popup).
+    const selfNote = dmg?.applied != null ? ` ${monsterName} takes ${dmg.applied} ${dmg.damageType || 'psychic'} damage (rolled ${dmg.rolls.join(' + ')}).` : '';
     return `<div class="mc-prerequisite-refusal"><h3>${monsterName}'s summon fails</h3><p>${flip}No summon answers the call.${selfNote}${usesNote}</p></div>`;
   }
   const names = summonedNames.join(', ');

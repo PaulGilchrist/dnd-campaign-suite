@@ -107,8 +107,10 @@ function renderModal(props = {}) {
   return render(<ClairvoyantCombatantModal {...makeProps(props)} />);
 }
 
-function clickConfirm() {
-  fireEvent.click(screen.getByRole('button', { name: /Clairvoyant Combatant/ }));
+// The roll button reads the single-source featureName (#636/#654 naming law), so
+// the click targets the action's actual name; default props keep the factory name.
+function clickConfirm(name = /Clairvoyant Combatant/) {
+  fireEvent.click(screen.getByRole('button', { name }));
 }
 
 // Exact shapes the component commits at confirm on default props (write contract).
@@ -279,7 +281,7 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
     const targetName = 'Orc Chieftain';
     const featureName = 'Spectral Sight';
     renderModal({ targetName, saveType: 'Charisma', saveDc: 17, action: { name: featureName } });
-    clickConfirm();
+    clickConfirm(featureName);
 
     await waitFor(() => {
       expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);

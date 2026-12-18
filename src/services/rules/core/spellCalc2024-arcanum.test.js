@@ -13,14 +13,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 
-// True collaborators on this path: runtime store (Spell Mastery / Savant reads)
-// and the classRules major-table fallback. No call-count assertions, so no resets.
-vi.mock('../../character/classRules2024.js', () => ({
-  default: {
-    getHighestMajorLevel: () => undefined,
-  },
-}));
-
+// True collaborator on this path: runtime store (Spell Mastery / Savant reads).
+// No call-count assertions, so no resets.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: () => null,
 }));

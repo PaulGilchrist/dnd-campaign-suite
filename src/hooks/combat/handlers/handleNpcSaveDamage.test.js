@@ -74,12 +74,13 @@ vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
     normalizeSaveType: vi.fn((t) => t),
 }));
 
-import { getRuntimeValue, deleteRuntimeKey } from '../../runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../runtime/useRuntimeState.js';
 import { hasSoulstitchProtection, clearSoulstitchStamp } from '../loggedDiceRollUtils.js';
 import { getCoronaSaveDisadvantage } from '../../../services/combat/auras/coronaAuraUtils.js';
 import { getElderChampionSaveDisadvantage } from '../../../services/combat/auras/elderChampionAuraUtils.js';
 import { isCircleOfPowerActive } from '../../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { applyDamageToTarget, rollSaveForCreature } from '../../../services/rules/combat/applyDamage.js';
+import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { createNpcSaveDamageHandler } from './handleNpcSaveDamage.js';
 
@@ -329,6 +330,165 @@ describe('handleNpcSaveDamage - core save damage flow', () => {
             expect(logCall.saveResult).toBe('success');
             expect(logCall.finalDamage).toBe(0);
             expect(addEntry).not.toHaveBeenCalled();
+        });
+    });
+
+    // fixpass#646 (??-face sweep, #613 honest-null contract): the producer
+    // `primaryApplyResult?.finalDamage ?? finalDamage` fabricated the RAW
+    // pre-application total on an engine REFUSAL — feeding the popup's
+    // finalDamage/damageApplied:>0 and lastAttack's actualDamage/damageApplied.
+    // Honest shape per the landed family law (#628 sites 7-9 / #613): refusal →
+    // honest null → 0/false stamps with the loud engine contract, resolved
+    // floor → the number 0/false with NO loud refusal (distinguishable),
+    // applied → the number.
+    describe('engine refusal honesty (#613/#646)', () => {
+        it('refusal: lastAttack stamps 0/false (never the raw total) and the popup claims no damage', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            applyDamageToTarget.mockResolvedValue(null);
+
+            await callHandler(createFn(), { attackerName: 'TestWizard' });
+
+            const lastAttack = setRuntimeValue.mock.calls.find(
+                (call) => call[1] === 'lastAttack'
+            )[2];
+            expect(lastAttack.actualDamage).toBe(0);
+            expect(lastAttack.damageApplied).toBe(false);
+            const popupData = deps.setPopupHtml.mock.calls[0][0];
+            expect(popupData.finalDamage).toBeNull();
+            expect(popupData.damageApplied).toBe(false);
+            // #613's contract fires loudly — refusal is never a silent claim.
+            expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+            // totalDamageDealt 0 → no hp_change fabrication.
+            expect(addEntry).not.toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+
+        it('resolved floor: the number 0 with damageApplied false — and NO loud refusal (distinguishable)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 13, damageReduced: false });
+
+            await callHandler(createFn(), { attackerName: 'TestWizard' });
+
+            const lastAttack = setRuntimeValue.mock.calls.find(
+                (call) => call[1] === 'lastAttack'
+            )[2];
+            expect(lastAttack.actualDamage).toBe(0);
+            expect(lastAttack.damageApplied).toBe(false);
+            const popupData = deps.setPopupHtml.mock.calls[0][0];
+            expect(popupData.finalDamage).toBe(0);
+            // The adjudicated >0 popup gate marks the processed floor honestly.
+            expect(popupData.damageApplied).toBe(false);
+            // The engine PROCESSED this leg (immunity floor) — resolveAppliedDamage
+            // stays quiet; the refusal test above is the loud face.
+            expect(errSpy).not.toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+
+        it('mixed face (secondary applied + primary refusal): the hp_change breakdown carries ONLY the applied secondary chip', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+            // Secondary leg applies FIRST (rollAndApplySecondarySaveDamage); the
+            // primary leg then refuses. Per-leg raw admission makes this face
+            // reachable (e.g. a negative primary raw).
+            applyDamageToTarget
+                .mockResolvedValueOnce({ finalDamage: 4, newHp: 9, damageReduced: false })
+                .mockResolvedValueOnce(null);
+
+            await callHandler(createFn(), {
+                attackerName: 'TestWizard',
+                autoDamageSecondaryFormula: '1d6',
+                autoDamageSecondaryName: 'Secondary Burn',
+                autoDamageSecondaryDamageType: 'poison',
+            });
+
+            const hpEntry = addEntry.mock.calls.find((c) => c[1]?.type === 'hp_change');
+            expect(hpEntry).toBeDefined();
+            // #628 site-8 family law mirrored: the refused primary leg claims NO
+            // breakdown entry — a refusal chip would print a damage type (and a
+            // null amount) that never landed.
+            expect(hpEntry[1].damageBreakdown).toEqual([
+                { damageType: 'poison', amount: 4, resisted: false, status: null },
+            ]);
+            errSpy.mockRestore();
+        });
+
+        // fixpass#652 (secondary-leg ??-face — the MIRROR of the mixed-face test
+        // above): the SECONDARY leg refuses (engine null) while the primary
+        // applies. The old `?? secondaryRawDamage` fed the RAW post-save total
+        // into totalDamageDealt (hp delta + oldHp frame), the secondary
+        // breakdown chip, the log/popup secondaryFinalDamage fields, and the
+        // concentrationTotalDamage branch. Mutant-discriminating: revert either
+        // hunk (producer or breakdown gate) → RED.
+        it('secondary-leg refusal: hp delta counts the primary leg only, NO secondary chip, secondaryFinalDamage null — never the raw post-save total', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+            // Secondary leg applies FIRST and REFUSES (engine null); the primary
+            // leg then applies 4.
+            applyDamageToTarget
+                .mockResolvedValueOnce(null)
+                .mockResolvedValueOnce({ finalDamage: 4, newHp: 9, damageReduced: false });
+
+            await callHandler(createFn(), {
+                attackerName: 'TestWizard',
+                autoDamageSecondaryFormula: '1d6',
+                autoDamageSecondaryName: 'Secondary Burn',
+                autoDamageSecondaryDamageType: 'poison',
+            });
+
+            // #613's contract fires loudly — the refusal is never a silent claim.
+            expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+            const hpEntry = addEntry.mock.calls.find((c) => c[1]?.type === 'hp_change');
+            expect(hpEntry).toBeDefined();
+            // Honest delta: the primary leg's 4 — the raw fallthrough would
+            // claim 4 + 6 = 10.
+            expect(hpEntry[1].delta).toBe(-4);
+            // The refused secondary claims NO breakdown chip (fire primary only)
+            // — the secondary mirror of the #628 site-8 family gate.
+            expect(hpEntry[1].damageBreakdown).toEqual([
+                { damageType: 'fire', amount: 4, resisted: false, status: null },
+            ]);
+            // The roll facts stay; the APPLIED claim is the codebase's no-claim
+            // marker (null), on both the log row and the popup.
+            const logCall = deps.logEntry.mock.calls.find(c => c[0].rollType === 'save-damage')[0];
+            expect(logCall.secondaryFinalDamage).toBeNull();
+            expect(logCall.secondaryTotal).toBe(6);
+            const popupData = deps.setPopupHtml.mock.calls[0][0];
+            expect(popupData.secondaryFinalDamage).toBeNull();
+            // A refused leg contributes nothing to the concentration total.
+            expect(applyDamageToTarget.mock.calls[1][4].concentrationTotalDamage).toBeUndefined();
+            errSpy.mockRestore();
+        });
+    });
+
+    // fixpass#658 (attack-lane stamp law mirrored): storeSaveLastAttack
+    // OVERWRITES lastAttack after applyDamageToTarget already stamped the
+    // PLURAL damageTypes, so the entry must carry the plural itself — the
+    // strict plural readers (Thought Shield gate reactionDamageHandler.js:1050,
+    // feature text "whenever a creature deals psychic damage to you"; Energy
+    // Redirection :1251; damageReductionHandler matchesTrigger) otherwise see
+    // NO type on a save-based hit and refuse. Mutant-discriminating: revert
+    // the buildSaveLastAttackEntry hunk → both pins RED.
+    describe('save lastAttack damageTypes stamp (#658)', () => {
+        it('typed face: damageTypes mirrors the singular stamp (damageTypes[0] === primaryDamageType)', async () => {
+            await callHandler(createFn(), { attackerName: 'TestWizard' });
+
+            const lastAttack = setRuntimeValue.mock.calls.find(
+                (call) => call[1] === 'lastAttack'
+            )[2];
+            expect(lastAttack.damageTypes).toEqual(['fire']);
+            expect(lastAttack.damageTypes[0]).toBe(lastAttack.primaryDamageType);
+            expect(lastAttack.damageTypes[0]).toBe(lastAttack.damageType);
+        });
+
+        it('untyped face (condition-only save): honest [] — never [null]', async () => {
+            await callHandler(createFn(), { attackerName: 'TestWizard', damageType: null });
+
+            const lastAttack = setRuntimeValue.mock.calls.find(
+                (call) => call[1] === 'lastAttack'
+            )[2];
+            expect(lastAttack.damageTypes).toEqual([]);
+            expect(lastAttack.damageType).toBeNull();
+            expect(lastAttack.primaryDamageType).toBeNull();
         });
     });
 });

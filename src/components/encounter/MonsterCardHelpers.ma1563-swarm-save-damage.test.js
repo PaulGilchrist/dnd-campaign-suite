@@ -10,9 +10,10 @@
 //
 // Owners cited-skip (this file keeps ONLY the helper-level MA-1563 deltas):
 // • swarm Bites row data lock (exact save_effect bytes + file-wide 4d6
-//   uniqueness): MonsterCardModal.ma1578-tarrasque-swallow.test.js:156-165
-// • generic parseSaveDamageFields shape (both keys → structured / legacy
-//   delete-keys → null, BY NAME on tarrasque-Swallow): same file :55, :119
+//   uniqueness): MonsterCardModal.ma1578-tarrasque-swallow.test.jsx
+//   'MA-1578 disk data locks' describe (the Swallow parse-save BY-NAME leg
+//   was shed from that file — the parseSaveDamageFields truth table is
+//   owned by THIS file, first describe)
 // • save chip plan + buildAbilitySaveRollContext transport + no attack-side
 //   bleed for this row: MonsterCardModal.ma1563-swarm-save-damage.test.js
 import { describe, it, expect } from 'vitest';

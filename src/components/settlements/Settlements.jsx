@@ -792,7 +792,7 @@ function Settlements({
         population: pick(POPULATION_RANGES[value] || POPULATION_RANGES.village),
         description: pick(sizeDescs.descriptions || []),
         atmosphere: pick(sizeDescs.atmospheres || []),
-        government: pick(sizeDescs.governments || ''),
+        government: pick(sizeDescs.governments || []),
         threat: pick(sizeDescs.threats || []),
       };
       setFormData((prev) => {

@@ -185,22 +185,24 @@ describe('getAffectedCreatures', () => {
 // ── processAoeNpcs ──────────────────────────────────────────────────
 
 describe('processAoeNpcs', () => {
-  it('returns [] when affected is empty or players-only, rolling nothing', () => {
+  it('returns [] when affected is empty or players-only, rolling nothing', async () => {
     const player = createPlayerCreature('Hero');
-    expect(processAoeNpcs(npcArgs(player, { affected: [], combatSummary: makeCombatSummary([]) }))).toEqual([]);
-    expect(processAoeNpcs(npcArgs(player))).toEqual([]);
+    expect(await processAoeNpcs(npcArgs(player, { affected: [], combatSummary: makeCombatSummary([]) }))).toEqual([]);
+    expect(await processAoeNpcs(npcArgs(player))).toEqual([]);
     expect(rollSaveForCreature).not.toHaveBeenCalled();
     expect(applyDamageToTarget).not.toHaveBeenCalled();
   });
 
-  it('happy-path NPC: full output tuple, exact roll/compute/apply wiring, cold modifiers', () => {
+  it('happy-path NPC: full output tuple, exact roll/compute/apply wiring, cold modifiers', async () => {
     const npc = createNpcCreature('Orc');
     rollSaveForCreature.mockReturnValue({ success: true, roll: 18, bonus: 3 });
     computeDamageAfterEvasion.mockReturnValue(3);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 3, newHp: 17, damageReduced: false });
+    // fixpass#649: async contract — the engine is async (applyDamage.js:1286);
+    // a sync mock hides the un-awaited shape (the census class).
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 3, newHp: 17, damageReduced: false });
 
     const args = npcArgs(npc);
-    const result = processAoeNpcs(args);
+    const result = await processAoeNpcs(args);
 
     expect(result).toEqual([{
       creatureName: 'Orc',
@@ -226,7 +228,7 @@ describe('processAoeNpcs', () => {
   // The advantage position of the roll wiring: circle_of_power te on the
   // target flips it true (predicate owner: circleOfPowerHandler.test.js; the
   // false leg is pinned cold by the happy-path golden above).
-  it('circle_of_power te on the target grants save advantage', () => {
+  it('circle_of_power te on the target grants save advantage', async () => {
     const goblin = createNpcCreature('Goblin');
     getRuntimeValue.mockImplementation((key, prop) =>
       (key === 'campaign' && prop === 'targetEffects')
@@ -234,20 +236,20 @@ describe('processAoeNpcs', () => {
         : null);
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
-    processAoeNpcs(npcArgs(goblin));
+    await processAoeNpcs(npcArgs(goblin));
 
     expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, true);
   });
 
-  it('failed save takes full damage; applyDamageToTarget result wins over compute, null apply falls back', () => {
+  it('failed save takes full damage; applyDamageToTarget result wins over compute, null apply is honest undefined', async () => {
     const goblin = createNpcCreature('Goblin');
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14, damageReduced: true });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14, damageReduced: true });
 
-    expect(processAoeNpcs(npcArgs(goblin))).toEqual([{
+    expect(await processAoeNpcs(npcArgs(goblin))).toEqual([{
       creatureName: 'Goblin',
       saveSuccess: false,
       saveRoll: 5,
@@ -262,26 +264,30 @@ describe('processAoeNpcs', () => {
     const dragon = createNpcCreature('Dragon');
     rollSaveForCreature.mockReturnValue({ success: true, roll: 12, bonus: 1 });
     computeDamageAfterEvasion.mockReturnValue(5);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 2, newHp: 18 });
-    const r2 = processAoeNpcs(npcArgs(dragon, { rawDamage: 6 }));
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 2, newHp: 18 });
+    const r2 = await processAoeNpcs(npcArgs(dragon, { rawDamage: 6 }));
     expect(r2[0].finalDamage).toBe(2);
     expect(r2[0].damageReduced).toBeUndefined();
 
-    // null apply result → honest fallback to the compute value, newHp undefined
+    // null apply result → honest undefined across the board — no fabricated
+    // pre-resistance fallback (the #613 null-refusal contract; fixpass#649)
     const golem = createNpcCreature('Golem');
     rollSaveForCreature.mockReturnValue({ success: true, roll: 20, bonus: 5 });
     computeDamageAfterEvasion.mockReturnValue(0);
-    applyDamageToTarget.mockReturnValue(null);
-    expect(processAoeNpcs(npcArgs(golem, { rawDamage: 10 }))).toEqual([{
+    applyDamageToTarget.mockResolvedValue(null);
+    const r3 = await processAoeNpcs(npcArgs(golem, { rawDamage: 10 }));
+    expect(r3).toEqual([{
       creatureName: 'Golem',
       saveSuccess: true,
       saveRoll: 20,
       saveBonus: 5,
-      finalDamage: 0,
+      finalDamage: undefined,
       newHp: undefined,
       damageReduced: undefined,
       soulstitchProtected: false,
     }]);
+    // toEqual ignores undefined keys — pin the honest absence explicitly.
+    expect(r3[0].finalDamage).toBeUndefined();
 
     expect(computeDamageAfterEvasion.mock.calls).toEqual([
       [6, false, 'half', false],
@@ -290,20 +296,20 @@ describe('processAoeNpcs', () => {
     ]);
   });
 
-  it('dcSuccess policy and evasion flag flow through computeDamageAfterEvasion', () => {
+  it('dcSuccess policy and evasion flag flow through computeDamageAfterEvasion', async () => {
     const goblin = createNpcCreature('Goblin');
     rollSaveForCreature.mockReturnValue({ success: true, roll: 15, bonus: 2 });
     computeDamageAfterEvasion.mockReturnValue(0);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 20 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 20 });
 
-    processAoeNpcs(npcArgs(goblin, { rawDamage: 8, dcSuccess: 'half' }));
-    processAoeNpcs(npcArgs(goblin, { rawDamage: 10, dcSuccess: 'none' }));
+    await processAoeNpcs(npcArgs(goblin, { rawDamage: 8, dcSuccess: 'half' }));
+    await processAoeNpcs(npcArgs(goblin, { rawDamage: 10, dcSuccess: 'none' }));
 
     // evasion matches only when the lane forwards evasionEffects + normalized type
     const rogue = createNpcCreature('Rogue');
     rogue.evasionEffects = [{ saveType: 'DEX' }];
     hasEvasionForSave.mockReturnValue(true);
-    processAoeNpcs(npcArgs(rogue, { rawDamage: 6 }));
+    await processAoeNpcs(npcArgs(rogue, { rawDamage: 6 }));
 
     expect(computeDamageAfterEvasion.mock.calls).toEqual([
       [8, true, 'half', false],
@@ -313,7 +319,7 @@ describe('processAoeNpcs', () => {
     expect(hasEvasionForSave).toHaveBeenLastCalledWith([{ saveType: 'DEX' }], 'dexterity');
   });
 
-  it('processes each NPC independently in affected order, skipping players', () => {
+  it('processes each NPC independently in affected order, skipping players', async () => {
     const goblin1 = createNpcCreature('Goblin 1');
     const hero = createPlayerCreature('Hero');
     const goblin2 = createNpcCreature('Goblin 2');
@@ -323,10 +329,10 @@ describe('processAoeNpcs', () => {
       .mockReturnValueOnce({ success: false, roll: 3, bonus: -1 });
     computeDamageAfterEvasion.mockReturnValueOnce(3).mockReturnValueOnce(8);
     applyDamageToTarget
-      .mockReturnValueOnce({ finalDamage: 3, newHp: 17, damageReduced: true })
-      .mockReturnValueOnce({ finalDamage: 8, newHp: 7 });
+      .mockResolvedValueOnce({ finalDamage: 3, newHp: 17, damageReduced: true })
+      .mockResolvedValueOnce({ finalDamage: 8, newHp: 7 });
 
-    const result = processAoeNpcs(npcArgs(goblin1, {
+    const result = await processAoeNpcs(npcArgs(goblin1, {
       combatSummary: makeCombatSummary([goblin1, hero, goblin2]),
       affected: [{ creature: goblin1 }, { creature: hero }, { creature: goblin2 }],
       damageType: 'Cold',
@@ -340,13 +346,13 @@ describe('processAoeNpcs', () => {
     expect(rollSaveForCreature.mock.calls.map(([c]) => c.name)).toEqual(['Goblin 1', 'Goblin 2']);
   });
 
-  it('soulstitch: attacker-stored name list forces success at zero damage (compute skipped); unlisted targets take normal damage', () => {
+  it('soulstitch: attacker-stored name list forces success at zero damage (compute skipped); unlisted targets take normal damage', async () => {
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     const ally = createNpcCreature('Ally');
 
     getRuntimeValue.mockImplementation((key) => (key === 'Nemesis' ? ['Ally'] : null));
-    applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 20 });
-    expect(processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }))).toEqual([{
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 20 });
+    expect(await processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }))).toEqual([{
       creatureName: 'Ally',
       saveSuccess: true,
       saveRoll: 5,
@@ -361,17 +367,17 @@ describe('processAoeNpcs', () => {
 
     getRuntimeValue.mockImplementation((key) => (key === 'Nemesis' ? ['OtherPerson'] : null));
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
-    const r2 = processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }));
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
+    const r2 = await processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }));
     expect(r2[0].soulstitchProtected).toBe(false);
     expect(r2[0].saveSuccess).toBe(false);
     expect(r2[0].finalDamage).toBe(6);
   });
 
-  it('te riders: disadvantage_on_next_save applies once and consumes (writing remaining te); ability_save_disadvantage (MA-1352) is save-type-scoped and never consumed', () => {
+  it('te riders: disadvantage_on_next_save applies once and consumes (writing remaining te); ability_save_disadvantage (MA-1352) is save-type-scoped and never consumed', async () => {
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
     // Byte-distinct decoy te survives the consume-write untouched.
     const decoy = { target: 'Someone Else', effect: 'slow' };
@@ -380,7 +386,7 @@ describe('processAoeNpcs', () => {
     getRuntimeValue.mockImplementation((key, prop) =>
       (key === 'campaign' && prop === 'targetEffects') ? [decoy, rider] : null);
 
-    processAoeNpcs(npcArgs(goblin));
+    await processAoeNpcs(npcArgs(goblin));
     expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, true, false);
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [decoy], 'TestCampaign');
 
@@ -390,10 +396,10 @@ describe('processAoeNpcs', () => {
       (key === 'campaign' && prop === 'targetEffects') ? [intTe] : null);
     setRuntimeValue.mockClear();
 
-    processAoeNpcs(npcArgs(goblin, { saveType: 'INT', damageType: 'Psychic' }));
+    await processAoeNpcs(npcArgs(goblin, { saveType: 'INT', damageType: 'Psychic' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'INT', 15, true, false);
 
-    processAoeNpcs(npcArgs(goblin, { saveType: 'WIS', damageType: 'Psychic' }));
+    await processAoeNpcs(npcArgs(goblin, { saveType: 'WIS', damageType: 'Psychic' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'WIS', 15, false, false);
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
@@ -405,7 +411,7 @@ describe('processAoeNpcs', () => {
   // non-Fire/Radiant save pays NOTHING — the lane must thread damageType into
   // the util's CLA-063 type gate (util internals owned by
   // coronaAuraUtils.test.js; this pins aoeService's threading + the OR).
-  it('corona sync lane: 65 ft victim NOT disadvantaged, 60 ft twin is, Cold saves never are', () => {
+  it('corona sync lane: 65 ft victim NOT disadvantaged, 60 ft twin is, Cold saves never are', async () => {
     getCombatSummary.mockReturnValue(makeCombatSummary([createPlayerCreature('TestHero')]));
     getRuntimeValue.mockImplementation((key, prop) => {
       if (key === 'TestHero' && prop === 'activeBuffs') {
@@ -416,36 +422,36 @@ describe('processAoeNpcs', () => {
     });
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
     const farMapData = {
       players: [{ name: 'TestHero', gridX: 5, gridY: 5 }],
       placedItems: [{ name: 'Goblin', type: 'npc', gridX: 18, gridY: 5 }],
     };
-    processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: farMapData }));
+    await processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: farMapData }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, false, false);
 
     const nearMapData = {
       players: [{ name: 'TestHero', gridX: 5, gridY: 5 }],
       placedItems: [{ name: 'Goblin', type: 'npc', gridX: 17, gridY: 5 }],
     };
-    processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData }));
+    await processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, true, false);
 
-    processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData, damageType: 'Cold' }));
+    await processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData, damageType: 'Cold' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, false, false);
   });
 
-  it('heightenTarget disadvantages the named target only', () => {
+  it('heightenTarget disadvantages the named target only', async () => {
     rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
     computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
 
     const goblin = createNpcCreature('Goblin');
-    processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
+    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Goblin' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, true, false);
 
-    processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
+    await processAoeNpcs(npcArgs(goblin, { heightenTarget: 'Someone Else' }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(goblin, 'dexterity', 15, false, false);
   });
 });

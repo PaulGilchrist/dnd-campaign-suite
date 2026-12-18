@@ -31,11 +31,12 @@
  * the invisible-absent no-touch test now seeds ['blinded'], so a strip-everything
  * bug fails here too (the old [] seed could not distinguish that bug).
  *
- * Caller liveness (verified at source 2026-12-11): rules/features/faerieFireService.js
+ * Caller liveness (verified at source 2026-12-11; line cites re-verified
+ * 2026-12-18): rules/features/faerieFireService.js
  * triggerFaerieFire → executeHandler → HANDLER_MAP `faerie_fire: handleFaerieFire`
- * (automation/index.js L562, import L269). Live consumers of the emitted te/buffs:
- * clearExpirationEffects.js ('remove_faerie_fire' → handleRemoveFaerieFire L571),
- * concentrationService.js clearFaerieFire L347. (The 2026-10-16 header cited
+ * (automation/index.js :571, import :273). Live consumers of the emitted te/buffs:
+ * clearExpirationEffects.js ('remove_faerie_fire' → handleRemoveFaerieFire :277),
+ * concentrationService.js clearFaerieFire :333. (The 2026-10-16 header cited
  * automationRouter.js L255 — faerie_fire is not routed there; dispatch is the
  * index.js HANDLER_MAP.)
  *

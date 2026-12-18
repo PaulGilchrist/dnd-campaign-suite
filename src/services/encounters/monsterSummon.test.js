@@ -175,11 +175,19 @@ describe('MA-0648 drow mage activation', () => {
     expect(flipLog.description).toBe('Drow Mage 1 flips for Summon Demon: d100 42 vs 50% — success, summons shadow-demon.');
     const spawnLog = deps.logs.find(e => e.type === 'summons');
     expect(spawnLog.summonedCreatures).toEqual(['Shadow Demon']);
-    expect(spawnLog.description).toBe('Drow Mage 1 summons Shadow Demon via Summon Demon — ally of Drow Mage 1, appears within 60 ft, remains 10 minutes (expiry clock, dismiss-as-action and "can\'t summon other creature" are §70 GM-enforced residuals).');
+    // §-class banned from the rendered summon log (#656 semantic-inverse
+    // shape): the operational "GM-enforced residuals" clause stays pinned.
+    expect(spawnLog.description).not.toContain('§');
+    expect(spawnLog.description).toContain('GM-enforced residuals');
+    expect(spawnLog.description).toBe('Drow Mage 1 summons Shadow Demon via Summon Demon — ally of Drow Mage 1, appears within 60 ft, remains 10 minutes (expiry clock, dismiss-as-action and "can\'t summon other creature" are GM-enforced residuals).');
     expect(deps.logs.find(e => e.type === 'ability_use').description).toContain('Summon Demon');
     expect(deps.logs.find(e => e.type === 'ability_use').description).toContain('0 left today');
     expect(deps.logs.some(e => e.automationType === 'duration_clock_armed')).toBe(false);
-    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Drow Mage 1 summons Shadow Demon</h3><p>Coin flip: d100 42 — summon attempt succeeds.\nShadow Demon joins the fight as an ally of Drow Mage 1, acting right after it, for 10 minutes (§70 expiry GM-enforced). 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
+    // §-class banned from the rendered summon popup (#656 semantic-inverse
+    // shape): the operational "expiry GM-enforced" clause stays pinned.
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('§'));
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('expiry GM-enforced'));
+    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Drow Mage 1 summons Shadow Demon</h3><p>Coin flip: d100 42 — summon attempt succeeds.\nShadow Demon joins the fight as an ally of Drow Mage 1, acting right after it, for 10 minutes (expiry GM-enforced). 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
   });
 
   it('failed d100 77: the chance-less quasit fallback still spawns (ac 13/hp 25 block) with the honest miss log', async () => {
@@ -189,7 +197,11 @@ describe('MA-0648 drow mage activation', () => {
     const spawned = deps.store.cs.creatures.find(c => c.name === 'Quasit');
     expect(spawned).toMatchObject({ type: 'npc', monsterIndex: 'quasit', ac: 13, maxHp: 25, currentHp: 25, summonedBy: 'Drow Mage 1', summonSource: 'monster_ability', initiative: '7.9' });
     expect(deps.logs.find(e => e.rollType === 'monster_summon_coin_flip').description).toBe('Drow Mage 1 flips for Summon Demon: d100 77 vs 50% — failure, falls back to quasit.');
-    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Drow Mage 1 summons Quasit</h3><p>Coin flip: d100 77 — attempt fails.\nQuasit joins the fight as an ally of Drow Mage 1, acting right after it, for 10 minutes (§70 expiry GM-enforced). 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
+    // §-class banned from the rendered summon popup (#656 semantic-inverse
+    // shape): the operational "expiry GM-enforced" clause stays pinned.
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('§'));
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('expiry GM-enforced'));
+    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Drow Mage 1 summons Quasit</h3><p>Coin flip: d100 77 — attempt fails.\nQuasit joins the fight as an ally of Drow Mage 1, acting right after it, for 10 minutes (expiry GM-enforced). 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
   });
 
   it('mid-flight double-spend guard (#1136-class fix#79 census): gate fresh on stale snapshot but store already spent — refuses exhausted, zero roll/spend/spawn/te, reason-distinct refusal popup exact bytes', async () => {
@@ -275,6 +287,77 @@ describe('MA-0651 priestess self-damage summon', () => {
     expect(okDeps.applyDamageToTarget).not.toHaveBeenCalled();
     expect(okDeps.store.cs.creatures.find(c => c.name === 'Drow Priestess of Lolth').currentHp).toBe(113);
     expect(okDeps.logs.some(e => e.type === 'summons')).toBe(true);
+  });
+
+  // fixpass#668 (?raw face — the #628/#646/#652/#660 family law, #613
+  // honest-null contract): the producer reads the engine result through
+  // resolveAppliedDamage. Mutant-discriminating: revert the producer hunk →
+  // BOTH pins go RED (refusal re-fabricates "takes 0 psychic damage" from the
+  // `?? 0` tail; intercept reads the absent finalDamage as 0 instead of
+  // damageDealt); revert the popup != null gate → the refusal pin goes RED
+  // ("takes null psychic damage").
+  it('engine refusal: honest null applied — the popup claims NO self-damage (#668)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
+    failDeps.applyDamageToTarget = vi.fn(async () => null);
+
+    const { result: fail, setPopupHtml } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
+
+    expect(fail.verdict.selfDamage.applied).toBeNull();
+    expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+    const popup = setPopupHtml.mock.calls.at(-1)[0];
+    expect(popup).not.toContain('takes');
+    expect(popup).toContain('No summon answers the call.');
+    errSpy.mockRestore();
+  });
+
+  it('intercepted row: claims damageDealt — never the absent finalDamage as 0 (#668)', async () => {
+    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
+    // applyDamage.js interceptZeroHitPoints shape: damageDealt carries the
+    // applied amount; finalDamage is absent on intercept rows.
+    failDeps.applyDamageToTarget = vi.fn(async () => ({ intercepted: true, damageDealt: 3, interceptedFeature: 'Boon of Recovery', newHp: 113 }));
+
+    const { result: fail, setPopupHtml } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
+
+    expect(fail.verdict.selfDamage.applied).toBe(3);
+    const popup = setPopupHtml.mock.calls.at(-1)[0];
+    expect(popup).toContain('Drow Priestess of Lolth takes 3 psychic damage (rolled 7).');
+  });
+
+  // fixpass#670 (LOG-ROW COPY over-claim face — the #628 family law): the
+  // roll-detail row now writes post-apply (#668's producer feeds it
+  // `applied`) and its copy claims ONLY what was applied — the same
+  // != null gate as the popup's selfNote. Mutant-discriminating: revert
+  // the row-move + builder hunks → BOTH pins go RED (the pre-apply copy
+  // claims "takes 7 psychic damage" on refusal, and the ROLL total 7 —
+  // never the damageDealt 3 — on intercept). The happy-path bytes at :276
+  // are unchanged (applied 7 = rolled 7), so only these two pins carry
+  // the discrimination.
+  it('engine refusal: the roll-detail row keeps the roll record but claims NO damage (#670)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
+    failDeps.applyDamageToTarget = vi.fn(async () => null);
+
+    const { result: fail } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
+
+    expect(fail.verdict.selfDamage.applied).toBeNull();
+    const dmgLog = failDeps.logs.find(e => e.rollType === 'monster_summon_self_damage');
+    expect(dmgLog).toMatchObject({ type: 'roll damage', rolls: [7], total: 7, damageType: 'psychic', formula: '1d10' });
+    expect(dmgLog.description).toBe('Drow Priestess of Lolth\'s Summon Demon attempt fails.');
+    errSpy.mockRestore();
+  });
+
+  it('intercepted row: the roll-detail row claims damageDealt — never the roll total (#670)', async () => {
+    const failDeps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
+    // applyDamage.js interceptZeroHitPoints shape: damageDealt carries the
+    // applied amount; finalDamage is absent on intercept rows.
+    failDeps.applyDamageToTarget = vi.fn(async () => ({ intercepted: true, damageDealt: 3, interceptedFeature: 'Boon of Recovery', newHp: 113 }));
+
+    const { result: fail } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', failDeps);
+
+    expect(fail.verdict.selfDamage.applied).toBe(3);
+    const dmgLog = failDeps.logs.find(e => e.rollType === 'monster_summon_self_damage');
+    expect(dmgLog.description).toBe('Drow Priestess of Lolth\'s Summon Demon attempt fails — it takes 3 psychic damage (rolled 7).');
   });
 });
 
@@ -381,9 +464,17 @@ describe('MA-0664 dust-mephit count summon', () => {
     expect(spawnLogs[0].summonedCreatures).toEqual(['Dust Mephit', 'Dust Mephit 2', 'Dust Mephit 3']);
     expect(spawnLogs[0].summonCount).toBe(3);
     expect(spawnLogs[0].countRoll).toEqual({ total: 3, rolls: [1, 1, 1], modifier: 0, formula: '1d4' });
-    expect(spawnLogs[0].description).toBe('Dust Mephit 1 summons 1d4 rolled 3 (1 + 1 + 1): Dust Mephit, Dust Mephit 2, Dust Mephit 3 via Variant: Summon Mephits — allies of Dust Mephit 1, appear within 60 ft, remain 1 minutes (expiry clock, dismiss-as-action and "can\'t summon other creatures" are §70 GM-enforced residuals).');
+    // §-class banned from the rendered summon log (#656 semantic-inverse
+    // shape): the operational "GM-enforced residuals" clause stays pinned.
+    expect(spawnLogs[0].description).not.toContain('§');
+    expect(spawnLogs[0].description).toContain('GM-enforced residuals');
+    expect(spawnLogs[0].description).toBe('Dust Mephit 1 summons 1d4 rolled 3 (1 + 1 + 1): Dust Mephit, Dust Mephit 2, Dust Mephit 3 via Variant: Summon Mephits — allies of Dust Mephit 1, appear within 60 ft, remain 1 minutes (expiry clock, dismiss-as-action and "can\'t summon other creatures" are GM-enforced residuals).');
     expect(deps.logs.some(e => e.automationType === 'duration_clock_armed')).toBe(false);
-    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Dust Mephit 1 summons Dust Mephit, Dust Mephit 2, Dust Mephit 3</h3><p>Coin flip: d100 25 — summon attempt succeeds.\n3 copies join the fight as allies of Dust Mephit 1, acting right after it, for 1 minute (§70 expiry GM-enforced). Count: 1d4 rolled 3. 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
+    // §-class banned from the rendered summon popup (#656 semantic-inverse
+    // shape): the operational "expiry GM-enforced" clause stays pinned.
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.not.stringContaining('§'));
+    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('expiry GM-enforced'));
+    expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Dust Mephit 1 summons Dust Mephit, Dust Mephit 2, Dust Mephit 3</h3><p>Coin flip: d100 25 — summon attempt succeeds.\n3 copies join the fight as allies of Dust Mephit 1, acting right after it, for 1 minute (expiry GM-enforced). Count: 1d4 rolled 3. 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
   });
 });
 

@@ -451,6 +451,14 @@ describe('damageRollback', () => {
                 attackScope: 'aoe',
                 damageFormula: '8d6',
                 damageType: 'Fire',
+                // fixpass#661 (#658 plural census, spell-save face): the plural
+                // canon rides beside the singular — damageTypes[0] IS the
+                // singular stamp; strict readers (Thought Shield :1050 /
+                // Energy Redirection :1251 / damageReductionHandler
+                // matchesTrigger) read ONLY the plural. MUTANT: revert
+                // storeSpellLastAttack's damageTypes hunk → RED here and on
+                // the untyped pin below.
+                damageTypes: ['Fire'],
                 damageOnSuccess: 4,
                 damageOnFailure: 8,
                 targetResults: [],
@@ -477,6 +485,9 @@ describe('damageRollback', () => {
             expect(entry.spellSchool).toBeNull();
             expect(entry.damageFormula).toBeNull();
             expect(entry.damageType).toBeNull();
+            // fixpass#661: the condition-only face (no damageType in config)
+            // lands the honest-empty plural — never [null], never absent.
+            expect(entry.damageTypes).toEqual([]);
             expect(entry.damageOnSuccess).toBe(0);
             expect(entry.damageOnFailure).toBe(0);
         });

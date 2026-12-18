@@ -3,7 +3,7 @@
 // of navigationHandlers. #867 header: "wm008 owns _Vex_appliedTarget" — this file is the
 // owner. Never mock the latch logic; only its collaborators (#791).
 //
-// Owned contract (source bytes: navigationHandlers.js:126, inside runRoundWrapHousekeeping):
+// Owned contract (source bytes: navigationHandlers.js, inside runRoundWrapHousekeeping):
 //   next + roundIncrement:true            → exactly ONE null clear per wrap — master can
 //                                           re-grant Vex this round; the one-per-round dedupe
 //                                           itself lives on the consume side (below)

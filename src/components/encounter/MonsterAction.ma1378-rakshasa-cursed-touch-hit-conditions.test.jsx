@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18: 2026-10-18
+// @maintained-by-ai 2026-10-18
 // MA-1378: Rakshasa "Cursed Touch" — prose carries "If the target is a
 // creature, it is cursed." but the row shipped WITHOUT hit_conditions, so the
 // rider was structurally inert-unauthored (buildHitConditionClause reads
@@ -22,8 +22,10 @@
 // but-inert here, covered by exact-row bytes); clause output shape +
 // runtime cursed application → handlePlainDamage.hitClause.test.js
 // (conditions-only rows: lich/assassin :230/:265). Spot-check absorption:
-// ma0611-djinni-spellcasting.test.jsx:2111 name/hit_conditions/secondary
-// dice/attack_bonus clobber-guard only — bytes, keys, clause arm, render stay here.
+// the ma0611-djinni clobber-guard face (name/hit_conditions/secondary dice/
+// attack_bonus) now lives SOLELY in this file's fused lock — the djinni twin
+// was trimmed (its old :2111 cite is dead at 285 lines); bytes, keys, clause
+// arm, render stay here.
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

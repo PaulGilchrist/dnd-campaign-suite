@@ -190,4 +190,47 @@ describe('executeManeuver — MN-012 pending-prompt rider die lands in damage', 
         expect(result.payload.description).toContain('Added 4 to the damage roll');
         expect(result.payload.description).not.toContain('takes');
     });
+
+    // fixpass#669 (INTERCEPT-BLIND face class — the #667 template): the
+    // pending-prompt rider on an INTERCEPTED row — the engine APPLIED the die
+    // damage (resistance shrank 4 → 2), then a feature intercepted the
+    // drop-to-0 (applyDamage.js:852 stamps damageDealt on EVERY intercept row;
+    // the interceptors' spread leaves a DECOY finalDamage: 0). The retired
+    // `applyResult && applyResult.finalDamage > 0` gate read the decoy and
+    // dropped the sentence for damage that WAS applied — the dealt amount
+    // belongs to the claim, in the popup AND the log row alike.
+    it('claims the dealt damageDealt on an INTERCEPTED row — never the decoy finalDamage: 0', async () => {
+        applyDamageToTarget.mockResolvedValueOnce({ newHp: 1, intercepted: true, finalDamage: 0, damageDealt: 2, oldHp: 12, interceptedFeature: 'Relentless Endurance' });
+
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Menacing Attack'
+        );
+
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        expect(result.payload.description).toContain('Goblin takes 2 slashing damage');
+        expect(result.logEntries[0].description).toContain('Goblin takes 2 slashing damage');
+    });
+
+    // fixpass#669: the null-refusal leg of the same face — the honest-null
+    // contract speaks loudly and the rider claims NO damage sentence.
+    it('makes no damage claim on an engine refusal — loud null contract, no sentence', async () => {
+        applyDamageToTarget.mockResolvedValueOnce(null);
+        const consoleSpy = vi.spyOn(console, 'error');
+
+        const result = await executeManeuver(
+            { name: 'Combat Superiority', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Menacing Attack'
+        );
+
+        expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        expect(result.payload.description).not.toContain('takes');
+        expect(result.logEntries[0].description).not.toContain('takes');
+
+        consoleSpy.mockRestore();
+    });
 });

@@ -42,8 +42,9 @@ vi.mock('../../../../services/automation/common/healingRoll.js', () => ({
 }));
 
 vi.mock('../../../../services/automation/common/savePrompt.js', () => ({
-  // save-dismissed sweep (2026-11-05): components under test may now import the shared dismissal log helper.
-  logSaveDismissed: vi.fn(() => Promise.resolve()),
+  // save-dismissed lane: the component's import surface is createSaveListener
+  // ONLY — the logSaveDismissed helper key was phantom (purged 2026-12-18,
+  // mock surface matches the module's imports 1:1).
   createSaveListener: vi.fn(() => ({ promptId: `test-prompt-${++promptSeq.n}` })),
 }));
 

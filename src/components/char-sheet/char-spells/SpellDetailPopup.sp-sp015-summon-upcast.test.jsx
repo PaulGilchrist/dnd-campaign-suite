@@ -5,8 +5,10 @@
 // cast payload must carry the chosen slot level plus the automation metadata the
 // summon resolver scales HP from.
 //
-// Generic selector mechanics (radio rendering, first-available pre-select, single-level
-// hiding, slots-row swap) live in SpellDetailPopup.rendering.test.jsx — not duplicated.
+// Generic selector mechanics (radio rendering, the basic first-available pre-select,
+// single-level hiding, slots-row swap) live in SpellDetailPopup.rendering.test.jsx;
+// the skip-to-payable pre-select variant (lv1 exhausted → first payable rung) lives in
+// SpellDetailPopup.zeroSlotCue.test.jsx — not duplicated here.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellDetailPopup from './SpellDetailPopup.jsx';

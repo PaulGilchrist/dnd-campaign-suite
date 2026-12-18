@@ -207,7 +207,7 @@ export function buildProtectionSpendLog({ monsterName, action, lastAttack, weare
     type: 'ability_use',
     characterName: monsterName,
     abilityName: action?.name || 'Protection',
-    description: `${monsterName} uses Protection (Reaction) — ${wearerName} gains +${gate.acBonus} AC (AC ${lastAttack.targetAc} → ${newAc}), including against ${lastAttack.attackerName}'s pending ${lastAttack.attackName || 'attack'}. Dismiss the pending attack popup WITHOUT Done, then re-click ${lastAttack.attackerName}'s attack chip to re-resolve vs AC ${newAc}. The +5 lasts until the start of ${monsterName}'s next turn. 5-ft proximity GM-enforced (gridless advisory, §42). At Will — 1 Reaction per round.`,
+    description: `${monsterName} uses Protection (Reaction) — ${wearerName} gains +${gate.acBonus} AC (AC ${lastAttack.targetAc} → ${newAc}), including against ${lastAttack.attackerName}'s pending ${lastAttack.attackName || 'attack'}. Dismiss the pending attack popup WITHOUT Done, then re-click ${lastAttack.attackerName}'s attack chip to re-resolve vs AC ${newAc}. The +5 lasts until the start of ${monsterName}'s next turn. 5-ft proximity GM-enforced (gridless advisory). At Will — 1 Reaction per round.`,
     timestamp: Date.now(),
   };
 }

@@ -9,7 +9,8 @@
 //
 // Cite-skips (covered elsewhere, never re-anchored here):
 // • swarm Bites disk row byte-lock + file-wide 4d6 uniqueness:
-//   MonsterCardModal.ma1578-tarrasque-swallow.test.js :150-165
+//   MonsterCardModal.ma1578-tarrasque-swallow.test.jsx 'MA-1578 disk data
+//   locks' describe
 // • parseSaveDamageFields structured-key helper (incl. legacy byte-inert null):
 //   MonsterCardHelpers.ma1563-swarm-save-damage.test.js
 // • predicate truth tables + generic dc/type/secondary transport:

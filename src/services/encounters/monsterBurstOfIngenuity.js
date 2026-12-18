@@ -211,7 +211,7 @@ export async function resolveMonsterBurstOfIngenuityRow({ action, monsterName, c
     effects: [{ type: 'remove_active_buff', buffName: BURST_OF_INGENUITY_BUFF_NAME }],
   });
   const remaining = Math.max(0, gate.limit - gate.used - 1);
-  const description = `${monsterName} uses Burst of Ingenuity (Reaction) — ${roller.name} gains +${buff.saveBonus} on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory, §42). ${gate.limit}/Day · ${remaining} left today.`;
+  const description = `${monsterName} uses Burst of Ingenuity (Reaction) — ${roller.name} gains +${buff.saveBonus} on the next ability check or saving throw it makes (consumed on that roll). 30-ft proximity GM-enforced (gridless advisory). ${gate.limit}/Day · ${remaining} left today.`;
   await log(campaignName, {
     type: 'ability_use',
     characterName: monsterName,

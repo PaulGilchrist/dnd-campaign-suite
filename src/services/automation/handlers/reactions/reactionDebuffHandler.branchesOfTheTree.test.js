@@ -12,11 +12,12 @@
 // merged te write (CLA-384 marker model), §8.1 teleport-token-move seam,
 // expiration, and the save-result listener lifecycle incl. promptId guard.
 //
-// SOURCE BUG #11 NOTE (attacksVsAlly lane flagged reactionDebuffHandler.js:463
-// 2-arg resolveMapPositions into a 3-arg signature): this route does NOT
-// share that seam — gateBranchesInRange resolves grid positions straight from
+// SOURCE BUG #11 NOTE (attacksVsAlly lane flagged the 2-arg
+// resolveMapPositions call into a 3-arg signature — FIXED AT SOURCE, every
+// call site 3-arg now): this route does NOT share that seam —
+// gateBranchesInRange resolves grid positions straight from
 // getCombatSummary() + areCreaturesPositioned and never calls
-// resolveMapPositions, so the arity defect is unreachable from this lane.
+// resolveMapPositions, so the arity question is moot from this lane.
 //
 // Deterministic: runtime/logService/range/savePrompt/teleportService fully
 // mocked; no Math.random on this route (the d20 sims belong to other lanes);

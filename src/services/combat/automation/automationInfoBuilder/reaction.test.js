@@ -580,6 +580,10 @@ describe('reactionHandlers', () => {
         expect(dc({ saveDc: 'ability' })).toBe(16)
         expect(dc({ saveDc: 'ability', saveAbility: 'CON' })).toBe(14)
         expect(dc({ saveDc: 18, saveDcExpression: 'proficiency_bonus' })).toBe(18)
+        // authored 0 rides both reaction saveDc faces (#495 — fixpass#647): the
+        // resolver's typeof leg keeps a declared numeric 0 at 0. MUTANT NOTE:
+        // reverting resolveReactionSaveDc to `saveDc || null` reddens this pin.
+        expect(dc({ saveDc: 0 })).toBe(0)
 
         // beguiling_defenses computes its own DC from saveAbility (default CHA 13).
         const bdc = (saveAbility) => reactionHandlers.beguiling_defenses(
@@ -587,6 +591,13 @@ describe('reactionHandlers', () => {
         ).saveDc
         expect(bdc(undefined)).toBe(13)
         expect(bdc('STR')).toBe(15)
+        // the else-leg's typeof passthrough keeps an authored 0 at 0 — never
+        // null into buildSaveDc's DC-10 error leg (#495 — fixpass#647, the
+        // charm_person-exception sibling idiom). MUTANT NOTE: reverting the
+        // else-leg to `auto.saveDc || null` reddens this pin.
+        expect(reactionHandlers.beguiling_defenses(
+            makeFeature({ type: 'beguiling_defenses', saveDc: 0 }), BASE_STATS
+        ).saveDc).toBe(0)
 
         // uses_expression → usesMax, both consumers (absent-expression fallbacks
         // 0 and 1 are pinned in BARE).

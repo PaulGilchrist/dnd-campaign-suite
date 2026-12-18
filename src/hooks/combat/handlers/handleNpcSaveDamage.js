@@ -22,7 +22,7 @@ import { normalizeSchool } from '../../../services/automation/common/damageRollb
 import { triggerViciousMockeryForGeneric } from '../../../services/rules/features/viciousMockeryService.js';
 import { grantInfernalWound } from '../../../services/rules/features/infernalWoundService.js';
 import { stagePetrifyingBiteTargets } from '../../../services/rules/features/cockatricePetrifyService.js';
-import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, mergeTempHpAbsorb } from './damageHandlerUtils.js';
+import { getHpThreshold, assignSecondaryFields, buildDamageBreakdownEntries, computeGwfAdjustedSecondaryTotal, findTargetByContext, resolveTargetMaxHp, resolveAppliedDamage, mergeTempHpAbsorb } from './damageHandlerUtils.js';
 import { abilitySaveDisadvantageActive } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
@@ -231,7 +231,18 @@ async function rollAndApplySecondarySaveDamage({ context, combatSummary, target,
     const secondaryRawDamage = computeSecondaryRawDamage(secondaryTotal, secondarySaveResult, { isSoulstitchProtected, hasPotentFlag, isCantripFlag, dcSuccess: context.dcSuccess });
     const secondaryIgnoreResistance = resolveIgnoreResistanceFor(context?.playerStats, secondaryDamageType);
     const secondaryApplyResult = await applyDamageToTarget(combatSummary, target.name, secondaryRawDamage, [secondaryDamageType], { campaignName, characters: characters, ignoreResistance: secondaryIgnoreResistance, attackerName: characterName, suppressHpLog: true, ...{ skipConcentration: true } });
-    const secondaryFinalDamage = secondaryApplyResult?.finalDamage ?? secondaryRawDamage;
+    // fixpass#652 (secondary-leg ??-face, #613 honest-null contract — the
+    // secondary sibling of #646's landed primary-leg fix): the old
+    // `secondaryApplyResult?.finalDamage ?? secondaryRawDamage` claimed the RAW
+    // post-save total on an engine REFUSAL (null applyResult — corrupt-HP leg /
+    // unusable raw) or an INTERCEPTED row (damageDealt, never finalDamage), and
+    // the fabricated number fed totalDamageDealt → the hp_change delta/oldHp
+    // frame, the secondary breakdown chip, the log/popup secondaryFinalDamage
+    // fields, and the concentrationTotalDamage branch. Honest read: null on
+    // refusal (loud engine contract), damageDealt on intercept, the applied
+    // number otherwise; the breakdown consumer gates on != null (see
+    // writeNpcDamageOutcome) so a refusal claims NO chip.
+    const secondaryFinalDamage = resolveAppliedDamage(secondaryApplyResult, secondaryApplyResult?.intercepted);
     if (secondaryApplyResult && secondaryApplyResult.finalDamage > 0) {
         endInvisibilityOnHostileAction(characterName, campaignName);
     }
@@ -352,7 +363,23 @@ async function handleTwinSaveTarget({ name, modifier, context, combatSummary, ta
 
     const twinApplyResult = await applyDamageToTarget(combatSummary, twinTarget.name, twinFinalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: characterName });
 
-    if (twinApplyResult && twinApplyResult.finalDamage > 0) {
+    // fixpass#671 (INTERCEPT-BLIND census site 5): the old raw gate
+    // `twinApplyResult.finalDamage > 0` read the DECOY `finalDamage: 0` the
+    // interceptors stamp onto an INTERCEPTED row (applyDamage.js:852 — the
+    // applied amount rides damageDealt on EVERY intercept row; Relentless Rage
+    // carries NO finalDamage key), so the invisibility break under-claimed on a
+    // twinned hit a zero-HP interceptor had absorbed. The twin lane IS
+    // player-reachable: twinTarget resolves from context.metamagicTwinTarget
+    // with NO type filter (:340), the MetamagicPopup twin selector offers every
+    // present creature (getCreatureTargets — useSpellMetamagicHelpers.js:8),
+    // and buildSecondTargetPopupPatch below branches on non-npc second targets
+    // (the player hitPoints bucket). The PRIMARY lane (:46) and its secondary
+    // sibling (:246) stay raw-by-trace: dispatch routes NPC primaries ONLY
+    // (useLoggedDiceRollDamage.js:144 target.type === 'npc') and the engine
+    // intercepts player drops ONLY (applyDamage.js:1159/:1295) — no intercepted
+    // row can reach those gates.
+    const twinAppliedDamage = resolveAppliedDamage(twinApplyResult, twinApplyResult?.intercepted);
+    if (twinAppliedDamage > 0) {
         endInvisibilityOnHostileAction(characterName, campaignName);
     }
     setPopupHtml(prev => ({ ...prev, ...buildSecondTargetPopupPatch(twinTarget, twinApplyResult) }));
@@ -587,7 +614,26 @@ function buildSaveLastAttackEntry({ attackerName, statusEffects, affectedTargets
         rawDamage: adjustedTotal || 0,
         primaryDamage: adjustedTotal || 0,
         primaryDamageType: damageType || null,
-        actualDamage: primaryFinalDamage,
+        // fixpass#658 (attack-lane stamp law mirrored — the NPC sibling of the
+        // useLoggedDiceRollEventHandlers buildSaveAttackDamageFields hunk):
+        // this entry OVERWRITES lastAttack after applyDamageToTarget already
+        // stamped the PLURAL damageTypes (applyDamage.js buildLastAttackUpdate;
+        // handlePlainDamage follows the same law with damageTypes:
+        // [damageType]). Without the plural, strict readers — the Thought
+        // Shield gate (reactionDamageHandler.js:1050, feature text "whenever
+        // a creature deals psychic damage to you"), Energy Redirection (:1251)
+        // and damageReductionHandler matchesTrigger — see NO type on a
+        // save-based hit and refuse. Canonical shape: the array whose [0] IS
+        // the singular stamp (same falsy leg as the `|| null` above);
+        // filter(Boolean) drops a missing type to [] — honest, never [null].
+        damageTypes: [damageType].filter(Boolean),
+        // fixpass#646: the producer's honest null (engine refusal) stamps the
+        // #628 site-9 canon — actualDamage 0, damageApplied false. A null here
+        // would re-fabricate the RAW claim through the ??-fallback readers
+        // (damageRollback/bastionOfLaw/MonsterCardHelpers fall back to
+        // primaryDamage+secondaryDamage — the raw roll total — when
+        // actualDamage is nullish).
+        actualDamage: primaryFinalDamage ?? 0,
         damageApplied: primaryFinalDamage > 0,
         statusEffects: statusEffects || null,
         affectedTargets: affectedTargets || [target.name],
@@ -638,8 +684,23 @@ function writeNpcDamageOutcome({ target, primaryApplyResult, secondaryResult, se
         : target.maxHp;
     const threshold = getHpThreshold({ oldHp, newHp, maxHp });
 
-    const damageBreakdown = buildDamageBreakdownEntries(primaryApplyResult, damageType, primaryFinalDamage);
-    if (secondaryResult) {
+    // fixpass#646 (consumer-side follow-through of the producer fix, mirroring
+    // #628 site 8's landed gate in handlePlainDamage.buildDamageBreakdown): on
+    // a primary-leg REFUSAL (primaryFinalDamage null — the leg was never
+    // processed) the breakdown claims NO entry: the renderer draws one
+    // damage-type chip per entry, so a refusal chip would print a damage type
+    // (and a null amount) that never landed. Reachable on the mixed face —
+    // secondary applied + primary refused (per-leg raw admission, e.g. a
+    // negative primary raw).
+    const damageBreakdown = primaryFinalDamage != null
+        ? buildDamageBreakdownEntries(primaryApplyResult, damageType, primaryFinalDamage)
+        : [];
+    // fixpass#652: the secondary leg's mirror of the primary gate above — a
+    // REFUSED secondary (finalDamage null — the leg was never processed) claims
+    // NO breakdown chip: the renderer draws one damage-type chip per entry, so
+    // a refusal chip would print a damage type (and a null amount) that never
+    // landed. Reachable on the mixed face — secondary refused + primary applied.
+    if (secondaryResult && secondaryResult.finalDamage != null) {
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
 
@@ -723,7 +784,17 @@ export function createNpcSaveDamageHandler(deps) {
         applyPostSaveDamageEffects(primaryApplyResult, characterName, campaignName, formula);
 
         const isCrit = Boolean(context?.isAutoCrit);
-        const primaryFinalDamage = primaryApplyResult?.finalDamage ?? finalDamage;
+        // fixpass#646 (??-face sweep, #613 honest-null contract): the old
+        // `primaryApplyResult?.finalDamage ?? finalDamage` claimed the RAW
+        // pre-application total on an engine REFUSAL (null applyResult — no
+        // board / target not on board / corrupt-HP leg) or on an INTERCEPTED
+        // row (which carries damageDealt, never finalDamage) — refusal
+        // indistinguishable from a resolved hit in the popup's
+        // finalDamage/damageApplied:>0 feed and in lastAttack's actualDamage.
+        // The honest read (resolveAppliedDamage — the #628 sibling-lane canon):
+        // null on refusal, damageDealt on intercept, the applied number
+        // (a resolved 0 stays the number 0) otherwise.
+        const primaryFinalDamage = resolveAppliedDamage(primaryApplyResult, primaryApplyResult?.intercepted);
         const logEntryData = buildSaveLogData({ characterName, name, modifier, formula, target, saveResult, saveDc, saveType, damageType, adjustedTotal, displayRolls, gwfBaseRolls, gwfDisplayRolls, isCrit, disadvantage, isSoulstitchProtected, primaryFinalDamage });
         assignSecondaryFields(logEntryData, secondaryResult, SECONDARY_LOG_SUFFIXES);
         logEntry(logEntryData);

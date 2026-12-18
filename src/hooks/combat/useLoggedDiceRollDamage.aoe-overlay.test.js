@@ -211,7 +211,9 @@ describe('AoE overlay path', () => {
         loadCombatSummary.mockResolvedValue(defaultCombatSummary);
         readAoeContext.mockResolvedValue(defaultOverlayCtx);
         getAffectedCreatures.mockReturnValue([goblinAffected]);
-        processAoeNpcs.mockReturnValue([]);
+        // fixpass#649: async contract — processAoeNpcs is async (awaits the engine
+        // per NPC); a sync return hides the caller's missing await (the census class).
+        processAoeNpcs.mockResolvedValue([]);
         sendAoePlayerSaves.mockReturnValue([]);
         hasSoulstitchProtection.mockReturnValue(false);
         endInvisibilityOnHostileAction.mockReturnValue(undefined);
@@ -308,6 +310,26 @@ describe('AoE overlay path', () => {
         }));
     });
 
+    // fixpass#671 (INTERCEPT-BLIND census site 2 pin): the raw gate read the
+    // DECOY/absent finalDamage of an INTERCEPTED row. Mutant: revert the gate to
+    // `applyResult.finalDamage > 0` and this pin reddens — the Goblin hit is an
+    // immunity floor and the ONLY dealt damage rides the intercepted row's
+    // damageDealt (Relentless-Rage shape, NO finalDamage key), so the raw gate
+    // never fires for damage the engine HAD applied.
+    it('non-save AoE ends invisibility when the only landing damage is intercepted — the decoy finalDamage never blocks the claim (#671)', async () => {
+        affectedNpcAndPlayer();
+        applyDamageToTarget.mockImplementation((_summary, creatureName) => (
+            creatureName === 'Ally1'
+                ? { intercepted: true, newHp: 1, oldHp: 3, damageDealt: 20, interceptedFeature: 'Relentless Rage' }
+                : { finalDamage: 0, newHp: 13, damageReduced: true }
+        ));
+
+        await cast();
+
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1);
+        expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', 'test-campaign');
+    });
+
     it('stamps the full production lastAttack shape for the coverspell rollback lane', async () => {
         await cast(saveCtx);
 
@@ -324,12 +346,44 @@ describe('AoE overlay path', () => {
             rawDamage: 20,
             primaryDamage: 20,
             primaryDamageType: 'fire',
+            // fixpass#661 (#658 plural census, AOE-cast summary face): the
+            // plural rides beside the singular — the per-creature applyDamage
+            // stamps this summary OVERWRITES already carried damageTypes, and
+            // the strict readers (Thought Shield :1050 / Energy Redirection
+            // :1251 / damageReductionHandler matchesTrigger) read ONLY the
+            // plural. MUTANT: revert buildAoeLastAttackData's damageTypes hunk
+            // → this exact-shape pin RED.
+            damageTypes: ['fire'],
             actualDamage: 20,
             damageApplied: true,
             statusEffects: null,
             affectedTargets: ['Goblin'],
             timestamp: FROZEN_NOW,
         }, 'test-campaign');
+    });
+
+    it('untyped AOE cast stamps an honest damageTypes [] — never [null] (#661)', async () => {
+        // MUTANT NOTE: reverting buildAoeLastAttackData's damageTypes hunk
+        // reddens this pin (undefined vs []) — the untyped overlay cast must
+        // land the same honest-empty plural the #658 save lanes pin, never a
+        // [null] array the strict readers would match against.
+        await cast({ damageType: null });
+
+        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackWrite[2].damageTypes).toEqual([]);
+        expect(lastAttackWrite[2].damageType).toBeNull();
+    });
+
+    it('an authored saveDc: 0 rides into the lastAttack record — never collapses to null (#495 — fixpass#647)', async () => {
+        // MUTANT NOTE: reverting buildAoeLastAttackData's face to `saveDc || null`
+        // reddens this pin (null) — the aoe-damage log row already stamps saveDc
+        // raw, so the record must not erase an authored 0 (the != null readers —
+        // MonsterCardHelpers / monsterSpellReflection / reactionBonusHandler —
+        // rely on 0 staying distinguishable from the honest absence).
+        await cast({ ...saveCtx, saveDc: 0 });
+
+        const lastAttackWrite = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackWrite[2].saveDc).toBe(0);
     });
 
     it('context attackerName overrides the caster across the save-NPC handoff and lastAttack', async () => {

@@ -326,7 +326,15 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         saveType: 'CON',
         radius: 20, // 20-foot-radius sphere
         timestamp: Date.now(),
-        duration: auto.duration || 'Concentration, up to 1 minute',
+        // #482 idiom (fixpass#663): the claim rides the SAME authored-byte
+        // parse as the zone clock below (resolveStinkingCloudDurationExpiry:
+        // auto.duration → action.spell.duration) — the ONLY production
+        // dispatch is the service-synthesized envelope (stinkingCloudService
+        // carries no duration; no disk row authors a stinking_cloud
+        // automation), so a literal fallback here would fire on EVERY cast
+        // and launder the missing byte into a stored claim. Absent → NO
+        // claim (undefined drops on store serialization).
+        duration: auto.duration || action.spell?.duration,
     }, campaignName);
 
     // Expiration: the zone's authored duration drives ONE merged clock.

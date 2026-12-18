@@ -68,7 +68,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         saveType: 'DEX',
         radius: 20, // 20-foot-radius cylinder
         timestamp: Date.now(),
-        duration: auto.duration || 'Concentration, up to 1 minute',
+        // #482 idiom (fixpass#663): the claim rides the SAME parse as the
+        // zone clock below (auto.duration only — the sleet clock has no
+        // spell-row leg; concentration owns the zone boundary). The ONLY
+        // production dispatch is the service-synthesized envelope
+        // (sleetStormService carries no duration), so a literal fallback
+        // here would fire on EVERY cast and launder the missing byte into
+        // a stored claim. Absent → NO claim (undefined drops on store
+        // serialization).
+        duration: auto.duration,
     }, campaignName);
 
     // Set expiration for the sleet storm area (webAreaSaveHandler /

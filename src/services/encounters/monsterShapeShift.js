@@ -74,8 +74,8 @@ export function buildShapeShiftAppliedLog({ monsterName, action, form, speedText
     characterName: monsterName,
     abilityName: action?.name || 'Shape-Shift',
     description: revert
-      ? `${monsterName} shape-shifts back to its true form — stamped Speed cleared, the card restores the stat block (${speedText}) — statistics unchanged except Speed (RAW). Persistent self-state: no expiration clock — At Will, GM re-clicks Shape-Shift to change form (§70).`
-      : `${monsterName} shape-shifts into ${form.name} — Speed ${speedText} — statistics unchanged except Speed (RAW); equipment does not transform. Persistent self-state: no expiration clock — At Will, GM re-clicks Shape-Shift and picks "True Form" to revert (§70). Card Speed refreshes on card reopen.`,
+      ? `${monsterName} shape-shifts back to its true form — stamped Speed cleared, the card restores the stat block (${speedText}) — statistics unchanged except Speed (RAW). Persistent self-state: no expiration clock — At Will, GM re-clicks Shape-Shift to change form.`
+      : `${monsterName} shape-shifts into ${form.name} — Speed ${speedText} — statistics unchanged except Speed (RAW); equipment does not transform. Persistent self-state: no expiration clock — At Will, GM re-clicks Shape-Shift and picks "True Form" to revert. Card Speed refreshes on card reopen.`,
     timestamp: Date.now(),
   };
 }
@@ -101,8 +101,8 @@ export function buildShapeShiftRefusalPopup({ monsterName, form, reason }) {
 export function buildShapeShiftPopup({ monsterName, form, speedText }) {
   const revert = isTrueFormRequest(form);
   const body = revert
-    ? `${monsterName} returns to its true form — the stamped Speed is cleared and the card restores its stat block (${speedText}). At Will, no uses limit; no expiration clock (RAW: persists until it shifts again — GM re-clicks Shape-Shift, §70).`
-    : `${monsterName} shape-shifts into ${form.name} — Speed ${speedText} — game statistics are the same except Speed (RAW); equipment does not transform. At Will, no uses limit; no expiration clock (RAW: persists until it shifts back — pick "True Form" to revert, §70).`;
+    ? `${monsterName} returns to its true form — the stamped Speed is cleared and the card restores its stat block (${speedText}). At Will, no uses limit; no expiration clock (RAW: persists until it shifts again — GM re-clicks Shape-Shift).`
+    : `${monsterName} shape-shifts into ${form.name} — Speed ${speedText} — game statistics are the same except Speed (RAW); equipment does not transform. At Will, no uses limit; no expiration clock (RAW: persists until it shifts back — pick "True Form" to revert).`;
   return `<div class="mc-prerequisite-refusal"><h3>${monsterName} — ${form?.name || 'True Form'}</h3><p>${body}</p></div>`;
 }
 

@@ -433,7 +433,7 @@ export function buildWeaponHitBonusesStep() {
 // #1035: consume the authored extraDamageType on natural_20_attack_roll rows.
 // Disk census (public/data + 2024 + campaigns): the ONLY row carrying it is
 // 2024 feats.json 'Boon Of Irresistible Offense' → Overwhelming Strike, string
-// shape 'same_as_attack'. Mirrors the frenzy label byte-style (:71-74):
+// shape 'same_as_attack'. Mirrors the frenzyDamageLabel byte-style:
 // same_as_* resolves to the attack's own type, explicit types lowercase as
 // authored; missing type = unauthored metadata -> honest zero extra (loud).
 function natural20DamageLabel(ctx, a) {

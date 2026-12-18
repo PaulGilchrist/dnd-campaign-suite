@@ -294,6 +294,12 @@ describe('MA-1878 Demogorgon Gaze failed-save adjudication (GM chooser faces)', 
         expect(grant).toBeTruthy();
         expect(grant.condition).toBe('Confused');
         expect(grant.characterName).toBe('Bandit 3');
+        // §-class banned from the rendered grant note (#656 semantic-inverse
+        // shape): the operational "GM-enforced on EB victims" clause stays
+        // pinned (the §410 turn-start-guard marker is dropped from the copy;
+        // the residual rationale stays dev-side per the #616 idiom).
+        expect(grant.note).not.toContain('§');
+        expect(grant.note).toContain('GM-enforced on EB victims');
         // zero canonical-condition spray (stunned/charmed stay ungranted)
         expect(runtimeStore['Bandit 3.activeConditions'] || []).toEqual([]);
         expect(applyDamageToTarget).not.toHaveBeenCalled();

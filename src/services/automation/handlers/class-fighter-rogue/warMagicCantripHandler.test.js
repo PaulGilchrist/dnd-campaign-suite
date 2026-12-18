@@ -411,6 +411,51 @@ describe('warMagicCantripHandler', () => {
             })
         })
 
+        // fixpass#660 (??-raw face — the #628/#646/#652 family law): the
+        // engine-refusal leg of applyCantripDamage. The retired
+        // `applyResult?.finalDamage ?? spellDamage` claimed the RAW rolled 22 on
+        // a null applyResult — a 'Dealt 22' popup, a damage log row, and an
+        // invisibility break for damage the engine NEVER applied. The honest
+        // read (resolveAppliedDamage) is null on refusal: no claim anywhere.
+        it('claims no damage on an engine refusal — no popup claim, no damage row, no invisibility break', async () => {
+            await setupConfirmMocks()
+            const m = await mods()
+            m.applyDamageToTarget.mockResolvedValue(null)
+            const consoleSpy = vi.spyOn(console, 'error')
+
+            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats(), mockCampaignName, 'Fire Bolt')
+
+            expect(m.applyDamageToTarget).toHaveBeenCalled()
+            // The fleet honest-null contract speaks for the refusal...
+            expect(consoleSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.')
+            // ...and the handler claims NOTHING: no 'Dealt N' sentence, no
+            // damage log row, no invisibility break.
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Fire Bolt</b> at <b>Wight 1</b>. 15 + 10 = 25 vs AC 11 — HIT. No damage dealt.<br/>No spell slot consumed (cantrip).')
+            expect(logEntries(m.addEntry).some(e => e.rollType === 'damage')).toBe(false)
+            expect(m.endInvisibilityOnHostileAction.mock.calls).toEqual([])
+
+            consoleSpy.mockRestore()
+        })
+
+        // fixpass#660 (??-raw face, intercept leg): an INTERCEPTED apply row
+        // carries the applied amount under damageDealt (applyDamage.js:852),
+        // never finalDamage — the retired read fell it through to the RAW 22.
+        // The honest claim is the applied 11.
+        it('claims the applied damageDealt on an intercepted row, never the raw roll', async () => {
+            await setupConfirmMocks()
+            const m = await mods()
+            m.applyDamageToTarget.mockResolvedValue({ intercepted: true, damageDealt: 11 })
+
+            const result = await confirmWarMagicCantrip(makeAction(), makePlayerStats(), mockCampaignName, 'Fire Bolt')
+
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Fire Bolt</b> at <b>Wight 1</b>. 15 + 10 = 25 vs AC 11 — HIT. Dealt <b>11</b> Fire damage.<br/>No spell slot consumed (cantrip).')
+            expect(logEntries(m.addEntry).find(e => e.rollType === 'damage')).toMatchObject({
+                total: 11,
+                finalDamage: 11,
+            })
+            expect(m.endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestFighter', mockCampaignName)
+        })
+
         it.each([
             [1, '1d10'],
             [5, '2d10'],

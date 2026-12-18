@@ -77,13 +77,15 @@
 /*    `getCombatSummary(...) || { creatures: [] }` falsy fallback.    */
 /*  - executeMagicMissile count-1 renders BARE '1d4 + 1' (the         */
 /*    missileFormula ternary), no '1×' prefix.                        */
-/*  - applyMissileDamage `applyResult?.finalDamage ?? totalTarget-    */
-/*    Damage` — REAL applyDamage.js always returns { finalDamage }    */
-/*    — arm is defensive-not-bug; the `!missileResult` per-dart skip  */
-/*    + total<=0 skip with byte-constant '1d4 + 1' (min 2/dart) are   */
-/*    defensive-not-bug: the REAL diceRoller rollExpression only      */
-/*    nulls on falsy/unparseable formula, so both arms are            */
-/*    census-declared, no fabricated lying stub.                      */
+/*  - applyMissileDamage honest read (fixpass#671 INTERCEPT-BLIND     */
+/*    census site 9): resolveAppliedDamage — damageDealt on intercept, */
+/*    null on refusal, applied number otherwise; the old               */
+/*    `?? totalTargetDamage` arm was the intercept-blind raw-claim     */
+/*    face (#652 family). The `!missileResult` per-dart skip +         */
+/*    total<=0 skip with byte-constant '1d4 + 1' (min 2/dart) are      */
+/*    defensive-not-bug: the REAL diceRoller rollExpression only       */
+/*    nulls on falsy/unparseable formula — census-declared, no         */
+/*    fabricated lying stub.                                           */
 /*  - executeMagicMissile getTargetInfo/mapName are underscore-dead   */
 /*    params — received, never used; fixture supplies them, nothing   */
 /*    asserted (honest).                                              */
@@ -311,6 +313,30 @@ describe('helpers.js magic-missile chain — module-direct sole runner', () => {
         totalFinalDamage: 5,
         timestamp: FIXED_TS,
       });
+      expect(consoleError).not.toHaveBeenCalled();
+    });
+
+    // fixpass#671 (INTERCEPT-BLIND census site 9 pin): the dart volley CAN
+    // target a player ally — gateMagicMissile (spellGates.js:581-595) offers
+    // every present creature via getCsAndTargets (no type filter) — so an
+    // interceptor can absorb a dart-driven drop-to-0. Mutants: revert the gate
+    // to `applyResult.finalDamage > 0` → the decoy 0 silences the invisibility
+    // claim (RED); revert the value to `?? totalTargetDamage` → the decoy 0
+    // stamps the spell log (RED).
+    it('intercepted dart volley: invisibility fires on damageDealt and the spell log carries the applied amount, not the decoy (#671)', async () => {
+      const services = makeServices();
+      hoisted.queue.push(1, 4, 3); // naturals -> dart totals 2, 5, 4 (each +1) = 11 raw
+      // Synchronous-intercept shape (applyDamage.js:852): DECOY finalDamage: 0,
+      // the applied amount riding damageDealt.
+      hoisted.applyImpl = () => ({ intercepted: true, finalDamage: 0, newHp: 1, oldHp: 6, damageDealt: 5, interceptedFeature: 'Undying Sentinel' });
+
+      await executeMagicMissile(spell5e, { magicMissileDistribution: { 'Goblin A': 3 } }, services);
+
+      expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(CASTER, CAMPAIGN);
+      expect(addEntry.mock.calls[0][1].targets).toStrictEqual([
+        { name: 'Goblin A', missiles: 3, rawDamage: 11, finalDamage: 5, shieldImmune: undefined }, // silent-undefined golden (#1469/#1480)
+      ]);
+      expect(addEntry.mock.calls[0][1].totalFinalDamage).toBe(5);
       expect(consoleError).not.toHaveBeenCalled();
     });
 

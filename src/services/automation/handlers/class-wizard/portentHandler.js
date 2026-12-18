@@ -69,7 +69,14 @@ async function findMostRecentEvent(campaignName) {
         context: {
             damageFormula: lastAttack?.damageFormula || null,
             damageType: lastAttack?.damageType || null,
-            saveDc: lastAttack?.saveDc || null,
+            // ?? not || (fixpass#655 FACE 2 — the #495/#629/#647 family): the
+            // save lane stamps an authored numeric saveDc: 0 (saveProcessing.js
+            // rides it raw onto the save-lane lastAttack; the saveDc cluster
+            // contract passes declared numbers through), and || re-collapsed it
+            // to null — erasing the 0≠null distinction the portent save branch
+            // reads through its == null gate. null stays the honest no-save
+            // value. Consumer leg: computeSaveOutcomeNote.
+            saveDc: lastAttack?.saveDc ?? null,
             oldSuccess: lastAttack?.rollType === 'save' ? (lastAttack?.saveResult === 'success') : null,
             oldHit: lastAttack?.hit ?? null,
         },
@@ -129,20 +136,34 @@ function consumePortentDie(playerName, chosenDie, campaignName) {
 }
 
 async function undoHitDamage(eventData, targetName, campaignName, outcomeNote) {
-    const rawDamage = eventData.primaryDamage || eventData.rawDamage || 0;
-    if (!(rawDamage > 0 && eventData.targetName && eventData.attackerName === targetName)) {
+    // fixpass#655 FACE 1 (the #628 family law + #637's precedent — the identical
+    // ||-face at reactionDamageHandler:1054): the undo restores what the engine
+    // ACTUALLY APPLIED — the honest stamp every attack-lane producer carries
+    // (storeDamageLastAttack's `actualDamage: appliedDamage ?? 0`,
+    // handlePlainDamage.js:566-580) and the undo module's own contract heals
+    // (damageRollback.js:23/:314, actualDamage-first). The old
+    // `primaryDamage || rawDamage || 0` read the PRE-APPLICATION total: on a
+    // resisted hit it healed more than the target lost, and on a refused/immune
+    // hit (raw > 0, applied 0) it fabricated a heal plus the false "Undid N
+    // damage" claim. Absent reads as honest 0 → no undo (nothing was applied).
+    const appliedDamage = eventData.actualDamage ?? 0;
+    if (!(appliedDamage > 0 && eventData.targetName && eventData.attackerName === targetName)) {
         return outcomeNote;
     }
     const currentHp = getRuntimeValue(eventData.targetName, 'currentHitPoints', campaignName);
     if (currentHp == null) return outcomeNote;
     const maxHp = getRuntimeValue(eventData.targetName, 'maxHitPoints', campaignName);
-    const healedHp = Math.min(currentHp + rawDamage, maxHp != null ? maxHp : 99999);
+    const healedHp = Math.min(currentHp + appliedDamage, maxHp != null ? maxHp : 99999);
     setRuntimeValue(eventData.targetName, 'currentHitPoints', healedHp, campaignName);
-    return `${outcomeNote} Undid ${rawDamage} damage.`;
+    return `${outcomeNote} Undid ${appliedDamage} damage.`;
 }
 
 function computeSaveOutcomeNote(context, chosenDie, bonus) {
-    const saveDc = context?.saveDc || null;
+    // ?? not || — the consumer leg of findMostRecentEvent's saveDc transport
+    // (fixpass#655 FACE 2): the authored 0 must survive INTO the == null gate;
+    // the old || re-collapsed it one hop downstream, leaving the transport fix
+    // behavior-inert end-to-end (a DC-0 save flip claimed no outcome note).
+    const saveDc = context?.saveDc ?? null;
     if (saveDc == null || context?.oldSuccess == null) return null;
     const newSuccess = chosenDie + bonus >= saveDc;
     if (context.oldSuccess && !newSuccess) return 'The save now fails!';

@@ -49,7 +49,6 @@ const baseProps = {
     action: { name: 'Bewitching Magic', automation: { type: 'bewitching_magic', casting_time: 'passive' } },
     playerStats: { name: 'HexWarlock' },
     campaignName: 'test-campaign',
-    saveDc: 16,
     featureName: 'Bewitching Magic',
     unlimited: true,
     onClose: vi.fn(),

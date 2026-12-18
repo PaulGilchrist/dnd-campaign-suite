@@ -628,7 +628,7 @@ async function registerSaveVariantTeGrant({ context, variant, teKey, campaignNam
         sourceName: attackerName,
         condition: `${def?.label || teKey}`,
         reason: `${actionName} — ${variant.label} variant failed save, until the start of ${attackerName}'s next turn`,
-        note: `${teKey} applied to ${applyTarget} — ONE rounds:${variant.rounds} clock expires te + declared conditions at expiry; the Confusion 1d10 behavior roll and end-of-turn repeat save are GM-enforced on EB victims (§410 turn-start guard).${granted ? '' : ' (te write unconfirmed)'}`,
+        note: `${teKey} applied to ${applyTarget} — ONE rounds:${variant.rounds} clock expires te + declared conditions at expiry; the Confusion 1d10 behavior roll and end-of-turn repeat save are GM-enforced on EB victims.${granted ? '' : ' (te write unconfirmed)'}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:save-variant-te-granted]', e); });
 }

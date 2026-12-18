@@ -5,6 +5,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import { buildSaveDc, createSaveListener } from '../../../automation/common/savePrompt.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const QUIVERING_PALM_EFFECT = 'quivering_palm';
@@ -254,14 +255,22 @@ async function applyShockwaveDamage(campaignName, playerName, targetName, finalD
     const cs = getCombatSummary(campaignName);
     if (!cs) return;
     // fixpass#630 (census :1163 / :593 line): ASYNC engine (applyDamage.js:1286) —
-    // un-awaited, `applyResult?.finalDamage` read a Promise (always undefined), the
-    // `?? finalDamage` fallback made the detector below UNREACHABLE in production
-    // and any rejection became unhandled. Awaited, the detector is live and the
-    // fallback stays only for the null-refusal leg.
+    // un-awaited, the detector below read a Promise (always undefined) and any
+    // rejection became unhandled. Awaited, the detector is live.
+    // fixpass#660 (??-raw face — the #628/#646/#652 family law): the old
+    // `applyResult?.finalDamage ?? finalDamage` fabricated a "processed,
+    // unadjusted" verdict on an engine REFUSAL (null — the detector went silent
+    // where the fleet contract demands the loud refusal error) and fell an
+    // INTERCEPTED row (finalDamage absent — damageDealt carries the applied
+    // amount) through to the RAW input, blind to any resistance adjustment the
+    // intercept frame had already applied. Honest read: resolveAppliedDamage —
+    // null on refusal (loud engine contract; the detector stays silent because
+    // nothing was adjusted), damageDealt on intercept, the applied number
+    // otherwise; the detector reports only a REAL processed adjustment.
     const applyResult = await applyDamageToTarget(cs, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
-    const actualDamage = applyResult?.finalDamage ?? finalDamage;
-    if (actualDamage !== finalDamage) {
-        console.error(`[quiveringPalm] Damage adjusted by resistances: ${finalDamage} → ${actualDamage}`);
+    const appliedDamage = resolveAppliedDamage(applyResult, applyResult?.intercepted);
+    if (appliedDamage != null && appliedDamage !== finalDamage) {
+        console.error(`[quiveringPalm] Damage adjusted by resistances: ${finalDamage} → ${appliedDamage}`);
     }
 }
 

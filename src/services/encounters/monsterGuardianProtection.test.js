@@ -239,11 +239,15 @@ describe('MA-1463 resolver press', () => {
     });
 
     expect(store.logs).toHaveLength(1);
+    // §-class banned from the rendered grant copy (the #633/#634
+    // semantic-inverse shape); the retained operational clause stays pinned.
+    expect(store.logs[0].description).not.toContain('§');
+    expect(store.logs[0].description).toContain('5-ft proximity GM-enforced (gridless advisory)');
     expect(store.logs[0]).toMatchObject({
       type: 'ability_use',
       characterName: GUARDIAN,
       abilityName: 'Protection',
-      description: `${GUARDIAN} uses Protection (Reaction) — ${WEARER} gains +5 AC (AC 12 → 17), including against ${ATTACKER}'s pending Longsword. Dismiss the pending attack popup WITHOUT Done, then re-click ${ATTACKER}'s attack chip to re-resolve vs AC 17. The +5 lasts until the start of ${GUARDIAN}'s next turn. 5-ft proximity GM-enforced (gridless advisory, §42). At Will — 1 Reaction per round.`,
+      description: `${GUARDIAN} uses Protection (Reaction) — ${WEARER} gains +5 AC (AC 12 → 17), including against ${ATTACKER}'s pending Longsword. Dismiss the pending attack popup WITHOUT Done, then re-click ${ATTACKER}'s attack chip to re-resolve vs AC 17. The +5 lasts until the start of ${GUARDIAN}'s next turn. 5-ft proximity GM-enforced (gridless advisory). At Will — 1 Reaction per round.`,
     });
   });
 

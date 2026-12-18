@@ -21,10 +21,10 @@
 //    later-round + stale-marker release semantics are owned HERE;
 //  - .cuttingWords.test.js: popup prose composition + defenderHp surfacing +
 //    the single generic ability_use tail row (this file pins only the tail ROW
-//    COUNT); .earlyExits owns front-door exits; attacksVsAlly's header flags
-//    SOURCE BUG #1 (handleAttacksVsAlly :455 calls resolveMapPositions with 2
-//    args) — our 3-arg pins (:574 campaignName, mapName, playerName) are the
-//    correct reference shape and stay strong.
+//    COUNT); .earlyExits owns front-door exits; attacksVsAlly's header flagged
+//    SOURCE BUG #1 (the 2-arg resolveMapPositions call) — FIXED AT SOURCE
+//    (every call site 3-arg now); our 3-arg pins (campaignName, mapName,
+//    playerName) are the correct reference shape and stay strong.
 //
 // Arity census (family rec #1877): the SOURCE reads latch/marker with
 // getRuntimeValue(playerName, key, campaignName) (:611/:615) while the uses

@@ -51,7 +51,7 @@ import charActionsSrc from '../../components/char-sheet/CharActions.jsx?raw';
 import charActionSpellPopupsSrc from '../../components/char-sheet/CharActionSpellPopups.jsx?raw';
 
 // ── Shared mocks (isolate the hook + gate import graph) ─────────────────────
-// Recipe twin of useSpellMetamagicFlow.returnValue.test.js / .gate.test.js,
+// Recipe twin of useSpellMetamagicFlow.gate.test.js / .handler-guards.test.js,
 // with the creature fixture widened so EVERY gate takes its "targets exist"
 // branch under the producer probe: present monsters, a 0-HP dying+dead row
 // (Spare the Dying + Revivify), a beast row (Animal Friendship) and an ally

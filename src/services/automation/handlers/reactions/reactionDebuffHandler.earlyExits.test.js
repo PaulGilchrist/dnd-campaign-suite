@@ -57,9 +57,11 @@
 // graph consumes it). No FROZEN Date.now needed: every leg refuses at a gate
 // (the refusal rows are pinned by count + objectContaining, not timestamp). getRuntimeValue is the 2-param (charKey,
 // key) function — read censuses pin the exact source arity (#1878). The
-// resolveMapPositions 2-arg call defect (handleAttacksVsAlly :457 /
-// wardingFlareRangeGate :499, reported family-wide, never cemented) is
-// UNREACHABLE on this lane: every kept leg pins zero calls. Static contract
+// resolveMapPositions 2-arg call defect (reported family-wide, never
+// cemented) is FIXED AT SOURCE — every call site now passes 3 args
+// (handleAttacksVsAlly / wardingFlareRangeGate included); the lane-scope
+// claim stands: UNREACHABLE on this lane, every kept leg pins zero calls.
+// Static contract
 // strings + guard order; no churn expected when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDebuffHandler.js';

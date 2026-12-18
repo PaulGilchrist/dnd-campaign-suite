@@ -17,12 +17,6 @@ import classes2024 from '../../../../public/data/2024/classes.json' with { type:
 
 import { getSpellAbilities } from './spellCalc2024.js';
 
-vi.mock('../../character/classRules2024.js', () => ({
-  default: {
-    getHighestMajorLevel: () => undefined,
-  },
-}));
-
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: () => null,
 }));

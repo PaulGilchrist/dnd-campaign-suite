@@ -37,6 +37,14 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
     useOverlayEntranceFocus(overlayRef);
 
     const playerName = playerStats.name;
+    // Single source for the capability name (fix#164 interpolate-single-source,
+    // COMPLETED fixpass#675 — #484/#625/#636/#654 naming law): the header, the
+    // two roll buttons, the ability_use/save_result log rows, and the
+    // result-body descriptions all read this one value, so a custom (renamed)
+    // feature never logs or shows a name the action never claimed. The producer
+    // agrees — clairvoyantCombatantHandler.js:17 derives the same
+    // `action.name || 'Clairvoyant Combatant'` and passes `action` through, so a
+    // custom name genuinely reaches this modal.
     const featureName = action.name || 'Clairvoyant Combatant';
     const hasUse = currentUses < maxUses;
     const needsPactSlot = pactMagicRecharge && !hasUse && pactSlotLevel > 0 && pactSlotsAvailable;
@@ -243,7 +251,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                     success: false,
                     saveRoll,
                     saveTotal,
-                    description: `${targetName} failed ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — Clairvoyant Combatant active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`,
+                    description: `${targetName} failed ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — ${featureName} active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[clairvoyantCombatant] Error:", e); });
             } else {
@@ -259,7 +267,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                     success: true,
                     saveRoll,
                     saveTotal,
-                    description: `${targetName} succeeded on ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — Clairvoyant Combatant has no effect.`,
+                    description: `${targetName} succeeded on ${saveType} save (rolled ${saveRoll} + ${saveTotal - saveRoll} = ${saveTotal} vs DC ${saveDc}) — ${featureName} has no effect.`,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[clairvoyantCombatant] Error:", e); });
             }
@@ -307,7 +315,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                                 <p className="sp-note">Uses available: {maxUses - currentUses} / {maxUses} (Short or Long Rest).</p>
                                 <div className="sp-actions">
                                     <button className="sp-roll-btn" onClick={handleConfirm} type="button">
-                                        <i className="fa-solid fa-eye"></i> Clairvoyant Combatant
+                                        <i className="fa-solid fa-eye"></i> {featureName}
                                     </button>
                                     <button className="sp-dismiss-btn" onClick={handleCancel} type="button">Cancel</button>
                                 </div>
@@ -317,7 +325,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                                 <p className="sp-note">Cost: Expend a Pact Magic spell slot (level {pactSlotLevel}) to restore a use.</p>
                                 <div className="sp-actions">
                                     <button className="sp-roll-btn" onClick={handleConfirm} type="button">
-                                        <i className="fa-solid fa-eye"></i> Clairvoyant Combatant
+                                        <i className="fa-solid fa-eye"></i> {featureName}
                                     </button>
                                     <button className="sp-dismiss-btn" onClick={handleCancel} type="button">Cancel</button>
                                 </div>
@@ -352,11 +360,11 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
         let description = '';
 
         if (result.dismissed) {
-            description = `${targetName}'s save was dismissed — Clairvoyant Combatant has no effect.`;
+            description = `${targetName}'s save was dismissed — ${featureName} has no effect.`;
         } else if (!saveSuccess) {
-            description = `${targetName} failed ${saveType} save — Clairvoyant Combatant active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`;
+            description = `${targetName} failed ${saveType} save — ${featureName} active. ${targetName} has Disadvantage on attacks against you, you have Advantage on attacks against ${targetName}.`;
         } else {
-            description = `${targetName} succeeded on ${saveType} save — Clairvoyant Combatant has no effect.`;
+            description = `${targetName} succeeded on ${saveType} save — ${featureName} has no effect.`;
         }
 
         return (

@@ -247,6 +247,40 @@ describe('Plain damage core flow', () => {
             expect(writes[0][3]).toBe('test-campaign');
         });
 
+        // fixpass#646 (??-face sweep, #613 honest-null contract; sibling of #628
+        // site 9's buildSaveAttackDamageFields canon): the refusal face stamped
+        // `applyResult?.finalDamage ?? adjustedTotal` (a RAW claim) with
+        // `damageApplied: true` HARDCODED — the 'resolved' gates
+        // (monsterJinx/GuardianProtection/RedirectAttack) read exactly these two
+        // fields. Honest shape: 0 + false on refusal; the number 0 + false on an
+        // engine-resolved floor; the applied number + true otherwise.
+        it('stamps honest zero + damageApplied false on an engine refusal — no raw claim', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            applyDamageToTarget.mockReturnValue(null);
+
+            await attack();
+
+            const writes = lastAttackWrites();
+            expect(writes).toHaveLength(1);
+            expect(writes[0][2]).toMatchObject({ actualDamage: 0, damageApplied: false });
+            // The raw roll still rides its own honest fields — the refusal
+            // refuses the APPLIED claim only.
+            expect(writes[0][2].rawDamage).toBe(8);
+            expect(writes[0][2].primaryDamage).toBe(8);
+            expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+            errSpy.mockRestore();
+        });
+
+        it('stamps the number 0 + damageApplied false on an engine-resolved floor', async () => {
+            applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 13, damageReduced: false });
+
+            await attack();
+
+            const writes = lastAttackWrites();
+            expect(writes).toHaveLength(1);
+            expect(writes[0][2]).toMatchObject({ actualDamage: 0, damageApplied: false });
+        });
+
         it.each([
             ['rolls absent', {}, { rolls: null }],
             ['damageType absent', { damageType: undefined }, {}],

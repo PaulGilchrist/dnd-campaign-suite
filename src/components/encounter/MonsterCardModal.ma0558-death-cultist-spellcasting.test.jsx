@@ -10,9 +10,12 @@
 // Cite-skip owners: chip render + per-day counters spellcasting.test.jsx
 // :184/:275 (MA-0003/MA-0012); gated spend/refusal wording :281/:317/:518
 // (MA-0276) + usage.test.js:16-38 (#571); advisory no-save-roll class
-// ma0524:222 (Sleep); Speak with Dead damageless advisory + row-DC log
-// ma1959-orcus:37/:329; at-Will Thaumaturgy ungated-twice row-DC log
-// ma0611-djinni:2353. Distinct here: the full At Will two-spell row —
+// ma0524:222 (Sleep); Speak with Dead damageless advisory + row-DC log →
+// ma1959-orcus-wand-spellcasting (file-level cite — the old :37/:329 line
+// numbers are dead). The at-Will Thaumaturgy ungated-twice row-DC log is
+// pinned HERE (this file's 'ungated advisory casts' it) — the old
+// ma0611-djinni:2353 cite-skip died with the djinni trim. Distinct here:
+// the full At Will two-spell row —
 // exact toEqual gate map {} subsumes the ungated/At Will negatives (#653),
 // the DC 14 + Wisdom save_dc pair is this row's orphaned fork fix (seam
 // e2e only, per ticket claim), and zero save rolls across BOTH damageless

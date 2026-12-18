@@ -30,12 +30,6 @@ import spells2024 from '../../../../public/data/2024/spells.json';
 import { getSpellAbilities } from './spellCalc2024.js';
 
 // ── Module-level mocks for all ESM dependencies ──
-vi.mock('../../character/classRules2024.js', () => ({
-  default: {
-    getHighestMajorLevel: () => undefined,
-  },
-}));
-
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: () => null,
 }));
