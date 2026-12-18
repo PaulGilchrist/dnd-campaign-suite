@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -34,8 +34,9 @@ import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js'
 /*     passives==null throw, dice-queue honesty, decorative-roll      */
 /*     discard ................ execution/helpers-magicMissile.test.js */
 /*     (module-direct sole runner)                                    */
-/*   - slotLevel->dart/formula/log ladder at EVERY disk tier, REAL    */
-/*     rollDamage payload ...... execution/helpers.sp075-magicMissile- */
+/*   - slotLevel->dart/formula/log ladder at EVERY disk tier (REAL    */
+/*     applyDamage tuple per tier; the REAL rollDamage payload pinned */
+/*     at the lv1 face) ...... execution/helpers.sp075-magicMissile- */
 /*     upcast.test.js                                                 */
 /*   - delegation gate with mocked delegate (exact forward tuple,     */
 /*     swallowed stub, null return) . execution/noSavePath.test.js T7 */
@@ -211,7 +212,8 @@ vi.mock('../features/wildMagicSurgeService.js', () => ({
 
 vi.mock('../../../services/rules/combat/applyDamage.js', () => ({
   // identity producer: finalDamage equals forwarded raw total unless a test overrides
-  applyDamageToTarget: vi.fn((_summary, _targetName, damage) => ({ finalDamage: damage, damageReduced: false })),
+  // (fixpass#630: async shape — the engine is async, applyDamage.js:1286)
+  applyDamageToTarget: vi.fn(async (_summary, _targetName, damage) => ({ finalDamage: damage, damageReduced: false })),
 }))
 
 vi.mock('../../../services/encounters/combatData.js', () => ({

@@ -360,7 +360,7 @@ describe('confirmSearingVengeance/skip quad pins', () => {
       creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 20 }],
     });
     diceRoller.rollExpression.mockReturnValue({ total: 12, rolls: [6, 6] });
-    applyDamage.applyDamageToTarget.mockReturnValue({ finalDamage: 12 });
+    applyDamage.applyDamageToTarget.mockResolvedValue({ finalDamage: 12 });
 
     const automation = {
       damageExpression: '2d8 + CHA modifier',
@@ -405,6 +405,51 @@ describe('confirmSearingVengeance/skip quad pins', () => {
       source: 'Searing Vengeance',
       description: 'Goblin is Blinded until end of the current turn.',
     });
+  });
+
+  // fixpass#630 (census :1163 regression): the engine's own condition writes
+  // (removeCombatConditionsOnDamage strips frightened/charmed on damage —
+  // applyDamage.js:762) used to race the handler's read-modify-write of
+  // activeConditions: the handler read conditions BEFORE the engine's strip
+  // landed and its write RESURRECTED the stripped condition (the #1207
+  // last-writer-wins class). The async mock below strips frightened AFTER a
+  // microtask boundary (the engine's real timing): under the un-awaited shape
+  // the handler read ['frightened'] and wrote ['frightened','blinded'] (the pin
+  // below fails); awaited, the handler sees the post-strip [] and writes ['blinded'].
+  it('does not resurrect a condition the engine stripped during the damage application', async () => {
+    let stripped = false;
+    useRuntimeState.getRuntimeValue.mockImplementation((_subject, key) => {
+      if (key === 'searingVengeanceUses') return 1;
+      if (key === 'activeConditions') return stripped ? [] : ['frightened'];
+      return null;
+    });
+    damageUtils.getCombatContext.mockResolvedValue({
+      creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 20 }],
+    });
+    diceRoller.rollExpression.mockReturnValue({ total: 12, rolls: [6, 6] });
+    applyDamage.applyDamageToTarget.mockImplementation(async () => {
+      await Promise.resolve(); // engine-side async boundary before its condition write
+      stripped = true;
+      return { finalDamage: 12 };
+    });
+
+    await confirmSearingVengeance({
+      automation: { damageExpression: '2d8 + CHA modifier', damageType: 'Radiant', usesMax: 1 },
+      playerStats: makePlayerStats(),
+      campaignName,
+      mapName: null,
+      characters: [],
+      payload: {
+        name: 'Searing Vengeance',
+        targetName: 'Ally',
+        healAmount: 25,
+        selectedTargets: ['Goblin'],
+      },
+    });
+
+    expect(applyDamage.applyDamageToTarget).toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['blinded'], campaignName);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened', 'blinded'], campaignName);
   });
 
   it('declining (skip) returns the full-shape popup, logs the refusal, and touches nothing', async () => {

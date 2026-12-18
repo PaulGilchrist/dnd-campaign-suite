@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-18
 // barkskinHandler contract: selection popup shape, the AC<17 gate (with the
 // combat-summary AC fallback for EB-joined combatants, SP-013), buff
-// registration/duration clock, and campaign log entries. Duration law
+// registration/duration clock, and campaign log entries. Re-application to a
+// target that already has Barkskin is a NO-OP (triage #15 re-application
+// family): no clock re-arm, no log row, no "gained" count — the popup states
+// the honest no-effect. Duration law
 // (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour' (5e) / '1 hour'
 // (2024) ⇒ finite 600 rounds + until:'rest'; '10 minutes' ⇒ 100/'combat';
 // sub-minute 'N rounds' stays a plain finite countdown; unparseable ⇒
@@ -206,18 +209,54 @@ describe('barkskinHandler.applyBarkskin', () => {
         }
     });
 
-    it('does not re-apply the buff when Barkskin is already on the target (name match, effect value irrelevant)', async () => {
+    it('re-application to a target that already has Barkskin has NO side effects (name match, effect value irrelevant)', async () => {
         for (const existing of [
             [{ name: 'Barkskin', effect: 'barkskin' }],
             [{ name: 'Barkskin', effect: 'other_effect' }],
         ]) {
+            vi.clearAllMocks();
             useRuntimeState.getRuntimeValue.mockReturnValue(existing);
-            await applyFor({
+            const result = await applyFor({
                 targetNames: ['Ally1'],
                 characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
             });
             expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // Triage #15 re-application family: no expiry-clock re-arm and no
+            // log row for the existing-buff target.
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            // Not counted as "gained" — the popup states the honest no-effect.
+            expect(result.payload.description).not.toContain('gained');
+            expect(result.payload.description).toContain('Barkskin has no effect on Ally1');
+            expect(result.payload.description).toContain('the target already has Barkskin');
         }
+    });
+
+    it('mixed cast: the existing-buff target gets NO clock/log/gained claim while the fresh target keeps the full legs', async () => {
+        useRuntimeState.getRuntimeValue
+            .mockReturnValueOnce([])                                           // Ally1 — fresh
+            .mockReturnValueOnce([{ name: 'Barkskin', effect: 'barkskin' }]);  // Ally2 — already has it
+        const result = await applyFor({
+            targetNames: ['Ally1', 'Ally2'],
+            characters: [
+                { name: 'Ally1', computedStats: { armorClass: 14 } },
+                { name: 'Ally2', computedStats: { armorClass: 15 } },
+            ],
+        });
+        // The gained claim covers ONLY the fresh target — Ally2 is excluded
+        // from the applied list (mutant: restoring the re-application count
+        // would list Ally2 and add a second clock/log for it).
+        expect(result.payload.description).toContain('1 target(s) gained Barkskin from a cast: Ally1.');
+        expect(result.payload.description).toContain('Barkskin has no effect on Ally2');
+        // One buff write, one clock, one log row — all for Ally1 only.
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.any(Array), campaignName);
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Ally1' }));
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            description: expect.stringContaining('cast Barkskin on Ally1'),
+        }));
     });
 
     it('applies to multiple targets, skips high AC, logs each applied target only', async () => {

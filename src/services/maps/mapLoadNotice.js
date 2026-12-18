@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 /**
  * Single source of truth for the rejected-load fallback notice copy shared by
  * BOTH map loaders (indoor src/components/map/hooks/useMapLoader.js and hex

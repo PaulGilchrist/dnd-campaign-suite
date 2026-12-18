@@ -149,7 +149,7 @@ beforeEach(() => {
     (id, data) => { _pendingSaveRegistry[id] = data; },
   );
   applyDamage.applyDamageToTarget.mockImplementation(
-    (cs, name, dmg) => ({ finalDamage: dmg, newHp: 30 - dmg }),
+    async (cs, name, dmg) => ({ finalDamage: dmg, newHp: 30 - dmg }),
   );
   automationService.hasIgnoreResistance.mockReturnValue(false);
   diceRoller.rollExpression.mockReturnValue({ total: 20, rolls: [10, 10], modifier: 0 });

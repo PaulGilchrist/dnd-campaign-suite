@@ -291,8 +291,16 @@ describe('CharSpells - words of creation target selection', () => {
   function openWordsOfCreation(request) {
     // The metamagic flow receives CharSpells' real state setter at render;
     // driving it directly exercises the full state → modal round-trip.
+    // The send is WRAPPED in the keyed envelope — the exact shape the real
+    // producer (useSpellMetamagicGates.js openPowerWordTargetModal) sends,
+    // pinned producer-side by useSpellMetamagicGates.powerWordSlots.test.js
+    // (`mock.calls[0][0].secondaryTargetModal`). CharSpells' raw useState
+    // setter stores the envelope at the state root and SpellTargetPopups
+    // reads the config from inside it (`.secondaryTargetModal.*`) — this pin
+    // drives that wired shape end-to-end; a flat send would render the modal
+    // with undefined faces (the pre-fix wrapper/flat mismatch).
     expect(seams.openWordsOfCreation, 'metamagic flow should receive the secondary-target setter').toBeTypeOf('function');
-    act(() => seams.openWordsOfCreation(request));
+    act(() => seams.openWordsOfCreation({ secondaryTargetModal: request }));
   }
 
   // One test, two round-trips: the select and skip paths share the same

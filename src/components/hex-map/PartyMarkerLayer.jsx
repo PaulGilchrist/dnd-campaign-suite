@@ -65,7 +65,19 @@ function PartyMarkerLayer({ position, HEX_SIZE, hexCols, hexRows, onPositionChan
     };
 
     const handleStartEncounter = () => {
-        if (onEncounter) onEncounter(position.col, position.row);
+        if (onEncounter) {
+            // onEncounter is the ASYNC encounter-generator hook (HexMap passes
+            // useEncounterGeneration's handleStartEncounter): a throw from the
+            // outdoor-encounter generator REJECTS the returned promise, and this
+            // fire-and-forget lane has no post-resolution outcome — so normalize
+            // + catch exactly like the HexMap travel-accept lane
+            // (Promise.resolve(spawn).catch → loud console.error) instead of
+            // dropping the rejection on the floor as an unhandled rejection
+            // (test-maintain-backlog run2#3446).
+            Promise.resolve(onEncounter(position.col, position.row)).catch((e) => {
+                console.error('[PartyMarkerLayer] manual encounter spawn failed:', e);
+            });
+        }
     };
 
     const handleAdvance = () => {

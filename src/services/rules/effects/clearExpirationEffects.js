@@ -625,7 +625,6 @@ const EXPIRATION_HANDLERS = {
     // the applied condition persisted until some other seam cleared it.
     'blinded': clearConditionEverywhere('blinded'),
     'restrained': clearConditionEverywhere('restrained'),
-    'tashas_laughter_expiration': (_effect, targetName, _attackerName, campaignName) => setRuntimeValue(targetName, `tashas_laughter_${targetName.replace(/\s+/g, '_')}_damageTrigger`, false, campaignName),
     'speed_zero': clearConditionEverywhere('speed_zero'),
     'remove_feign_death_buff': handleRemoveFeignDeathBuff,
     'avenging_angel_aura': handleAvengingAngelAura,
@@ -671,7 +670,7 @@ const EXPIRATION_HANDLERS = {
     // it earlier at a new initiative roll / short rest / long rest —
     // whichever seam hits first. The retired Infinity sentinel is gone.
     // #1295-fix: AND-triple per fix#44 house shape (banishmentHandler.js:108,
-    // handleRemoveTargetEffect :255) — the expiry payload carries source
+    // handleRemoveTargetEffect) — the expiry payload carries source
     // (weakeningBreathService.js:49), so the clock strips ONLY its own dragon's
     // te; a second dragon's weakening_breath te on the same target survives its
     // sibling's clock (pre-fix: collateral strip). Null canon (#1517): strict

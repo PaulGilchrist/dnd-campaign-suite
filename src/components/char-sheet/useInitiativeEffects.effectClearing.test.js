@@ -32,16 +32,16 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 // Known source defect (never enshrined here): restoreCalmEmotions multi-condition
 // clobber — owned by #351 lane.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    // Exactly the four exports live in this import graph: useInitiativeEffects.js:2
-    // and its loaded collaborator boonOfCombatProwess.js:2 import
-    // getRuntimeValue/setRuntimeValue/setRuntimeBatch/getAllStoreKeys
-    // (probed exports: useRuntimeState.js:5,:21,:63,:78,:201,:242).
+    // Exactly the three exports live in this import graph: useInitiativeEffects.js:2
+    // imports getRuntimeValue/setRuntimeBatch/setRuntimeValue; its loaded
+    // collaborator boonOfCombatProwess.js:2 imports getRuntimeValue/setRuntimeValue.
     // Dead-mock purge: getStore/useSyncedState/listeners were never read by any
     // module loaded here — and useSyncedState is not even an export of that file.
+    // getAllStoreKeys retired too (#2070/#2138 per-creature-seam law; bisect-
+    // confirmed in the buffClearing twin lane) — not an export of useRuntimeState.
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
     setRuntimeBatch: vi.fn(),
-    getAllStoreKeys: vi.fn(() => []),
 }));
 
 // Each factory supplies every named binding useInitiativeEffects.js imports (:3-10);

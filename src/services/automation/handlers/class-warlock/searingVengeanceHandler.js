@@ -308,7 +308,15 @@ function rollSearingDamage(automation, playerStats) {
 }
 
 async function applySearingVengeanceToCreature(cs, { creatureName, damageAmount, damageResult, damageExpr, campaignName, characters, playerName, name, automation }) {
-    applyDamageToTarget(cs, creatureName, damageAmount, ['Radiant'], { campaignName, characters: characters || [], ignoreResistance: false, attackerName: playerName });
+    // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286). Un-awaited,
+    // TWO races hit the handler: (1) the engine's own condition writes
+    // (removeCombatConditionsOnDamage strips frightened/charmed on damage —
+    // applyDamage.js:762) raced the read-modify-write of activeConditions below —
+    // the handler's stale read could RESURRECT the stripped condition (the #1207
+    // last-writer-wins class); (2) the hp_change row's currentHp read (:352) reads
+    // the SHARED cs object the engine mutates mid-flight — timing-dependent stale
+    // (pre-damage) HP. Awaited, both reads see the post-damage state.
+    await applyDamageToTarget(cs, creatureName, damageAmount, ['Radiant'], { campaignName, characters: characters || [], ignoreResistance: false, attackerName: playerName });
 
     const storedConditions = getRuntimeValue(creatureName, 'activeConditions', campaignName) || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];

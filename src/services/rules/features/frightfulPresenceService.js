@@ -44,7 +44,7 @@ const FP_IMMUNITY_ROUNDS = 14400;
 // Authored frightened duration, verbatim from every FP disk row's
 // repeat_save.duration_minutes (1) / prose "for 1 minute". The producer seam
 // (saveProcessing armRepeatSaveClause) now forwards duration_minutes on every
-// call (F1 thread, fix#36 — saveProcessing.js:864, all seven FP disk rows
+// call (F1 thread, fix#36 — all seven FP disk rows
 // author duration_minutes:1), so this constant is the FALLBACK-ONLY disk
 // value for rows with no minutes byte, not a stopgap stamp.
 const FP_FRIGHTENED_MINUTES = 1;

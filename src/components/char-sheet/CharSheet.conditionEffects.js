@@ -173,7 +173,15 @@ function applyPostComputeModifiers({ conditionEffects, activeBuffs, playerSummar
     const { hasTricksterBlessing, buffAllyActive, cloakOfShadowsActive } = advantageBuffFlags;
     const { shieldActive, shieldOfFaithActive } = applyDefensiveShieldBuffs(conditionEffects, activeBuffs);
     const { wardingBondAcBonus, wardingBondSaveBonus } = computeWardingBondBonuses(activeBuffs, playerSummary, playerStats, combatContext);
-    if (wardingBondAcBonus > 0) {
+    // #477 family idiom, AC face (the save face below is the shape precedent):
+    // the roll side folds ANY truthy warding_bond acBonus — getWardingBondAcBonus
+    // finds a truthy acBonus and hitResolution / DiceRollResult fold `|| 0` into
+    // the effective AC — so a dialled/GM-stamped bond can be negative and is
+    // ALREADY in the roll's AC; the sheet must stamp it too or the sheet AC and
+    // the roll effective AC disagree. Truthy gate mirrors the roll readers' truthy
+    // fold (zero stays hidden); the CharSummary badge + DiceRollResult label
+    // consumers flip their >0 gates in the same change.
+    if (wardingBondAcBonus) {
         conditionEffects.wardingBondAcBonus = wardingBondAcBonus;
     }
     // #450 family idiom (SavePromptModal buildBonusDetail canon): the roll readers

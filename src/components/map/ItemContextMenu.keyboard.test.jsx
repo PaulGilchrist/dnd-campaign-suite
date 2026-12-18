@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-18
 // ─── Lane: ItemContextMenu — keyboard + focus semantics ───────────────────────
 // OWNED here (trimmed 2026-12-13 to the indoor-consumer faces only):
 //   role=menu on the container, role=menuitem + tabIndex=0 on every row
@@ -22,7 +22,7 @@
 //   focus restore on close (anchor / ✕ / body-svg fallback /
 //   detached-anchor / rename hand-off yield)              → POIContextMenu.keyboard.test.jsx
 //   per-row CLICK dispatch args + label census + height   → ItemContextMenu.test.jsx
-//   viewport clamp placement (+ its keyboard regression guard) → ItemContextMenu.viewport-clamp.test.jsx
+//   viewport clamp placement                       → ItemContextMenu.viewport-clamp.test.jsx
 //   right-click open/swap/close wiring, rename E2E        → Map-context-menus.test.jsx
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';

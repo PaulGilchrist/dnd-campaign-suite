@@ -331,6 +331,49 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
     expect(effects.saveBonusExpression).toBe(expected);
   });
 
+  // Warding Bond AC stamp — the AC face of the SAME #477 family (the save-face
+  // block above is the shape precedent): computeWardingBondBonuses sums ALL
+  // warding_bond acBonus values, negatives included, and the roll side folds
+  // ANY truthy acBonus (getWardingBondAcBonus finds a truthy acBonus;
+  // hitResolution + DiceRollResult fold `|| 0` into the effective AC) — so the
+  // sheet must stamp a negative sum into conditionEffects.wardingBondAcBonus
+  // (truthy gate), never hide it behind a >0 gate, or the sheet AC and the roll
+  // effective AC disagree. Zero stays hidden — matching the roll readers' truthy
+  // fold.
+  it.each([
+    {
+      label: 'a negative acBonus is stamped honestly onto conditionEffects',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -2 }],
+      expected: -2,
+    },
+    {
+      label: 'two negative bonds sum and the negative total is still stamped',
+      buffs: [
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -1 },
+        { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', acBonus: -1 },
+      ],
+      expected: -2,
+    },
+    {
+      label: 'a positive acBonus keeps stamping',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: 1 }],
+      expected: 1,
+    },
+    {
+      label: 'a bond without acBonus stamps nothing (zero stays hidden — the roll readers fold only truthy values)',
+      buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric' }],
+      expected: undefined,
+    },
+  ])('warding bond AC stamp — $label', async ({ buffs, expected }) => {
+    mockStore.set('Test Character:activeBuffs', buffs);
+    const { computeConditionEffects } = await import('../../services/combat/conditions/conditionEffects.js');
+    computeConditionEffects.mockReturnValue({});
+
+    const effects = await renderSheet();
+
+    expect(effects.wardingBondAcBonus).toBe(expected);
+  });
+
   // CharSheet.jsx lucky flags: luckyAdvantageActive adds a save advantage and
   // overrides the net attack mode for actions AND spells; luckyDisadvantageActive
   // stamps luckyDisadvantage. The compute mock never stamps these itself.

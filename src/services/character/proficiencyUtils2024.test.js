@@ -73,12 +73,13 @@ describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
       expect(getProficiencyChoiceCount(armorPool, true)).toBe(0);
     });
 
-    it('is unguarded on from[0] and fails loudly (TypeError) when from is missing or empty', () => {
-      // Honest pin of broken behavior: mirrors the 5e lane pin in
-      // proficiencyUtils.test.js's malformed-choices it.each — the traits/major
-      // lanes ARE guarded against this; this lane is not.
-      expect(() => getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1 } } }, true)).toThrow(TypeError);
-      expect(() => getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1, from: [] } } }, false)).toThrow(TypeError);
+    it('skips missing/empty from gracefully, mirroring the traits/major guard lanes', () => {
+      // fixpass#592: every from[0] read in this lane-set — starting_proficiency_options
+      // included — now goes through countChoicesForLane, whose guard
+      // (`options.from && options.from.length > 0`) is the idiom the traits/major
+      // lanes always used. Missing/empty from contributes 0 instead of throwing.
+      expect(getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1 } } }, true)).toBe(0);
+      expect(getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1, from: [] } } }, false)).toBe(0);
     });
   });
 

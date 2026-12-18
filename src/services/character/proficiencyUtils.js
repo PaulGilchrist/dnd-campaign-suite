@@ -116,6 +116,27 @@ export const getProficiencies = (playerStats, skill = true, getProficiencyChoice
 };
 
 /**
+ * Count a proficiency-choices entry's choose value into the lane it routes to
+ * (skills vs non-skills), keyed on the "Skill: " prefix of from[0]. A missing
+ * or empty from contributes 0 — the guarded from[0] read shared by the class,
+ * race-options, and subrace lanes.
+ * @param {Object} options - { choose, from } entry from class proficiency_choices,
+ * race starting_proficiency_options, or a subrace racial_trait
+ * @param {boolean} skills
+ * @returns {number}
+ */
+function countChoicesForLane(options, skills) {
+  if (!options || !options.from || options.from.length === 0) {
+    return 0;
+  }
+  const isSkillChoice = options.from[0].startsWith('Skill: ');
+  if ((skills && isSkillChoice) || (!skills && !isSkillChoice)) {
+    return options.choose;
+  }
+  return 0;
+}
+
+/**
  * Calculate the number of proficiency choices allowed by class and race (5e rules).
  * @param {Object} playerStats
  * @param {boolean} skills - If true, count skill choices; if false, count non-skill choices
@@ -123,20 +144,14 @@ export const getProficiencies = (playerStats, skill = true, getProficiencyChoice
  */
 export function getProficiencyChoiceCount(playerStats, skills = true) {
   let proficiencyChoiceCount = 0;
-   (playerStats.class.proficiency_choices || []).forEach((proficiency) => {
-    if((skills && proficiency.from[0].startsWith('Skill: ') || (!skills && !proficiency.from[0].startsWith('Skill: ')))) {
-      proficiencyChoiceCount += proficiency.choose;
-     }
-   })
-  if(playerStats.race.starting_proficiency_options && ((skills && playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')) || (!skills && !playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')))) {
-    proficiencyChoiceCount += playerStats.race.starting_proficiency_options.choose;
-   }
-  if(playerStats.race.subrace && playerStats.race.subrace.racial_traits) {
-      playerStats.race.subrace.racial_traits.forEach(racial_trait => {
-          if (racial_trait.proficiency_choices && ((skills && racial_trait.proficiency_choices.from[0].startsWith('Skill: ')) || (!skills && !racial_trait.proficiency_choices.from[0].startsWith('Skill: ')))) {
-              proficiencyChoiceCount += racial_trait.proficiency_choices.choose;
-             }
-       });
-       }
-  return proficiencyChoiceCount
+  (playerStats.class.proficiency_choices || []).forEach(pc => {
+    proficiencyChoiceCount += countChoicesForLane(pc, skills);
+  });
+  proficiencyChoiceCount += countChoicesForLane(playerStats.race.starting_proficiency_options, skills);
+  if (playerStats.race.subrace && playerStats.race.subrace.racial_traits) {
+    playerStats.race.subrace.racial_traits.forEach(racial_trait => {
+      proficiencyChoiceCount += countChoicesForLane(racial_trait.proficiency_choices, skills);
+    });
+  }
+  return proficiencyChoiceCount;
 }

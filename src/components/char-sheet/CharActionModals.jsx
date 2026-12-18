@@ -22,7 +22,7 @@ import TeleportModal from './modals/TeleportModal.jsx'
 import RevelationInFleshModal from './modals/RevelationInFleshModal.jsx'
 import MoonlightStepResourceModal from './modals/MoonlightStepResourceModal.jsx'
 import { handleApply } from '../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js'
-import { applyTargetChoice, skipTargetChoice } from '../../services/automation/handlers/combat/destructiveStrideHandler.js'
+import { applyTargetChoice } from '../../services/automation/handlers/combat/destructiveStrideHandler.js'
 import { applyStarryChaliceHeal } from '../../services/rules/spells/postCastHealService.js'
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
@@ -393,13 +393,16 @@ function CharActionModals({
         }
     };
 
+    // #567 scan fix #1: the type-picker stage ALREADY committed the activation
+    // (applyDamageTypeChoice stamped destructiveStrideActive, granted the speed
+    // buff + expiration arm, and logged the ability_use row BEFORE the target
+    // picker mounted). Re-running skipTargetChoice here double-committed — a
+    // second "no target chosen" ability_use row (false at this stage), a second
+    // addExpiration arm, and a misleading popup. Mirror Host 2
+    // (CharSpecialActions.jsx): ZERO-WRITE raw clear. The legit skip lane lives
+    // in DestructiveStrideModal itself (pre-commit), not here.
     const handleDestructiveStrideTargetSkip = async () => {
-        const payload = mergedModalState.destructiveStrideTargetModal;
         setModalState({ destructiveStrideTargetModal: null });
-        const result = await skipTargetChoice(payload?.action, playerStats, campaignName);
-        if (result?.payload) {
-            setPopupHtml(result.payload);
-        }
     };
 
     const buildHealingIllusionTargets = () => {

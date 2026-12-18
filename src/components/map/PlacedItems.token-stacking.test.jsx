@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-18
 // Same-cell stacking on the PLACED-item creature-token lane (backlog
 // GA 2026-11-10): tokens on a crowded cell swap their 40×40 transparent cell
 // rect for a circle matching the token art (barrel precedent), and buried
 // tokens render visibly offset + faded — so painted-where = grabbable-where
 // and the visually topmost token under the pointer is exactly the token that
 // takes the press. Single tokens keep the rect, no transform attribute and
-// the bare class (byte-unchanged — also pinned by
-// PlacedItems.hit-area-classes.test.jsx).
+// the bare class (byte-unchanged — pinned HERE; hit-area-classes.test.jsx
+// delegates the token lane to this file).
 // Offset DERIVATION/paint order lives in services/maps/tokenStackOffsets.
 // test.js; the player lane in Players.token-stacking.test.jsx.
 

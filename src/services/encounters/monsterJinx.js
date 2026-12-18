@@ -301,7 +301,8 @@ export async function resolveMonsterJinxRow({ action, monsterName, campaignName,
 // the surviving ride — the same attacker re-swinging at THIS hexer — is still
 // an attack against the jinxing defender (the RAW reaction's own scope), and
 // exactly one shot (the stamp nulls before the miss lands). Pinned by
-// monsterJinx.test.js ride + one-shot + inert-table legs.
+// monsterJinx.test.js ride + inert-table legs (the former one-shot-apply leg
+// was removed — one-shot holds by construction via the stamp null).
 function jinxConsumeMatch(pending, context) {
   return Boolean(pending) && pending.consumed !== true && Boolean(context)
     && context.attackerName === pending.attackerName

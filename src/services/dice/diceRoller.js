@@ -138,20 +138,26 @@ function rollExpression(formula, options = {}) {
     let total = 0;
     let rolls = [];
     let modifier = 0;
+    let contributed = false;
     for (const part of parts) {
       const result = rollExpression(part, options);
       if (result) {
         total += result.total;
         rolls = rolls.concat(result.rolls);
         modifier += result.modifier;
+        contributed = true;
       } else {
         const flat = parseConstant(part);
         if (flat !== null) {
           total += flat;
           modifier += flat;
+          contributed = true;
         }
       }
     }
+    // Junk fails honestly to null (#945): an all-junk chain has canRoll →
+    // false, so it must never fabricate a {total: 0} roll.
+    if (!contributed) return null;
     return { total, rolls, modifier, formula };
   }
   const parsed = parseExpression(formula);
@@ -169,34 +175,44 @@ function rollExpressionDoubled(formula) {
   if (!formula) return null;
   const baseFormula = formula.replace(/\s*\[.*?\]\s*/g, '').trim();
   if (!baseFormula) return null;
-  if (baseFormula.includes(' or ')) {
+  // Case-insensitive or/plus gates + junk-honest null mirror the reference
+  // legs (fix#337S #1072 parity, #945 null contract): canRoll('1d8 PLUS 2d6')
+  // was true and rollExpression rolled it while this twin returned null, and
+  // an all-junk plus chain fabricated {total: 0} here too.
+  if (/\s+or\s+/i.test(baseFormula)) {
     const parts = baseFormula.split(/\s+or\s+/i);
     for (const part of parts) {
       const result = rollExpressionDoubled(part);
       if (result) return result;
     }
   }
-  if (baseFormula.includes(' plus ')) {
-    const parts = baseFormula.split(/\s+plus\s+/);
+  if (/\s+plus\s+/i.test(baseFormula)) {
+    const parts = baseFormula.split(/\s+plus\s+/i);
     let total = 0;
     let rolls = [];
     let doubledRolls = [];
     let modifier = 0;
+    let contributed = false;
     for (const part of parts) {
       const result = rollExpressionDoubled(part);
       if (result) {
         total += result.total;
         rolls = rolls.concat(result.rolls);
-        doubledRolls = doubledRolls.concat(result.doubledRolls || result.rolls);
+        // rollExpressionDoubled's only non-null exit always carries doubledRolls
+        // (its rolls.concat(rolls) return) — no fallback leg (no-fallback law).
+        doubledRolls = doubledRolls.concat(result.doubledRolls);
         modifier += result.modifier;
+        contributed = true;
       } else {
         const flat = parseConstant(part);
         if (flat !== null) {
           total += flat;
           modifier += flat;
+          contributed = true;
         }
       }
     }
+    if (!contributed) return null;
     return { total, rolls, doubledRolls, modifier, formula };
   }
   const parsed = parseExpression(formula);

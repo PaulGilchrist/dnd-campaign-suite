@@ -222,14 +222,21 @@ describe('proficiencyUtils', () => {
       expect(() => getProficiencyChoiceCount({ class: {} }, false)).toThrow(TypeError);
     });
 
+    // fixpass#592: every from[0] read now goes through countChoicesForLane's guard
+    // (`from && from.length > 0` — sibling parity with the 2024 traits/major lanes):
+    // missing/empty from contributes 0 in both lanes instead of throwing a TypeError.
     it.each([
       ['class choice missing from', { class: { proficiency_choices: [{ choose: 2 }] }, race: {} }],
       ['class choice empty from', { class: { proficiency_choices: [{ choose: 2, from: [] }] }, race: {} }],
-      ['class choice undefined from[0]', { class: { proficiency_choices: [{ choose: 2, from: [undefined] }] }, race: {} }],
       ['race options missing from', { class: {}, race: { starting_proficiency_options: { choose: 1 } } }],
       ['subrace trait empty from', { class: {}, race: { subrace: { racial_traits: [{ proficiency_choices: { choose: 1, from: [] } }] } } }],
-    ])('fails loudly (TypeError) on malformed proficiency_choices: %s', (_label, playerStats) => {
-      expect(() => getProficiencyChoiceCount(playerStats, true)).toThrow(TypeError);
+    ])('contributes 0 (no TypeError) on malformed proficiency_choices: %s', (_label, playerStats) => {
+      expect(getProficiencyChoiceCount(playerStats, true)).toBe(0);
+      expect(getProficiencyChoiceCount(playerStats, false)).toBe(0);
+    });
+
+    it('still fails loudly when from[0] is not a string — the guard covers missing/empty from only (sibling-lane parity)', () => {
+      expect(() => getProficiencyChoiceCount({ class: { proficiency_choices: [{ choose: 2, from: [undefined] }] }, race: {} }, true)).toThrow(TypeError);
     });
   });
 });

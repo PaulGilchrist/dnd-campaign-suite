@@ -46,19 +46,31 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
     const spell = action.spell || {};
     const duration = getHasteDuration(spell);
 
+    const appliedTargets = [];
+    const alreadyTargets = [];
+
     for (const targetName of targetNames) {
         const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
         const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
         const existingHaste = buffs.some(b => b.name === HASTE_BUFF_NAME);
-        if (!existingHaste) {
-            buffs.push({
-                name: HASTE_BUFF_NAME,
-                effect: 'haste',
-                duration,
-                sourceCharacter: playerStats.name,
-            });
-            setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
+        if (existingHaste) {
+            // Re-application to an already-hasted target has no effect per
+            // the spell's effect (triage #15 re-application family, twin of
+            // barkskinHandler): no save-advantage re-increment, no backstop
+            // clock re-arm, no log row, and no "gained" count — the popup
+            // states the honest no-effect instead.
+            alreadyTargets.push(targetName);
+            continue;
         }
+        appliedTargets.push(targetName);
+
+        buffs.push({
+            name: HASTE_BUFF_NAME,
+            effect: 'haste',
+            duration,
+            sourceCharacter: playerStats.name,
+        });
+        setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
 
         const conditionEffects = getRuntimeValue(targetName, 'conditionEffects', campaignName) || {};
         const existingAdvantages = conditionEffects.saveAdvantageAbilities || [];
@@ -83,10 +95,7 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
         }).catch((e) => { console.error('[haste] Error logging:', e); });
     }
 
-    const targetsList = targetNames.length === 1 ? targetNames[0] : targetNames.join(', ');
-    const description = targetNames.length === 1
-        ? `${targetNames[0]} gained Haste from ${action.name}.`
-        : `${targetNames.length} targets gained Haste from ${action.name}: ${targetsList}.`;
+    const description = buildDescription(appliedTargets, alreadyTargets, action.name);
 
     return {
         type: 'popup',
@@ -96,6 +105,24 @@ export async function applyHaste(action, playerStats, campaignName, _mapName, ta
             description,
         },
     };
+}
+
+// Family idiom (triage #15 re-application family, twin of barkskinHandler's
+// buildDescription): the "gained" claim covers the FRESH targets only; each
+// already-hasted target gets the honest no-effect sentence instead.
+function buildDescription(applied, already, actionName) {
+    const parts = [];
+    if (applied.length > 0) {
+        const targetsList = applied.length === 1 ? applied[0] : applied.join(', ');
+        parts.push(applied.length === 1
+            ? `${applied[0]} gained Haste from ${actionName}.`
+            : `${applied.length} targets gained Haste from ${actionName}: ${targetsList}.`);
+    }
+    if (already.length > 0) {
+        const alreadyList = already.length === 1 ? already[0] : already.join(', ');
+        parts.push(`Haste has no effect on ${alreadyList} — ${already.length === 1 ? 'the target is' : 'the targets are'} already hasted.`);
+    }
+    return parts.join(' ');
 }
 
 export function isHasteActive(playerName, campaignName) {

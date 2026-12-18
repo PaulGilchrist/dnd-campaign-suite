@@ -56,8 +56,11 @@ vi.mock('../../../../services/automation/common/healingRoll.js', () => ({
 
 // Simple NPC damage sink — the resistance engine is not this lane's subject;
 // it just needs to write real HP onto combatSummary.currentHp pre-heal.
+// fixpass#630: async shape — the engine is async (applyDamage.js:1286); the
+// HP write stays synchronous inside the mock (no await in the body), so the
+// pre-heal write order is unchanged.
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn((cs, name, dmg) => {
+  applyDamageToTarget: vi.fn(async (cs, name, dmg) => {
     const creature = cs.creatures.find(c => c.name === name);
     const oldHp = creature.currentHp;
     creature.currentHp = Math.max(0, oldHp - dmg);

@@ -9,7 +9,7 @@
 //       2. getAllSaveProficiencies — save-row collection: null→all-six quirk,
 //          auto_reroll all-saves grant, save_proficiency primary→fallback
 //          chain with class-save guard, save-name normalization, Set
-//          dedup/order.
+//          dedup/order, plus null-entry tolerance.
 //   • automationService.core.test.js — facade-surface pin exports the two
 //     keys BY IDENTITY (wiring only; no transform coverage overlaps).
 //   • rules.cla396-saveProficiencies.test.js — rules-root WIRING lane runs the
@@ -128,6 +128,28 @@ describe('getAllSaveProficiencies', () => {
       makeFeature({ type: 'save_proficiency', saveType: 'Wisdom' }, 'Iron Mind'),
       makeFeature({ type: 'save_proficiency', saveType: 'Charisma' }, 'Charm Mind'),
       makeFeature({ type: 'save_proficiency', saveType: 'wisdom' }, 'Second Iron Mind'),
+    ])).toEqual(['Wisdom', 'Charisma'])
+  })
+
+  // Triage head #2 (#578 wave): sparse automation arrays — mirrors the #979
+  // getEvasionEffects tolerance above. A sparse `automation: [null]` must not
+  // TypeError here (the executor tolerates null entries at
+  // automation/index.js:718 and getEvasionEffects skips them at :138);
+  // valid halves still process. Deliberately unpinned before this regression
+  // (pinning the crash would cement the bug).
+  it('skips null automation entries silently — [null] alone and mixed [valid, null, valid] arms', () => {
+    expect(getAllSaveProficiencies([{ name: 'Sparse', automation: [null] }])).toEqual([])
+    expect(getAllSaveProficiencies([
+      makeFeature({ type: 'auto_reroll', target: 'saving_throw' }, 'Reroll All Saves'),
+      { name: 'Sparse', automation: [null] },
+      null,
+    ])).toEqual(ALL_SAVES)
+    expect(getAllSaveProficiencies([
+      makeFeature([
+        { type: 'save_proficiency', saveType: 'wisdom' },
+        null,
+        { type: 'save_proficiency', saveType: 'Charisma', fallbackTypes: ['Intelligence'] },
+      ], 'Mixed Saves'),
     ])).toEqual(['Wisdom', 'Charisma'])
   })
 })

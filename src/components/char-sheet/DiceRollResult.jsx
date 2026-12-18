@@ -3,6 +3,7 @@ import './DiceRollResult.css';
 import { useDiceRollState } from './DiceRollResult.computed.js';
 import { createDiceRollHandlers } from './DiceRollResult.handlers.js';
 import { DIRECT_DAMAGE_ROLL_NOTE } from '../../hooks/combat/useSimpleDamageRoll.js';
+import { signFormatter } from '../../services/ui/formatUtils.js';
 
 function AutoDamageActionButton({ autoDamage, computedHit, onDone }) {
     if (autoDamage.damageTypeChoices?.length > 0) {
@@ -1099,7 +1100,11 @@ function ChoiceOffer({ props, state }) {
 function buildAcBuffLabels({ shieldAcBonus, shieldOfFaithAcBonus, wardingBondAcBonus, parryAcBonus, guardianProtectionAcBonus, slowAcPenalty }) {
     const labels = [];
     if (shieldOfFaithAcBonus > 0) labels.push(`+${shieldOfFaithAcBonus} Shield of Faith`);
-    if (wardingBondAcBonus > 0) labels.push(`+${wardingBondAcBonus} Warding Bond`);
+    // #477 family idiom (AC face): computeEffectiveAc folds ANY truthy bond, so
+    // a negative bond is already in the recomputed AC — the label renders the
+    // signed value too instead of hiding it behind a >0 gate (zero hides: the
+    // fold adds nothing).
+    if (wardingBondAcBonus) labels.push(`${signFormatter.format(wardingBondAcBonus)} Warding Bond`);
     if (parryAcBonus > 0) labels.push(`+${parryAcBonus} Parry`);
     if (guardianProtectionAcBonus > 0) labels.push(`+${guardianProtectionAcBonus} Protection`);
     if (shieldAcBonus > 0) labels.push(`+${shieldAcBonus} Shield`);

@@ -324,6 +324,21 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         const targetStats = targetCharacter?.computedStats || targetCharacter || targetCreature;
 
         // CLA-019: aura-granted condition immunities (Aura of Courage) ride the gate.
+        // #519 verdict (2026-12-17 — #507 follow-on "cast-gate residual": NO catch here,
+        // by evidence): this lookup cannot reject at current bytes — getAuraConditionImmunities
+        // answers missing/non-array/empty characters with a lenient inert result (no await),
+        // and its delegate chain defends every await leg internally: computeAuraComboEffects'
+        // only async leg is isWithinRange, whose own try/catch returns true on any map-load
+        // failure, while getAllyList/getRuntimeValue/hasCannotActCondition are pure lazy-Map
+        // reads that never throw. A catch leg here would be invented dead code (#519
+        // discipline), and the fail-arm catch-release idiom does not fit this face: no claim
+        // exists at the cast gate (claimedPromptIdsRef is save-result-lane state), and a
+        // hypothetical rejection is already contained one layer up — SecondaryTargetModal's
+        // fireCommit releases the committed latch, logs loud, and keeps the picker open with
+        // the selection retained (#550/#510/#512 never-wedge law): the cast simply does NOT
+        // proceed — zero state writes, never fail-open. The fail arm needed its guard because
+        // ITS call site is a never-catching window-event listener with a claim to wedge; this
+        // face already has containment.
         const auraImmunities = await getAuraConditionImmunities({ targetName, characters });
         if (targetStats && playerIsImmuneToCondition({
             conditionKey: effect.condition,

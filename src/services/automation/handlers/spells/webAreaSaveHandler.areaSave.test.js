@@ -9,8 +9,9 @@
 // trackingPrefix:'web' }) at each carrier's turn-start seam. The shared
 // processSave call is 5-ARG (:75): (te.source, activeName, campaignName,
 // zoneTracking.mapName, resolveTargetStats(activeName, characters)).
-// Consumer routing pinned in expireStaleEffects.web.test.js:99-130 (exact
-// 5-arg call, undefined-stats monster leg, roster-threading leg, negatives).
+// Consumer routing pinned in expireStaleEffects.web.test.js (the dispatch
+// positives + negatives it.each blocks: exact 5-arg call, undefined-stats
+// monster leg, roster-threading leg, negatives).
 // Family map (areaSave twins):
 //   saveType: grease FORWARDS tracking.saveType; sleet HARDCODES 'DEX';
 //   stinkingCloud HARDCODES 'CON'; web HARDCODES 'STR' (:366/:313/:334)

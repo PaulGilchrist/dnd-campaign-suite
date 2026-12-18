@@ -40,8 +40,14 @@
  * - EyebiteEffectModal.jsx:207-216 — campaign targetEffects APPENDS unconditionally: re-casting
  *   stacks duplicate eyebrow entries (pinned by the seeded-append test). Player-fail aura
  *   suppression (resolveFailedPlayerSave :59-82) is unreachable from this lane; the player-save
- *   lane owns that arm. The unguarded `await getAuraConditionImmunities` (:327, the cast gate)
- *   is inert here only because characters=[] — a guard belongs to an error-handling pass.
+ *   lane owns that arm. The `await getAuraConditionImmunities` cast gate (:327) was reviewed
+ *   by the error-handling pass (2026-12-17, #507 follow-on) and DELIBERATELY carries no
+ *   guard — #519 verdict: the lookup cannot reject at current bytes (lenient inert guard +
+ *   a fully internally-defended delegate chain), and a hypothetical rejection is contained
+ *   by SecondaryTargetModal's fireCommit (latch release + loud log + picker stays open,
+ *   retryable, never fail-open), so a catch leg would be invented dead code. Full rationale:
+ *   the verdict comment at the gate in EyebiteEffectModal.jsx. (Inert on THIS lane regardless
+ *   — characters=[] here.)
  *
  * Anti-vacuity: live runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); live rollback mutators that move lastAttack/results which the tests

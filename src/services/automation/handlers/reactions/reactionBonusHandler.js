@@ -11,7 +11,7 @@ import { infoPopup } from '../../common/infoPopup.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
-import { toggleBuff } from '../../common/buffToggle.js';
+import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { findAttackRollAgainstTarget } from '../../common/damageRollback.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
 
@@ -144,7 +144,11 @@ async function applyNewHitDamage({ cs, action, lastAttack, playerName, attackerN
         const dmgResult = rollExpression(damageFormula);
         if (dmgResult && dmgResult.total > 0) {
             const characters = [action._playerStats || { name: playerName }];
-            const appliedDmg = applyDamageToTarget(cs, lastAttack.targetName, dmgResult.total, [lastAttack.damageType || 'unknown'], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
+            // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286) —
+            // un-awaited, `appliedDmg.finalDamage` read a Promise, so the note
+            // rendered "Rolled undefined damage." in production. Awaited, the
+            // gate skips on refusal (null) and the note carries the real value.
+            const appliedDmg = await applyDamageToTarget(cs, lastAttack.targetName, dmgResult.total, [lastAttack.damageType || 'unknown'], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
             if (appliedDmg) {
                 outcomeNote += ` Rolled ${appliedDmg.finalDamage} damage.`;
             }
@@ -466,12 +470,16 @@ async function handleAcBonus(action, playerStats, campaignName) {
         return infoPopup(buffName, `No recent attack targeting ${playerName} to react to.`, auto);
     }
 
-    // Toggle buff
-    const { wasActive } = toggleBuff(playerName, buffName, { ...auto, effect: 'defensive_duelist', acBonus: prof }, campaignName);
-
-    if (wasActive) {
+    // Pre-check BEFORE the toggle (buffHandler.js:243 isBuffActive idiom): the
+    // "already active" face must return WITHOUT mutating state — the old
+    // toggle-first order REMOVED the standing buff and then claimed it was
+    // still active (copy said active while the state was off).
+    if (isBuffActive(playerName, buffName, campaignName)) {
         return infoPopup(buffName, `${buffName} is already active.`, auto);
     }
+
+    // Toggle buff ON (the pre-check guarantees it was not active)
+    toggleBuff(playerName, buffName, { ...auto, effect: 'defensive_duelist', acBonus: prof }, campaignName);
 
     // Set expiration — auto-removes at start of next turn
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
@@ -835,10 +843,14 @@ export async function applyInspiringMovement({ action, playerStats, campaignName
 
     const expenditureNote = await consumeInspiringMovementUse(usesMax, usesKey, playerStats, campaignName);
 
-    setRuntimeValue(playerStats.name, 'inspiringMovementNoOA', true, campaignName);
-    addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
-        { type: 'inspiring_movement_no_oa' }
-    ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+    // Self no-OA grant mirrors the ally gate (stampInspiringMovementAlly):
+    // no stamp, no expiration when the feature carries noOAs: false.
+    if (noOAs) {
+        setRuntimeValue(playerStats.name, 'inspiringMovementNoOA', true, campaignName);
+        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+            { type: 'inspiring_movement_no_oa' }
+        ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+    }
 
     stampInspiringMovementAlly(allyName, noOAs, playerStats, campaignName);
 
@@ -854,11 +866,13 @@ export async function applyInspiringMovement({ action, playerStats, campaignName
         description += expenditureNote;
     }
 
+    // The no-provocation claim rides the noOAs branch only — with the stamped
+    // gate above, a noOAs:false use grants no no-OA state for the log to claim.
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: action.name,
-        description: `${playerStats.name} used ${action.name}.` + (allyName ? ` Ally: ${allyName}. Movement does not provoke Opportunity Attacks.` : ' Movement does not provoke Opportunity Attacks.') + expenditureNote,
+        description: `${playerStats.name} used ${action.name}.` + (allyName ? ` Ally: ${allyName}.` : '') + (noOAs ? ' Movement does not provoke Opportunity Attacks.' : '') + expenditureNote,
     }).catch((e) => { console.error("[reactionBonusHandler:log-error]", e); });
 
     description = await appendAgileStrikes(description, playerStats, campaignName);

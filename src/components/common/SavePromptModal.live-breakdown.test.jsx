@@ -249,4 +249,33 @@ describe('SavePromptModal — live mid-prompt bonus breakdown', () => {
     expect(breakdown.getByText('= +7')).toBeInTheDocument();
     expect(breakdown.queryByText(/Warding Bond/)).not.toBeInTheDocument();
   });
+
+  // fixpass#620: two-buff display-twin regression. wardingBondHandler's
+  // recast-dedupe (the :95 target-store filter) keeps the handler the only
+  // in-app warding_bond writer, so the shape is defense-only — but when a
+  // store ever holds a saveBonus-less bond BEFORE a bonded stamp, the
+  // display must mirror the roll readers' truthy predicate
+  // (`.find(... && b.saveBonus)`) and show the FOLDED stamp's chip, not
+  // hide it (the bare find showed no chip while the roll folded +5).
+  it('two-buff warding_bond shape: the chip shows the folded stamp the roll applies (no display/roll divergence)', async () => {
+    getCombatSummary.mockReturnValue({ creatures: [] });
+    renderModal();
+    const breakdown = await openBreakdown();
+    expect(breakdown.getByText('= +7')).toBeInTheDocument();
+
+    stampTargetBuffs([
+      { effect: 'warding_bond', name: 'Warding Bond' },
+      { effect: 'warding_bond', saveBonus: 5, name: 'Warding Bond' },
+    ]);
+    // Display: the saveBonus-less first row is SKIPPED by the truthy
+    // predicate, the second row's +5 folds — 2 base + 5 aura + 5 = +12.
+    await waitFor(() => expect(breakdown.getByText('= +12')).toBeInTheDocument());
+    expect(breakdown.getByText('+5 (Warding Bond)')).toBeInTheDocument();
+
+    // Roll: the same predicate picks the same row — 15 + 12 = 27 ≥ DC 12.
+    fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
+    const modal = breakdownModal();
+    await waitFor(() => expect(modal.getByText('SAVE SUCCESS')).toBeInTheDocument());
+    expect(modal.getByText('d20 (15) + 12 (+5 aura from ElderPaladin) +5 [Warding Bond]')).toBeInTheDocument();
+  });
 });

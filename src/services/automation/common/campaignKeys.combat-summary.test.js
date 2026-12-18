@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-18
 /**
  * combatSummary campaign-key registration (player-experience-polish P7,
  * 2026-12-10). The board's first campaign-level READER (CharSummary's
@@ -11,7 +11,7 @@
  * delegates it here). The end-to-end routing outcome — the echo landing in
  * the campaign store and the combatData cache, never replaceRuntimeObject —
  * is pinned in App.combat-summary-cache.test.jsx. The character-name
- * negative lane (isCampaignKey('War_Cleric') etc.) is pinned in
+ * negative lane (isCampaignKey('ElderPaladin') etc.) is pinned in
  * campaignKeys.last-attack.test.js; look-alike negatives live in the
  * sibling campaignKeys.*.test.js tier files — no duplicate here.
  */

@@ -14,8 +14,10 @@
 // one all-branch verdict test (the `{}` loud-refusal case hit the same branch
 // as the petrified_hours case); the transport's ctx.dcSuccess assertion
 // (a passed-through argument, not builder-derived) dropped. parseStagedPetrify
-//Clause arming on the DC-14 regent row is owned by
-// cockatrice-regent-bite.test.jsx; the armed {indefinite:true} transport
+//Clause arming: the DC-14 regent row's arming assertion was trimmed out of
+// cockatrice-regent-bite.test.jsx on 2026-12-11 — it owns the disk-row lock +
+// Talons null shape ONLY (same branch/bytes as this file's verdicts test +
+// gorgon-breath's live-press seam); the armed {indefinite:true} transport
 // through BOTH builders is pinned ONLY here (secondary-save-transport owns
 // the null-byte shape; gorgon-breath owns the cone-picker prop seam).
 import { describe, it, expect, vi } from 'vitest';

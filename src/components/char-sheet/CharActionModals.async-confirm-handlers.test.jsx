@@ -653,8 +653,9 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
   });
 
   // ── handleDestructiveStrideTargetConfirm / Skip ──
-  // CLA-113 parity: applyTargetChoice takes a single OBJECT; skipTargetChoice
-  // stays positional. Both surface the handler payload as a popup.
+  // CLA-113 parity: applyTargetChoice takes a single OBJECT and surfaces the
+  // handler payload as a popup. The SKIP leg is the #567 zero-write mirror —
+  // it commits nothing (see its own describe below).
 
   describe('handleDestructiveStrideTargetConfirm', () => {
     it('confirms the selected target with the CLA-113 object signature, closes the picker, and shows the payload popup', async () => {
@@ -689,11 +690,19 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
 
   // ── handleDestructiveStrideTargetSkip ──
 
+  // #567 scan fix #1 (no-legacy flip — the old pin honestly encoded the
+  // duplicate-commit wiring): the type-picker stage already committed the
+  // activation via applyDamageTypeChoice, so the picker skip must be a
+  // ZERO-WRITE raw clear — the CharSpecialActions (host 2) mirror shape.
+  // Re-running skipTargetChoice here double-committed (second "no target
+  // chosen" ability_use row — false at this stage — second addExpiration arm
+  // from grantStrideSpeedBuff, misleading popup). The legit skip lane is
+  // inside DestructiveStrideModal (pre-commit), pinned by its own test.
   describe('handleDestructiveStrideTargetSkip', () => {
-    it('skips target selection, closes the picker, and shows the skip popup', async () => {
+    it('closes the picker with ZERO writes — no skipTargetChoice re-commit, no audit writer, no popup', async () => {
       const setPopupHtml = vi.fn();
       const setModalState = vi.fn();
-      const { skipTargetChoice } = await import('../../services/automation/handlers/combat/destructiveStrideHandler.js');
+      const { skipTargetChoice, applyDamageTypeChoice, applyTargetChoice } = await import('../../services/automation/handlers/combat/destructiveStrideHandler.js');
       skipTargetChoice.mockResolvedValue({ payload: 'Skipped' });
 
       render(<CharActionModals
@@ -706,10 +715,16 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
 
       await waitFor(() => {
         expect(setModalState).toHaveBeenCalledWith({ destructiveStrideTargetModal: null });
-        // skipTargetChoice keeps the positional signature (CLA-113 parity note)
-        expect(skipTargetChoice).toHaveBeenCalledWith({}, { name: 'Test Character' }, 'test-campaign');
-        expect(setPopupHtml).toHaveBeenCalledWith('Skipped');
       });
+      // Zero-write mirror: NO service call of any kind — the three handler
+      // exports are the only audit/buff writers, so "not called" IS the
+      // no-addEntry-row / no-addExpiration-arm guarantee at this layer.
+      // Mutant-discriminating: restoring the old skipTargetChoice wiring
+      // fails all four not-called pins below.
+      expect(skipTargetChoice).not.toHaveBeenCalled();
+      expect(applyDamageTypeChoice).not.toHaveBeenCalled();
+      expect(applyTargetChoice).not.toHaveBeenCalled();
+      expect(setPopupHtml).not.toHaveBeenCalled();
     });
   });
 });

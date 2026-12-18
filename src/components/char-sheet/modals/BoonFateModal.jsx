@@ -18,7 +18,28 @@ function BoonFateModal({ action, playerStats, campaignName, roll2d4, lastAttack,
     const bonusValue = computeBoonFateBonus(lastAttack);
     const originalTotal = (lastAttack.d20 || 0) + bonusValue;
 
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH B): handleChoice awaits
+    // applyBoonFateChoice INLINE (self-apply; the result face swaps the view
+    // only post-resolve), so a same-tick double-press — including a CROSS-leg
+    // bonus+penalty press — re-fires the shift/spend over the whole await
+    // window (double lastAttack write + double log rows). ONE latch guards
+    // BOTH dispatch legs (#524 A8 multi-leg shape); state drives all three
+    // footer faces' disabled + the committed note; the ref guards same-tick
+    // re-entry. Release assessment (#519 discipline): applyBoonFateChoice →
+    // applyD20Modifier CANNOT reject on production props (lenient
+    // getCombatContext + sync-mirror setRuntimeValue + array-literal
+    // damageTypes + floating addEntry .catch + sync onSpent mirror write) and
+    // NO retry face exists (no error state) → HOLDS; the result view replaces
+    // the chooser on settle (terminal) and the host (CharReactions) unmounts
+    // only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+
     const handleChoice = async (mode) => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyBoonFateChoice({ action, playerStats, campaignName, roll2d4, lastAttack, mode });
         setResult(res);
     };
@@ -72,15 +93,23 @@ function BoonFateModal({ action, playerStats, campaignName, roll2d4, lastAttack,
                     )}
                     <p>Rolled 2d4: <span className="sp-dc">{roll2d4.total}</span></p>
                     <p>Choose how to apply the modifier:</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch on either leg is why all three footer faces
+                        are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={() => handleChoice('bonus')}>
+                    <button className="sp-roll-btn" onClick={() => handleChoice('bonus')} disabled={dispatched}>
                         <i className="fa-solid fa-arrow-up"></i> Apply +{roll2d4.total} (Bonus)
                     </button>
-                    <button className="sp-roll-btn" onClick={() => handleChoice('penalty')}>
+                    <button className="sp-roll-btn" onClick={() => handleChoice('penalty')} disabled={dispatched}>
                         <i className="fa-solid fa-arrow-down"></i> Apply -{roll2d4.total} (Penalty)
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

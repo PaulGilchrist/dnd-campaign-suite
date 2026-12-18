@@ -3,6 +3,14 @@ import { normalizeCastingTime } from '../../../shared/castingTimeUtils.js'
 
 // ── Class Feature Handlers ───────────────────────────────────────────
 
+// Cluster saveDc contract (fixpass#629): a declared NUMBER rides through
+// as-is (authored 0 stays 0 — the #495 buildSaveDc contract), any other
+// truthy token rides through, absent/'' renders null — honest absence,
+// NEVER a fabricated DC-10 (the old `|| 10`).
+function resolveDeclaredSaveDc(auto) {
+    return typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null
+}
+
 export const classFeatureHandlers = {
     'telekinetic_shove': (feature, playerStats) => {
         const auto = feature.automation
@@ -12,9 +20,13 @@ export const classFeatureHandlers = {
         const saveAbility = resolveFeatChosenAbility('Telekinesis', playerStats.featAbilityChoices)
             || auto.saveAbility
             || 'INT'
+        // The 'ability' leg computes 8+mod+prof for the chosen ability (the
+        // runtime twin telekineticShoveHandler.js merges the same choice into
+        // buildSaveDc); the else-leg carries the cluster contract above
+        // (fixpass#629 — the disk row authors saveDc:'ability').
         const saveDc = auto.saveDc === 'ability'
             ? 8 + getAbilityModifier(playerStats.abilities, saveAbility) + prof
-            : auto.saveDc || 10
+            : resolveDeclaredSaveDc(auto)
         let action = auto.action
         if (!action && auto.casting_time) {
             const ct = normalizeCastingTime(auto.casting_time)

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 /**
  * sleepShakeHandler.confirm.test.js — #1957 confirm lane:
  * handleConfirm(action, playerStats, campaignName, _mapName, targetName)
@@ -22,8 +22,15 @@
  *   removal condition absent from the filtered result — even ones never present
  *   (phantom 'Incapacitated'). The monster path logs only conditions actually present.
  *   Pinned here as a contrast table; do not "fix" silently.
- * - handleConfirm ignores its action arg entirely: ability name and popup literals are
- *   the factory defaults; an overridden action.name must NOT leak into any output.
+ *
+ * NAMING CONTRACT (#484 sibling flip 2026-12-18 — NOT a quirk): handleConfirm honors
+ * its action arg — the ability_use row's abilityName + the closing popup's name
+ * interpolate `action.name || defaultFeatureName` (the SAME idiom handle() uses), so a
+ * custom action.name is never discarded: log-vs-action coherence — a variant feature
+ * never logs a name the action never claimed. The former "ignores its action arg" pin
+ * encoded a pre-factory extraction artifact (the original hardcoded 'Shake Asleep'
+ * literal, G12a-unified to 'Shake Awake'); its do-not-fix cite (wakeOnDamageShake.js
+ * :11-16) covered ONLY the log asymmetry above.
  *
  * No timers in this lane: addEntry calls are fire-and-forget with .catch; assertions
  * use exact-key pins and call-shape guards only.
@@ -176,27 +183,31 @@ describe('sleepShakeHandler - handleConfirm (auto-success shake-awake, no save)'
     expect(result.type).toBe('popup');
   });
 
-  it('ignores the action arg: a custom action.name never leaks into the ability_use log or the popup', async () => {
+  it.each([
+    { case: 'a custom action.name is carried into the log + popup (#484 coherence)', name: 'Custom Wake Name' },
+    { case: 'an absent action.name falls back to the factory default', name: undefined },
+  ])('names the confirm outputs from the action: $case', async ({ name }) => {
     getCombatContext.mockResolvedValue(makeCtx('AllyPlayer', 'player'));
     getRuntimeValue.mockReturnValue(['unconscious']);
 
     const result = await handleConfirm(
-      { name: 'Custom Wake Name', automation: { type: 'sleep_shake' } },
+      { name, automation: { type: 'sleep_shake' } },
       makePlayerStats(),
       campaignName,
       mapName,
       'AllyPlayer',
     );
 
+    const expected = name || 'Shake Awake';
     expect(addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'ability_use',
-        abilityName: 'Shake Awake',
+        abilityName: expected,
         description: 'TestCaster used an action to shake AllyPlayer out of its magical slumber.',
       }),
     );
-    expect(result.payload.name).toBe('Shake Awake');
+    expect(result.payload.name).toBe(expected);
   });
 
   it('null or empty targetName: returns null before any combat-context fetch or write', async () => {

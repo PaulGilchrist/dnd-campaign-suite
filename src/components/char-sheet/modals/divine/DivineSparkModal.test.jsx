@@ -202,6 +202,17 @@ const rollCalls = () => logService.addEntry.mock.calls.filter((c) => c[1]?.type 
 // 6. Range gate now precedes the roll in BOTH lanes (fail-closed canon:
 //    refuse before the spend) — refused casts consume no dice (pinned in the
 //    refusal tests).
+// 7. Chooser-face double-press FIXED (fixpass#SUB-BATCH-C B4-FAMILY
+//    SELF-APPLY FLEET): both branch handlers dispatch INLINE through the
+//    first await (isWithinRange) with no latch — a same-tick double-press
+//    (same button OR the other branch) re-fired the whole lane (double heal /
+//    double log; a SECOND save prompt armed = two GM adjudications + double
+//    damage downstream). The shared dispatchedRef latch gates both faces —
+//    REF-ONLY shape (the #551 HurlThroughHell precedent: setMode + setRolling
+//    batch the chooser face away at stamp, so no state face survives to
+//    drive); the null-roll abort branches RELEASE it (#510-#512 — the abort
+//    commits nothing, the chooser returns re-armable). Pinned in the
+//    'same-tick double-press latch' describe below + the abort re-arm legs.
 // KEPT / adjudicated, NOT changed:
 // 3. Unguarded awaits — DESIGN-EXACT (#449 trace): isWithinRange catches its
 //    whole await body (rangeCheck.js try/catch → lenient true) and
@@ -325,6 +336,69 @@ describe('DivineSparkModal', () => {
     // no decrement write.
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  // ── Same-tick double-press latch (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
+  // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
+  // idiom; the #551 HurlThroughHell REF-ONLY shape: setMode + setRolling batch
+  // the chooser face away at stamp time, so the "Rolling…" face is the whole
+  // user-facing contract during the window — no state face, no committed note) ──
+  // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
+  // fires onClick on programmatically disabled buttons, so the ref latch is the
+  // only guard in the window; WITHOUT it a same-tick second press — same button
+  // OR the other branch — re-fires the whole lane (double heal / double log; a
+  // SECOND save prompt armed = two GM adjudications + double damage downstream).
+  describe('same-tick double-press latch', () => {
+    it('same-tick double-press on Heal heals once: one range gate, one roll, one choke-point call, one SSE row', async () => {
+      renderModal();
+
+      act(() => {
+        const btn = healBtn();
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {});
+
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledTimes(1);
+      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
+      expect(healingRoll.logHealingToSSE).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+
+    it('same-tick double-press on Harm arms exactly ONE save prompt and spends exactly once', async () => {
+      renderModal();
+
+      act(() => {
+        const btn = harmBtn();
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {});
+
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledTimes(1);
+      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+      expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(spendCalls()).toHaveLength(1);
+      // One prompt armed → the modal parks on the Rolling face (the chooser
+      // face is gone for the whole pending window).
+      expect(screen.getByText(/Rolling/i)).toBeInTheDocument();
+    });
+
+    it('same-tick cross-press (Heal then Harm) runs exactly one lane — the shared latch gates both faces', async () => {
+      renderModal();
+
+      act(() => {
+        healBtn().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        harmBtn().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await act(async () => {});
+
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
   });
 
   // ── Heal flow ──
@@ -498,6 +572,11 @@ describe('DivineSparkModal', () => {
     expect(screen.getByRole('button', { name: 'Heal (2d8)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(screen.queryByText('Done')).not.toBeInTheDocument();
+    // Roll-gate release (#510-#512 — the SUB-BATCH-C latch's release leg): the
+    // abort commits NOTHING, so the chooser returns RE-ARMABLE (enabled), never
+    // committed-inert — the abort-then-confirm charge lane below depends on it.
+    expect(screen.getByRole('button', { name: button })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
   // ── Harm initiation + pay-at-CONFIRM spend ──

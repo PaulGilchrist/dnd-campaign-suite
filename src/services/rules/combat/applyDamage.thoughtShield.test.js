@@ -224,6 +224,16 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
         fragment: 'dealt no damage',
       },
       {
+        // fixpass#637 (#628 family law, honest-0 reader face): a resisted/immune
+        // hit stamps the HONEST applied 0 while rawDamage retains the
+        // pre-application total — the reflect must read the honest 0 and refuse,
+        // NEVER fall through to rawDamage. Mutant-discriminating: reverting the
+        // reader to `actualDamage || rawDamage` reflects 20 here → RED.
+        title: 'hit floored to an honest actualDamage 0 with rawDamage retained',
+        lastAttack: { ...VALID_LAST_ATTACK, actualDamage: 0, rawDamage: 20 },
+        fragment: 'dealt no damage',
+      },
+      {
         title: 'no attacker identity on lastAttack',
         lastAttack: { ...VALID_LAST_ATTACK, attackerName: null },
         fragment: 'No attacker found',
@@ -268,6 +278,31 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
         // Range span must come from the feature's declared 5_ft, not a hardcoded guess.
         expect(isWithinRange).toHaveBeenCalledWith('Goblin', 'Warlock', 5);
       }
+    });
+
+    // fixpass#637 INVERTED pin (was: 'reflects rawDamage as fallback when
+    // actualDamage is missing', retired from the success describe — a refusal
+    // face belongs here): rawDamage is the PRE-application total; under the
+    // #628 family law the reader takes the honest applied value only. An ABSENT
+    // actualDamage (the only live producer is the corrupt-store refusal, where
+    // the engine logged the damage as NOT applied) reads as an honest 0 → the
+    // zero-damage refusal, zero spend. Mutant-discriminating: reverting to
+    // `|| rawDamage` reflects 8 here → RED.
+    it('refuses when actualDamage is absent — rawDamage is never the reflect amount', async () => {
+      makeCs();
+      stubRuntime({ 'campaign.lastAttack': { ...VALID_LAST_ATTACK, actualDamage: undefined, rawDamage: 8 } });
+
+      const result = await handle(tsAction(), makeWarlock(), 'TestCampaign');
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('dealt no damage');
+      expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+        type: 'automation',
+        automationType: 'thought_shield_refused',
+        characterName: 'Warlock',
+      }));
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
     });
   });
 
@@ -344,16 +379,6 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
       expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Goblin', 5, ['Psychic'], expect.objectContaining({ ignoreResistance: true }));
       expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', '_Thought_Shield_usedRound', 2, 'TestCampaign');
       expect(result.payload.description).toContain('reflects 5 psychic damage back to Goblin');
-    });
-
-    it('reflects rawDamage as fallback when actualDamage is missing', async () => {
-      const cs = makeCs();
-      stubRuntime({ 'campaign.lastAttack': { ...VALID_LAST_ATTACK, actualDamage: undefined, rawDamage: 8 } });
-
-      const result = await handle(tsAction(), makeWarlock(), 'TestCampaign');
-
-      expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Goblin', 8, ['Psychic'], expect.objectContaining({ ignoreResistance: true, attackerName: 'Warlock' }));
-      expect(result.payload.description).toContain('reflects 8 psychic damage back to Goblin');
     });
   });
 });

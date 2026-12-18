@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-12-11
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import CelestialRevelationModal from './CelestialRevelationModal.jsx';
 
@@ -16,11 +16,19 @@ import CelestialRevelationModal from './CelestialRevelationModal.jsx';
 // - Radiant rider in the attack pipeline (buildCelestialRevelationStep):
 //   attackRollBonuses-cla048-celestial-rider.test.js.
 //
-// Component flag (noted, NOT fixed here):
+// Component flag (run2#2523, ADJUDICATED fixpass SUB-BATCH A — CONSUMED):
 // - MISSING CATCH lane: handleApply awaits confirmCelestialRevelation with no try/catch
-//   (contrast BendFateModal.jsx, which has a mockRejected error/retry path). A handler
-//   rejection here becomes an unhandled rejection with the chooser silently unchanged.
-//   No error/retry test is invented until a catch exists in the component.
+//   (contrast BendFateModal.jsx, which has a mockRejected error/retry path). #519
+//   reject-assessment verdict: HOLD — confirmCelestialRevelation cannot reject on
+//   production props (sync setRuntimeValue mirror writes + the floating .catch'd addEntry
+//   legs; the Necrotic Shroud condition leg rides the LENIENT getCombatContext — transport
+//   failure reads as null — the internally-caught loadMonsters and the caught log legs),
+//   and NO retry face exists (no setError stage; the popup branch's result view is
+//   terminal and the setCondition branch unmounts via the host). The landed family idiom
+//   for this shape carries NO catch leg (WeaponKindMastery/Teleport/QuiveringPalm/
+//   ElementalEpitome precedent), so the flag is closed by adjudication, not by code. The
+//   committed latch below closes the real same-tick double-press window; no error/retry
+//   test is invented because no retry face exists.
 //
 // Styling: rows ride the shared .choice-list/.choice-option/.choice-selected classes
 // from ../CharSheet.css plus co-located CelestialRevelationModal.css (zero-inline-style
@@ -215,6 +223,12 @@ describe('CelestialRevelationModal - transformation popup flow', () => {
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(props.onClose).not.toHaveBeenCalled();
+        // Latch holds through the null settle (#519 HOLD): the chooser stays
+        // but BOTH faces are inert + the committed-note up — the committed
+        // dispatch is terminal truth; no re-arm behind a null anomaly.
+        expect(transformButton()).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
 
     // ── Escaped-render regression (Wave D1 #25, injection-audit PLAIN-ESCAPE):
@@ -272,5 +286,63 @@ describe('CelestialRevelationModal - setCondition routing', () => {
         expect(props.onSetConditionModal.mock.calls[0][0].setConditionModal).toBe(payload);
         expect(props.onClose.mock.invocationCallOrder[0]).toBeLessThan(props.onSetConditionModal.mock.invocationCallOrder[0]);
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    });
+});
+
+// ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+// ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+
+describe('CelestialRevelationModal - committed latch', () => {
+    // handleApply awaits confirmCelestialRevelation INLINE (self-apply — the
+    // result face swaps the view only post-resolve), so a same-tick
+    // double-press re-fires the transform over the window: the uses gate reads
+    // the sync mirror, so a second press with uses exhausted renders a FALSE
+    // 'has been used' refusal popup + refusal row over the successful cast
+    // (and with uses > 1 it double-decrements). Raw-dispatchEvent shape
+    // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
+    // disabled buttons, so the ref latch is the only guard in the window —
+    // WITHOUT it the second press re-enters the handler. The hanging first
+    // settle holds the await window open so the committed face is observable
+    // mid-window; the post-flush re-click leg proves the held latch survives.
+    it('same-tick double-press transforms ONCE — the second press stands down on the latch (committed face inert)', async () => {
+        let resolveConfirm;
+        celestialRevelationHandler.confirmCelestialRevelation.mockReturnValueOnce(
+            new Promise(r => { resolveConfirm = r; })
+        );
+        const props = makeProps();
+        render(<CelestialRevelationModal {...props} />);
+        fireEvent.click(optionRadio('Inner Radiance'));
+
+        act(() => {
+            transformButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            transformButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+
+        // ONE dispatch with the exact identity-pinned args.
+        expect(celestialRevelationHandler.confirmCelestialRevelation).toHaveBeenCalledTimes(1);
+        const [stats, chosen, campaign] = celestialRevelationHandler.confirmCelestialRevelation.mock.calls[0];
+        expect(stats).toBe(props.playerStats);
+        expect(chosen).toBe('Inner Radiance');
+        expect(campaign).toBe('test-campaign');
+
+        // Committed face: both footer faces inert for the whole pending window
+        // plus the family committed-note.
+        expect(transformButton()).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(transformButton());
+        expect(celestialRevelationHandler.confirmCelestialRevelation).toHaveBeenCalledTimes(1);
+
+        // The wait ends: the transform completes EXACTLY ONCE — result screen,
+        // one dispatch for the whole cycle, latch still held, no condition routing.
+        await act(async () => {
+            resolveConfirm(popupResult('Inner Radiance'));
+        });
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+        expect(celestialRevelationHandler.confirmCelestialRevelation).toHaveBeenCalledTimes(1);
+        expect(props.onClose).not.toHaveBeenCalled();
+        expect(props.onSetConditionModal).not.toHaveBeenCalled();
     });
 });

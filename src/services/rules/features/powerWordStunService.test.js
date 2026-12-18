@@ -6,7 +6,7 @@
  * lowercase exact name and spreads { ...metaCtx, spellSaveDc } (spellSaveDc may be falsy there,
  * so the '||' DC-chain tiers are live paths); it consumes truthiness of the result into
  * { automationPopup }. Every other test mention vi.mock's this module (aoeSpells.test.js:109,
- * aoeHealingSpecial.test.js:109, spellCastService.{healingEdgeCases:155,powerWordHeal:141,
+ * aoeHealingSpecial.test.js:109, spellCastService.{powerWordHeal:141,
  * featureTriggers:141,hexEffects:141}.test.js, noformula-services.test.js:82/282-290 pins the
  * triggerSpells wiring only, noformula-{modals:86,utility:82}.test.js) — this is the sole lane
  * exercising its internals.

@@ -98,19 +98,19 @@ function etherealGrantNote({ action, effectKey }) {
   const boundary = border ? 'Border Ethereal' : 'Ethereal Plane';
   const origin = /from the Material Plane, or vice versa/i.test(desc) ? ' from the Material Plane, or vice versa' : '';
   const sight = border ? 'visible on the Material Plane while on the Border Ethereal and vice versa; ' : '';
-  return `the ${subject} enters the ${boundary}${origin} — ${sight}plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced (§70 advisory). At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the \`${selfBuffRefusalSlug(action, effectKey)}_refused\` / already_ethereal latch.`;
+  return `the ${subject} enters the ${boundary}${origin} — ${sight}plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the \`${selfBuffRefusalSlug(action, effectKey)}_refused\` / already_ethereal latch.`;
 }
 
 export function buildSelfBuffGrantLog({ monsterName, action, effectKey, rounds }) {
   const effectNote = effectKey === 'enlarged'
-    ? 'damage dice on Strength-based weapon attacks doubled by the attack-damage consumer. STR checks/saves advantage and rest-rearm are GM-enforced (§70 advisory).'
+    ? 'damage dice on Strength-based weapon attacks doubled by the attack-damage consumer. STR checks/saves advantage and rest-rearm are GM-enforced.'
     : effectKey === 'bolstered'
-      ? `te \`bolstered\` standing refuses a re-Bolster ("can't take this action again until the start of its next turn" rides the already_bolstered refusal + the legendary per-action cooldown latch); te \`bolster_advantage\` (Advantage on D20 Tests — live te fold in conditionEffects.js) stamped on itself${bolsterAllyRadiusFt(action) ? ` and allies within ${bolsterAllyRadiusFt(action)} ft` : ''}; gridless radius + ally membership GM-enforced (§42 advisory).`
+      ? `te \`bolstered\` standing refuses a re-Bolster ("can't take this action again until the start of its next turn" rides the already_bolstered refusal + the legendary per-action cooldown latch); te \`bolster_advantage\` (Advantage on D20 Tests — live te fold in conditionEffects.js) stamped on itself${bolsterAllyRadiusFt(action) ? ` and allies within ${bolsterAllyRadiusFt(action)} ft` : ''}; gridless radius + ally membership GM-enforced.`
       : effectKey === 'ethereal'
         ? etherealGrantNote({ action, effectKey })
         : effectKey === 'disguised'
-          ? 'the hag casts Disguise Self on itself (save-less SELF cast — the row\'s "spell save DC 13" is the hag\'s caster stat, never a target save); no attack/cast enders — RAW the disguise lasts the full duration. Truelook, physical inspection (DC 20 Intelligence (Investigation)) and dispel-magic are GM-enforced (§70 advisory). At Will, no uses limit; a re-cast while disguised refuses zero-cost via the `illusory_appearance_refused` / already_disguised latch.'
-          : `ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an \`${effectKey}_ended\` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).`;
+          ? 'the hag casts Disguise Self on itself (save-less SELF cast — the row\'s "spell save DC 13" is the hag\'s caster stat, never a target save); no attack/cast enders — RAW the disguise lasts the full duration. Truelook, physical inspection (DC 20 Intelligence (Investigation)) and dispel-magic are GM-enforced. At Will, no uses limit; a re-cast while disguised refuses zero-cost via the `illusory_appearance_refused` / already_disguised latch.'
+          : `ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an \`${effectKey}_ended\` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced.`;
   return {
     type: 'automation',
     automationType: `${effectKey}_granted`,
@@ -158,11 +158,11 @@ export function buildSelfBuffDoubleSpendRefusalPopup({ monsterName, useKey, maxU
 // hold the eslint complexity cap (§45).
 function selfBuffPopupBody({ monsterName, action, effectKey, rounds }) {
   const name = action?.name || 'Self Buff';
-  if (effectKey === 'enlarged') return `${monsterName} grows to Large via ${name} — Strength-based weapon damage dice doubled for ${rounds} rounds (one merged clock). STR checks/saves advantage are GM-enforced (§70).`;
-  if (effectKey === 'bolstered') return `${monsterName} gains ${bolsterTempHp(action)} Temporary Hit Points (replace-if-larger) via ${name} and it + allies within ${bolsterAllyRadiusFt(action)} ft gain Advantage on D20 Tests for ${selfBuffDurationNote(rounds)} (one merged clock). Gridless radius + ally membership GM-enforced (§42).`;
-  if (effectKey === 'ethereal') return `${monsterName} slips into the Border Ethereal via ${name} — te \`ethereal\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced (§70). At Will — no uses limit.`;
-  if (effectKey === 'disguised') return `${monsterName} casts Disguise Self on itself via ${name} — te \`disguised\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Save-less SELF cast: no one rolls a save (the row's "spell save DC 13" is the hag's caster stat). Truelook / inspection / dispel-magic GM-enforced (§70). At Will — no uses limit.`;
-  return `${monsterName} turns invisible via ${name} — te \`invisible\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Ends on attack, spell cast, or Enlarge (logged); invisibility adjudication is GM-enforced (§70).`;
+  if (effectKey === 'enlarged') return `${monsterName} grows to Large via ${name} — Strength-based weapon damage dice doubled for ${rounds} rounds (one merged clock). STR checks/saves advantage are GM-enforced.`;
+  if (effectKey === 'bolstered') return `${monsterName} gains ${bolsterTempHp(action)} Temporary Hit Points (replace-if-larger) via ${name} and it + allies within ${bolsterAllyRadiusFt(action)} ft gain Advantage on D20 Tests for ${selfBuffDurationNote(rounds)} (one merged clock). Gridless radius + ally membership GM-enforced.`;
+  if (effectKey === 'ethereal') return `${monsterName} slips into the Border Ethereal via ${name} — te \`ethereal\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will — no uses limit.`;
+  if (effectKey === 'disguised') return `${monsterName} casts Disguise Self on itself via ${name} — te \`disguised\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Save-less SELF cast: no one rolls a save (the row's "spell save DC 13" is the hag's caster stat). Truelook / inspection / dispel-magic GM-enforced. At Will — no uses limit.`;
+  return `${monsterName} turns invisible via ${name} — te \`invisible\` armed for ${selfBuffDurationNote(rounds)} (one merged clock). Ends on attack, spell cast, or Enlarge (logged); invisibility adjudication is GM-enforced.`;
 }
 
 export function buildSelfBuffPopup({ monsterName, action, effectKey, rounds, remaining }) {
@@ -238,7 +238,7 @@ export function buildBolsterAllyGrantLog({ monsterName, action, radiusFt, allyNa
     automationType: 'bolster_advantage_granted',
     characterName: monsterName,
     abilityName: action?.name || 'Bolster',
-    description: `${monsterName} Bolster: te \`bolster_advantage\` (Advantage on D20 Tests — live te fold in conditionEffects.js) stamped on itself + ${who}. Gridless board: allied (non-PC) combatants stamped leniently — exact ${radiusFt}-ft radius + ally membership GM-enforced (§42 advisory). ONE merged ${selfBuffDurationNote(rounds)} clock covers every te.`,
+    description: `${monsterName} Bolster: te \`bolster_advantage\` (Advantage on D20 Tests — live te fold in conditionEffects.js) stamped on itself + ${who}. Gridless board: allied (non-PC) combatants stamped leniently — exact ${radiusFt}-ft radius + ally membership GM-enforced. ONE merged ${selfBuffDurationNote(rounds)} clock covers every te.`,
     timestamp: Date.now(),
   };
 }

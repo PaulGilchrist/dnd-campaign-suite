@@ -86,17 +86,33 @@ describe('useMagicDeviceHandler', () => {
             expect(result.payload.automation).toEqual(action.automation);
 
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+            // NO duration claim: both disk rows (classes.json + 2024/classes.json)
+            // author no duration — the feature is a persistent toggle, never a
+            // timed buff. The pre-#631 `|| '1_minute'` fallback fabricated the
+            // timed claim pinned here (#482 idiom: absent → NO claim).
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestRogue',
                 'activeBuffs',
                 [{
                     name: 'Use Magic Device',
                     effect: 'use_magic_device',
-                    duration: '1_minute',
                     hasAutomation: true,
                 }],
                 'test-campaign'
             );
+        });
+
+        // Mutant-discriminating regression (#631, the #482 idiom): the authored
+        // rows carry NO duration, so the buff claims NO duration. Revert the
+        // `|| '1_minute'` removal → '1_minute' is defined → RED here.
+        it('claims NO duration on the buff when the authored row carries none', async () => {
+            getRuntimeValue.mockImplementation(makeGetRuntime([]));
+
+            await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            const [, , buffs] = setRuntimeValue.mock.calls[0];
+            const umdBuff = buffs.find(b => b.name === 'Use Magic Device');
+            expect(umdBuff.duration).toBeUndefined();
         });
     });
 
@@ -178,7 +194,7 @@ describe('useMagicDeviceHandler', () => {
                 'activeBuffs',
                 [
                     { name: 'Other Buff', effect: 'other' },
-                    { name: 'Use Magic Device', effect: 'use_magic_device', duration: '1_minute', hasAutomation: true },
+                    { name: 'Use Magic Device', effect: 'use_magic_device', hasAutomation: true },
                 ],
                 'test-campaign'
             );
@@ -273,10 +289,15 @@ describe('useMagicDeviceHandler', () => {
                 'TestRogue',
                 'activeBuffs',
                 expect.arrayContaining([
-                    expect.objectContaining({ duration: '1_minute' }),
+                    expect.objectContaining({ name: 'Use Magic Device' }),
                 ]),
                 'test-campaign'
             );
+            // NO fabricated duration claim: a missing automation (like both
+            // authored disk rows) carries no duration → the buff claims none
+            // (#482 idiom: absent → NO claim, never fabricate).
+            const [, , buffs] = setRuntimeValue.mock.calls[0];
+            expect(buffs.find(b => b.name === 'Use Magic Device').duration).toBeUndefined();
         });
     });
 });

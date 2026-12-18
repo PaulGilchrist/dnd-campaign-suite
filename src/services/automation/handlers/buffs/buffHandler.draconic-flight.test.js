@@ -11,9 +11,12 @@
 //     lane seam is integration-tested (zoneDurationClock.test.js owns the
 //     parser truth table);
 //   • re-click while used-and-active RETRACTS through endDraconicFlightBuff
-//     (dispatch pinned here; the written bytes/log text live in
-//     draconicFlightService.test.js); used-and-inactive refuses + logs the
-//     refusal;
+//     (dispatch pinned here — BOTH disk rows, Dragonborn + Aasimar "Heavenly
+//     Wings" (head #20 regression); the written bytes/log text live in
+//     draconicFlightService.test.js); the service's false return is HONORED
+//     (a no-op strip never rides the "toggled OFF" popup — the generic
+//     toggle lane takes over with a loud error); used-and-inactive refuses +
+//     logs the refusal;
 //   • the requiredLevel BLOCK leg refuses with no game-state writes but leaves
 //     one W13=A refusal row (canonical owner; buffHandler.basic-effects.test.js
 //     pins only the inclusive level===requiredLevel allow leg).
@@ -98,6 +101,11 @@ const campaignName = 'test-campaign';
 
 const FLY_BUFF = { name: 'Draconic Flight', effect: 'fly_speed_equals_walk_speed', duration: '10_minutes' };
 
+// Head #20 regression fixture: the Aasimar disk row — the SAME fly effect +
+// long_rest recharge under a DIFFERENT name (2024/races.json "Heavenly
+// Wings" automation[0]: temp_buff, 1_minute, no requiredLevel on the row).
+const HEAVENLY_WINGS_BUFF = { name: 'Heavenly Wings', effect: 'fly_speed_equals_walk_speed', duration: '1_minute' };
+
 function makePlayerStats(overrides = {}) {
   return { name: 'DragonbornTest', level: 5, proficiency: 3, ...overrides };
 }
@@ -117,10 +125,27 @@ function makeDraconicFlightAction(automation = {}) {
   };
 }
 
+// The Aasimar row shape (head #20): same lane, different name, no level gate
+// on the row itself (the level-3 gate lives on the Celestial Revelation parent).
+function makeHeavenlyWingsAction() {
+  return {
+    name: 'Heavenly Wings',
+    automation: {
+      type: 'temp_buff',
+      effect: 'fly_speed_equals_walk_speed',
+      duration: '1_minute',
+      recharge: 'long_rest',
+      casting_time: '1 bonus action',
+    },
+  };
+}
+
 function stubRuntime({ buffs = [], flag = null } = {}) {
   runtimeState.getRuntimeValue.mockImplementation((name, key) => {
     if (key === 'activeBuffs') return buffs;
-    if (key === 'draconicFlightUsed') return flag;
+    // Any once-per-LR flight latch ('draconicFlightUsed' /
+    // 'heavenlyWingsUsed' — longRestBuffUsedKey derives one per action name).
+    if (String(key).endsWith('Used')) return flag;
     return null;
   });
 }
@@ -128,6 +153,9 @@ function stubRuntime({ buffs = [], flag = null } = {}) {
 describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed + long_rest)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Re-seed the strip success default (clearAllMocks keeps mockReturnValue —
+    // the false-return test below must not leak into later tests).
+    draconicFlightService.endDraconicFlightBuff.mockReturnValue(true);
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false, buffs: [FLY_BUFF] });
     buffToggle.isBuffActive.mockReturnValue(false);
   });
@@ -194,6 +222,42 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     // The retract leg logs NOTHING at this seam — the end log is owned by
     // endDraconicFlightBuff itself (pinned in draconicFlightService.test.js).
     expect(logService.addEntry).not.toHaveBeenCalled();
+  });
+
+  it('re-click while the Aasimar Heavenly Wings buff stands retracts through the SAME lane (head #20 regression)', async () => {
+    stubRuntime({ buffs: [HEAVENLY_WINGS_BUFF], flag: true });
+    buffToggle.isBuffActive.mockReturnValue(true);
+
+    const result = await handle(makeHeavenlyWingsAction(), makePlayerStats({ name: 'AasimarTest' }), campaignName, null);
+
+    expect(result.payload.description).toBe('Heavenly Wings toggled OFF');
+    expect(draconicFlightService.endDraconicFlightBuff).toHaveBeenCalledWith('AasimarTest', campaignName, 'retracted');
+    expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+  });
+
+  it('honors the service false return — a no-op strip never rides the "toggled OFF" popup (head #20)', async () => {
+    stubRuntime({ buffs: [FLY_BUFF], flag: true });
+    buffToggle.isBuffActive.mockReturnValue(true);
+    draconicFlightService.endDraconicFlightBuff.mockReturnValue(false);
+    buffToggle.toggleBuff.mockReturnValue({ wasActive: true, buffs: [] });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeDraconicFlightAction(), makePlayerStats(), campaignName, null);
+
+    // The retract lane fell through: the generic name-match toggle took the
+    // OFF leg over (the buff still ends — the popup stays honest) and the
+    // strip failure is LOUD, never a silent no-op.
+    expect(draconicFlightService.endDraconicFlightBuff).toHaveBeenCalledTimes(1);
+    expect(buffToggle.toggleBuff).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('falling through to the generic toggle'));
+    expect(result.payload.description).toBe('Draconic Flight toggled OFF');
+    // No use restamp/refund and no new clock on the fallback leg.
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+
+    errSpy.mockRestore();
   });
 
   it('used flag outliving the buff (expired/retracted) refuses activation AND logs the refusal', async () => {

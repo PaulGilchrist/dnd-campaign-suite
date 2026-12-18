@@ -27,8 +27,10 @@
 // LogHpChange.test.jsx; zero-with-source header bytes →
 // LogHpHealing.header-separators.test.jsx; type→component routing + healing vs
 // healing_pool icon disambiguation → LogEntryRendering.test.jsx (#879);
-// metamagic/healing_pool lanes → LogMetamagicPool.test.jsx; formatTimestamp bytes
-// → log-utils.test.js; producer payloads → healService/healingRoll tests.
+// metamagic/healing_pool lanes → LogMetamagicPool.test.jsx; formatTimestamp has
+// no exact-byte owner (pattern-level coverage lives in the component suites —
+// locale-byte pins judged brittle, run2#2985); producer payloads →
+// healService/healingRoll tests.
 import { beforeEach } from 'vitest';
 import { hp, heal, q, setup, beforeEachSetup } from './log-test-utils.jsx';
 

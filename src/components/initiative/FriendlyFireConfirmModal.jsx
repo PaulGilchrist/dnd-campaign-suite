@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 // Friendly-fire confirm overlay (backlog 2026-11-04 CQ): the initiative lane's
 // last native window.confirm migrated onto the shared DeleteConfirmModal chrome
 // — the same role="dialog" + aria-modal + aria-labelledby tier and the

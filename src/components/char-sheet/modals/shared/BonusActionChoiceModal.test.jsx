@@ -6,7 +6,7 @@
 // grants and the ZERO-log-row handler pin are owned by
 // bonusActionChoiceHandler.test.js; event CONSUMER routing is owned by
 // CharAbilities.event-context.test.jsx — not duplicated here.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BonusActionChoiceModal from './BonusActionChoiceModal.jsx';
 
@@ -119,7 +119,13 @@ describe('BonusActionChoiceModal', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('stays on the selection view when the handler returns no result', async () => {
+    // Null-result settle under the committed latch (fixpass#SUB-BATCH-C
+    // B4-FAMILY SELF-APPLY FLEET): the null arm is unreachable from this face
+    // (every applyBonusActionChoice leg returns a popup object) and a no-result
+    // settle is a RESOLVED settle — terminal truth, not a reject. The chooser
+    // stays but COMMITTED-INERT: both footer faces disabled + the family
+    // committed-note (no re-click invitation).
+    it('stays on the selection view — committed-inert under the held latch — when the handler returns no result', async () => {
       bonusActionHandler.applyBonusActionChoice.mockResolvedValue(null);
       render(<BonusActionChoiceModal {...makeProps()} />);
       selectOption(0);
@@ -128,8 +134,59 @@ describe('BonusActionChoiceModal', () => {
         expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalled();
       });
       expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Use Bonus Action/ })).toBeInTheDocument();
       expect(screen.getByText('Choose a Bonus Action:')).toBeInTheDocument();
+      // Committed-inert contract: the held latch disables both footer faces
+      // and shows the family committed-note.
+      expect(screen.getByRole('button', { name: /Use Bonus Action/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+      expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledTimes(1);
+    });
+
+    // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
+    // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
+    // idiom) ──
+    // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
+    // fires onClick on programmatically disabled buttons, so the ref latch is
+    // the only guard in the window; WITHOUT it the second dispatch re-fires the
+    // whole commit (times(2): double grant write + double ability_use row +
+    // double bonusAction charge). The latch HOLDS (#519 release assessment):
+    // the chain cannot reject and no retry face exists — the result view
+    // replaces the chooser on settle.
+    it('same-tick double-press on Use Bonus Action commits once, charges once, commits both footer faces inert, and swaps to the result view', async () => {
+      let resolveApply;
+      bonusActionHandler.applyBonusActionChoice.mockReturnValueOnce(
+        new Promise(r => { resolveApply = r; })
+      );
+      render(<BonusActionChoiceModal {...makeProps()} />);
+      selectOption(0);
+
+      act(() => {
+        const btn = screen.getByRole('button', { name: /Use Bonus Action/ });
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledTimes(1);
+
+      // Committed face: both footer faces inert for the whole pending window
+      // plus the family committed-note.
+      expect(screen.getByRole('button', { name: /Use Bonus Action/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second dispatch.
+      fireEvent.click(screen.getByRole('button', { name: /Use Bonus Action/ }));
+      expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the commit result: the result view replaces the
+      // chooser — one dispatch for the whole cycle, latch still held.
+      await act(async () => {
+        resolveApply(popupResult('Dash selected: You take the Dash bonus action.'));
+      });
+      expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+      expect(bonusActionHandler.applyBonusActionChoice).toHaveBeenCalledTimes(1);
+      // ONE ability_use row for the whole commit (one-row-per-use invariant).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
     });
 
     it('renders an empty result body when the result has no payload', async () => {

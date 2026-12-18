@@ -5,7 +5,7 @@
 // siblings: reject-confirm (confirm gate + routing), shape-preview (single-
 // row approve lane), approve-all-* (batch + reload disclosure).
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
 
 vi.mock('../../services/campaign/draftActions.js', async () => {
@@ -140,9 +140,24 @@ describe('CampaignBuilder', () => {
         expect(screen.getByRole('heading', { name: 'Drafts' })).toBeInTheDocument();
     });
 
-    it('load failure shows the error banner instead of a dead panel', async () => {
+    it('load failure shows the error banner, honest copy, and an enabled Refresh retry', async () => {
         loadDrafts.mockRejectedValue(new Error('campaign offline'));
         render(<CampaignBuilder campaignName="test-campaign" />);
         expect((await screen.findByRole('alert')).textContent).toContain('campaign offline');
+        // Honest copy (dead-end fix 2026-12-18): the load ERRORED — the panel
+        // must never claim "No AI drafts to review." (absence) when the truth
+        // is failure; the banner above carries the reason.
+        expect(screen.queryByText('No AI drafts to review.')).toBeNull();
+        expect(screen.getByText('Drafts failed to load.')).toBeTruthy();
+        // Retry affordance: Refresh is mounted and enabled ON ERROR (the old
+        // `!busy && !error` gate hid it — the dead end) and dispatches a
+        // reload that recovers the panel.
+        const refresh = screen.getByRole('button', { name: /Refresh/ });
+        expect(refresh).toBeEnabled();
+        loadDrafts.mockResolvedValue(JSON.parse(JSON.stringify(GROUPS)));
+        fireEvent.click(refresh);
+        expect(await screen.findByText('Factions')).toBeTruthy();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(loadDrafts).toHaveBeenCalledTimes(2);
     });
 });

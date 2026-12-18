@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 // LANE: this file owns ONLY the concentration-DC face of wardingBondService.js:
 //   (1) the stamp itself — shareWardingBondDamage :95-120: guard `concentration &&
 //       sharedDamage > 0` (:95), formula Math.max(10, floor(sharedDamage/2)) (:96),
@@ -20,8 +20,9 @@
 //     Seraphine row + .damage.test.js + .edgeCases.test.js (and the throwing fake
 //     makes any unexpected store READ abort every row family-wide anyway);
 //   hp_change envelope / delta / entry-type census — .log.test.js (full payload
-//     bytes), .damage.test.js (maxHp fallback, isUnconscious), .edgeCases.test.js
-//     (sign-convention rows);
+//     bytes), .damage.test.js (maxHp fallback, isUnconscious + sign-convention
+//     terminal row), .test.js SP-125 lethal row (drop-to-0 strip census — the
+//     former .edgeCases sign-convention it.each was pruned 2026-12-12);
 //   player-lane 4-key read census — .log.test.js Kestrel row (identical order,
 //     decoy-HP fixture); the 0-concentration seed row — same truthiness branch as
 //     the null/undefined rows at the :95 `concentration &&` guard;
@@ -31,7 +32,7 @@
 // Sibling lanes (verified by header scan, current source anchors): .test.js buff
 //   gates :128-133 + distance gate/end :138-143 + SP-125 end envelopes; .damage
 //   HP arithmetic / maxHp fallback / dead-caster gate; .log settled payload bytes;
-//   .edgeCases -0 artifact / #1427 refuse arms / multi-buff / sign convention;
+//   .edgeCases -0 artifact / #1427 refuse arms / multi-buff;
 //   .errors addEntry-rejection + HP-write/strip store-reject arms.
 // DISK TEXT (both rulesets): public/data/spells.json + public/data/2024/spells.json
 //   'Warding Bond' — concentration: false, duration '1 hour', "each time it takes

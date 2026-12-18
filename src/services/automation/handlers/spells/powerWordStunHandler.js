@@ -48,7 +48,9 @@ async function applyPowerWordStun(targetName, action, campaignName, dc, targetCu
 }
 
 async function applyPowerWordSpeedZero({ targetName, casterName, action, campaignName, targetCurrentHp }) {
-    setRuntimeValue(targetName, 'activeConditions', [...(getRuntimeValue(targetName, 'activeConditions', campaignName) || []), 'speed_zero'], campaignName);
+    const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
+    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
+    setRuntimeValue(targetName, 'activeConditions', [...conditions, 'speed_zero'], campaignName);
 
     // Update lastAttack for counterspell rollback
     await addTargetResult(campaignName, {

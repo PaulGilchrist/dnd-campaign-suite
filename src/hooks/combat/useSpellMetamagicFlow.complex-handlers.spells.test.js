@@ -455,8 +455,10 @@ describe('useSpellMetamagicFlow — Polymorph confirm', () => {
 });
 
 // ─── True Polymorph: two-stage chooser lanes (SP-124) ─────────────────────────
-// Path storage and skip are owned by multi-stage.test.js; popup payloads by
-// confirm-payloads.test.js. This lane pins transport + slot payment timing.
+// Path storage is owned by multi-stage.test.js; the TP skip legs by
+// special-paths.animal-polymorph.test.js (pre-select skip: skip.test.js);
+// popup payloads by confirm-payloads.test.js. This lane pins transport +
+// slot payment timing.
 
 describe('useSpellMetamagicFlow — True Polymorph', () => {
   beforeEach(() => {

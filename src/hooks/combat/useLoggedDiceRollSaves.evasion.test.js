@@ -1,8 +1,9 @@
 // @maintained-by-ai 2026-12-10
 // Inline quick-roll lane (useLoggedDiceRollSaves.createSaves.quickRollPlayerSave):
 // own-evasion fold + Evasion ledger entry, the incapacitated / non-shareable
-// eligibility guards, the CLA-211 chooser stamp (ticked folds, unticked and Skip
-// pay full), shield-vs-Magic-Missile zeroing, and the disadvantage_on_next_save
+// eligibility guards, the CLA-211 chooser stamp (ticked folds name the authored
+// feature 'Leading Evasion' in the ledger, unticked and Skip pay full),
+// shield-vs-Magic-Missile zeroing, and the disadvantage_on_next_save
 // rider incl. stamp consumption. Event-handler lane: useLoggedDiceRollEventHandlers.test.js.
 // Pure evasion math: evasionUtils / applyDamage lanes.
 
@@ -183,10 +184,21 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15, { selectedAllies: new Set(['Goblin']) });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', true);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 10, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+            // fixpass#641: the ticked fold's ledger entry names the authored
+            // feature 'Leading Evasion' (CLA-211, public/data/2024/classes.json)
+            // — aligned with the prompt-save lane; revert → RED.
+            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+                rollType: 'evasion',
+                name: 'Leading Evasion',
+                characterName: 'Goblin',
+                targetName: 'Goblin',
+            }));
             // Unticked control quick-roll → NO fold (full 20 on fail), the CLA-211 over-grant
             await quickRollPlayerSave('prompt-2', 'UntickedAlly', 'DEX', 15, { selectedAllies: new Set(['Goblin']) });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'UntickedAlly', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+            // Unticked target logs NO evasion ledger entry (the ticked one is the only fold).
+            expect(deps.logEntry.mock.calls.filter(c => c[0].rollType === 'evasion')).toHaveLength(1);
             // Explicit Skip (declined) → no fold even for a previously ticked target
             await quickRollPlayerSave('prompt-3', 'Goblin', 'DEX', 15, { evasionDeclined: true });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);

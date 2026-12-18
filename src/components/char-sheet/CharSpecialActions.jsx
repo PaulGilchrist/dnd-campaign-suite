@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { assertCanAct } from '../../services/combat/assertCanAct.js';
 import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
@@ -375,6 +375,20 @@ function delegateAutomationClick(auto, h) {
 }
 
 function usePerformanceSongHandlers({ bolsteringPerformanceModal, setBolsteringPerformanceModal, encouragingSongModal, setEncouragingSongModal, setPopupHtml }) {
+    // Skip commit-face latch (fixpass#561 — #526 restInFlightRef idiom): the
+    // picker's Skip lane calls onSkip RAW (zero-write-dismiss law), but this
+    // onSkip IS a commit face — skipEncouragingSong writes the ability_use
+    // "skipped using X" audit row. Claimed SYNCHRONOUSLY before the await, so
+    // a same-tick raw double-dispatch or a re-press inside the addEntry POST
+    // window stands down; the state-flag-only guard is re-entered by the
+    // second press (stale closure: the clear lands only AFTER the await, so
+    // the picker is still mounted and the captured guard value still truthy
+    // — a double skip duplicates the audit row). #519 reject-trace: nothing
+    // in the awaited chain can reject (addEntry is inline-.catch'd, the popup
+    // build is synchronous), so the release at settle is unconditional — no
+    // stranding, and the next opened picker skips again (a second skip is a
+    // second, deliberate use).
+    const encouragingSongSkipInFlightRef = useRef(false);
     const handleBolsteringPerformanceConfirm = useCallback(async (selectedTargets) => {
         if (!bolsteringPerformanceModal) return;
         const result = await confirmBolsteringPerformance(
@@ -400,6 +414,8 @@ function usePerformanceSongHandlers({ bolsteringPerformanceModal, setBolsteringP
     }, [encouragingSongModal, setPopupHtml, setEncouragingSongModal]);
     const handleEncouragingSongSkip = useCallback(async () => {
         if (!encouragingSongModal) return;
+        if (encouragingSongSkipInFlightRef.current) return;
+        encouragingSongSkipInFlightRef.current = true;
         const result = await skipEncouragingSong(
             encouragingSongModal.action,
             encouragingSongModal.playerStats,
@@ -407,6 +423,7 @@ function usePerformanceSongHandlers({ bolsteringPerformanceModal, setBolsteringP
         );
         showPayloadPopup(result, setPopupHtml);
         setEncouragingSongModal(null);
+        encouragingSongSkipInFlightRef.current = false; // settle releases the latch
     }, [encouragingSongModal, setPopupHtml, setEncouragingSongModal]);
     return { handleBolsteringPerformanceConfirm, handleEncouragingSongConfirm, handleEncouragingSongSkip };
 }
@@ -517,44 +534,124 @@ function useAspectOfTheWildsHandlers({ setAspectOfTheWildsModal, playerStats, ca
     return { handleAspectOfTheWildsConfirm, handleAspectOfTheWildsSkip };
 }
 
+// Lane-level in-flight latch for the moonlight-step slot-fallback confirm on
+// THIS host (fixpass#558 follow-on 3 — the SECOND host of the #546
+// double-consume class; the first host's carrier is InlineChoiceModals.jsx's
+// moonlightStepSlotInFlight, the #520 M5 idiom). The grid's
+// MoonlightStepFallbackBlock "Yes, Consume Slot" (CharSpecialActionsModals.jsx)
+// rides handleMoonlightStepFallbackConfirm below, which is UNMOUNT-FIRST
+// (setMoonlightStepFallback(null) clears the lane, THEN awaits confirmTeleport)
+// behind a nullish guard on the closure state — the same-tick window between
+// the press and React's unmount flush leaves the button rendered and unlatched,
+// so a double-press re-enters confirmTeleport against the stale closure and
+// DOUBLE-CONSUMES a spell slot (consumeSpellSlot decrements the runtime store
+// synchronously per dispatch). The carrier cannot be a component ref: the
+// lane's state object IS the per-lane-instance key — a re-render during the
+// await still reads the SAME object (the clear has not flushed), so every
+// generation of the button sees the claim; the next fallback popup builds a
+// FRESH payload object, free by construction. The entry is deleted on settle
+// (finally) so the set never accumulates (#510-#512 honest-unlatch law). HOLDS
+// — no catch-release leg (#519 per-member assessment): confirmTeleport CAN
+// reject (resolveTarget / applyTeleportTokenMove / applySharedMoonlight
+// awaits), but the host unmounts this modal BEFORE the dispatch call and never
+// re-renders it — a reject settles only after this instance is gone, so no
+// observable settle exists to release against (#528), and a new popup is a new
+// key.
+const moonlightStepSlotInFlight = new WeakSet();
+
+// Lane-level in-flight latch for the Stride of the Elements confirm on THIS
+// host (fixpass#570 — the #526 audit-dup residual filed from the fixpass#568
+// follow-on 1 census). handleStrideConfirm below is UNMOUNT-FIRST
+// (setStrideModal(null) clears the lane BEFORE the awaits) behind a nullish
+// guard on the closure state — the same-tick window between the press and
+// React's unmount flush leaves the face rendered and unlatched, so a double-
+// confirm re-enters against the stale closure and both dispatches pass the
+// guard. The commit is an idempotent BUFF MERGE (a same-option re-press maps
+// onto the existing entry — NOT a decrement, so this is OUTSIDE the #546
+// double-consume class), but the ability_use audit row is written per
+// dispatch: a same-tick double-confirm writes a DUPLICATE audit row (the
+// #526 audit-dup class — cosmetic; the real-user window is closed by the host
+// unmount + React 19 discrete flush, but the program's standard regression
+// shape treats the same-tick window as real exposure per the #526/#561/#564
+// precedents). The carrier is the #568 lane-keyed WeakSet shape: the lane's
+// state object IS the per-lane-instance key — a re-render during the await
+// still reads the SAME object, so every generation of the callback sees the
+// claim; a fresh modal open builds a FRESH payload object
+// (strideOfTheElementsHandler.js:32), free by construction — so a second
+// DELIBERATE use during the first's await is its own lane and is NOT
+// conflated (contrast a plain boolean ref, #561's shape, which would wedge a
+// concurrent second lane).
+// The entry is deleted on settle (finally) so the set never accumulates
+// (#510-#512 honest-unlatch law). HOLDS — no catch-release leg (#519 per-
+// member assessment): setRuntimeValue CAN reject (fetch), but the host
+// unmounts this modal BEFORE the dispatch and never re-renders it — a reject
+// settles only after this instance is gone, so no observable settle exists to
+// release against (#528); the finally delete is hygiene, never a retry face.
+const strideConfirmInFlight = new WeakSet();
+
 function useStrideMovementHandlers({ strideModal, setStrideModal, moonlightStepFallback, setMoonlightStepFallback, setPopupHtml }) {
     const handleStrideConfirm = useCallback(async (optionName, buffEntry) => {
         if (!strideModal) return;
         const { action, playerStats: modalPlayerStats, campaignName: modalCampaign } = strideModal;
-        setStrideModal(null);
-        const stored = getRuntimeValue(modalPlayerStats.name, 'activeBuffs', modalCampaign);
-        const activeBuffs = Array.isArray(stored) ? stored : [];
-        const existingStride = activeBuffs.find(b => b.name === 'Stride of the Elements');
-        const newBuffs = existingStride
-            ? activeBuffs.map(b => b.name === 'Stride of the Elements' ? { ...b, ...buffEntry } : b)
-            : [...activeBuffs, { name: 'Stride of the Elements', ...buffEntry }];
-        await setRuntimeValue(modalPlayerStats.name, 'activeBuffs', newBuffs, modalCampaign);
-        const descriptions = {
-            'Ice Walk': 'You can walk across and climb icy or wet surfaces without needing to make an Ability Check. You ignore difficult terrain that is composed of ice or snow.',
-            '+10 Speed': 'Your Speed increases by 10 feet.',
-            'Fly Speed': 'You gain a Fly Speed equal to your Speed.',
-            'Teleport 30 ft': 'You can teleport up to 30 ft to an unoccupied space you can see.',
-        };
-        const description = `Chose ${optionName}: ${descriptions[optionName] || optionName}`;
-        await addEntry(modalCampaign, {
-            type: 'ability_use',
-            characterName: modalPlayerStats.name,
-            abilityName: action.name,
-            description,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[StrideOfTheElements] Error logging:', e); });
-        const html = `<b>${action.name}</b><br/>Chose <strong>${optionName}</strong>. ${descriptions[optionName] || optionName}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-        setPopupHtml(html);
+        // fixpass#570: the guard above reads the CLOSURE state and the clear
+        // below is unmount-first — a same-tick double-confirm re-enters
+        // against the stale closure (the clear has not flushed) and both
+        // dispatches pass. The lane-keyed WeakSet claim, set synchronously
+        // before the await, is the only guard in that window (census +
+        // reject-trace at the declaration above).
+        if (strideConfirmInFlight.has(strideModal)) return;
+        strideConfirmInFlight.add(strideModal);
+        try {
+            setStrideModal(null);
+            const stored = getRuntimeValue(modalPlayerStats.name, 'activeBuffs', modalCampaign);
+            const activeBuffs = Array.isArray(stored) ? stored : [];
+            const existingStride = activeBuffs.find(b => b.name === 'Stride of the Elements');
+            const newBuffs = existingStride
+                ? activeBuffs.map(b => b.name === 'Stride of the Elements' ? { ...b, ...buffEntry } : b)
+                : [...activeBuffs, { name: 'Stride of the Elements', ...buffEntry }];
+            await setRuntimeValue(modalPlayerStats.name, 'activeBuffs', newBuffs, modalCampaign);
+            const descriptions = {
+                'Ice Walk': 'You can walk across and climb icy or wet surfaces without needing to make an Ability Check. You ignore difficult terrain that is composed of ice or snow.',
+                '+10 Speed': 'Your Speed increases by 10 feet.',
+                'Fly Speed': 'You gain a Fly Speed equal to your Speed.',
+                'Teleport 30 ft': 'You can teleport up to 30 ft to an unoccupied space you can see.',
+            };
+            const description = `Chose ${optionName}: ${descriptions[optionName] || optionName}`;
+            await addEntry(modalCampaign, {
+                type: 'ability_use',
+                characterName: modalPlayerStats.name,
+                abilityName: action.name,
+                description,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[StrideOfTheElements] Error logging:', e); });
+            const html = `<b>${action.name}</b><br/>Chose <strong>${optionName}</strong>. ${descriptions[optionName] || optionName}<br/><span class="dice-roll-hint">click to dismiss</span>`;
+            setPopupHtml(html);
+        } finally {
+            strideConfirmInFlight.delete(strideModal);
+        }
     }, [strideModal, setPopupHtml, setStrideModal]);
     const handleMoonlightStepFallbackConfirm = useCallback(async () => {
         if (!moonlightStepFallback) return;
-        const { action, playerStats: fallbackStats, campaignName: fallbackCampaign, slotLevel } = moonlightStepFallback;
-        setMoonlightStepFallback(null);
-        const res = await confirmTeleport(action, fallbackStats, fallbackCampaign, false, slotLevel);
-        if (res?.type === 'popup') {
-            const payload = res.payload;
-            const html = `<b>${payload.name || action.name}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-            setPopupHtml(html);
+        // fixpass#558 follow-on 3: the guard above reads the CLOSURE state and
+        // the clear below is unmount-first — a same-tick double-press re-enters
+        // against the stale closure (the clear has not flushed) and both
+        // dispatches pass the guard. The lane-keyed WeakSet claim, set
+        // synchronously before the await, is the only guard in that window
+        // (census + reject-trace at the declaration above).
+        const lane = moonlightStepFallback;
+        if (moonlightStepSlotInFlight.has(lane)) return;
+        moonlightStepSlotInFlight.add(lane);
+        try {
+            const { action, playerStats: fallbackStats, campaignName: fallbackCampaign, slotLevel } = lane;
+            setMoonlightStepFallback(null);
+            const res = await confirmTeleport(action, fallbackStats, fallbackCampaign, false, slotLevel);
+            if (res?.type === 'popup') {
+                const payload = res.payload;
+                const html = `<b>${payload.name || action.name}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
+                setPopupHtml(html);
+            }
+        } finally {
+            moonlightStepSlotInFlight.delete(lane);
         }
     }, [moonlightStepFallback, setPopupHtml, setMoonlightStepFallback]);
     return { handleStrideConfirm, handleMoonlightStepFallbackConfirm };

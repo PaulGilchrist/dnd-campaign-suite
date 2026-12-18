@@ -5,7 +5,7 @@
 // fallback #841 is deliberately formless (its :69 pins loadMonsters NOT called).
 // Cite map (siblings own the rest — do not duplicate here):
 //   localhost guard truth table (blocked + obeyed)    → createNpcClickHandler-early-return.test.jsx:4-6
-//   npc path / format-null fall-INTO fallback / skips → createNpcClickHandler-npc-path.test.jsx (:103, :128)
+//   npc path / format-null fall-INTO fallback / skips → createNpcClickHandler-npc-path.test.jsx (:107, :131)
 //   wildshape / polymorph / shapechange form handlers  → createNpcClickHandler-{wildshape,polymorph,shapechange}.test.jsx
 //   fallback hit + no-statblock no-op                  → createNpcClickHandler-fallback.test.jsx:57-93
 // Old -> new map:

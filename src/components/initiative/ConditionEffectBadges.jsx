@@ -181,7 +181,7 @@ const BADGE_SPECS = [
     // guard below still serves standalone speed_reduction te (MA-0995).
     {
         find: ctx => findDirect(ctx, 'frozen_grip'),
-        build: ctx => ({ label: `Speed -${ctx.te.value || 10}`, cls: 'effect-debuff', icon: 'fa-snowflake', removable: true, removeAction: 'target_effect', effectType: 'frozen_grip', tooltip: `Frozen Grip by ${ctx.te.source || 'unknown'}: Speed reduced by ${ctx.te.value || 10} ft and no Reactions until the end of the next turn; no Bonus Action, and it can move or take one action, not both (GM-enforced, §70 advisory)` }),
+        build: ctx => ({ label: `Speed -${ctx.te.value || 10}`, cls: 'effect-debuff', icon: 'fa-snowflake', removable: true, removeAction: 'target_effect', effectType: 'frozen_grip', tooltip: `Frozen Grip by ${ctx.te.source || 'unknown'}: Speed reduced by ${ctx.te.value || 10} ft and no Reactions until the end of the next turn; no Bonus Action, and it can move or take one action, not both (GM-enforced)` }),
     },
     {
         guard: ctx => ctx.effects.speedReduction,

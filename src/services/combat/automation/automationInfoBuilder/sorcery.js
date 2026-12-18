@@ -18,8 +18,15 @@ const WARPING_IMPLOSION_DEFAULTS = {
     dcSuccess: null,
 }
 
+// Cluster saveDc contract (fixpass#629 — the save.js resolveAbilitySaveDc
+// idiom): 'ability' resolves via getSaveDc (CHA fallback); a declared NUMBER
+// rides through as-is (authored 0 stays 0 — #495 buildSaveDc contract); any
+// other truthy token rides through; absent/'' renders null — honest absence,
+// NEVER a fabricated DC. The old `|| 10` baked a DC-10 no rule authorizes
+// (the disk row authors saveDc:'ability' + CHA; the runtime lane reads the
+// same contract via buildSaveDc in warpingImplosionHandler.js).
 function warpingSaveDc(auto, playerStats) {
-    if (auto.saveDc !== 'ability') return auto.saveDc || 10
+    if (auto.saveDc !== 'ability') return typeof auto.saveDc === 'number' ? auto.saveDc : auto.saveDc || null
     return getSaveDc(playerStats, auto.saveAbility || 'CHA', playerStats.proficiency || 0)
 }
 

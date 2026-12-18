@@ -93,8 +93,12 @@ const AC_BADGE_SPECS = [
     },
     {
         key: 'warding-bond',
-        guard: (ctx, ce) => (ce?.wardingBondAcBonus || 0) > 0,
-        render: (ctx, ce) => <span className="aura-source" title="From Warding Bond"> (+{ce.wardingBondAcBonus} from Warding Bond)</span>,
+        // #477 family idiom (AC face): the roll side folds ANY truthy acBonus
+        // into the effective AC, so a negative bond renders too — truthy gate +
+        // signed value (signFormatter); zero stays hidden. A >0 gate hid a value
+        // the total already includes (roll/display disagreement).
+        guard: (ctx, ce) => !!ce?.wardingBondAcBonus,
+        render: (ctx, ce) => <span className="aura-source" title="From Warding Bond"> ({signFormatter.format(ce.wardingBondAcBonus)} from Warding Bond)</span>,
     },
     {
         key: 'slow-penalty',

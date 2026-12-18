@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-11-28
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StealthAttackModal from './StealthAttackModal.jsx';
 
@@ -75,6 +75,55 @@ describe('StealthAttackModal', () => {
         expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Activate Stealth Attack/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    });
+
+    // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
+    // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
+    // idiom) ──
+    // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
+    // fires onClick on programmatically disabled buttons, so the ref latch is
+    // the only guard in the window; WITHOUT it the second dispatch re-fires
+    // applyStealthAttack (times(2): double stealthAttackCost write + double
+    // ability_use row). The latch HOLDS (#519 release assessment): the chain
+    // cannot reject and both arms (success / not-enough-dice) are terminal
+    // result faces — no retry face exists.
+    it('same-tick double-press on Activate applies once, commits both footer faces inert, and swaps to the result view', async () => {
+        let resolveApply;
+        applyStealthAttack.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+        render(<StealthAttackModal {...makeProps()} />);
+
+        act(() => {
+            const btn = screen.getByRole('button', { name: /Activate Stealth Attack/ });
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(applyStealthAttack).toHaveBeenCalledTimes(1);
+
+        // Committed face: both footer faces inert for the whole pending window
+        // plus the family committed-note.
+        expect(screen.getByRole('button', { name: /Activate Stealth Attack/ })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(screen.getByRole('button', { name: /Activate Stealth Attack/ }));
+        expect(applyStealthAttack).toHaveBeenCalledTimes(1);
+
+        // The wait ends on the apply result: the result view replaces the
+        // confirmation — one dispatch for the whole cycle, latch still held.
+        await act(async () => {
+            resolveApply({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Stealth Attack',
+                    automationType: 'stealth_attack',
+                    description: 'Stealth Attack applied with 1d6 cost.',
+                },
+            });
+        });
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+        expect(applyStealthAttack).toHaveBeenCalledTimes(1);
     });
 
     it('ignores backdrop clicks in both states and closes exactly once via Cancel (pre-apply) and Done (applied)', async () => {

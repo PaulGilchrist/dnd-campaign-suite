@@ -67,8 +67,13 @@ async function applyBrutalStrikeRider({ maneuver, targetName, playerStats, campa
     const cs = await getCombatContext(campaignName);
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     if (cs && targetName) {
-        const result = applyDamageToTarget(cs, targetName, dieValue, [maneuver.damageType || 'force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
-        if (result.finalDamage > 0) {
+        // fixpass#630 (census :1163): the engine is ASYNC (applyDamage.js:1286) —
+        // un-awaited, `result.finalDamage` read a Promise (always undefined), so
+        // the resistance-adjusted description leg below was dead in production.
+        // `?.` keeps the null-refusal contract (engine returns null when the
+        // target/damage is refused — no throw on the null leg).
+        const result = await applyDamageToTarget(cs, targetName, dieValue, [maneuver.damageType || 'force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name });
+        if (result?.finalDamage > 0) {
             description += ` ${targetName} takes ${result.finalDamage} ${maneuver.damageType || 'force'} damage.`;
         }
     }

@@ -129,7 +129,7 @@ export async function applyHeroesFeast(action, playerStats, campaignName, mapNam
         const storedCurrentHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
         if (storedCurrentHp != null) {
             const currentHp = Number(storedCurrentHp);
-            setRuntimeValue(targetName, 'currentHitPoints', Math.min(currentHp + hpIncrease, currentHp + hpIncrease), campaignName);
+            setRuntimeValue(targetName, 'currentHitPoints', currentHp + hpIncrease, campaignName);
         }
 
         // LANE G5 (owner ruling W2=A 2026-11-30): the day-scale clock is now

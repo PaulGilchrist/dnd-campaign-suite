@@ -182,7 +182,6 @@ describe('TashasLaughterModal NPC saves', () => {
                 effects: [
                     { type: 'condition', condition: 'prone' },
                     { type: 'condition', condition: 'incapacitated' },
-                    { type: 'tashas_laughter_expiration' },
                 ],
                 campaignName,
                 // G2 D1=B: authored '1 minute' ⇒ {10,'combat'} backstop;

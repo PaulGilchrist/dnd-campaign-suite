@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-11-28
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import WarMagicSpellModal from './WarMagicSpellModal.jsx'
 import { confirmWarMagicSpell } from '../../../services/automation/handlers/class-fighter-rogue/warMagicSpellHandler.js'
 
@@ -158,5 +158,57 @@ describe('WarMagicSpellModal', () => {
             expect(body.querySelectorAll('b')).toHaveLength(3)
             expect(body.innerHTML).not.toContain('&lt;b&gt;')
         })
+    })
+
+    // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+    // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+    // handleConfirm awaits confirmWarMagicSpell INLINE (self-apply — the result
+    // face swaps the view only post-resolve), so a same-tick double-press re-fires
+    // the chain over the window: the slot read is the sync mirror, so with ≥2 slots
+    // the second press SPENDS A SECOND SLOT (second save listener + second weapon
+    // attack + double rows); with 1 slot it renders a FALSE 'no spell slots' refusal
+    // row over the successful cast. Raw-dispatchEvent shape (#511/#521
+    // mutant-discriminating): jsdom fires onClick on programmatically disabled
+    // buttons, so the ref latch is the only guard in the window — WITHOUT it the
+    // second press re-enters the handler. The hanging first settle holds the await
+    // window open so the committed face is observable mid-window; the post-flush
+    // re-click leg proves the held latch survives. HOLD verdict (#519 discipline):
+    // the only rejection exposure is applyDamageToTarget's corrupt-data guards (not
+    // a production-props path), no retry face exists, and the slot is spent BEFORE
+    // the damage leg — catch-release would re-arm a second spend. See component comment.
+    it('same-tick double-press replaces ONCE — the second press stands down on the latch (committed face inert)', async () => {
+        let resolveConfirm;
+        confirmWarMagicSpell.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }))
+        render(<WarMagicSpellModal {...makeProps()} />)
+        fireEvent.click(screen.getByRole('button', { name: /Web/ }))
+
+        act(() => {
+            const confirm = replaceButton()
+            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        })
+
+        // ONE dispatch with the exact args.
+        expect(confirmWarMagicSpell).toHaveBeenCalledTimes(1)
+        expect(confirmWarMagicSpell).toHaveBeenCalledWith(mockAction, mockPlayerStats, mockCampaignName, 'Web')
+
+        // Committed face: both footer faces inert for the whole pending window
+        // plus the family committed-note.
+        expect(replaceButton()).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument()
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(replaceButton())
+        expect(confirmWarMagicSpell).toHaveBeenCalledTimes(1)
+
+        // The wait ends: the replacement completes EXACTLY ONCE — result view,
+        // one dispatch for the whole cycle, latch still held.
+        await act(async () => {
+            resolveConfirm({ type: 'popup', payload: { description: '<b>Improved War Magic</b>: Cast <b>Web</b>.<br/>Weapon attack: Hit' } })
+        })
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument()
+        expect(confirmWarMagicSpell).toHaveBeenCalledTimes(1)
+        expect(mockOnClose).not.toHaveBeenCalled()
     })
 })

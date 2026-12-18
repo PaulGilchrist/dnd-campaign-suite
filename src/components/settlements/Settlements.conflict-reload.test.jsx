@@ -6,9 +6,11 @@
 // — closing and reopening in-view re-seeded the STALE row (old updatedAt) and
 // the re-applied edit repeated the SAME 409 forever. Now a rejected save marks
 // the list stale, closing consumes the refresh, and the conflict banner offers
-// the one-click recovery. NOTE: the settlements route publishes no
-// `settlements-list-*` SSE broadcast, so there is no skipped-while-editing leg
-// here — the rejected save is the staleness signal.
+// the one-click recovery. NOTE: the settlements route DOES publish
+// `settlements-list-*` SSE broadcasts (server/routes/settlements.js
+// broadcastSettlementsList — the broadcast lane is owned by
+// settlements-broadcast.test.js); this lane's staleness signal is the rejected
+// save (409), so no skipped-while-editing leg is exercised here.
 //
 // Scope trim (2026-12-12): the "Reload list" button lane (dirty/clean drafts,
 // the discard confirm, and the post-recovery re-apply ladder) is pinned in

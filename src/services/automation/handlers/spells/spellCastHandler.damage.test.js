@@ -1,10 +1,10 @@
 // @maintained-by-ai 2026-12-14
 // spellCastHandler .damage lane — SEPTET HEAD. Owns the damage-roll content of
-// spellCastHandler.js: buildSpellDamageRoll (L318-352), the damage feed of
-// lookupSpellData (L306-316), and the damage-vs-popup branch at L413-417.
+// spellCastHandler.js: buildSpellDamageRoll (L409-446), the damage feed of
+// lookupSpellData (L379-389), and the damage-vs-popup branch at L507-511.
 //
 // Production liveness (verified): sole prod caller is the automation dispatch
-// table `free_spell: handleSpellCast` (src/services/automation/index.js:313);
+// table `free_spell: handleSpellCast` (src/services/automation/index.js:320);
 // free_spell automations live in public/data/classes.json + feats.json and
 // runtime campaign character JSON.
 //
@@ -15,7 +15,7 @@
 // semantics (full roll emitted here; half is resolved downstream). The strict
 // payload table in test 1 IS the delegation contract — keep it exact.
 //
-// ── spellCast SEPTET seam map (shared subject: spellCastHandler.js, 418 ln) ──
+// ── spellCast SEPTET seam map (shared subject: spellCastHandler.js, 512 ln) ──
 // Seven lanes share this handler, back-to-back in queue. This map is the law:
 // canonical home per seam is decided HERE at source; later lanes act on the
 // handoff with exact test names and must NOT re-pin foreign-canonical content.
@@ -25,31 +25,31 @@
 //       first-key (lowest slot level) formula, Radiant default,
 //       known-spell short-circuit (fetch NOT called), damage-null→popup
 //       fallback (type only), delegation guards.
-//   #1967 .majesty       — isMantleOfMajestyCast (L370-372) + handleMantleOfMajesty
-//                          (L75-120): activeBuffs write, addExpiration, concentration
+//   #1967 .majesty       — isMantleOfMajestyCast (L464-466) + handleMantleOfMajesty
+//                          (L86-130): activeBuffs write, addExpiration, concentration
 //                          on combatSummary, DC fallbacks, already-active popup.
 //                          NOTE verified: "Majesty" here = 2024 Bard *Mantle of*
 //                          Majesty (name-gated branch). unbreakableMajesty is a
 //                          DIFFERENT module — reactions/reactionBonusHandler.js,
 //                          lane closed earlier — not in this septet.
-//   #1968 .multiSpell    — handleMultiSpellFreeCast (L251-304): perSpellTracking
+//   #1968 .multiSpell    — handleMultiSpellFreeCast (L326-377): perSpellTracking
 //                          used/freeKey stamping, availableSpells list, "All spells…
 //                          used" popup, non-tracking channel-divinity popup.
-//   #1969 .popup         — grantFreeCastPopup (L354-368) + castLabels (L11-15):
+//   #1969 .popup         — grantFreeCastPopup (L448-462) + castLabels (L21-30):
 //                          free-cast html, noConcLabel/durLabel, first-cast
 //                          _freeCast stamp, mapName passthrough.
 //   #1970 .resourceCost  — handleChannelDivinity charge math + resolveChannelDivinity
-//                          MaxCharges (L139-163) + FREE_CAST_ROUTES (L375-380):
+//                          MaxCharges (L149-220) + FREE_CAST_ROUTES (L469-474):
 //                          handleUsesExpressionFreeCast + handleUsesRechargeFreeCast
-//                          + rechargeTextFor (L189-249): counters, decrements,
+//                          + rechargeTextFor (L222-324): counters, decrements,
 //                          block-at-zero, recharge texts.
-//   #1971 .specialCases  — activateWarGodsBlessing (L122-137), perSpellTracking
-//                          reset inside handleChannelDivinity (L170-184), lookup
+//   #1971 .specialCases  — activateWarGodsBlessing (L132-147), perSpellTracking
+//                          reset inside handleChannelDivinity (L203-217), lookup
 //                          FETCH branches of lookupSpellData: URL selection
 //                          '/data/2024/spells.json' vs '/data/spells.json' and
-//                          fetch-reject→popup (L310-315), addEntry .catch paths.
-//   #1972 .wildCompanion — CLA-388 branch (L387-389): handleWildCompanion +
-//                          hasAnySpellSlotAvailable + resolveWildShapeMax (L22-73).
+//                          fetch-reject→popup (L382-388), addEntry .catch paths.
+//   #1972 .wildCompanion — CLA-388 branch (L481-483): handleWildCompanion +
+//                          hasAnySpellSlotAvailable + resolveWildShapeMax (L32-83).
 //                          Verified at source: Wild Companion (Druid lv2 2024)
 //                          chooser modal / refuse popup + wild_companion_refused
 //                          log — NOT Wild Magic.

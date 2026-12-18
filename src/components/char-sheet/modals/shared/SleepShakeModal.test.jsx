@@ -14,7 +14,8 @@
  *
  * OWNED HERE:
  * - chooser render/gating (radios, disabled button, selection label, the
- *   featureName fallback single-source pin — G12a unified it to 'Shake Awake',
+ *   featureName fallback single-source pin — G12a unified it to 'Shake Awake';
+ *   the custom-name carry pin added by the #632-artifact head #2 fix,
  *   processing face, rejected-confirm error face).
  * - confirm raw-arg capture: wakeSleepTarget(campaign, target, 'shaken awake')
  *   BEFORE handleConfirm(action, {name}, campaign, null, target) — order is
@@ -31,10 +32,11 @@
  *   sleep_staged te, the real wakeSleepTarget no-ops (false, ZERO campaign
  *   writes, never a throw) and handleConfirm is the real worker — condition
  *   strip + exactly one condition-removed row + one ability_use row.
- * - G8a=B (lane GY, owner ruling 2026-11-30): the ONLY real-stack deny pin —
+ * - G8a=B (lane GY, owner ruling 2026-11-30): the real-stack deny pins —
  *   enforcement ON + spent Action over the REAL chargeEconomy + REAL
  *   logFeatureRefusal: zero store writes, real shake_awake_refused row, error
- *   face, modal stays open.
+ *   face, modal stays open; the custom-featureName twin (#632-artifact head
+ *   #2) proves the refusal row carries the name the action claimed.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -185,6 +187,17 @@ describe('SleepShakeModal — chooser render (sibling mirror)', () => {
     selectAndShake();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(handleConfirm.mock.calls[0][0].name).toBe('Shake Awake');
+  });
+
+  // #632-artifact head #2 (2026-12-18): the chooser button reads displayName
+  // (the single-source law) — a custom feature name is never overridden by
+  // the factory default on the button face. Mutant: reverting the button to
+  // a hardcoded 'Shake Awake' turns this RED.
+  it('chooser button label carries a custom featureName (single-source law — the button reads displayName)', () => {
+    render(<SleepShakeModal {...makeProps({ featureName: 'Custom Wake' })} />);
+    expect(screen.getByRole('button', { name: 'Custom Wake (none)' })).toBeDisabled();
+    fireEvent.click(document.querySelectorAll('input[type=radio]')[0]);
+    expect(screen.getByRole('button', { name: 'Custom Wake (Goblin A)' })).toBeEnabled();
   });
 });
 
@@ -383,6 +396,39 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     }));
     // refusalLog frames it as <featureName> refused: … — not an ability_use.
     expect(addEntry.mock.calls[0][1].type).toBe('automation');
+    expect(consoleSpy).not.toHaveBeenCalled();
+  });
+
+  // #632-artifact head #2 (2026-12-18): the refusal row's featureName is the
+  // single-source displayName — a custom feature's refusal never logs a name
+  // the action never claimed (#484 coherence, the same law #625 landed for
+  // handleConfirm). The automationType slug follows the name fleet-wide
+  // (refusalLog.js featureSlug); the machine token is `reason`. Mutant:
+  // reverting the refusal to a hardcoded 'Shake Awake' turns this RED.
+  it('G8a=B deny carries a CUSTOM featureName into the refusal row — abilityName + description + slug all follow displayName', async () => {
+    runtimeState.__store.campaign = {
+      enforcement: { mode: 'on', actionEconomy: true, movementBudget: true },
+      turnState: { Hero: { ...emptyTurnEntry(), actionsUsed: 1 } },
+      targetEffects: [],
+    };
+
+    const onClose = vi.fn();
+    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName: 'Custom Wake' })} />);
+    fireEvent.click(document.querySelectorAll('input[type=radio]')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom Wake (Goblin A)' }));
+    await waitFor(() => expect(addEntry).toHaveBeenCalled());
+
+    expect(runtimeState.__writes).toHaveLength(0); // no wake, no charge, nothing
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Custom Wake refused/)).toBeInTheDocument();
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+      type: 'automation',
+      automationType: 'custom_wake_refused',
+      reason: 'no action remaining',
+      characterName: 'Hero',
+      abilityName: 'Custom Wake',
+      description: 'Custom Wake refused: Hero has no Action remaining this turn. Nothing spent.',
+    }));
     expect(consoleSpy).not.toHaveBeenCalled();
   });
 });

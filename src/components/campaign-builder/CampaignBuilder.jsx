@@ -355,8 +355,13 @@ function CampaignBuilder({ campaignName }) {
       <div className="ct-container campaign-builder">
         {subscriber}
         {error && <div className="campaign-builder-error" role="alert">{error}</div>}
-        <p>{busy ? 'Loading drafts…' : 'No AI drafts to review.'}</p>
-        {!busy && !error && (
+        {/* Load-failure dead end (fixed 2026-12-18): the status line never
+            claims "No AI drafts to review." (absence) when the load ERRORED —
+            the banner above carries the reason — and Refresh stays mounted on
+            error as the in-panel retry (the old `!busy && !error` gate hid it
+            exactly when the GM needed it). */}
+        <p>{busy ? 'Loading drafts…' : error ? 'Drafts failed to load.' : 'No AI drafts to review.'}</p>
+        {!busy && (
           <button type="button" className="ct-btn" onClick={() => reload()}>
             <i className="fa-solid fa-rotate" /> Refresh
           </button>

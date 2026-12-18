@@ -15,8 +15,9 @@
 // appliedRound + 1, via the real toppleCleanup)" — fires AND not-fires rows
 // with exact writes; the not-fires row is a strictly stronger zero-write
 // budget than the two topple its deleted here). Queue maturity operator
-// table and dispatch-arg routing: same owner file (clearExpirationEffects
-// mocked there; real per-type internals: clearExpirationEffects*.test.js).
+// table: expirationQueue.test.js (arithmetic edges); dispatch-arg routing:
+// same owner file (clearExpirationEffects mocked there; real per-type
+// internals: clearExpirationEffects*.test.js).
 // Cited BY: attackRollDamageCalc-radiantSoul.test.js and
 // directSpellDamageSteps-radiantSoul.test.js ("once-per-turn latch RESET
 // seam — owned there" → radiant row below), expirations_applyAuraDamage

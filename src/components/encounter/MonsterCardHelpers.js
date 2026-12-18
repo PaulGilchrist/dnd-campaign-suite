@@ -1080,7 +1080,7 @@ export function parseSuccessImmunity(action) {
   const si = action?.success_immunity;
   if (!si || !si.effect) return null;
   const durationMinutes = Number(si.duration_minutes);
-  if (!Number.isFinite(durationMinutes) || durationMinutes <= 0 || si.duration_minutes == null) {
+  if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) {
     console.error('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', si.duration_minutes, 'on effect', si.effect);
     throw new Error('parseSuccessImmunity requires an authored finite duration_minutes — never a fabricated immunity duration');
   }

@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 /**
  * Lane: getResistances (5e.js:76-99) per FAMILY SEAM MAP in 2024-immunities.test.js
  * and 5e-immunities.test.js headers (cited, not edited) — CONSTANT-driven channel
  * (Dwarf/Elf/Halfling/Tiefling name equality), subrace.damage_resistance canonical
- * type-string extraction, nested Scout Halfling name check, custom playerSummary.resistances
+ * type-string extraction, nested Stout Halfling name check, custom playerSummary.resistances
  * merge/dedup/sort. Do not re-pin other lanes here.
  *
  * MIRROR DELTAS vs 2024-resistances (pinned from THIS lane's 5e.js,
@@ -33,17 +33,20 @@
  *    ['Acid','Cold']) — both normalize to canonical INDIVIDUAL type strings
  *    (test-maintain bug #2052 fix; display precedent WizardStepSubrace.jsx).
  *    Shapes disk never carries are loud (console.error) and grant nothing.
- *  - Disk Halfling subraces are 'Lightfoot'/'Stout'; the code's poison grant
- *    name 'Scout Halfling' (5e.js:89) never appears on disk — the nearest disk
- *    artifact is Stout Halfling's trait NAME "Scout Resilience"
- *    (races.json:982; PHB calls it "Stout Resilience") — so disk 'Stout
- *    Halfling' gets Frightened only. HONEST PIN of a source defect (reported,
- *    not fixed here): per 5e rules and the disk trait text, Stout Halfling
- *    should grant poison resistance; sibling resistancesValidation.js:56-57
- *    reads the same grant from trait text, while this lane's name equality
- *    matches nothing that exists on disk.
+ *  - Disk Halfling subraces are 'Lightfoot Halfling'/'Stout Halfling'
+ *    (races.json:945/:966). The poison grant is the 'Stout Halfling' NAME
+ *    check (5e.js:89 — fixpass#606 corrected the dead 'Scout Halfling'
+ *    constant that existed nowhere on disk). The disk subrace row carries NO
+ *    structured damage_resistance; the grant's only disk carrier is the
+ *    "Scout Resilience" trait prose (races.json:979-981: "…resistance against
+ *    poison damage"), which this lane never parses — name equality is the
+ *    canonical channel on BOTH consumer shapes (rules-senses.js:22 raw summary
+ *    subrace {name} + rulesFactory.js:48 full getRace race with racial_traits).
+ *    Sibling resistancesValidation.js:56-58 reads the same grant from trait
+ *    text in its own lane. (PHB names the trait "Stout Resilience" —
+ *    data-vs-textbook mismatch candidate, separate owner-ruling backlog line.)
  *
- * CONSUMERS (liveness): rulesFactory.js:106 and rules-senses.js:22 assign the
+ * CONSUMERS (liveness): rulesFactory.js:48 and rules-senses.js:22 assign the
  * output to playerStats.resistances; the damage pipeline consumes it, so exact
  * strings + deterministic order are the contract (exact-set toEqual).
  */
@@ -55,6 +58,17 @@ import raceRules from './5e.js';
 const DWARVEN_RESILIENCE_5E = {
   name: 'Dwarven Resilience',
   description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.'
+};
+
+// public/data/races.json:978-983 — Stout Halfling "Scout Resilience", verbatim.
+// The subrace row carries NO structured damage_resistance — this trait prose is
+// the poison grant's only disk carrier; this lane grants from the NAME check,
+// never parses the text (name equality is the canonical channel).
+const SCOUT_RESILIENCE_5E = {
+  index: 'scout-resilience',
+  name: 'Scout Resilience',
+  description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.',
+  proficiencies: []
 };
 
 describe('raceRules 5e - getResistances', () => {
@@ -78,12 +92,19 @@ describe('raceRules 5e - getResistances', () => {
     expect(raceRules.getResistances({ race: { name: 'Human' } })).toEqual([]);
   });
 
-  it('Halfling nested subrace check: code-only name "Scout Halfling" adds Poison; disk Lightfoot/Stout do not (honest defect pin — see header)', () => {
-    expect(raceRules.getResistances({ race: { name: 'Halfling', subrace: { name: 'Scout Halfling' } } }))
-      .toEqual(['Frightened', 'Poison']);
-    // disk subraces verbatim: Stout's "Scout Resilience" poison trait grants
-    // nothing here (name constant only, no trait parsing)
+  it('Halfling nested subrace check: disk name "Stout Halfling" adds Poison; Lightfoot does not; the dead "Scout Halfling" name matches nothing (mutant: reverting the 5e.js:89 constant turns the Stout assertion RED)', () => {
+    // disk subrace verbatim (races.json:966): 5e poison resistance via
+    // "Scout Resilience" — the NAME channel grants on both consumer shapes
     expect(raceRules.getResistances({ race: { name: 'Halfling', subrace: { name: 'Stout Halfling' } } }))
+      .toEqual(['Frightened', 'Poison']);
+    // full getRace shape (rulesFactory.js:46-48 consumer): the merged subrace
+    // carries the disk racial_traits — the grant is the name check, unchanged
+    expect(raceRules.getResistances({
+      race: { name: 'Halfling', subrace: { name: 'Stout Halfling', racial_traits: [SCOUT_RESILIENCE_5E] } }
+    })).toEqual(['Frightened', 'Poison']);
+    // the pre-fix constant's name existed nowhere on disk and now matches
+    // nothing — pins out any dual-name tolerance for the dead constant
+    expect(raceRules.getResistances({ race: { name: 'Halfling', subrace: { name: 'Scout Halfling' } } }))
       .toEqual(['Frightened']);
     expect(raceRules.getResistances({ race: { name: 'Halfling', subrace: { name: 'Lightfoot Halfling' } } }))
       .toEqual(['Frightened']);

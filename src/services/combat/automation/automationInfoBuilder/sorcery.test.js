@@ -119,7 +119,9 @@ const BARE = {
         options: [],
         optionDetails: {},
         dcSuccess: null,
-        saveDc: 10,
+        // fixpass#629 cluster contract: absent saveDc renders null — honest
+        // absence, never a fabricated DC-10 (the old `|| 10`).
+        saveDc: null,
         saveAbility: 'CHA',
         uses: 1,
         usesMax: 1,
@@ -220,7 +222,7 @@ describe('sorceryHandlers', () => {
         }
     })
 
-    it('resolves warping saveDc via the REAL getSaveDc and collapses zero/empty at ||', () => {
+    it('resolves warping saveDc via the REAL getSaveDc and rides declared contracts through (fixpass#629)', () => {
         const dc = (auto, stats = BASE_STATS) =>
             sorceryHandlers.warping_implosion(makeFeature({ type: 'warping_implosion', ...auto }), stats).saveDc
 
@@ -236,12 +238,16 @@ describe('sorceryHandlers', () => {
         expect(dc({ saveDc: 'ability', saveAbility: 'Mystery' })).toBe(11)
         // proficiency||0 site.
         expect(dc({ saveDc: 'ability', saveAbility: 'WIS' }, { ...BASE_STATS, proficiency: 0 })).toBe(13)
-        // Non-'ability' branch: auto.saveDc || 10 — numeric passthrough,
-        // 0 and '' collapse to 10 (contrasts uses' ?? below).
+        // Non-'ability' branch (fixpass#629 cluster contract): numeric
+        // passthrough INCLUDING 0 (the #495 buildSaveDc contract — the old
+        // `|| 10` collapsed it); '' + absent render null — honest absence,
+        // never a fabricated DC-10 (contrasts uses' ?? below).
+        // MUTANT NOTE: reverting the else-leg to `auto.saveDc || 10` reddens
+        // the zero/empty pins here + the BARE census pin above.
         expect(dc({ saveDc: 15 })).toBe(15)
-        expect(dc({ saveDc: 0 })).toBe(10)
-        expect(dc({ saveDc: '' })).toBe(10)
-        // Absent → 10 pinned in BARE.
+        expect(dc({ saveDc: 0 })).toBe(0)
+        expect(dc({ saveDc: '' })).toBeNull()
+        // Absent → null pinned in BARE.
     })
 
     it('coerces 0/"" at || sites but preserves uses:0 at the sole ?? site and flattens !!', () => {

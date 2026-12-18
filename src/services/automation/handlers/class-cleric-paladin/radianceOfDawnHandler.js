@@ -110,7 +110,11 @@ async function processRadianceNpcTarget(combatSummary, target, targetName, ctx) 
 
     // Calculate damage
     const finalDamage = computeDamageAfterSave(totalDamage, success, dcSuccess);
-    const applyResult = applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: playerStats ? [playerStats] : null, ignoreResistance: ignoreResistance, attackerName: playerName, suppressHpLog: true });
+    // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286) — un-awaited,
+    // the `?? finalDamage` / `?? target.currentHp` fallbacks below ALWAYS fired
+    // (Promise.finalDamage is undefined), so results carried pre-resistance damage
+    // and pre-damage HP. Awaited, the fallbacks stay only for the null-refusal leg.
+    const applyResult = await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: playerStats ? [playerStats] : null, ignoreResistance: ignoreResistance, attackerName: playerName, suppressHpLog: true });
 
     const actualDamage = applyResult?.finalDamage ?? finalDamage;
     const newHp = applyResult?.newHp ?? target.currentHp;

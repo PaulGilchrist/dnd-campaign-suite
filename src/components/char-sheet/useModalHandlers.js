@@ -259,6 +259,33 @@ export default function useModalHandlers({
                     .map(c => ({ name: c.name, currentHp: c.currentHp, maxHp: c.maxHp }));
 
                 if (healingTargets.length > 0) {
+                    // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): the HoH
+                    // picker's Skip is a COMMIT lane identical in exposure to
+                    // the CONFIRM lane #547 proved (same-tick re-dispatch
+                    // double-applies) — SecondaryTargetModal's Skip/Escape calls
+                    // onSkip RAW (:444/:295; its dispatched latch tracks the
+                    // CONFIRM dispatch only, the Skip face is never disabled
+                    // during the skip window). This skip commits the whole
+                    // flurry: executeFlurryWithoutHealing → applyFlurryOfBlows
+                    // (the strikes) fire-and-forget, so a same-tick second
+                    // press re-fired the strike chain (double rolls/damage/
+                    // Open-Hand prompts — the #547 class; the #547/#492 flurry
+                    // guards are its regression companions on the CONFIRM and
+                    // open-hand lanes only). DESIGN is picker-law sanctioned
+                    // (:250-255: an early-return would silently cancel the
+                    // whole action) — skip must commit, never dismiss.
+                    // Shape (#570 rationale): per-lane closure claim — the
+                    // picker config is built ONCE per confirm and every picker
+                    // generation receives the SAME onSkip closure, so a captured
+                    // boolean is the per-lane claim (#564 handler-local
+                    // re-entry). #519 verdict: HOLD — unmount-first (the clear
+                    // is queued SYNCHRONOUSLY before the dispatch), so the
+                    // awaited leg's settle lands only after this instance is
+                    // gone: no observable settle exists to release against
+                    // (#528). The claim cannot wedge: the closure dies with the
+                    // unmounted modal, and a fresh flurry confirm builds a fresh
+                    // closure (free by construction).
+                    let hoHSkipInFlight = false;
                     setModalState({
                         secondaryTargetModal: {
                             title: 'Select Target for Hand of Healing',
@@ -272,6 +299,8 @@ export default function useModalHandlers({
                                 await executeFlurryWithHealing({ action, playerStats, campaignName, mapName, numAttacks, distribution: result.distribution, healingTarget: selectedTarget });
                             },
                             onSkip: () => {
+                                if (hoHSkipInFlight) return;
+                                hoHSkipInFlight = true;
                                 setModalState({ secondaryTargetModal: null });
                                 executeFlurryWithoutHealing({ action, playerStats, campaignName, mapName, numAttacks, distribution: result.distribution });
                             },

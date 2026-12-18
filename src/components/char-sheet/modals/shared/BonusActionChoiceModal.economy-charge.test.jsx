@@ -125,7 +125,11 @@ describe('BonusActionChoiceModal economy charge (L5-002 deferred lane)', () => {
     });
   });
 
-  it('no-result apply charges nothing (chooser stays open for retry)', async () => {
+  // No-result settle under the committed latch (fixpass#SUB-BATCH-C): the
+  // charge gate (`if (res)`) is untouched — nothing charged; the chooser stays
+  // open but COMMITTED-INERT under the held latch (resolved settle = terminal
+  // truth; the arm is synthetic — the real handler always returns a popup).
+  it('no-result apply charges nothing (chooser stays open, committed-inert under the held latch)', async () => {
     bonusActionHandler.applyBonusActionChoice.mockResolvedValue(null);
     render(<BonusActionChoiceModal {...baseProps} />);
     fireEvent.click(document.querySelectorAll('input[type="radio"]')[0]);

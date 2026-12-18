@@ -205,6 +205,82 @@ describe('useModalHandlers - flurry of blows', () => {
             expect(deps.setPopupHtml).toHaveBeenCalledWith('Harm flurry!');
         });
 
+        // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): the HoH picker's Skip
+        // is a COMMIT lane identical in exposure to the CONFIRM lane #547
+        // proved — SecondaryTargetModal's Skip/Escape calls onSkip RAW
+        // (:444/:295; its dispatched latch tracks the CONFIRM dispatch only,
+        // the Skip face is never disabled during the skip window). The landed
+        // guard is a per-lane closure claim (set SYNCHRONOUSLY before the
+        // fire-and-forget dispatch; #519 HOLD verdict — unmount-first, the
+        // dispatch settles only after the instance is gone).
+        it('CLA-144: a same-tick double-skip on the HoH picker is inert — ONE flurry dispatch', async () => {
+            let resolveApply;
+            applyFlurryOfBlows.mockImplementation(() => new Promise((resolve) => { resolveApply = resolve; }));
+            getCombatSummary.mockReturnValue({
+                creatures: [
+                    { name: 'TestMonk', currentHp: 10, maxHp: 20 },
+                    { name: 'Goblin', currentHp: 7, maxHp: 9 },
+                ],
+            });
+            const deps = createDeps({
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
+            });
+            const { handleFlurryOfBlowsConfirm } = useModalHandlers(deps);
+            await handleFlurryOfBlowsConfirm({ distribution: 'target1' });
+
+            const secondary = deps.setModalState.mock.calls[1][0].secondaryTargetModal;
+            // Same-tick double-press (deferred-promise window, #553): both
+            // presses run BEFORE React's unmount flush of the queued clear —
+            // the second press re-enters the same onSkip closure. Mutant (no
+            // claim): the strike chain fires TWICE — double rolls/damage/
+            // Open-Hand prompts (the #547 double-apply class).
+            const first = secondary.onSkip();
+            const second = secondary.onSkip();
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
+            // The picker clear is queued once (confirm's flurry-clear + picker-
+            // open + the skip's clear) — the blocked press adds no second close.
+            expect(deps.setModalState).toHaveBeenCalledTimes(3);
+
+            resolveApply({ type: 'popup', payload: 'Harm flurry!' });
+            await Promise.all([first, second]);
+
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
+            expect(deps.setModalState).toHaveBeenCalledTimes(3);
+            expect(deps.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
+        });
+
+        it('CLA-144: the claim is per-lane — a second HoH picker skips again (no wedge)', async () => {
+            // A fresh flurry confirm builds a FRESH picker config closure (free
+            // by construction — the scan's #570 rationale). A cross-lane or
+            // never-released claim would stand this second — second, deliberate
+            // — skip down: the dispatch count would stay at 1.
+            applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Harm flurry!' });
+            getCombatSummary.mockReturnValue({
+                creatures: [
+                    { name: 'TestMonk', currentHp: 10, maxHp: 20 },
+                    { name: 'Goblin', currentHp: 7, maxHp: 9 },
+                ],
+            });
+            const deps1 = createDeps({
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
+            });
+            const { handleFlurryOfBlowsConfirm: confirm1 } = useModalHandlers(deps1);
+            await confirm1({ distribution: 'target1' });
+            const picker1 = deps1.setModalState.mock.calls[1][0].secondaryTargetModal;
+            await picker1.onSkip();
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(1);
+
+            const deps2 = createDeps({
+                flurryOfBlowsModal: { ...FLURRY_MODAL, playerStats: HEALING_HARM_MONK },
+            });
+            const { handleFlurryOfBlowsConfirm: confirm2 } = useModalHandlers(deps2);
+            await confirm2({ distribution: 'target1' });
+            const picker2 = deps2.setModalState.mock.calls[1][0].secondaryTargetModal;
+            await picker2.onSkip();
+
+            expect(applyFlurryOfBlows).toHaveBeenCalledTimes(2);
+        });
+
         it('CLA-144: with Healing and Harm but no heal targets, executes the flurry directly without healingTarget', async () => {
             getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestMonk', currentHp: 10, maxHp: 20 }] });
             applyFlurryOfBlows.mockResolvedValue({ type: 'popup', payload: 'Damage only' });

@@ -615,15 +615,19 @@ function resolveIgnoreResistance(playerStats) {
     return passives.some(p => p.type === 'auto_effect' && p.effect === 'ignore_resistance');
 }
 
-function applyMissileDamage({ combatSummary, targetName, totalTargetDamage, damageType, campaignName, characters, casterName, playerStats }) {
+// fixpass#630 (census :1163): async + awaited engine call (applyDamage.js:1286) —
+// un-awaited, `applyResult.finalDamage > 0` read a Promise (undefined), so the
+// end-invisibility leg below was DEAD in production, and the returned
+// finalDamage/damageReduced ALWAYS fell back to the pre-resistance totals.
+async function applyMissileDamage({ combatSummary, targetName, totalTargetDamage, damageType, campaignName, characters, casterName, playerStats }) {
     // #1456 RAW gate: Magic Missile immunity belongs ONLY to the Shield SPELL buff.
-    // Disk law (public/data/spells.json:8779): "Until the start of your next turn, you
+    // Disk law (public/data/spells.json:9140): "Until the start of your next turn, you
     // have a +5 bonus to AC, including against the triggering attack, and you take no
     // damage from magic missile." — full immunity to THIS spell only, never to missiles
     // generally, and never to a bare AC-stamp. The PC Shield-spell buff is persisted by
     // shieldHandler.js:36-41 via toggleBuff (name 'Shield', effect 'shield', NO oneShot);
     // monster Shield reactions stamp effect 'shield' WITH oneShot:true and an acBonus vs
-    // ONE named triggering attack (MonsterCardHelpers.js:1888-1899 buildShieldBuff, MA-1170:
+    // ONE named triggering attack (components/encounter/MonsterCardHelpers.js:1942-1957 buildShieldBuff, MA-1170:
     // "oneShot:true marks the MONSTER reaction stamp"). A oneShot stamp therefore grants
     // "+5 AC against the triggering attack" in the attack lane — NOT immunity to a whole
     // auto-hit volley: darts flow through to applyDamageToTarget below.
@@ -633,7 +637,7 @@ function applyMissileDamage({ combatSummary, targetName, totalTargetDamage, dama
         return { finalDamage: 0, damageReduced: true, isShieldActive };
     }
     const ignoreResistance = resolveIgnoreResistance(playerStats);
-    const applyResult = applyDamageToTarget(combatSummary, targetName, totalTargetDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: casterName });
+    const applyResult = await applyDamageToTarget(combatSummary, targetName, totalTargetDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: casterName });
     if (applyResult && applyResult.finalDamage > 0) {
         endInvisibilityOnHostileAction(casterName, campaignName);
     }
@@ -693,7 +697,9 @@ async function executeMagicMissile(spell, metaCtx, { rollDamage, playerStats, ge
         const { missileRolls, totalTargetDamage } = rollTargetMissiles(missileDamage, missileCount);
         if (totalTargetDamage <= 0) continue;
 
-        const { finalDamage, damageReduced, isShieldActive } = applyMissileDamage({ combatSummary, targetName, totalTargetDamage, damageType, campaignName, characters, casterName, playerStats });
+        // fixpass#630: awaited — the volley loop applies each target's damage
+        // before rolling the next (deterministic per-target log/persist order).
+        const { finalDamage, damageReduced, isShieldActive } = await applyMissileDamage({ combatSummary, targetName, totalTargetDamage, damageType, campaignName, characters, casterName, playerStats });
 
         const missileFormula = missileCount === 1 ? missileDamage : `${missileCount}× ${missileDamage}`;
 

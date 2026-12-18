@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-18
 /**
  * ElementalAttunementModal — PLAYER SAVE RESOLUTION lane (queuePlayerSavePrompt dispatch +
  * the 'save-result' window listener contract: live bus anchor + direct event dispatch, unique
@@ -100,6 +100,17 @@
  * - ElementalAttunementModal.jsx:652-673,728 — inline styles (picker + resolved note): the
  *   same no-inline-styles flag as .deactivation/.elemental-data lanes (their headers cite the
  *   corrected ':652-671,728' / ':652-667,728'); inherited, not fixed here.
+ * FIXED (fixpass#645, 2026-12-18 — DOUBLE-RESISTANCE): applyAttunementSaveDamage passed the
+ * LOCALLY PRE-REDUCED finalDamage with `ignoreResistance:false` → the engine RE-APPLIED
+ * resistance (applyDamage.js:1302) → a resistant target was halved TWICE (floor(raw/4)
+ * applied) while the log row and summary line claimed floor(raw/2) (#628 claim-mismatch
+ * face). Flipped to the SaveAttackAoeModal convention (:151/:260 — pre-reduced +
+ * `ignoreResistance:true`); the 3 convention arg pins flipped with it. Harness: the
+ * applyDamageToTarget stub is now the same ENGINE-CONTRACT MIRROR as .npc-save (runs the REAL
+ * resistance function over the incoming value unless ignoreResistance — no restated rule
+ * logic); the lane's identity resistance mock gains a harness escape hatch
+ * (__realComputeDamageAfterResistancesWithDetails) so the new RESISTANT-target regression
+ * re-arms the REAL local math for its test (the afterEach re-arms the identity default).
  *
  * FLAKE HARDENING (2026-11-27, family flush canon #1922/#1970/#1976 — the load-sensitivity fix
  * is assert-the-settled-state-after-an-explicit-flush, not poll-and-hope): every waitFor that
@@ -161,19 +172,45 @@ vi.mock('../../../services/dice/diceRoller.js', () => ({
 }));
 
 // LIVE applyDamage: mutates the fixture's currentHp so "damage applied / halved / zero"
-// is proven on the summary object itself, not on a call-args echo.
-vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => ({
-    ...await importOriginal(),
-    computeDamageAfterSave: vi.fn((damage, success, dcSuccess) => {
-        if (dcSuccess === 'half') return success ? Math.floor(damage / 2) : damage;
-        return damage;
-    }),
-    computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
-    applyDamageToTarget: vi.fn((summary, targetName, damage) => {
-        const creature = summary?.creatures?.find(c => c.name === targetName);
-        if (creature) creature.currentHp = Math.max(0, creature.currentHp - damage);
-    }),
-}));
+// is proven on the summary object itself, not on a call-args echo. fixpass#645: the stub is
+// an ENGINE-CONTRACT MIRROR — it runs the REAL resistance function over the incoming value
+// unless the caller set ignoreResistance (applyDamage.js:1302), same as .npc-save.
+vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => {
+    const original = await importOriginal();
+    return {
+        ...original,
+        // Harness escape hatch (fixpass#645): the REAL resistance math, so the
+        // RESISTANT-target regression can re-arm this lane's identity mock below with the
+        // real implementation per-test — no restated rule logic. The component never reads
+        // this export.
+        __realComputeDamageAfterResistancesWithDetails: original.computeDamageAfterResistancesWithDetails,
+        computeDamageAfterSave: vi.fn((damage, success, dcSuccess) => {
+            if (dcSuccess === 'half') return success ? Math.floor(damage / 2) : damage;
+            return damage;
+        }),
+        // Identity on this lane's empty-resistance fixtures (the pre-#645 harness default);
+        // the RESISTANT-target regression re-arms the real implementation for its test.
+        computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
+        // Engine-contract mirror (fixpass#645): the REAL engine re-runs the resistance math
+        // over the incoming value unless the caller sets ignoreResistance (applyDamage.js:1302).
+        // This stub runs the SAME real resistance function (no restated rule logic) so the
+        // halve-ONCE convention is proven behaviorally: pre-reduced + true halves once;
+        // pre-reduced + false halves twice (the RESISTANT-target regression catches the
+        // revert on the HP face).
+        applyDamageToTarget: vi.fn((summary, targetName, damage, damageTypes, opts = {}) => {
+            const creature = summary?.creatures?.find(c => c.name === targetName);
+            if (!creature) return;
+            const res = original.computeDamageAfterResistancesWithDetails({
+                rawDamage: damage,
+                damageTypes,
+                resistances: creature.resistances || [],
+                immunities: creature.immunities || [],
+                ignoreResistance: opts.ignoreResistance ?? false,
+            });
+            creature.currentHp = Math.max(0, creature.currentHp - res.finalDamage);
+        }),
+    };
+});
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
     sendSavePrompt: vi.fn(),
@@ -267,8 +304,8 @@ function makeProps(overrides = {}) {
     };
 }
 
-function makePlayer(name, currentHp, dexSave) {
-    return { name, type: 'player', currentHp, maxHp: currentHp, saveBonuses: { dex: dexSave }, resistances: [], immunities: [] };
+function makePlayer(name, currentHp, dexSave, resistances = []) {
+    return { name, type: 'player', currentHp, maxHp: currentHp, saveBonuses: { dex: dexSave }, resistances, immunities: [] };
 }
 
 // ONE summary per test, handed back by identity; exact-arg/identity assertions prove the
@@ -343,6 +380,9 @@ afterEach(() => {
     runtime.getRuntimeValue.mockReset().mockImplementation((key, prop) => cells.get(`${key}|${prop}`) ?? null);
     runtime.setRuntimeValue.mockReset().mockImplementation((key, prop, value) => { cells.set(`${key}|${prop}`, value); return Promise.resolve(); });
     diceRoller.rollExpression.mockReset().mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+    // fixpass#645: the identity resistance default is re-armed per test (the
+    // RESISTANT-target regression swaps in the REAL implementation for its test only).
+    applyDamage.computeDamageAfterResistancesWithDetails.mockReset().mockImplementation(({ rawDamage }) => ({ finalDamage: rawDamage }));
     const liveApply = applyDamageToTarget.getMockImplementation();
     applyDamageToTarget.mockReset().mockImplementation(liveApply);
     savePromptService.sendSavePrompt.mockReset();
@@ -467,7 +507,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
             // creatures of the summary) AND the HP that actually moved on the fixture.
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', finalDamage, [damageType], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(expectedHp);
             // No conditions on a damage element; target's condition cell stays unwritten.
@@ -515,7 +555,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 finalDamage: 8,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 8, ['fire'], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(12); // 20 − echo(8), full on a failed save
             // The dice rolled EXACTLY ONCE — at the queue. The resolver rolls NOTHING
@@ -527,6 +567,61 @@ describe('ElementalAttunementModal — player save resolution', () => {
             await screen.findByRole('button', { name: /Close/ });
             const results = document.querySelector('.aoe-results');
             expect(results.textContent).toBe('Player1: Failed (d20 5+3 = 8). 1d10 fire: 1d10 [8] = 8 → 8 fire damage');
+        });
+
+        // fixpass#645 (DOUBLE-RESISTANCE regression — mutant-discriminating, the
+        // applyAttunementSaveDamage site): a RESISTANT target's damage must halve ONCE. This
+        // lane's identity resistance mock is re-armed with the REAL
+        // computeDamageAfterResistancesWithDetails for this test (the harness escape hatch —
+        // no restated rule logic), so the local pre-reduction actually halves: 5 → 2. The
+        // pre-reduced 2 must ride with ignoreResistance:true (the SaveAttackAoeModal
+        // :151/:260 convention); the engine-contract mirror must NOT halve again. Revert the
+        // convention (ignoreResistance:false) and the mirror halves the pre-reduced 2 again →
+        // HP 19 instead of 18 AND the arg pin flips — RED on both faces.
+        it('fire-resistant player (failed save): halves ONCE — the pre-reduced 2 rides with ignoreResistance:true, HP moves exactly the claimed 2', async () => {
+            applyDamage.computeDamageAfterResistancesWithDetails.mockImplementation(applyDamage.__realComputeDamageAfterResistancesWithDetails);
+            const p1 = makePlayer('Player1', 20, 3, ['fire']);
+            const summary = seedPlayers(p1);
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            await clickElementAndWaitForPrompt('Fire');
+
+            await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 5 });
+
+            // Exact full row — the log claims the halve-ONCE number (#628 discipline: the log
+            // cannot claim more than the engine applies).
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: 'Player1',
+                saveType: 'dex',
+                saveDc: 12,
+                saveResult: 'failure',
+                saveRoll: 5,
+                saveBonus: 3,
+                saveRawRolls: [5],
+                timestamp: FROZEN_TS,
+                formula: '1d10',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'fire',
+                finalDamage: 2,
+            }]]);
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 2, ['fire'], {
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+            });
+            // HP moved exactly the halve-ONCE amount: 20 − 2 = 18 (the mirror's second halve
+            // under the reverted convention would land 19 — the behavioral RED).
+            expect(p1.currentHp).toBe(18);
+            // The summary face claims the SAME applied number.
+            await screen.findByRole('button', { name: /Close/ });
+            const results = document.querySelector('.aoe-results');
+            expect(results.children).toHaveLength(1);
+            expect(results.textContent).toBe('Player1: Failed (d20 5+3 = 8). 1d10 fire: 1d10 [5] = 5 → 2 fire damage');
         });
 
         it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single damage apply, single log row, HP moved exactly once', async () => {
@@ -642,7 +737,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
             // flushed by dispatchSaveResult's act — direct asserts, no polling.
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 5, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(15);
             // THE PIN (gap adjudication): the failed CON save still owes a 10 ft push, but the

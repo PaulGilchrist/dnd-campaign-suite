@@ -66,6 +66,27 @@ async function spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, f
 }
 
 async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multiTargetSpread, setSecondaryTargetModal, onExecute, playerStats, campaignName, freeCastAuthorized }) {
+  // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): the picker's Skip/Escape
+  // lane calls onSkip RAW (SecondaryTargetModal.jsx:444/:295 — its dispatched
+  // latch tracks the CONFIRM dispatch only; the Skip face is never disabled
+  // during the skip window). This skip IS a commit face — SP-088/SP-089
+  // (:40-43: BOTH chooser paths still cast the spell): the slot spend + cast
+  // + spell row run INSIDE the await with the modal clear AFTER, so a second
+  // press during the spendPowerWordSlot window re-fired the whole commit
+  // (DOUBLE slot spend + DOUBLE cast + DOUBLE spell rows).
+  // #519 reject-trace: the awaited leg (prepareSpellCast →
+  // claimFreeCastLatchIfNeeded) can reject in principle; on reject the clear
+  // never lands — the picker stays mounted with the Skip face still enabled,
+  // so the finally release keeps that retry face honest (#510-#512
+  // never-wedge law); on resolve the release lands on the unmounting modal
+  // (observational no-op). The rejection itself propagates as before — the
+  // RAW skip face attaches no catch (pre-existing, unchanged by the latch).
+  // Shape (#570 rationale): the claim is closure-scoped — modalConfig is
+  // built ONCE per cast and every picker generation receives the SAME onSkip
+  // closure, so a captured boolean is the per-lane claim (#564 handler-local
+  // re-entry); a fresh cast builds a fresh closure, free by construction
+  // (the single modal-state slot admits no concurrent second lane).
+  let skipInFlight = false;
   const modalConfig = {
     title: 'Words of Creation — Choose Second Target',
     targets: creatureTargets.map(name => ({ name, type: 'creature' })),
@@ -89,17 +110,23 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
       setSecondaryTargetModal(null);
     },
     onSkip: async () => {
-      addEntry(campaignName, {
-        type: 'spell',
-        characterName: playerStats.name,
-        spellName: spell.name,
-        spellLevel: spell.level || 0,
-        castingTime: spell.casting_time,
-        timestamp: Date.now(),
-      }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
-      await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
-      onExecute(spell, {});
-      setSecondaryTargetModal(null);
+      if (skipInFlight) return;
+      skipInFlight = true;
+      try {
+        addEntry(campaignName, {
+          type: 'spell',
+          characterName: playerStats.name,
+          spellName: spell.name,
+          spellLevel: spell.level || 0,
+          castingTime: spell.casting_time,
+          timestamp: Date.now(),
+        }).catch((e) => { console.error("[useSpellMetamagicGates:log-error]", e); });
+        await spendPowerWordSlot(spell, metaCtx, { playerStats, campaignName, freeCastAuthorized });
+        onExecute(spell, {});
+        setSecondaryTargetModal(null);
+      } finally {
+        skipInFlight = false; // settle releases the latch (#510-#512 honest unlatch)
+      }
     },
   };
   setSecondaryTargetModal({ secondaryTargetModal: modalConfig });

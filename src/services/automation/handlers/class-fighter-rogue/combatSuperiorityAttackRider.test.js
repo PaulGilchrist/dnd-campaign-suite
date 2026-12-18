@@ -92,7 +92,7 @@ vi.mock('../../../../services/rules/effects/expirations.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-    applyDamageToTarget: vi.fn(() => ({ finalDamage: 4 })),
+    applyDamageToTarget: vi.fn(async () => ({ finalDamage: 4 })),
 }));
 
 vi.mock('../../../../services/rules/combat/rangeValidation.js', () => ({

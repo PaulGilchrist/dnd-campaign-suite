@@ -211,6 +211,9 @@ function AreaEffectTargetModalBase({
     saveType, saveDc, rangeFeet, featureName, maxTargets,
     combatSummary, attackerName, campaignName, mapData, onClose, characters,
     setSelected, setProcessing, setResults, setPendingPrompts,
+    // Caution: spread LAST — extraState keys silently shadow the base state
+    // above, so a consumer passing pendingPrompts/setPendingPrompts here
+    // would shadow the base queue (#530 follow-on).
     ...extraState,
   };
 

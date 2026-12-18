@@ -9,8 +9,8 @@
 // stealth_attack) and their AUDIT-SILENCE contract are owned by
 // ConditionEffectBadges.effect-removal.test.jsx; per-badge payload pins for
 // banished_demiplane and frozen_grip live in their own files; isLocalhost
-// remove-gating is owned by auras.test.jsx and generic-registry-badge.test.jsx
-// (all rows here render localhost-only — no gating law is claimed).
+// remove-gating is owned by auras.test.jsx (generic-registry-badge delegates it
+// there) — all rows here render localhost-only, no gating law is claimed.
 //
 // Face per row: exactly ONE badge rendered (anti-duplicate), the × click
 // writes the campaign store EXACTLY once with the byte-exact survivor

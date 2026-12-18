@@ -77,13 +77,13 @@ export function buildGrantReactionGrantLog({ monsterName, action, targetName, ra
     automationType: `${action?.automation?.effect || 'grant_reaction'}_granted`,
     characterName: monsterName,
     abilityName: action?.name || 'Grant Reaction',
-    description: `${monsterName} ${action?.name || 'Grant Reaction'}: te \`${action?.automation?.effect || 'grant_reaction'}\` armed on ${targetName} — can take a Reaction to make one melee attack (GM-enforced). Rampage Bonus Action prerequisite on ${targetName} and the ${rangeFt}-ft line-of-sight range are GM-checked (§70/§42 advisory); Recharge 5-6 spent, unavailable until a d6 5+ at the start of ${monsterName}'s next turn.`,
+    description: `${monsterName} ${action?.name || 'Grant Reaction'}: te \`${action?.automation?.effect || 'grant_reaction'}\` armed on ${targetName} — can take a Reaction to make one melee attack (GM-enforced). Rampage Bonus Action prerequisite on ${targetName} and the ${rangeFt}-ft line-of-sight range are GM-adjudicated; Recharge 5-6 spent, unavailable until a d6 5+ at the start of ${monsterName}'s next turn.`,
     timestamp: Date.now(),
   };
 }
 
 export function buildGrantReactionPopup({ monsterName, action, targetName, rangeFt, threshold }) {
-  return `<div class="mc-prerequisite-refusal"><h3>${action?.name || 'Grant Reaction'}</h3><p>${targetName} is incited into a rampage — it can take a Reaction to make one melee attack (GM-enforced, clears next round). Rampage Bonus Action prerequisite and the ${rangeFt}-ft range are GM-checked (§70). Recharge ${threshold || 5}-6 spent — unavailable until a d6 ${threshold || 5}+ at the start of ${monsterName}'s next turn.</p></div>`;
+  return `<div class="mc-prerequisite-refusal"><h3>${action?.name || 'Grant Reaction'}</h3><p>${targetName} is incited into a rampage — it can take a Reaction to make one melee attack (GM-enforced, clears next round). Rampage Bonus Action prerequisite and the ${rangeFt}-ft range are GM-adjudicated. Recharge ${threshold || 5}-6 spent — unavailable until a d6 ${threshold || 5}+ at the start of ${monsterName}'s next turn.</p></div>`;
 }
 
 // Live MA-0031 recharge economy at chip click: a spent row refuses with the

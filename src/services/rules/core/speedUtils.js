@@ -26,11 +26,19 @@ function parseItemName(name) {
 
 /**
  * FT-045: equipped truth lives in inventory.equipped (names) — catalog entries
- * never carry an `equipped` flag. Shared by speed gates and the damage-reduction
- * gate (Heavy Armor Master) so both consult the same worn-armor source.
+ * never carry an `equipped` flag. Resolve an equipped name to its catalog row:
+ * the magic/qty suffix is stripped first ("Plate Armor ( +1 )" → "Plate Armor"),
+ * and the full stored name is also accepted (catalog rows may legitimately
+ * contain parentheses, e.g. "Ruby Dust (1,500 gp)"). The ONE worn-item lookup
+ * shared by the speed gates and the damage-reduction gate (Heavy Armor Master)
+ * so every gate consults the same source with the same normalization.
  */
+function findCatalogEntry(itemName, allEquipment) {
+    return allEquipment.find(eq => eq.name === parseItemName(itemName) || eq.name === itemName);
+}
+
 function armorCategoryOf(itemName, allEquipment) {
-    const item = allEquipment.find(eq => eq.name === parseItemName(itemName) || eq.name === itemName);
+    const item = findCatalogEntry(itemName, allEquipment);
     return item ? item.armor_category : null;
 }
 
@@ -94,7 +102,10 @@ export function applySpeedIncreasePassives(playerStats) {
     const equippedItems = playerStats.inventory?.equipped || [];
     const allEquipment = playerStats.equipment || [];
     const isWearingHeavyArmor = checkHeavyArmor(equippedItems, allEquipment);
-    const isWearingArmor = allEquipment.some(eq => equippedItems.includes(eq.name) && eq.equipment_category === 'Armor');
+    // #2883: resolve through the shared catalog lookup so a suffixed equipped
+    // armor name ("Plate Armor ( +1 )") gates exactly like checkHeavyArmor.
+    const isWearingArmor = equippedItems.some(itemName =>
+        findCatalogEntry(itemName, allEquipment)?.equipment_category === 'Armor');
     const isWieldingShield = checkShieldEquipped(equippedItems);
     let bonus = 0;
     for (const passive of passives) {

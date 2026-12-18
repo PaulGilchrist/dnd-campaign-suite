@@ -38,8 +38,8 @@
  *    handlers/spells/resilientSphereHandler.test.js (consumes action.metaCtx.
  *    resilientSphereTargetName at resilientSphereHandler.js:13; empty-string targetName
  *    consumption pinned there too).
- *  - caller dispatch through triggerSpells: spellCastService.featureTriggers.test.js and
- *    siblings (they mock triggerResilientSphere; complementary, not redundant).
+ *  - caller dispatch through triggerSpells: spellCastService.noformula-services.test.js
+ *    (5e) + earlyReturns-noDamage.test.js (2024); featureTriggers delegates it there.
  *
  * N/A declarations (grep evidence on the source file):
  *  - Store fake N/A: zero getRuntimeValue/setRuntimeValue/useRuntimeState/useSyncedState —

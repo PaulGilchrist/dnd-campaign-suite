@@ -13,7 +13,7 @@
 // not scheduled game logic.
 //
 // Unlock model: browsers refuse media playback until the user has interacted
-// with the page. The service settles `unlocked` two ways: a one-time// `pointerdown` listener armed EAGERLY at module load, and — because SPA
+// with the page. The service settles `unlocked` two ways: a one-time `pointerdown` listener armed EAGERLY at module load, and — because SPA
 // lazy-loading can make the module EVALUATE after the session's clicks — a
 // `navigator.userActivation.hasBeenActive` check on every attempt. A cue
 // attempted while still locked fails SILENTLY — no throw, no console noise,

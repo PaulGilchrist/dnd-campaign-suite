@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-18
 // MA-2009 lane: Sun Wukong "Pluck a Hair (1/Day)" (actions[3]) — monster_summon
 // riding the MA-0757 constant-count axis: numeric CONSTANT count 4 (zero count
 // dice), chance-less guaranteed spawn (no d100 flip, no coin-flip log) of the
@@ -15,14 +15,18 @@
 //
 // CITATION TABLE (this lane holds ONLY its row's bytes; generics cited, not re-driven):
 //  - isMonsterSummonRow + coin-flip boundary/fallback generics: CANON
-//    monsterSummon.test.js :75-101 — cited (wukong's chance-less guaranteed
-//    verdict carries no flip: the same guarantee the galeb-duhr twin proves at
-//    :546-550) — never re-driven here, only this row's own instance below;
+//    monsterSummon.test.js concept table — 'MA-0648 disk data shape' +
+//    'coin-flip adjudication' census — cited (wukong's chance-less guaranteed
+//    verdict carries no flip: the same guarantee the galeb-duhr twin proves
+//    inside the constant-count twin press) — never re-driven here, only this
+//    row's own instance below;
 //  - constant-count ZERO-dice multi-spawn + te + ONE summons log: CANON
-//    monsterSummon.test.js :553-598 (galeb-duhr count-2 twin) — cited; the
+//    monsterSummon.test.js concept table — constant-count twin press
+//    (galeb-duhr count-2 twin) — cited; the
 //    fresh press below keeps only this row's distinct values (count 4, foreign
 //    token block, bystander survivor census, 10_minutes authored duration);
-//  - 1/Day exhausted refusal byte-shape: CANON monsterSummon.test.js :153-173;
+//  - 1/Day exhausted refusal byte-shape: CANON monsterSummon.test.js concept
+//    table — 'exhausted uses-economy refusal';
 //    uses-gate/spend/useKey-strip CANON monsterAbilityUses.test.js (#1082) —
 //    cited. The press below stays ONLY for wukong's own stripped useKey: row
 //    name 'Pluck a Hair (1/Day)' gates as 'Pluck a Hair', so that key and

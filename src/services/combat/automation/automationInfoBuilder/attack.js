@@ -114,7 +114,12 @@ export const attackHandlers = {
             chooseOne: !!auto.chooseOne,
             maxEffects: auto.maxEffects || 1,
             saveType: auto.saveType || null,
-            saveDc: auto.saveDc || null,
+            // ?? not ||: an authored numeric saveDc: 0 must ride through the
+            // info row (buildSaveDc contract — #495 idiom, the sibling sites
+            // in mapAutomationEffectOption + open_hand_technique below); null
+            // stays the honest 'no save authored' value for the saveless
+            // riders (Sneak Attack / Brutal Strike rows author no save at all).
+            saveDc: auto.saveDc ?? null,
             saveAbility: auto.saveAbility || null,
             damageDoubled: !!auto.damageDoubled,
             restoreCost: auto.restoreCost || null,

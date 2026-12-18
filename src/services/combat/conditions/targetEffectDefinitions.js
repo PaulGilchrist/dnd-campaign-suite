@@ -180,7 +180,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // damage is GM-enforced (advisory — removable badge).
     effect: 'burning',
     label: 'Burning',
-    description: 'The target is burning. Any ongoing fire damage is GM-enforced (no burn tick consumer in this engine).',
+    description: 'The target is burning. Any ongoing fire damage is GM-enforced.',
     icon: 'fa-fire',
     cls: 'effect-debuff',
     group: 'Defensive',
@@ -281,7 +281,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // shape/swim-move/dispel/underwater clauses advisory (GM-enforced).
     effect: 'ink_cloud',
     label: 'Ink Cloud',
-    description: 'Heavily Obscured ink cloud (10-foot Cube centered on the octopus, modeled as a 5-ft-radius self zone — Cube not parsed, §62): vision through the ink is blocked — no vision model in-engine, GM-enforced. Lasts 1 minute or until a strong current or similar effect disperses the ink (GM-enforced clock). The octopus moves up to its Swim Speed as it releases the ink (GM-enforced). Underwater trigger is GM-enforced.',
+    description: 'Heavily Obscured ink cloud (10-foot Cube centered on the octopus): vision through the ink is blocked — GM-enforced. Lasts 1 minute or until a strong current or similar effect disperses the ink (GM-enforced clock). The octopus moves up to its Swim Speed as it releases the ink (GM-enforced). Underwater trigger is GM-enforced.',
     icon: 'fa-smog',
     cls: 'effect-debuff',
     group: 'Defensive',
@@ -341,7 +341,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // clock — §165 residual, inherited not invented).
     effect: 'rapport_spores',
     label: 'Telepathic Rapport (Rapport Spores)',
-    description: 'Affected by a myconid Rapport Spores emanation (30-foot radius, no save): the creature gains telepathy with the myconid with a range of 30 feet for 1 hour. Only creatures with an Intelligence score of 2 or higher that aren\'t Constructs, Elementals, or Undead are affected — eligibility and the 1-hour expiry are GM-enforced (no telepathy channel in this engine; picker grants lack expiry clocks, §165).',
+    description: 'Affected by a myconid Rapport Spores emanation (30-foot radius, no save): the creature gains telepathy with the myconid with a range of 30 feet for 1 hour. Only creatures with an Intelligence score of 2 or higher that aren\'t Constructs, Elementals, or Undead are affected — eligibility and the 1-hour expiry are GM-enforced.',
     icon: 'fa-comment-dots',
     cls: 'effect-buff',
     group: 'Defensive',
@@ -852,7 +852,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // RAW "Advantage on D20 Tests").
     effect: 'bolster_advantage',
     label: 'Bolstered (Advantage on D20 Tests)',
-    description: 'The creature has Advantage on attack rolls, saving throws and ability checks until the end of the empyrean\'s next turn (ONE merged clock; gridless 30-ft radius and ally membership are GM-enforced, §42 advisory).',
+    description: 'The creature has Advantage on attack rolls, saving throws and ability checks until the end of the empyrean\'s next turn (ONE merged clock; gridless 30-ft radius and ally membership are GM-enforced).',
     icon: 'fa-arrow-up',
     cls: 'effect-buff',
     group: 'Spells',
@@ -865,7 +865,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // advisory (§70 no generic ability-check advantage channel).
     effect: 'enlarged',
     label: 'Enlarged',
-    description: 'The creature magically increases in size to Large and doubles its damage dice on Strength-based weapon attacks. STR checks and saving throws with advantage are GM-enforced (§70 advisory).',
+    description: 'The creature magically increases in size to Large and doubles its damage dice on Strength-based weapon attacks. STR checks and saving throws with advantage are GM-enforced.',
     icon: 'fa-up-right-and-down-left-from-center',
     cls: 'effect-buff',
     group: 'Spells',
@@ -880,7 +880,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // the self-state marker only. No early enders (non-concentration).
     effect: 'ethereal',
     label: 'Ethereal',
-    description: 'The ghost casts Ethereality (no components, Charisma) and enters the Border Ethereal for up to 8 hours — visible on the Material Plane while on the Border Ethereal and vice versa. Plane interaction (can\'t affect or be affected by anything on the other plane) is GM-enforced (§70 advisory).',
+    description: 'The ghost casts Ethereality (no components, Charisma) and enters the Border Ethereal for up to 8 hours — visible on the Material Plane while on the Border Ethereal and vice versa. Plane interaction (can\'t affect or be affected by anything on the other plane) is GM-enforced.',
     icon: 'fa-ghost',
     cls: 'effect-buff',
     group: 'Spells',
@@ -897,7 +897,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // no attack/cast enders — RAW the disguise lasts the full duration.
     effect: 'disguised',
     label: 'Disguised',
-    description: 'The hag casts Disguise Self (Constitution as spellcasting ability, stat-block variant: 24-hour duration) and appears as another creature — the "spell save DC 13" in the row is the hag\'s caster stat, not a target save. Physical inspection (DC 20 Intelligence (Investigation)) and dispel-magic are GM-enforced (§70 advisory).',
+    description: 'The hag casts Disguise Self (Constitution as spellcasting ability, stat-block variant: 24-hour duration) and appears as another creature — the "spell save DC 13" in the row is the hag\'s caster stat, not a target save. Physical inspection (DC 20 Intelligence (Investigation)) and dispel-magic are GM-enforced.',
     icon: 'fa-user-secret',
     cls: 'effect-buff',
     group: 'Spells',
@@ -911,7 +911,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // are GM-enforced (§70 advisory) — this te carries the self-state only.
     effect: 'invisible',
     label: 'Invisible',
-    description: 'The creature magically turns invisible until it attacks, casts a spell, or uses its Enlarge (enders logged), or until its concentration is broken, up to 1 hour. Equipment is invisible with it. Advantage/disadvantage adjudication is GM-enforced (§70 advisory).',
+    description: 'The creature magically turns invisible until it attacks, casts a spell, or uses its Enlarge (enders logged), or until its concentration is broken, up to 1 hour. Equipment is invisible with it. Advantage/disadvantage adjudication is GM-enforced.',
     icon: 'fa-eye-slash',
     cls: 'effect-buff',
     group: 'Spells',
@@ -1052,7 +1052,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // Bonus Action" prerequisite are GM-enforced (§70 advisory).
     effect: 'incite_rampage',
     label: 'Incited Rampage',
-    description: 'A Gnoll Pack Lord incited this creature to rampage — it can take a Reaction to make one melee attack (GM-enforced; Rampage Bonus Action prerequisite and the 60-ft line-of-sight range are GM-adjudicated, §70 advisory).',
+    description: 'A Gnoll Pack Lord incited this creature to rampage — it can take a Reaction to make one melee attack (GM-enforced; Rampage Bonus Action prerequisite and the 60-ft line-of-sight range are GM-adjudicated).',
     icon: 'fa-fire',
     cls: 'effect-buff',
     group: 'Spells',
@@ -1068,7 +1068,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // (consumePendingRedirectOnResolve).
     effect: 'redirect_attack',
     label: 'Redirected Attack',
-    description: 'A Goblin Boss redirected an attack to this ally — it becomes the target of the triggering attack instead (GM-enforced; the 5-ft proximity check and the physical position swap are gridless advisory, §42).',
+    description: 'A Goblin Boss redirected an attack to this ally — it becomes the target of the triggering attack instead (GM-enforced; the 5-ft proximity check and the physical position swap are gridless advisory).',
     icon: 'fa-right-left',
     cls: 'effect-buff',
     group: 'Spells',
@@ -1139,7 +1139,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // badge marks the 10-round safe-landing window.
     effect: 'wind_walk_descent',
     label: 'Wind Walk (Descending)',
-    description: 'Wind Walk ended while the target was in cloud form and flying: it descends 60 feet per round for 1 minute (10 rounds) until it lands, which it does safely (no falling damage). If it cannot land in time, it falls the remaining distance — GM-enforced (no altitude state in this engine).',
+    description: 'Wind Walk ended while the target was in cloud form and flying: it descends 60 feet per round for 1 minute (10 rounds) until it lands, which it does safely (no falling damage). If it cannot land in time, it falls the remaining distance — GM-enforced.',
     icon: 'fa-angle-down',
     cls: 'effect-neutral',
     group: 'Spells',
@@ -1309,27 +1309,42 @@ const TARGET_EFFECT_DEFINITIONS = [
 
   // ── Lair ─────────────────────────────────────────────────
   {
+    // Cadence clause: enforcement-on ⇒ rounds:1 maturing at the initiative-20
+    // round-wrap seam (RAW-exact via drainRoundWrapClocks); enforcement-off ⇒
+    // the legacy rounds:2 nearest-seam approximation (saveProcessing's
+    // grantDreamPlaneBanishment arms it unconditionally). The clock field
+    // values stay dev-side per the #616 idiom; the rendered copy keeps the
+    // behavioral fact in player words (#633-f/u-1 adjudication).
     effect: 'lair_dream_plane',
     label: 'Dream Plane (Lair)',
-    description: 'Banished to a dream plane by a gold dragon\'s lair action: the target is banished to an imagined plane until the effect ends on initiative count 20 on the next round (cadence engine-clocked: rounds:1 matured at the initiative-20 round wrap when enforcement: zones is on; legacy rounds:2 nearest-expiry seam while off). Escaping early requires an action and a Charisma check contested by the dragon\'s — GM-enforced (no contested-check consumer). Reappearance placement is GM-enforced.',
+    description: 'Banished to a dream plane by a gold dragon\'s lair action: the target is banished to an imagined plane until the effect ends on initiative count 20 on the next round (cadence engine-clocked: the expiry matures at the initiative-20 round wrap when enforcement: zones is on; while off, it is a nearest-seam approximation rather than the RAW cadence). Escaping early requires an action and a Charisma check contested by the dragon\'s — GM-enforced (no contested-check consumer). Reappearance placement is GM-enforced.',
     icon: 'fa-cloud-moon',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],
   },
   {
+    // Dispel-by-light-level adjudication is GM-enforced: the engine carries no
+    // light-level model, so the "spell of 2nd level or lower" dispel check is
+    // a GM call (the te marks the darkness zone only).
     effect: 'lair_darkness',
     label: 'Magical Darkness (Lair)',
-    description: 'Inside magical darkness (15-foot radius, lair action): heavily obscured — darkvision can\'t see through it and nonmagical light can\'t illuminate it. Overlapping light created by a spell of 2nd level or lower is dispelled — GM-enforced (no light-level model in this engine). No saving throw. Lasts until the dragon dismisses it, uses this lair action again, or dies.',
+    description: 'Inside magical darkness (15-foot radius, lair action): heavily obscured — darkvision can\'t see through it and nonmagical light can\'t illuminate it. Overlapping light created by a spell of 2nd level or lower is dispelled — GM-enforced. No saving throw. Lasts until the dragon dismisses it, uses this lair action again, or dies.',
     icon: 'fa-moon',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],
   },
   {
+    // Turn-end repeat: engine-consumed by zoneRepeatTurnEndService (H3 §17)
+    // while zones enforcement is on — the picker-armed zone carries the save
+    // contract on the caster tracking stamp (full damage on fail / half on
+    // success); enforcement off ⇒ zero consumer, GM-adjudicated. The rendered
+    // copy carried the pre-H3 absence confession until the #633-f/u-1
+    // per-site adjudication flipped it to the conditional idiom.
     effect: 'lair_insect_cloud',
     label: 'Insect Cloud (Lair)',
-    description: 'Inside a swarming-insect cloud (20-foot radius, lair action): Lightly Obscured. CON save (DC indicated) when the cloud appears, taking Piercing damage on a failed save, half on a success. A creature that ends its turn in the cloud takes the same damage again — GM-enforced (no turn-end zone-damage consumer exists). Lasts until the dragon dismisses it, uses this lair action again, or dies.',
+    description: 'Inside a swarming-insect cloud (20-foot radius, lair action): Lightly Obscured. CON save (DC indicated) when the cloud appears, taking Piercing damage on a failed save, half on a success. A creature that ends its turn in the cloud takes the same damage again — engine-consumed at the turn-end seam when zones enforcement is on (enforcement: zones); GM-adjudicated while off. Lasts until the dragon dismisses it, uses this lair action again, or dies.',
     icon: 'fa-bug',
     cls: 'effect-debuff',
     group: 'Lair',
@@ -1354,45 +1369,67 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // Terrain/area-damage adjudication is GM-enforced: no terrain/area-damage
+    // subsystem exists in this engine, so the piercing tick is a GM call (the
+    // te marks the spike-growth terrain only). Re-cast dismissal is
+    // GM-enforced too: no consumer clears the prior marker when the lair
+    // action is used again (the GM re-marks or clears) — the absence framing
+    // stays dev-side per the #616 idiom.
     effect: 'lair_spike_growth',
     label: 'Stone Spikes (Lair)',
-    description: 'Spike-growth terrain (20-foot-radius sphere, lair action): difficult terrain; creatures moving there take piercing damage — GM-enforced (no terrain/area-damage subsystem in this engine). Lasts until the dragon uses this lair action again or the dragon dies — GM-enforced (no auto-dismiss-on-recast consumer).',
+    description: 'Spike-growth terrain (20-foot-radius sphere, lair action): difficult terrain; creatures moving there take piercing damage — GM-enforced. Lasts until the dragon uses this lair action again or the dragon dies — GM-enforced.',
     icon: 'fa-mountain',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],
   },
   {
+    // Movement-cost adjudication is GM-enforced (no movement-cost consumer in
+    // this engine — the 2-ft-per-foot cost clause is the operational rule the
+    // GM applies).
     effect: 'lair_slimy_ground',
     label: 'Slimy Ground (Lair)',
-    description: 'Slimy difficult terrain (beholder lair action; canonical 50-foot square, modeled as 25-ft radius): the area is difficult terrain — moving 1 foot costs 2 feet — GM-enforced (no movement-cost consumer in this engine). No saving throw. Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
+    description: 'Slimy difficult terrain (beholder lair action; canonical 50-foot square, modeled as 25-ft radius): the area is difficult terrain — moving 1 foot costs 2 feet — GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
     icon: 'fa-hand-dots',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],
   },
   {
+    // Light-level + movement-cost adjudication is GM-enforced (no consumer for
+    // either in this engine — the obscured/difficult-terrain states and the
+    // 2-ft-per-foot cost are the operational rules the GM applies).
     effect: 'lair_spectral_eyes',
     label: 'Spectral Eyes and Tentacles (Lair)',
-    description: 'Spectral eyes and tentacles zone (death tyrant lair action; canonical 50-foot cube, modeled as 25-ft radius): to creatures other than the tyrant the area is lightly obscured AND difficult terrain — light/vision levels have no consumer and moving 1 foot costs 2 feet has no movement-cost consumer in this engine — GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
+    description: 'Spectral eyes and tentacles zone (death tyrant lair action; canonical 50-foot cube, modeled as 25-ft radius): to creatures other than the tyrant the area is lightly obscured AND difficult terrain (moving 1 foot costs 2 feet) — GM-enforced. No saving throw. Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
     icon: 'fa-eye',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],
   },
   {
+    // Rescue adjudication is GM-enforced: the engine carries no rescue/escape
+    // consumer, so the DC 15 Strength-check release is a GM call (the te marks
+    // the mud zone only) — the absence framing stays dev-side per the #616
+    // idiom (#633-f/u-1 adjudication).
     effect: 'lair_mud',
     label: 'Liquid Mud (Lair)',
-    description: 'In 3-foot-deep mud (10-foot square, modeled as radius, lair action): Dexterity save (DC indicated) when the mud appears; on a failed save the target is restrained until freed by a DC 15 Strength check action — GM-enforced (no rescue-engine consumer). Moving 1 foot costs 2 feet of movement, and the mud hardens at initiative count 20 next round (Strength DC rises to 20) — movement-cost and hardening-state changes remain GM-enforced (the zone\'s initiative-20 expiry is cadence-clocked when enforcement: zones is on).',
+    description: 'In 3-foot-deep mud (10-foot square, modeled as radius, lair action): Dexterity save (DC indicated) when the mud appears; on a failed save the target is restrained until freed by a DC 15 Strength check action — GM-enforced. Moving 1 foot costs 2 feet of movement, and the mud hardens at initiative count 20 next round (Strength DC rises to 20) — movement-cost and hardening-state changes remain GM-enforced (the zone\'s initiative-20 expiry is cadence-clocked when enforcement: zones is on).',
     icon: 'fa-water',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source', 'dc'],
   },
   {
+    // Turn-start repeat-save adjudication is GM-enforced: no turn-start
+    // zone-save consumer exists for lair clouds (the cast-lane recurring
+    // turn-start saves cover grease/sleet_storm/stinking_cloud/web only), so
+    // the repeat save is a GM call — the absence framing stays dev-side per
+    // the #616 idiom (#633-f/u-1 adjudication). The duration cadence tail is
+    // the family KEEP (load-bearing enforcement-conditional honesty).
     effect: 'lair_volcanic_gas',
     label: 'Volcanic Gas (Lair)',
-    description: 'Inside a volcanic-gas cloud (20-foot-radius sphere, lair action): lightly obscured. CON save (DC indicated) when the cloud appears; on a failed save the target is Poisoned until the end of its turn and Incapacitated while poisoned in this way. A creature that starts its turn in the cloud repeats the save — GM-enforced (no turn-start zone-save consumer for lair clouds). Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
+    description: 'Inside a volcanic-gas cloud (20-foot-radius sphere, lair action): lightly obscured. CON save (DC indicated) when the cloud appears; on a failed save the target is Poisoned until the end of its turn and Incapacitated while poisoned in this way. A creature that starts its turn in the cloud repeats the save — GM-enforced. Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
     icon: 'fa-smog',
     cls: 'effect-debuff',
     group: 'Lair',
@@ -1436,7 +1473,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // position gridless); the value carries the RAW teleport range.
     effect: 'branches_of_the_tree_teleport',
     label: 'Tree-Branch Teleport',
-    description: 'The creature was teleported by Branches of the Tree to an unoccupied space within 5 feet of the barbarian (marker — token position is GM-enforced gridless; no token-movement consumer in this engine).',
+    description: 'The creature was teleported by Branches of the Tree to an unoccupied space within 5 feet of the barbarian (marker — token position is GM-enforced gridless).',
     icon: 'fa-tree',
     cls: 'effect-neutral',
     group: 'Movement',
@@ -1459,7 +1496,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // clause is advisory-only (row description).
     effect: 'frozen_grip',
     label: 'Frozen Grip',
-    description: 'Frozen by an Ice Devil\'s Ice Spear: Speed is reduced by N feet and it can\'t take Reactions until the end of its next turn; it can\'t take a Bonus Action and it can move or take one action on its turn, not both (Bonus Action block and the move-or-action economy are GM-enforced, §70 advisory). The spear returns to the devil\'s hand after a ranged attack (advisory).',
+    description: 'Frozen by an Ice Devil\'s Ice Spear: Speed is reduced by N feet and it can\'t take Reactions until the end of its next turn; it can\'t take a Bonus Action and it can move or take one action on its turn, not both (Bonus Action block and the move-or-action economy are GM-enforced). The spear returns to the devil\'s hand after a ranged attack (advisory).',
     icon: 'fa-snowflake',
     cls: 'effect-debuff',
     group: 'Movement',
@@ -1477,7 +1514,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // against the stamped lastAttack afterwards.
     effect: 'falling',
     label: 'Falling',
-    description: 'The creature falls N feet: 2d10 bludgeoning per 10 feet fallen (max 20d10) is rolled and applied immediately, and the event is stamped as a falling trigger so Slow Fall and Feather Fall Reactions can be pressed against it (RAW: creature also lands Prone — GM-enforced, §70 advisory).',
+    description: 'The creature falls N feet: 2d10 bludgeoning per 10 feet fallen (max 20d10) is rolled and applied immediately, and the event is stamped as a falling trigger so Slow Fall and Feather Fall Reactions can be pressed against it (RAW: creature also lands Prone — GM-enforced).',
     icon: 'fa-person-falling',
     cls: 'effect-debuff',
     group: 'Movement',
@@ -1564,7 +1601,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     // consumer, §42 gridless advisory — the grant log carries the note).
     effect: 'pulled_toward',
     label: 'Pulled Toward',
-    description: 'The creature was pulled N feet straight toward the source (Warping Implosion failed save, or a monster attack-hit pull, e.g. Charged Tendril pulls a Medium or smaller target 5 feet). Token position is GM-enforced (no token-move consumer in this engine).',
+    description: 'The creature was pulled N feet straight toward the source (Warping Implosion failed save, or a monster attack-hit pull, e.g. Charged Tendril pulls a Medium or smaller target 5 feet). Token position is GM-enforced.',
     icon: 'fa-arrows-to-circle',
     cls: 'effect-debuff',
     group: 'Movement',

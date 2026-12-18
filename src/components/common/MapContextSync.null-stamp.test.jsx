@@ -14,7 +14,7 @@
  * Sibling lanes (observed current bytes, NOT restated here):
  * - MapContextSync.dedupe.test.jsx (6 tests): '__campaign__' value-unchanged
  *   dedupe, campaign switch, fresh-cache re-stamp, failed-stamp cache heal.
- * - MapContextSync.read-only.test.jsx (2 tests): non-GM client mirrors
+ * - MapContextSync.read-only.test.jsx (1 test): non-GM client mirrors
  *   '__map__' locally with zero server writes.
  */
 import { render } from '@testing-library/react';

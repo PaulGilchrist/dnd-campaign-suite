@@ -178,8 +178,8 @@ vi.mock('../character/race-rules/index.js', () => ({
     })),
     getImmunities: vi.fn(() => ['Fire']),
     getResistances: vi.fn(() => ['Poison']),
-    // Marker proves the FINAL senses write overrides the early 2024 seed AND
-    // pins the rules2024 module (vs rules5e) in the dispatch census.
+    // Marker proves the FINAL senses write (computeSenses — the only senses
+    // writer) AND pins the rules2024 module (vs rules5e) in the dispatch census.
     getSenses: vi.fn(() => [{ name: 'Darkvision', value: '120 ft.' }]),
   },
 }))

@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-10-18
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import WarMagicCantripModal from './WarMagicCantripModal.jsx'
 import { confirmWarMagicCantrip } from '../../../services/automation/handlers/class-fighter-rogue/warMagicCantripHandler.js'
 
@@ -105,6 +105,12 @@ describe('WarMagicCantripModal', () => {
         expect(screen.getByText(/Replace one attack with a Wizard cantrip/)).toBeInTheDocument()
         expect(screen.getByText('Shocking Grasp')).toBeInTheDocument()
         expect(mockOnClose).not.toHaveBeenCalled()
+        // Latch holds through the null settle (#519 HOLD): the selection view
+        // stays but BOTH footer faces are inert + the committed-note up — the
+        // committed dispatch is terminal truth; no re-arm behind a null anomaly.
+        expect(replaceButton()).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument()
     })
 
     it('Cancel closes without dispatching the handler', () => {
@@ -158,5 +164,56 @@ describe('WarMagicCantripModal', () => {
             expect(body.querySelectorAll('b')).toHaveLength(3)
             expect(body.innerHTML).not.toContain('&lt;b&gt;')
         })
+    })
+
+    // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+    // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+    // handleConfirm awaits confirmWarMagicCantrip INLINE (self-apply — the result
+    // face swaps the view only post-resolve). The handler's CLA-381 round-keyed
+    // latch (sync mirror stamp before resolution) catches a second same-round press
+    // ONLY with a FALSE 'Once per turn' refusal popup + refusal row over the
+    // successful cast — the modal-side ref closes that window at the source.
+    // Raw-dispatchEvent shape (#511/#521 mutant-discriminating): jsdom fires
+    // onClick on programmatically disabled buttons, so the ref latch is the only
+    // guard in the window — WITHOUT it the second press re-enters the handler. The
+    // hanging first settle holds the await window open so the committed face is
+    // observable mid-window; the post-flush re-click leg proves the held latch
+    // survives. HOLD verdict (#519 discipline): the only rejection exposure is
+    // applyDamageToTarget's corrupt-data guards (not a production-props path), no
+    // retry face exists, the result view is terminal. See component comment.
+    it('same-tick double-press replaces ONCE — the second press stands down on the latch (committed face inert)', async () => {
+        let resolveConfirm;
+        confirmWarMagicCantrip.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }))
+        render(<WarMagicCantripModal {...makeProps()} />)
+        fireEvent.click(screen.getByText('Shocking Grasp'))
+
+        act(() => {
+            const confirm = replaceButton()
+            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        })
+
+        // ONE dispatch with the exact args.
+        expect(confirmWarMagicCantrip).toHaveBeenCalledTimes(1)
+        expect(confirmWarMagicCantrip).toHaveBeenCalledWith(mockAction, mockPlayerStats, mockCampaignName, 'Shocking Grasp')
+
+        // Committed face: both footer faces inert for the whole pending window
+        // plus the family committed-note.
+        expect(replaceButton()).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument()
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(replaceButton())
+        expect(confirmWarMagicCantrip).toHaveBeenCalledTimes(1)
+
+        // The wait ends: the replacement completes EXACTLY ONCE — result view,
+        // one dispatch for the whole cycle, latch still held.
+        await act(async () => {
+            resolveConfirm({ type: 'popup', payload: { description: '<b>Improved War Magic</b>: Cast <b>Shocking Grasp</b> at <b>Goblin</b>. 12 + 2 = 14 vs AC 13 — HIT. Dealt <b>5</b> Lightning damage. <br/>No spell slot consumed (cantrip).' } })
+        })
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument()
+        expect(confirmWarMagicCantrip).toHaveBeenCalledTimes(1)
+        expect(mockOnClose).not.toHaveBeenCalled()
     })
 })

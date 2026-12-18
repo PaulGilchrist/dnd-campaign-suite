@@ -13,6 +13,22 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH B): handleApply awaits
+    // applySoulstitchSelection INLINE (CLA-321 single writer; the result face
+    // swaps the view only post-resolve), so a same-tick double-press re-fires
+    // the stamp over the whole await window (double runtime write + double
+    // log rows; the cast release itself is one-shot — confirmSoulstitchSelection
+    // nulls its resolver). State drives both footer faces' disabled + the
+    // committed note; the ref guards same-tick re-entry AND the decline-close
+    // race (handleClose below). Release assessment (#519 discipline):
+    // applySoulstitchSelection CANNOT reject on production props (awaited
+    // setRuntimeValue sync-mirror + floating addEntry .catch) and NO retry
+    // face exists (no error state) → HOLDS; the result view replaces the
+    // chooser on settle (terminal) and the host unmounts only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+
     const handleToggle = (name) => {
         if (selected.includes(name)) {
             setSelected(selected.filter(n => n !== name));
@@ -23,6 +39,9 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
 
     const handleApply = async () => {
         // CLA-321: single writer — this modal applies the stamp, then releases the cast.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applySoulstitchSelection(action, playerStats, campaignName, selected);
         confirmSoulstitchSelection(selected);
         setResult(res);
@@ -31,7 +50,12 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
 
     const handleClose = () => {
         // CLA-321: closing without applying is a decline — resolve the cast with an empty selection.
-        if (!applied) {
+        // Committed-dispatch guard: once the stamp dispatch is committed the cast release
+        // belongs to the in-flight apply (confirm(selected) on resolve) — a decline-close
+        // inside the pending window must never resolve the cast with [] (the disabled
+        // Cancel face pins the user contract; the ref is the real guard for the
+        // programmatic-dispatch lane).
+        if (!applied && !dispatchedRef.current) {
             confirmSoulstitchSelection([]);
         }
         onClose?.();
@@ -85,12 +109,20 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert — the cast
+                        release is owned by the in-flight apply. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={selected.length === 0}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={selected.length === 0 || dispatched}>
                         <i className="fa-solid fa-shield-halved"></i> Apply Soulstitch ({selected.length} chosen)
                     </button>
-                    <button className="sp-dismiss-btn" onClick={handleClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={handleClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

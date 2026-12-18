@@ -286,7 +286,6 @@ describe('tashasLaughterHandler.handle', () => {
         effects: [
           { type: 'condition', condition: 'prone' },
           { type: 'condition', condition: 'incapacitated' },
-          { type: 'tashas_laughter_expiration' },
         ],
         campaignName,
         rounds: 10,

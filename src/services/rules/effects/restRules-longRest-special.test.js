@@ -7,8 +7,9 @@ import { applyLongRest } from './restRules.js'
 // targetEffects rows, True Polymorph persistence, Spell Thief cross-store prune,
 // log lines). Base batch/exhaustion-reset, regenerateActive clearing,
 // bolsteringTreats craft count, Bastion of Law ward reset and Spell Thief batch
-// tracking + null-branch live in restRules-longRest.test.js (see its describe
-// blocks — referenced by name, not line number, so the pointers cannot rot).
+// tracking live in restRules-longRest.test.js (see its describe blocks —
+// referenced by name, not line number, so the pointers cannot rot); the Spell
+// Thief caster-null prune branch lives HERE ('Spell Thief caster block prune').
 
 // Mock dependencies
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({

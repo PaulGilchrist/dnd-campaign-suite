@@ -70,3 +70,26 @@ describe('SessionListItem — AI draft badge wiring', () => {
     expect(live.querySelector('.ct-draft-flag')).toBeNull();
   });
 });
+
+describe('SessionListItem — keyboard activation (role="button" contract)', () => {
+  // Triage head #3 (2026-12-18): Space on a focused row must open the editor
+  // WITHOUT the browser's page-scroll default riding along.
+  it('Space opens the editor exactly once, preventDefault-ed (no page scroll)', () => {
+    const { container, onEdit } = renderRow(makeSession());
+    const row = container.querySelector('.ct-list-item');
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    row.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Cave Raid' }));
+  });
+
+  it('Enter opens the editor exactly once', () => {
+    const { container, onEdit } = renderRow(makeSession());
+    const row = container.querySelector('.ct-list-item');
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    row.dispatchEvent(event);
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Cave Raid' }));
+  });
+});

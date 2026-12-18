@@ -278,7 +278,7 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span', () 
     expectFullNoOp();
   });
 
-  it('full-HP target skips the heal block entirely — no forward, no hp_change, no popup (contrast hub generic delta-0 log, heal.test.js) — while condition/permission handling still runs', async () => {
+  it('full-HP target skips the heal block entirely — no forward, no hp_change, no popup (contrast hub generic delta-0 log, index.genericHealFortified.test.js) — while condition/permission handling still runs', async () => {
     getCombatContext.mockResolvedValue(makeSummary({ name: 'Goblin', maxHp: 100, currentHp: 100 }));
     stubRuntime({ activeConditions: ['prone'] });
 

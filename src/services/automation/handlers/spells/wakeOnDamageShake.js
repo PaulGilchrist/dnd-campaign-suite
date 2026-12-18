@@ -16,9 +16,11 @@
 //   for awakenConditions (a hypno speed_zero strip logs nothing).
 //
 // Config shape:
-//   defaultFeatureName   — action.name fallback AND the ability_use log's
-//                          abilityName + final popup name (hardcoded literals
-//                          in both originals)
+//   defaultFeatureName   — action.name fallback for EVERY name output: the
+//                          handle() popups + modal payload AND handleConfirm's
+//                          ability_use log + closing popup (hardcoded literals
+//                          in both originals; #484 coherence — a custom
+//                          action.name is never discarded)
 //   modalName            — modal routing key ('sleepShake' / 'hypnoticPatternShake')
 //   awakenConditions     — lowercase condition keys that mark a "shakeable"
 //                          target (target filter + creature-path log set, in order)
@@ -49,6 +51,20 @@ export function createWakeOnDamageShake(config) {
 
     const capitalize = (cond) => cond.charAt(0).toUpperCase() + cond.slice(1);
 
+    // Canonical range gate — ONE shape for BOTH target lists (triage head #19):
+    // closed when rangeFt <= 0 or map positions are unresolved (null-map law);
+    // otherwise isWithinRange per creature at the parsed feet.
+    async function gateByRange(creatures, playerName, rangeFt, positions) {
+        if (rangeFt <= 0 || !positions) return creatures;
+        const gated = [];
+        for (const c of creatures) {
+            if (await isWithinRange(playerName, c.name, rangeFt)) {
+                gated.push(c);
+            }
+        }
+        return gated;
+    }
+
     async function handle(action, playerStats, campaignName, _mapName) {
         const auto = action.automation;
         const playerName = playerStats.name;
@@ -71,17 +87,19 @@ export function createWakeOnDamageShake(config) {
             };
         }
 
-        const eligibleTargets = [];
-        for (const c of combatSummary.creatures) {
-            if (c.name === playerName) continue;
-            if (rangeFt > 0 && positions) {
-                const inRange = await isWithinRange(playerName, c.name, rangeFt);
-                if (!inRange) continue;
-            }
-            eligibleTargets.push(c);
-        }
+        const eligibleTargets = await gateByRange(
+            combatSummary.creatures.filter(c => c.name !== playerName),
+            playerName,
+            rangeFt,
+            positions,
+        );
 
-        const awakeTargets = combatSummary.creatures.filter(c => {
+        // Condition match first (awake candidates), then the SAME canonical
+        // range gate as eligibleTargets — both modals promise "the target must
+        // be within {rangeFeet} feet" (HypnoticPatternShakeModal.jsx:99,
+        // SleepShakeModal.jsx:144), so an out-of-range sleeper must never
+        // surface (triage head #19, fixed 2026-12-18).
+        const awakeCandidates = combatSummary.creatures.filter(c => {
             if (c.name === playerName) return false;
             if (c.type === 'player') {
                 const conditions = getRuntimeValue(c.name, 'activeConditions', campaignName) || [];
@@ -90,6 +108,8 @@ export function createWakeOnDamageShake(config) {
             }
             return (c.conditions || []).some(cond => awakenConditions.includes(String(cond.key).toLowerCase()));
         });
+
+        const awakeTargets = await gateByRange(awakeCandidates, playerName, rangeFt, positions);
 
         const targets = awakeTargets.length > 0 ? awakeTargets : eligibleTargets;
 
@@ -162,6 +182,10 @@ export function createWakeOnDamageShake(config) {
         if (!targetName) return null;
 
         const playerName = playerStats.name;
+        // #484 log-vs-action coherence (the SAME idiom as handle()'s featureName):
+        // the confirm's ability_use row and closing popup carry the name the
+        // action claimed — a renamed feature never logs the factory default over it.
+        const featureName = action.name || defaultFeatureName;
 
         const combatSummary = await getCombatContext(campaignName);
         const creature = combatSummary?.creatures?.find(c => c.name === targetName);
@@ -175,7 +199,7 @@ export function createWakeOnDamageShake(config) {
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerName,
-            abilityName: defaultFeatureName,
+            abilityName: featureName,
             description: `${playerName} used an action to shake ${targetName} out of its ${slumberPhrase}.`,
             targetName,
             timestamp: Date.now(),
@@ -185,7 +209,7 @@ export function createWakeOnDamageShake(config) {
             type: 'popup',
             payload: {
                 type: 'automation_info',
-                name: defaultFeatureName,
+                name: featureName,
                 description: `${targetName} is no longer affected by ${spellName}.`,
             },
         };

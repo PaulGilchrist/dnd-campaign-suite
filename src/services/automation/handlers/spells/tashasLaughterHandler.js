@@ -93,7 +93,6 @@ async function tashaSaveFailure(campaignName, casterName, targetName, dc, saveRe
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'condition', condition: 'prone' },
         { type: 'condition', condition: 'incapacitated' },
-        { type: 'tashas_laughter_expiration' },
     ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
 
     // Register the spell badge targetEffect for concentration tracking

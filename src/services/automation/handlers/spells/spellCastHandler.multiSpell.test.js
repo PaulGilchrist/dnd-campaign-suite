@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // spellCastHandler .multiSpell lane (#1968) — owns handleMultiSpellFreeCast
-// (L263-316) of spellCastHandler.js: the perSpellTracking used/freeKey stamping +
-// availableSpells list + "All spells… used" popup, and the non-tracking
-// channel-divinity popup with '_<Action>_freeCast' spell-array stamp.
+// (L336-387) of spellCastHandler.js: the perSpellTracking used/freeKey stamping +
+// availableSpells list + "All spells… used" popup, and the non-tracking grant
+// popup with '_<Action>_freeCast' spell-array stamp (the "Channel Divinity
+// expended." claim it used to hardcode is DATA-GATED — #604, see D1).
 // SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header (SEPTET HEAD
 // — the law); this header carries this lane's closure + drift notes.
 //
 // What "multiSpell" IS at source (verified — no mystique): the ONLY multi-spell
-// machinery in this handler is the `spellNames.length > 1` gate at L421 feeding
+// machinery in this handler is the `spellNames.length > 1` gate at L527 feeding
 // handleMultiSpellFreeCast. There is NO twin spell, NO quickened/2-cast, and NO
-// multi_target(_spread) branch here — grep over the 430-line source finds none
+// multi_target(_spread) branch here — grep over the source finds none
 // (the vestigial multi_target_spread flow — its multiTargetHandler and
 // HANDLER_MAP key were deleted 2026-11-29 — never lived in this handler
 // either). "Multi" = automation.spell ARRAY of free casts granted together by
@@ -21,11 +22,11 @@
 // nothing. Prod multi free_spell automations (full scan of public/data/**.json):
 //   • LIVE on this lane — Star Map (public/data/2024/classes.json):
 //     spell ['Guidance','Guiding Bolt'], uses_expression 'WIS modifier_min_1'
-//     but NO usesMax → FREE_CAST_ROUTES[0].match (L389) requires BOTH → route
+//     but NO usesMax → FREE_CAST_ROUTES[0].match (L481) requires BOTH → route
 //     missed → falls through to the non-tracking branch here. Pinned below.
 //   • INTERCEPTED before this lane — War God's Blessing (same file):
 //     noConcentration + multi + channel_divinity is caught by
-//     activateWarGodsBlessing (L132-147, specialCases #1971) inside
+//     activateWarGodsBlessing (L142-158, specialCases #1971) inside
 //     handleChannelDivinity, so its popup is NOT this function's html.
 //   • NO prod JSON caller for the perSpellTracking multi branch today: every
 //     perSpellTracking feat in 2024/feats.json is a SINGLE-spell array
@@ -35,29 +36,37 @@
 //     usesMax/noConcentration-CD) — pinned below as a live-code contract on
 //     explicit synthetic fixtures, honestly labeled.
 //
-// Drift findings (locked AS-IS in pins, flagged for future consolidation):
-//   D1: the non-tracking html hardcodes "Channel Divinity expended." regardless
-//     of resourceCost — Star Map's guidance grant claims Channel Divinity it
-//     never spent. Pinned verbatim.
-//   D2: the "All spells… used" recharge text is an INLINE ternary (L282-284)
-//     that duplicates rechargeTextFor (L229-233, #1970 canonical) but lacks
-//     its 'short_rest' arm — a short_rest feature here silently says "Long
-//     Rest". Both legs pinned as-is.
+// Drift findings (D1 + D2 FIXED — see notes):
+//   D1 (FIXED — fixpass#604, 2026-12-18): the non-tracking html hardcoded
+//     "Channel Divinity expended." regardless of resourceCost — Star Map's
+//     guidance grant claimed Channel Divinity it never spent. The claim is now
+//     DATA-GATED (channelDivinityClaimFor): only a row whose auto.resourceCost
+//     pays channel_divinity claims; the no-cost twin renders the neutral grant
+//     copy. The flipped Star Map pin below IS the regression: restoring the
+//     unconditional claim goes RED.
+//   D2 (FIXED — fixpass #5, 2026-12-18): the "All spells… used" recharge text
+//     WAS an inline ternary duplicating rechargeTextFor (#1970 canonical) minus
+//     its 'short_rest' arm. The ternary is gone — the exhausted popup composes
+//     through rechargeTextFor, so short_rest surfaces its own arm. The flipped
+//     short_rest row below IS the regression: reverting to the inline ternary
+//     goes RED.
 //
 // ── Lane closure / handoff ──
 // • Delegation guard (own-composition): this function RETURNS popup payloads
 //     only — it never rolls, never looks a spell up, never logs, never touches
 //     concentration/buffs/storage. fetch/addEntry/addConcentration/storage.set
-//     absence guards below are MINE (the multi gate at L421 short-circuits the
-//     lookup/damage region L425-429); the rollExpression non-fire on the multi
+//     absence guards below are MINE (the multi gate at L527 short-circuits the
+//     lookup/damage region L531-533); the rollExpression non-fire on the multi
 //     route is .damage's final-test pin (verified: damage.test.js "every
 //     earlier branch short-circuits…" multi case) — re-run there, absent here
 //     by design.
 // • #1969 owns grantFreeCastPopup html/labels (single-spell lane) and hands
 //     the Q3 latch identity HERE ("identity of the stamp lives on the #1968
 //     non-tracking multi lane" — the [] truthy latch is pinned below); my
-//     "Channel Divinity expended." / "Available free casts:" html strings are
-//     this function's own composition — result identity discriminates: bare
+//     "Available free casts:" html + the DATA-GATED "Channel Divinity
+//     expended." claim fragment (#604 — channelDivinityClaimFor, CD-paying
+//     rows only) are this function's own composition — result identity
+//     discriminates: bare
 //     payload.html = my chooser/non-tracking popups, payload.type
 //     'automation_info' + automation echo = my exhausted/blocked popup.
 // • #1970 owns charge math (channelDivinityCharges decrements, freeCastCount
@@ -223,7 +232,7 @@ describe('spellCastHandler.multiSpell - perSpellTracking branch (handleMultiSpel
     ]);
   });
 
-  it('all spells used — strict automation_info payload; recharge ternary: short_or_long_rest swaps in, short_rest falls back to Long Rest (D2 drift, locked as-is)', async () => {
+  it('all spells used — strict automation_info payload; rechargeTextFor prose: short_or_long_rest and short_rest arms swap in, absent/long_rest take the fallback (D2 FIXED)', async () => {
     storedTable({
       '_Mystic_Selection_Fire_Bolt_used': true,
       '_Mystic_Selection_Light_used': true,
@@ -246,10 +255,11 @@ describe('spellCastHandler.multiSpell - perSpellTracking branch (handleMultiSpel
     const shortOrLong = await handle(makeAction({ ...auto, recharge: 'short_or_long_rest' }), makePlayerStats(), campaignName, null);
     expect(shortOrLong.payload.description).toBe('All spells from this feature have been used. Finish a Short or Long Rest to regain them.');
 
-    // D2: the inline ternary (L282-284) has no short_rest arm, unlike
-    // rechargeTextFor (L229-233, #1970) — short_rest silently says Long Rest.
+    // D2 FIXED (fixpass #5): the inline ternary was replaced by
+    // rechargeTextFor — short_rest now surfaces its own arm. This row is the
+    // mutant-discriminating regression: reverting to the inline ternary goes RED.
     const shortRest = await handle(makeAction({ ...auto, recharge: 'short_rest' }), makePlayerStats(), campaignName, null);
-    expect(shortRest.payload.description).toBe('All spells from this feature have been used. Finish a Long Rest to regain them.');
+    expect(shortRest.payload.description).toBe('All spells from this feature have been used. Finish a Short Rest to regain them.');
   });
 });
 
@@ -264,18 +274,22 @@ describe('spellCastHandler.multiSpell - non-tracking branch (Star Map prod fixtu
     delete globalThis.fetch;
   });
 
-  it('Star Map: uses_expression WITHOUT usesMax misses FREE_CAST_ROUTES, stamps _Star_Map_freeCast with the spell array (full own-html pin)', async () => {
+  it('Star Map: uses_expression WITHOUT usesMax misses FREE_CAST_ROUTES, stamps _Star_Map_freeCast with the spell array — NEUTRAL copy, NO CD claim (full own-html pin, D1 FIXED #604)', async () => {
     const result = await handle(starMapAction(), makePlayerStats(), campaignName, null);
 
     // My lane, not #1970's counter lane: no 'remaining' counter text, no
     // '_Star_Map_freeCastCount' write — this route writes only the spell array.
+    // D1 FIXED (fixpass#604): Star Map pays NO resourceCost — the claim is
+    // data-gated, so the popup renders the neutral grant copy. This pin IS the
+    // regression: restoring the unconditional "Channel Divinity expended." goes RED.
     expect(result).toEqual({
       type: 'popup',
       payload: {
-        html: '<b>Star Map</b><br/><br/><br/><b>Channel Divinity expended.</b><br/>You can now cast <b>Guidance or Guiding Bolt</b> without expending a spell slot.<br/><br/><em>Open your spell sheet and cast Guidance or Guiding Bolt normally — no spell slot will be consumed.</em>',
+        html: '<b>Star Map</b><br/><br/><br/>You can now cast <b>Guidance or Guiding Bolt</b> without expending a spell slot.<br/><br/><em>Open your spell sheet and cast Guidance or Guiding Bolt normally — no spell slot will be consumed.</em>',
       },
     });
     expect(result.payload.html).not.toContain('remaining');
+    expect(result.payload.html).not.toContain('Channel Divinity');
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestWizard', '_Star_Map_freeCast', ['Guidance', 'Guiding Bolt'], campaignName],
     ]);
@@ -304,8 +318,39 @@ describe('spellCastHandler.multiSpell - non-tracking branch (Star Map prod fixtu
 
     const result = await handle(action, makePlayerStats(), campaignName, null);
 
+    // No resourceCost on the fixture → neutral copy (the claim is data-gated, #604).
     expect(result.payload.html).toBe(
-      '<b>Faith Channel</b><br/><br/><br/><b>Channel Divinity expended.</b><br/>You can now cast <b>Shield of Faith or Bless</b> without expending a spell slot. Does not require Concentration. Duration: 1 minute.<br/><br/><em>Open your spell sheet and cast Shield of Faith or Bless normally — no spell slot will be consumed.</em>',
+      '<b>Faith Channel</b><br/><br/><br/>You can now cast <b>Shield of Faith or Bless</b> without expending a spell slot. Does not require Concentration. Duration: 1 minute.<br/><br/><em>Open your spell sheet and cast Shield of Faith or Bless normally — no spell slot will be consumed.</em>',
     );
+  });
+
+  // fixpass#604 regression (mutant-discriminating twin of the Star Map leg):
+  // a row that ACTUALLY pays Channel Divinity keeps the claim. SYNTHETIC —
+  // prod's only CD multi row is War God's Blessing (noConcentration → the
+  // activateWarGodsBlessing intercept); this row drops noConcentration so the
+  // WGB gate misses, the charge spend (#1970 math) lands, and the continue
+  // popup renders the claim because the state records the spend.
+  it('CD-paying multi row: the "Channel Divinity expended." claim renders (full own-html pin, #604)', async () => {
+    const action = {
+      name: 'Divine Shelter',
+      automation: {
+        type: 'free_spell',
+        spell: ['Shield of Faith', 'Bless'],
+        resourceCost: 'channel_divinity',
+      },
+    };
+
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        html: '<b>Divine Shelter</b><br/><br/><br/><b>Channel Divinity expended.</b><br/>You can now cast <b>Shield of Faith or Bless</b> without expending a spell slot.<br/><br/><em>Open your spell sheet and cast Shield of Faith or Bless normally — no spell slot will be consumed.</em>',
+      },
+    });
+    // My lane's stamp only — the charge-decrement VALUE is #1970 canonical.
+    expect(runtimeState.setRuntimeValue.mock.calls.filter(c => c[1].includes('freeCast'))).toEqual([
+      ['TestWizard', '_Divine_Shelter_freeCast', ['Shield of Faith', 'Bless'], campaignName],
+    ]);
   });
 });

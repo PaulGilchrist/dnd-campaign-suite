@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-18
 // MA-1957 lane: Orcus "Conjure Undead (1/Day)" (actions[4]) — monster_summon with
 // a 25% wight attempt, chance-less skeleton fallback (zombie is a third, never-
 // picked option — the resolver takes the FIRST chance-less option), count dice
@@ -8,20 +8,23 @@
 //
 // CITATION TABLE (this lane holds ONLY its row's bytes + the family-unique stack):
 //  - isMonsterSummonRow / coin-flip boundary + fallback adjudication generics:
-//    CANON monsterSummon.test.js :75-101 (+ the identical 25/26 boundary at
-//    :383-386) — cited, not re-driven; verdicts here land only via the real
-//    resolver in the press tests below;
+//    CANON monsterSummon.test.js concept table — 'MA-0648 disk data shape' +
+//    'coin-flip adjudication' census (the identical 25/26 boundary lives
+//    inside the adjudication census) — cited, not re-driven; verdicts here
+//    land only via the real resolver in the press tests below;
 //  - 1/Day exhausted refusal + refusal popup/log byte-shape: CANON
-//    monsterSummon.test.js :153-173; uses-gate/spend/useKey-strip CANON
+//    monsterSummon.test.js concept table — 'exhausted uses-economy refusal';
+//    uses-gate/spend/useKey-strip CANON
 //    monsterAbilityUses.test.js (#1082) — cited. The press below stays ONLY for
 //    the family-unique stripped useKey: Orcus is the one summon row whose name
 //    carries a "(1/Day)" suffix, so gate key 'Conjure Undead' ≠ row name and
 //    refusal slug `conjure_undead_refused` are this row's own vocabulary;
 //  - count-dice-after-flip + unique-name multi-spawn + one-summons-log: CANON
-//    monsterSummon.test.js :412-447 — cited;
+//    monsterSummon.test.js concept table — mephit success press — cited;
 //  - no-duration_rows advisory verbatim, never "10 minutes": MA-1215 sovereign
-//    :810-817 / MA-1729 wraith :1064-1072 own the duration-kind bytes via the
-//    resolve path — cited (standalone buildSummonSpawnLog unit deleted).
+//    + MA-1729 wraith fresh-press legs (concept table) own the duration-kind
+//    bytes via the resolve path — cited (standalone buildSummonSpawnLog unit
+//    deleted).
 //  - summon registry/despawn/lifecycle: summonedCreatureService.test.js
 //    (#1067 CLOSED owner) — cited, lifecycle not re-driven here;
 //  - "Conjure Undead (1/Day)" row-name legendary-axis inertness:

@@ -242,7 +242,7 @@ async function applyBranchesFailedSave({ campaignName, playerName, activeCreatur
     });
     const moveNote = move.moved
         ? ` Token moved (${move.from.gridX},${move.from.gridY}) → (${move.to.gridX},${move.to.gridY}).`
-        : ' — token position GM-enforced gridless (no token-movement consumer).';
+        : ' — token position GM-enforced gridless.';
 
     addEntry(campaignName, {
         type: 'automation',

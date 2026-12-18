@@ -177,9 +177,11 @@ export function remainingMovement(turnState, creatureName, speedFeet) {
 }
 
 /**
- * Charge movement feet (clamped ≥0). Returns { ok, feetCharged, turnState } where
- * feetCharged may be less than requested when the budget runs out (caller snaps the
- * token to the clamped distance). ok:false only when nothing at all could be charged.
+ * Charge movement feet (≥0 requested; the FULL requested amount is charged —
+ * there is NO remaining-budget clamp, so a charge can exceed the creature's
+ * remaining movement and the caller snaps the token to the honest distance;
+ * #945 pins this over-spend behavior). Returns { ok, feetCharged, turnState };
+ * ok:false never fires (a zero request charges 0 and still returns ok:true).
  */
 export function spendMovement(turnState, creatureName, feet) {
     const amount = Number.isFinite(feet) ? Math.max(0, Math.floor(feet)) : 0;

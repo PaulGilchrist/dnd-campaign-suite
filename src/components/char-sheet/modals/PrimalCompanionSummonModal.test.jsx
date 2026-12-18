@@ -140,6 +140,12 @@ describe('PrimalCompanionSummonModal', () => {
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getByText('Choose a primal beast to bond with:')).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+    // Latch holds through the null settle (#519 HOLD): the selection UI stays
+    // but BOTH footer faces are inert + the committed-note up — the committed
+    // dispatch is terminal truth; no re-arm behind a null anomaly.
+    expect(screen.getByRole('button', { name: /Summon Primal Companion/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
   });
 
   it('replaces the selection UI with the plain-text result description and closes via Done after a successful summon', async () => {
@@ -216,5 +222,69 @@ describe('PrimalCompanionSummonModal', () => {
     expect(screen.getByText('Choose a primal beast to bond with:')).toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.getByRole('button', { name: /Summon Primal Companion/ })).toBeDisabled();
+  });
+
+  // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+  // handleConfirm awaits confirmPrimalCompanionSummon INLINE (self-apply — the
+  // result face swaps the view only post-resolve), so a same-tick double-press
+  // re-fires the summon over the window: the creature push + sort + storage.set
+  // re-run against the sync-mirror summary — a SECOND same-named Primal
+  // Companion row on the board (the unconditional creatures.push duplicates it;
+  // the targetEffects dedupe does not guard the creatures array). Raw-dispatchEvent
+  // shape (#511/#521 mutant-discriminating): jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in the
+  // window — WITHOUT it the second press re-enters the handler. The hanging
+  // first settle holds the await window open so the committed face is observable
+  // mid-window; the post-flush re-click leg proves the held latch survives.
+  it('same-tick double-press summons ONCE — the second press stands down on the latch (committed face inert)', async () => {
+    let resolveConfirm;
+    primalCompanionHandler.confirmPrimalCompanionSummon.mockReturnValueOnce(
+      new Promise(r => { resolveConfirm = r; })
+    );
+    const onClose = vi.fn();
+    renderModal({ onClose });
+    fireEvent.click(screen.getByRole('radio', { name: /Beast of the Sea/ }));
+
+    act(() => {
+      const summon = screen.getByRole('button', { name: /Summon Primal Companion/ });
+      summon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      summon.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE dispatch with the exact args.
+    expect(primalCompanionHandler.confirmPrimalCompanionSummon).toHaveBeenCalledTimes(1);
+    expect(primalCompanionHandler.confirmPrimalCompanionSummon).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Summon Primal Companion' }),
+      expect.objectContaining({ name: 'Ranger1' }),
+      'test-campaign',
+      'Beast of the Sea',
+    );
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Summon Primal Companion/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Summon Primal Companion/ }));
+    expect(primalCompanionHandler.confirmPrimalCompanionSummon).toHaveBeenCalledTimes(1);
+
+    // The wait ends: the summon completes EXACTLY ONCE — result screen, one
+    // dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveConfirm({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Summon Primal Companion',
+          description: 'Ranger1 summons a Primal Companion (Beast of the Sea). It acts on your turn, right after you.',
+        },
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(primalCompanionHandler.confirmPrimalCompanionSummon).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

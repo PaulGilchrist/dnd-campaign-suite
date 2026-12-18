@@ -114,20 +114,36 @@ describe('saveAttackHandler - handle (part 2)', () => {
   });
 
   describe('handle - uses cost', () => {
+    // fixpass#586 RECHARGE-COPY FAMILY: the why + popup rest name tracks the
+    // DATA row's recharge authorship (mutant-discriminating — a hardcoded Long
+    // Rest mutant fails the short_rest row). The 5e Breath Weapon row
+    // (public/data/races.json) authors recharge:'short_rest'; the 2024 twin
+    // (public/data/2024/classes.json Warping Implosion / 2024 Breath Weapon)
+    // authors 'long_rest'; the rage class folds into the Long Rest side (its
+    // restore leg is payWithRagePointOrRefuse, whose own copy stays fixed
+    // Long Rest — correct for that class).
     it.each([
       {
-        title: 'plain uses-exhausted',
-        recharge: undefined,
+        title: 'short_rest uses-exhausted (5e Breath Weapon row)',
+        recharge: 'short_rest',
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a Short Rest.',
+        refusal: { reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Short Rest).' },
+      },
+      {
+        title: 'long_rest uses-exhausted (2024 row)',
+        recharge: 'long_rest',
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a Long Rest.',
         refusal: { reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' },
       },
       {
         title: 'long_rest_or_expend_rage with no rage',
         recharge: 'long_rest_or_expend_rage',
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a long rest.',
         refusal: { reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' },
       },
-    ])('refuses with popup when uses are 0 ($title)', async ({ recharge, refusal }) => {
+    ])('refuses with popup when uses are 0 ($title)', async ({ recharge, expectedDescription, refusal }) => {
       seedUses(0);
-      const action = makeAction({ usesMax: 1, ...(recharge ? { recharge } : {}) });
+      const action = makeAction({ usesMax: 1, recharge });
 
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
@@ -136,7 +152,7 @@ describe('saveAttackHandler - handle (part 2)', () => {
         payload: {
           type: 'automation_info',
           name: 'Breath Weapon',
-          description: 'Breath Weapon has been used and cannot be used again until a long rest.',
+          description: expectedDescription,
           automation: action.automation,
         },
       });
@@ -205,24 +221,42 @@ describe('saveAttackHandler - handle (part 2)', () => {
     // leg's own refusal popup, ZERO writes, no refusal-log row (a corrupt store
     // is NOT a W13=A exhaustion row). Finite faces untouched — finiteness, not
     // typeof.
+    // fixpass#586 RECHARGE-COPY FAMILY: the corrupt-bucket guard's popup names
+    // the rest off the data row's recharge authorship too — the rage class
+    // folds into the Long Rest side; a short_rest row's corrupt bucket names
+    // Short Rest (mutant-discriminating). The expend_rage leg's OWN guard
+    // (payWithRagePointOrRefuse) keeps its fixed long-rest copy — correct for
+    // that class.
     it.each([
       {
         title: 'uses bucket',
+        recharge: 'long_rest_or_expend_rage',
         seed: ['abc', null],
         errorPrefix: '[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
         errorArgs: ['TestCaster', 'breathWeaponUses', 'abc'],
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a Long Rest.',
+      },
+      {
+        title: 'uses bucket on a short-rest row',
+        recharge: 'short_rest',
+        seed: ['abc', null],
+        errorPrefix: '[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:',
+        errorArgs: ['TestCaster', 'breathWeaponUses', 'abc'],
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a Short Rest.',
       },
       {
         title: 'rage bucket on the expend_rage leg',
+        recharge: 'long_rest_or_expend_rage',
         seed: [0, 'abc'],
         errorPrefix: '[saveAttackHandler] Refusing rage-point spend — stored ragePoints is not a finite number:',
         errorArgs: ['TestCaster', 'abc'],
+        expectedDescription: 'Breath Weapon has been used and cannot be used again until a long rest.',
       },
-    ])('refuses loudly with zero writes when the stored $title is corrupt', async ({ seed: [usesValue, rageValue], errorPrefix, errorArgs }) => {
+    ])('refuses loudly with zero writes when the stored $title is corrupt', async ({ recharge, seed: [usesValue, rageValue], errorPrefix, errorArgs, expectedDescription }) => {
       seedUses(usesValue, rageValue);
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        const action = makeAction({ usesMax: 1, recharge: 'long_rest_or_expend_rage' });
+        const action = makeAction({ usesMax: 1, recharge });
         const result = await handle(action, makePlayerStats(), campaignName, null);
 
         expect(result).toEqual({
@@ -230,7 +264,7 @@ describe('saveAttackHandler - handle (part 2)', () => {
           payload: {
             type: 'automation_info',
             name: 'Breath Weapon',
-            description: 'Breath Weapon has been used and cannot be used again until a long rest.',
+            description: expectedDescription,
             automation: action.automation,
           },
         });

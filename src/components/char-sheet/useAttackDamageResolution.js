@@ -466,6 +466,25 @@ function buildCombatSuperiorityAction(playerStats) {
     };
 }
 
+// Lane-level in-flight latch for the attack-rider option select
+// (fixpass#579 — the #576 audit-dup census's ONE dispatchable residual, the
+// NEW class "unguarded unmount-first non-idempotent append"). The #520-M5
+// carrier idiom (useCharActionsModalHandlers.js clockworkRepairInFlight,
+// itself the #568 openHandFromFlurryInFlight idiom): this hook is invoked as
+// a PLAIN function in its test files, so the carrier cannot be a ref; the
+// lane's state object IS the per-lane-instance key — a re-render during the
+// await still reads the SAME object, so every generation of the option
+// button sees the claim; the next attack's maneuver chooser builds a FRESH
+// modalPayload, free by construction — a plain boolean ref would WEDGE that
+// second deliberate lane (#570's documented lesson). Entries are deleted on
+// settle (the handler's finally), so the set never accumulates (#510-#512
+// honest-unlatch law). HOLDS — no catch-release leg (#519 per-member
+// assessment + #528): setRuntimeValue CAN reject (fetch), but the host
+// unmounts the chooser BEFORE the dispatch and never re-renders it — a reject
+// settles only after this instance is gone, so no observable settle exists to
+// release against; the finally delete is hygiene, never a retry face.
+const attackRiderOptionInFlight = new WeakSet();
+
 export default function useAttackDamageResolution({
     playerStats, campaignName, mapName,
     popupHtml, setPopupHtml, rollDamage, buildCtx, buildCtxSync,
@@ -698,65 +717,83 @@ export default function useAttackDamageResolution({
         // so an invalid payload can never strand _brutalStrikeActive stuck true.
         const option = maneuver.automation.options.find(o => o.name === optionName);
 
-        setModalState({ attackRiderOptionsModal: null });
+        // fixpass#579: in-flight claim for this chooser lane (the carrier is
+        // documented at the module WeakSet above). The body is UNMOUNT-FIRST
+        // (setModalState clears the lane BEFORE the flag awaits + the
+        // writeTargetEffectsBucket APPENDS) and the inline option button
+        // (InlineChoiceModals.jsx:133) carries NO modal-side latch — a
+        // same-tick double dispatch re-enters against the stale closure and
+        // DOUBLE-APPENDS the targetEffects row (the #576 census's NEW class:
+        // a push is NOT idempotent, unlike the #570 lane's buff-merge commit).
+        // The claim is set synchronously AFTER the validate-before-mutate
+        // (house order stays FIRST — an invalid payload never claims a lane)
+        // and BEFORE the first await: the only guard in that window. The
+        // finally releases on settle OR throw (#510-#512 hygiene).
+        if (attackRiderOptionInFlight.has(modalPayload)) return;
+        attackRiderOptionInFlight.add(modalPayload);
+        try {
+            setModalState({ attackRiderOptionsModal: null });
 
-        // Set brutal strike flags for damage step processing
-        await setRuntimeValue(playerStats.name, '_brutalStrikeActive', true, campaignName);
-        await setRuntimeValue(playerStats.name, '_brutalStrikeEffects', [optionName], campaignName);
+            // Set brutal strike flags for damage step processing
+            await setRuntimeValue(playerStats.name, '_brutalStrikeActive', true, campaignName);
+            await setRuntimeValue(playerStats.name, '_brutalStrikeEffects', [optionName], campaignName);
 
-        // Apply immediate effects (push, speed reduction, etc.)
-        // fix#167 single-source (cf. fix#158 class; pipeline-lane idiom in
-        // contextBuilder-sync.js via combat/brutalStrikeGrants.js
-        // buildBrutalStrikeGrantEntry, which logs te.value):
-        // the applied distance is computed ONCE and feeds BOTH the stored
-        // targetEffect and the log sentence. Previously the speed-reduction log
-        // hardcoded "15 feet" while te.value stored option.value, so any
-        // data-driven variant carrying a different distance (feats.json
-        // Hamstring value:10, upcasts, homebrew) misreported the campaign
-        // audit trail. No parseable number -> loud console.error + general
-        // wording (no fabricated distance).
-        let logDescription = description;
-        if (option) {
-            if (option.effect === 'push_15ft' && targetName) {
-                // Routing stays exact-match 'push_15ft'; the distance parses
-                // from the effect key itself so write and log share one number.
-                const pushFeet = Number(String(option.effect).match(/(\d+)/)?.[1]) || 15;
-                const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-                const newEffect = {
-                    target: targetName,
-                    source: playerStats.name,
-                    option: optionName,
-                    effect: 'push',
-                    value: pushFeet,
-                    duration: 'instant',
-                };
-                writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
-                logDescription += ` ${targetName} pushed ${pushFeet} feet.`;
-            } else if (option.effect === 'speed_reduction' && targetName) {
-                // '15_ft_until_start_of_next_turn' stays the rules-defined
-                // default (Hamstring Blow, 2024/classes.json Barbarian rows).
-                const appliedValue = option.value || '15_ft_until_start_of_next_turn';
-                const appliedFeet = Number(String(appliedValue).match(/(\d+)/)?.[1]);
-                const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-                const newEffect = {
-                    target: targetName,
-                    source: playerStats.name,
-                    option: optionName,
-                    effect: 'speed_reduction',
-                    value: appliedValue,
-                    duration: 'until_start_of_next_turn',
-                };
-                writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
-                if (Number.isFinite(appliedFeet)) {
-                    logDescription += ` ${targetName}'s speed reduced by ${appliedFeet} feet.`;
-                } else {
-                    console.error(`[attackRiderOptions] speed_reduction option "${optionName}" carries no numeric distance (value: ${JSON.stringify(appliedValue)}) — logging general wording`);
-                    logDescription += ` ${targetName}'s speed reduced.`;
+            // Apply immediate effects (push, speed reduction, etc.)
+            // fix#167 single-source (cf. fix#158 class; pipeline-lane idiom in
+            // contextBuilder-sync.js via combat/brutalStrikeGrants.js
+            // buildBrutalStrikeGrantEntry, which logs te.value):
+            // the applied distance is computed ONCE and feeds BOTH the stored
+            // targetEffect and the log sentence. Previously the speed-reduction log
+            // hardcoded "15 feet" while te.value stored option.value, so any
+            // data-driven variant carrying a different distance (feats.json
+            // Hamstring value:10, upcasts, homebrew) misreported the campaign
+            // audit trail. No parseable number -> loud console.error + general
+            // wording (no fabricated distance).
+            let logDescription = description;
+            if (option) {
+                if (option.effect === 'push_15ft' && targetName) {
+                    // Routing stays exact-match 'push_15ft'; the distance parses
+                    // from the effect key itself so write and log share one number.
+                    const pushFeet = Number(String(option.effect).match(/(\d+)/)?.[1]) || 15;
+                    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+                    const newEffect = {
+                        target: targetName,
+                        source: playerStats.name,
+                        option: optionName,
+                        effect: 'push',
+                        value: pushFeet,
+                        duration: 'instant',
+                    };
+                    writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
+                    logDescription += ` ${targetName} pushed ${pushFeet} feet.`;
+                } else if (option.effect === 'speed_reduction' && targetName) {
+                    // '15_ft_until_start_of_next_turn' stays the rules-defined
+                    // default (Hamstring Blow, 2024/classes.json Barbarian rows).
+                    const appliedValue = option.value || '15_ft_until_start_of_next_turn';
+                    const appliedFeet = Number(String(appliedValue).match(/(\d+)/)?.[1]);
+                    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+                    const newEffect = {
+                        target: targetName,
+                        source: playerStats.name,
+                        option: optionName,
+                        effect: 'speed_reduction',
+                        value: appliedValue,
+                        duration: 'until_start_of_next_turn',
+                    };
+                    writeTargetEffectsBucket([...storedEffects, newEffect], campaignName);
+                    if (Number.isFinite(appliedFeet)) {
+                        logDescription += ` ${targetName}'s speed reduced by ${appliedFeet} feet.`;
+                    } else {
+                        console.error(`[attackRiderOptions] speed_reduction option "${optionName}" carries no numeric distance (value: ${JSON.stringify(appliedValue)}) — logging general wording`);
+                        logDescription += ` ${targetName}'s speed reduced.`;
+                    }
                 }
             }
-        }
 
-        setPopupHtml({ type: 'automation_info', name: maneuver.name, description: `${logDescription} Selected: ${optionName}.` });
+            setPopupHtml({ type: 'automation_info', name: maneuver.name, description: `${logDescription} Selected: ${optionName}.` });
+        } finally {
+            attackRiderOptionInFlight.delete(modalPayload);
+        }
     };
 
     return { resolveAttackDamage, resumeAttackPipeline, proceedWithDamage, handleAttackRiderManeuverUse, handleAttackRiderManeuverSkip, handleAttackRiderOptionSelect };

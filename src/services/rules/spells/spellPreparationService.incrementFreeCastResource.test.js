@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 
@@ -25,8 +25,12 @@ import { readFileSync } from 'fs';
 // sites — those pins are NOT duplicated here):
 //   spellPreparationService.uncovered.incrementFreeCastResource.test.js ->
 //     uses_expression shared branch: level-match +1, at-cap no-write,
-//     featureLevel-null spell match, featureLevel-mismatch continue, absent
+//     featureLevel-mismatch continue, absent
 //     coalesce-to-full, Paladin's Smite recharge-row first live rollback
+//     — NOT the featureLevel-null spell-match +1: that positive face is
+//     pinned HERE (the recharge-row table's fey 'Summon Fey' 0→1 twin; the
+//     disk fey_reinforcements row carries no featureLevel); the uncovered
+//     sibling's dedup header has always delegated it to this file
 //   spellPreparationService.mysticArcanum.test.js -> arcanum rollback KEY
 //     SELECT (lv7-vs-lv6) + membership/case gate (zero writes AND zero reads)
 //   spellPreparationService.shadowArts.test.js -> restorePerSpellFreeCastCounter

@@ -217,7 +217,7 @@ function assignRoomTypes(rooms, minRoom, maxRoom, rng) {
     let grandRoom;
     if (sortedByConnections[0].id !== 0) {
       grandRoom = sortedByConnections[0];
-    } else if (sortedByConnections.length > 1) {
+    } else {
       grandRoom = sortedByConnections[1];
     }
     if (grandRoom) grandRoom.type = 'grand';

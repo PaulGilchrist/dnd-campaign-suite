@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 /**
  * The AI entity NAME LAW, SHARED across layers (bug-designer-draft-accepts-
  * kind-word-entity-name): a drafted row named after its kind ("npc") or after

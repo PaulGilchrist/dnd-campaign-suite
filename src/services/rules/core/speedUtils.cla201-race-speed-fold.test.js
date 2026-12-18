@@ -93,6 +93,25 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
         expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }))).toBe(40);
     });
 
+    it('gates no_armor_no_shield on suffixed equipped armor — same parseItemName normalization as checkHeavyArmor (#2883)', () => {
+        // Triage head #24: isWearingArmor used exact equippedItems.includes(eq.name)
+        // while armorCategoryOf/checkShieldEquipped strip the "( +1 )" suffix — an
+        // equipped "Plate Armor ( +1 )" was Heavy-armor-detected but invisible to
+        // the gate, silently allowing the bonus while wearing (magic) armor.
+        const kit = {
+            inventory: { equipped: ['Plate Armor ( +1 )'] },
+            equipment: [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }],
+        };
+        // Regression leg: the gate now resolves the suffixed name → armor worn →
+        // bonus denied → speed passes through undefined. Mutant-discriminating:
+        // reverting to exact-match makes the gate pass and this returns 40.
+        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }, kit))).toBeUndefined();
+        // Twin leg: both condition legs now agree on the same suffixed name —
+        // no_heavy_armor denies too (the asymmetry's other half was already
+        // normalized; this pins the two gates in agreement).
+        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_heavy_armor' }, kit))).toBeUndefined();
+    });
+
     it('logs an error and returns undefined when a bonus has no base to fold into', () => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const stats = barbarian({}, { race: undefined });

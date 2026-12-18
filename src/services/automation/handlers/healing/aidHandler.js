@@ -85,7 +85,7 @@ export async function applyAid(action, playerStats, campaignName, _mapName, targ
         const storedCurrentHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
         if (storedCurrentHp != null) {
             const currentHp = Number(storedCurrentHp);
-            setRuntimeValue(targetName, 'currentHitPoints', Math.min(currentHp + hpIncrease, currentHp + hpIncrease), campaignName);
+            setRuntimeValue(targetName, 'currentHitPoints', currentHp + hpIncrease, campaignName);
         }
 
         // LANE G1 (owner ruling D4=A 2026-11-29): Aid authors '8 hours',

@@ -13,8 +13,8 @@
  * modal open, and produces ZERO console.error lines across the
  * builder/hook/modal wrappers (backlog 2026-10-28-U single-layer logging
  * fingerprint).
- * Owned elsewhere — do NOT re-pin: success/failure toast, ×-cancel and
- * empty-name legs (EncounterBuilder.rename-toast.test.jsx); modal-level
+ * Owned elsewhere — do NOT re-pin: success/failure toast
+ * (EncounterBuilder.rename-toast.test.jsx); ×-cancel (EncounterModal.rename-cancel-reset.test.jsx); modal-level
  * blank-name disable family incl. the Enter refusal lane
  * (EncounterModal.name-gate.test.jsx); hook→service call census, no-reload-on-
  * failure and hook-wrapper silence (useEncounterManagement.test.js); modal

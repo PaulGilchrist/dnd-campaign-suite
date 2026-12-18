@@ -31,10 +31,19 @@ export async function handle(action, playerStats, campaignName) {
         };
     }
 
+    // Duration claim rides the authored byte ONLY (#482 idiom — derive the
+    // claim from the same source; absent → NO claim, never fabricate). Both
+    // disk rows (public/data/classes.json + 2024/classes.json, Use Magic
+    // Device) author NO duration and the rules text has no time concept — the
+    // feature is a persistent toggle (the deactivate branch above), never a
+    // timed buff. The old `|| '1_minute'` fallback fabricated a timed badge
+    // claim (CharClassFeatures MULTI_MINUTE_DURATIONS renders "Use Magic
+    // Device: 1 minute") the rules never authored — the Q8 "stale '1_minute'
+    // launders a missing disk byte" class.
     const buff = {
         name: action.name,
         effect: 'use_magic_device',
-        duration: auto.duration || '1_minute',
+        duration: auto.duration,
         hasAutomation: true,
     };
 

@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-18
 // Trim audit (conditions-extraction lane): word-scan is re-echoed ~100x across
 // monsterLairActions.test.js + saveProcessing.*.test.js on REAL save_effect strings.
 // Removed with evidence:
 // - 13/14 per-word extraction legs: prone/restrained/blinded/deafened/charmed/
-//   incapacitated/poisoned (monsterLairActions.test.js:277/331/649/1334/1539/3861),
+//   incapacitated/poisoned (monsterLairActions.test.js — the retired per-ticket
+//   legs' live successor is the lair-census whole-DB sweep, which routes every
+//   real save row's prose through the extractor),
 //   frightened (saveProcessing.ma1392:119), petrified (MonsterCardModal.logic.test.jsx:265,
 //   gorgon-breath:167), cursed (sphinx-of-secrets-curse...:43), paralyzed
 //   (roarService.ma1502:87, legendary-uses-ancient-silver:189), unconscious
 //   (monsterRecharge.ma1940-ladon:46).
-// - Multi-condition: monsterLairActions:277 ['prone','restrained'], :1539
-//   ['incapacitated','poisoned']; MonsterCardModal.ma1578-tarrasque-swallow:128.
+// - Multi-condition: lair-census real-row sweep (successor of the retired
+//   per-ticket legs); MonsterCardModal.ma1578-tarrasque-swallow:128.
 // - Case-insensitivity: gorgon-breath.test.jsx:145-167 (capitalized "Restrained"/
 //   "Petrified" real prose, through the modal chip seam).
 // - Absent-save_effect guard: saveProcessing.ma2072-ziz-sky-screech.test.js:54.

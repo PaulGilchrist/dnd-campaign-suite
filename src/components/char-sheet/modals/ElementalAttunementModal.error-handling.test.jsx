@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-18
 /**
  * ElementalAttunementModal — ERROR-HANDLING lane.
  *
@@ -213,7 +213,7 @@ function seedOverlayCombat(fixture) {
 }
 
 // ── Rejection guard for the pins (see header :477-480 flag).
-//    Vitest 4 runs tests in a separate realm: process/window 'unhandledrejection'
+//    Vitest 5 runs tests in a separate realm: process/window 'unhandledrejection'
 //    listeners registered from test code never fire (verified live), and any truly
 //    unhandled rejection fails the whole run at vitest's collector. So the guard is
 //    a scope-limited Promise.prototype.then patch, armed ONLY around the pinned clicks:
@@ -279,7 +279,7 @@ describe('ElementalAttunementModal — error handling', () => {
                 assertCommitSurvived: () => {
                     // Damage still applied with exact args, against the identity-seeded summary.
                     expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
-                        campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
                     });
                     expect(persistAndNotify.mock.calls[0][0]).toBe(combatNpc);
                     expect(persistAndNotify).toHaveBeenCalledWith(combatNpc, CAMPAIGN);
@@ -313,7 +313,7 @@ describe('ElementalAttunementModal — error handling', () => {
             await screen.findByRole('button', { name: /Close/ });
             assertCommitSurvived();
             // Proof the .catch swallowed THIS exact rejection: if it regressed, the rejection
-            // would surface unhandled and vitest 4 fails the whole run at its collector
+            // would surface unhandled and vitest 5 fails the whole run at its collector
             // (test-realm listeners verified live to be unable to suppress it).
         });
 
@@ -385,7 +385,7 @@ describe('ElementalAttunementModal — error handling', () => {
 
         await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Error loading map data:', err));
         // The console identity proves the try/catch at jsx:426-444 claimed it — had it not,
-        // vitest 4 would fail this whole run with an unhandled rejection at its collector.
+        // vitest 5 would fail this whole run with an unhandled rejection at its collector.
         // Exactly ONE attempt with exact args: the catch never re-arms (deps unchanged) —
         // no invented retry, and no way for the user to trigger one.
         expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
@@ -435,7 +435,7 @@ describe('ElementalAttunementModal — error handling', () => {
                     // in-memory summary and its log fired, but the persist that would make it
                     // durable was skipped.
                     expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
-                        campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
                     });
                     expect(logService.addEntry.mock.calls).toHaveLength(1);
                     expect(logService.addEntry.mock.calls[0][1].rollType).toBe('save-damage');

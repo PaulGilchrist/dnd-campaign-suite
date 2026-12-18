@@ -8,7 +8,7 @@
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal/log/popup -> damageReductionHandler.normal.test.js
-//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / getMonkLevel) -> damageReductionHandler.redirect.test.js
+//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 // Gate evidence only: refusals pin the full refusal-popup shape + exactly one W13=A
 // refusal row (fleet refusalLog canon, tail-C) + a zero-spend census of every other
 // downstream collaborator; pass-throughs only prove execution reached findLastAttack

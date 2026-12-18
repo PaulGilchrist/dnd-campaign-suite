@@ -166,11 +166,17 @@ export function usePreRollSaveBreakdown({ current, characters, campaignName, act
 }
 
 // MA-1510/DG flat activeBuffs folds (Warding Bond / Burst of Ingenuity) — the
-// display-side twins of the roll lane's folds. Same effect keys, same
-// "first matching buff wins" reads, so the header breakdown line equals the
-// modifier the Roll seam will fold.
+// display-side twins of the roll lane's folds. Same effect keys, and each
+// find mirrors its roll reader's predicate — warding_bond: truthy saveBonus
+// (SavePromptModal.findWardingBondSaveBonus + saveProcessing.
+// resolveWardingBondSaveBonus both `.find(b => ... && b.saveBonus)`); burst:
+// bare effect find (consumeBurstOfIngenuityBuff folds Number(saveBonus)).
+// So the header breakdown line equals the modifier the Roll seam will fold —
+// including WHICH warding_bond row wins when a store holds more than one.
 const LIVE_BUFF_SAVE_BONUSES = [
-  { effect: 'warding_bond', label: 'Warding Bond', icon: 'fa-ring' },
+  // requireTruthySaveBonus: the roll readers' `&& b.saveBonus` gate — a bond
+  // without saveBonus is SKIPPED, never shadows a later bonded stamp.
+  { effect: 'warding_bond', label: 'Warding Bond', icon: 'fa-ring', requireTruthySaveBonus: true },
   { effect: 'burst_of_ingenuity', label: 'Burst of Ingenuity', icon: 'fa-lightbulb' },
 ];
 
@@ -178,11 +184,12 @@ export function getLiveBuffSaveBonusParts(activeBuffs) {
   const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
   const parts = [];
   for (const def of LIVE_BUFF_SAVE_BONUSES) {
-    const buff = buffs.find(b => b && b.effect === def.effect);
+    const buff = buffs.find(b => b && b.effect === def.effect && (!def.requireTruthySaveBonus || b.saveBonus));
     if (!buff) continue;
-    // warding_bond folds only a truthy saveBonus (roll reader `&& b.saveBonus`);
-    // burst folds Number(saveBonus) (non-numeric → 0). A 0 fold adds nothing —
-    // no chip, matching the roll's effective contribution.
+    // warding_bond folds only a truthy saveBonus (the roll readers'
+    // `&& b.saveBonus` predicate, mirrored on the find above); burst folds
+    // Number(saveBonus) (non-numeric → 0). A 0 fold adds nothing — no chip,
+    // matching the roll's effective contribution.
     const value = Number(buff.saveBonus) || 0;
     if (!value) continue;
     parts.push({

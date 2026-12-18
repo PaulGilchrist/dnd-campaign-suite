@@ -225,6 +225,65 @@ describe('oceanicGiftHandler', () => {
             const withoutWis = await handle(makeAction(), { name: playerName }, campaignName);
             expect(withoutWis.payload.wisMod).toBe(1);
         });
+
+        // fixpass⚠#573 follow-on (NaN-GATE family, HANDLE-seam mirror — sibling
+        // canon: naturesSanctuaryHandler.js:62-83 gates its handle read the same
+        // way): a corrupt non-numeric wildShapeUses bucket coerces to NaN through
+        // Number(), and `NaN < cost` is FALSE — pre-fix the bucket sailed the
+        // cost check and the modal opened with `availableUses: NaN` (a DISPLAY
+        // leak; the confirm write choke point is gated, so no corrupt WRITE
+        // lands). The guard refuses with this seam's own cost-gate popup: loud
+        // console.error, ZERO writes, NO refusal-log row (a corrupt store is NOT
+        // a uses-exhausted row — contrast the refusal test above, which logs
+        // one). Finiteness, not typeof. Mutant-discriminating: removing the
+        // guard lands the NaN modal payload and swaps the popup away.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with the cost-gate popup when wildShapeUses is %s', async (_label, uses) => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Oceanic Gift',
+                        description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 1 use required.',
+                        automation: { type: 'oceanic_gift' },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[oceanicGiftHandler] Refusing activation — stored wildShapeUses is not a finite number:',
+                    playerName,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // The gate precedes the combat-summary load: no modal, no NaN payload.
+                expect(loadCombatSummary).not.toHaveBeenCalled();
+                expect(buildSaveDc).not.toHaveBeenCalled();
+                // A corrupt store is NOT a uses-exhausted row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical modal path exactly (no over-refusal).
+        it('finite coercion faces are untouched: a numeric-string wildShapeUses still opens the modal with availableUses 2', async () => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: '2' });
+            loadCombatSummary.mockResolvedValue({ creatures: [makeAlly()] });
+            buildSaveDc.mockReturnValue(13);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(result.type).toBe('modal');
+            expect(result.payload.availableUses).toBe(2);
+        });
     });
 
     describe('confirmOceanicGift', () => {
@@ -260,16 +319,108 @@ describe('oceanicGiftHandler', () => {
             });
         });
 
-        // Pins CURRENT behavior: the confirm seam reads `?? 0` while the handle seam
-        // (and every sibling wildShapeUses handler) reads `?? maxWS`, so an unset
-        // counter is spent from 0 down to -1. Source defect reported 2026-12-11 —
-        // update this pin in the same change as any fix.
-        it('pins current behavior: null wildShapeUses at the confirm seam is spent from 0 to -1', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: null });
+        // run2#2449 face (a) fix (2026-12-17): the confirm seam now reads
+        // `?? maxWS` — the sibling canon. Both production faces of the unset
+        // counter are spent from the class-derived max, never from 0 into -1:
+        // null = rest re-arm (restRules nulls SHORT_REST_RESOURCES), undefined =
+        // never stamped (no lane writes an initial wildShapeUses).
+        // Mutant-discriminating: reverting `?? maxWS` to `?? 0` spends -1.
+        it.each([
+            { label: 'null (rest re-arm)', stored: null },
+            { label: 'undefined (never stamped)', stored: undefined },
+        ])('spends an unset wildShapeUses — $label — from the class max at the confirm seam', async ({ stored }) => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: stored });
 
             await confirmOceanicGift(confirmArgs());
 
-            expect(setRuntimeValue.mock.calls[0]).toEqual([playerName, 'wildShapeUses', -1, campaignName]);
+            // maxWS = 2 (class_levels lv3 wild_shape: 2), cost 1 → 1.
+            expect(setRuntimeValue.mock.calls[0]).toEqual([playerName, 'wildShapeUses', 1, campaignName]);
+        });
+
+        // run2#2449 face (b) fix (2026-12-17): the SINGLE variant now re-checks
+        // cost at the confirm seam, mirroring the double variant's existing
+        // check. A counter that dropped below cost between handle and confirm
+        // (a concurrent spend lane on this character's key) is refused with
+        // popup + W13=A row and spends nothing — pre-fix this spent 0-1 = -1.
+        // Mutant-discriminating: removing the re-check makes the spend -1 and
+        // skips the refusal popup + row.
+        it('single variant: refuses with popup + refusal row and spends nothing when the counter dropped below cost at confirm', async () => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: 0 });
+
+            const result = await confirmOceanicGift(confirmArgs());
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Oceanic Gift',
+                    description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 1 use required.',
+                    automation: { type: 'oceanic_gift' },
+                },
+            });
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'oceanic_gift_refused',
+                reason: 'not_enough_wild_shape_uses',
+                characterName: playerName,
+                abilityName: 'Oceanic Gift',
+                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (1 use required). Nothing spent.',
+            }));
+        });
+
+        // fixpass⚠#569 follow-on 1 (NaN-GATE family PART 2(3) idiom,
+        // naturesSanctuaryHandler.js:232 / wrathOfTheSeaHandler.js:70 templates):
+        // a corrupt non-numeric wildShapeUses bucket coerces to NaN through
+        // Number(), and `NaN < cost` is FALSE — pre-fix the bucket sailed the
+        // cost check and the spend wrote NaN−cost straight into the runtime
+        // store (plus the ally wrath keys behind it). The guard refuses with
+        // this seam's own cost-gate popup: loud console.error, ZERO writes,
+        // NO refusal-log row (a corrupt store is NOT a uses-exhausted row —
+        // contrast the refusal tests above, which log one). Finiteness, not
+        // typeof. Mutant-discriminating: removing the guard lands the NaN
+        // write and swaps the popup for the grant message.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses loudly with zero writes when wildShapeUses is %s', async (_label, uses) => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await confirmOceanicGift(confirmArgs());
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Oceanic Gift',
+                        description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 1 use required.',
+                        automation: { type: 'oceanic_gift' },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[oceanicGiftHandler] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:',
+                    playerName,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // A corrupt store is NOT a uses-exhausted row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // The guard checks FINITENESS, not typeof — '2' coerces finite and must
+        // ride the historical spend path exactly (no over-refusal).
+        it('finite coercion faces are untouched: a numeric-string wildShapeUses still spends 1', async () => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: '2' });
+
+            await confirmOceanicGift(confirmArgs());
+
+            expect(setRuntimeValue.mock.calls[0]).toEqual([playerName, 'wildShapeUses', 1, campaignName]);
         });
 
         it.each([null, ''])('skips ally grants and the log when selectedAllyName is %s', async (selectedAllyName) => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-18
 /* Lane — EncounterModal internals: the isOpen render gate, save-mode chrome smoke
  * (title + labelled input + placeholder), Enter-key commit in save mode, load-list
  * SORTING by effectiveXP (null/missing first) with verbatim quoted row aria labels,
@@ -18,8 +18,10 @@
  *     click raw-payload dispatch — loading-gate, Load close-on-action —
  *     EncounterBuilder.load-close.test.jsx; delete gate (shared DeleteConfirmModal,
  *     formatted name in copy, raw payload, Cancel/Escape/backdrop zero-write, no
- *     native confirm) — EncounterModal.delete-confirm-modal.test.jsx, delete/rename
- *     close-on-success and failure copy — EncounterModal.delete-close.test.jsx;
+ *     native confirm) — EncounterModal.delete-confirm-modal.test.jsx (also the SOLE
+ *     owner of delete close-on-success); save close-on-success — name-gate; rename
+ *     close-on-success — rename-flow + rename-cancel-reset; failed-delete error
+ *     copy — EncounterModal.delete-close.test.jsx;
  *     rename full-stack exact service bytes — EncounterModal.rename-flow.test.jsx;
  *     pen seed + click-commit payload — name-gate + delete-close; cancel-reopen
  *     reset — EncounterModal.rename-cancel-reset.test.jsx; Escape/backdrop ×-parity

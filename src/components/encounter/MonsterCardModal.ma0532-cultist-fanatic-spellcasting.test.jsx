@@ -11,7 +11,7 @@
 // save_type reach buildAbilitySaveRollContext; ma0459:163 is the twin echo) — #652/
 // ma0576/ma0619/bullywug(#2090) precedent. Cite-skip owners: chip render + per-day
 // counters spellcasting.test.jsx:184/:275 (MA-0003/MA-0012) + ability-save-uses.test
-// .jsx:127 (pins chip bytes '(2/Day · 2 left)') + ma0543:213 (2/Day Each + 1/Day
+// .jsx:127 (pins chip bytes '(2/Day · 2 left)') + ma0543-cyclops-oracle 'Cyclops Oracle Spellcasting chips' describe (2/Day Each + 1/Day
 // counters, twin of this row's tiers); gated spend/refusal wording spellcasting.test
 // .jsx:282/:318/:508 (MA-0276) + usage.test.js:16-38 (#571); advisory cast-log with row
 // DC ma0524:222 (Sleep); Hold Person spell shape MA-0348 owner

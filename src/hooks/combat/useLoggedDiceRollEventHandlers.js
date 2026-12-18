@@ -224,8 +224,17 @@ function buildSaveOutcomeFields(detail) {
     };
 }
 
-function buildSaveAttackDamageFields(pending, detail, appliedDamage, finalDamage) {
-    const actualDamage = appliedDamage || finalDamage;
+function buildSaveAttackDamageFields(pending, detail, appliedDamage) {
+    // fixpass#628 (||-face sweep, #613 honest-null contract): the old
+    // `appliedDamage || finalDamage` stamped the RAW pre-application total into
+    // lastAttack.actualDamage whenever the engine REFUSED (appliedDamage null)
+    // or resolved a legitimate 0 — and the `damageApplied: actualDamage > 0`
+    // leg below then claimed a dealt hit the engine never applied (the
+    // 'resolved' gates in monsterJinx/GuardianProtection/RedirectAttack read
+    // exactly these two fields). Honest shape: the damage ACTUALLY applied —
+    // 0 on refusal and on a resolved floor (damageApplied false), the applied
+    // number otherwise.
+    const actualDamage = appliedDamage ?? 0;
     return {
         damageFormula: pending.formula || null,
         attackName: pending.name || pending.sourceName || null,
@@ -240,23 +249,35 @@ function buildSaveAttackDamageFields(pending, detail, appliedDamage, finalDamage
     };
 }
 
-function buildSaveLastAttackData({ detail, pending, characterName, appliedDamage, finalDamage }) {
+function buildSaveLastAttackData({ detail, pending, characterName, appliedDamage }) {
     return {
         attackerName: pending.attackerName || pending.sourceAttackerName || characterName,
         targetName: detail.targetName,
         ...buildSaveOutcomeFields(detail),
-        ...buildSaveAttackDamageFields(pending, detail, appliedDamage, finalDamage),
+        ...buildSaveAttackDamageFields(pending, detail, appliedDamage),
         timestamp: Date.now(),
     };
 }
 
-function buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, appliedDamage, finalDamage, secondaryResult }) {
+function buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, appliedDamage, secondaryResult }) {
     const popupData = {
         type: 'save-damage',
         name: pending.name,
         formula: pending.formula,
         rolls: pending.rolls,
-        total: appliedDamage || finalDamage,
+        // fixpass#628 (||-face sweep, #613 honest-null contract): the old
+        // `appliedDamage || finalDamage` (total + finalDamage) claimed the RAW
+        // pre-application total on an engine REFUSAL (appliedDamage null) or a
+        // resolved 0, and `damageApplied: true` was hardcoded — the renderer's
+        // applied-damage row (DiceRollResult HitOutcomeDetails) then printed
+        // "N damage applied" for damage that never landed. Honest shape per the
+        // renderer contract: the applied value on every face — null on refusal
+        // (the renderer's RollSummary gate `finalDamage !== undefined &&
+        // finalDamage <= 0` suppresses the roll line), 0 + damageApplied true
+        // on an engine-processed floor (the immunity face the renderer expects:
+        // "0 damage applied"), the applied number otherwise; damageApplied is
+        // the engine-processed predicate, never a constant.
+        total: appliedDamage,
         bonus: 0,
         modifier: pending.modifier,
         damageType: pending.damageType,
@@ -268,8 +289,8 @@ function buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, applie
         saveType: detail.saveType,
         dcSuccess: detail.dcSuccess,
         saveResult: { roll: detail.roll, total: detail.total, bonus: detail.saveBonus, success: detail.success },
-        finalDamage: appliedDamage || finalDamage,
-        damageApplied: true,
+        finalDamage: appliedDamage,
+        damageApplied: appliedDamage != null,
         damageReduced: applyResult?.damageReduced,
     };
     if (applyResult?.interceptedFeature) {
@@ -352,7 +373,7 @@ function syncPlayerHpRuntime({ pendingTargetName, campaignName, newHp, oldHp, is
     }
 }
 
-function buildSaveDamageLogData({ detail, pending, attacker, isSoulstitchProtected, appliedDamage, finalDamage, secondaryResult }) {
+function buildSaveDamageLogData({ detail, pending, attacker, isSoulstitchProtected, appliedDamage, secondaryResult }) {
     const logEntryData = {
         type: 'roll',
         characterName: attacker,
@@ -373,7 +394,14 @@ function buildSaveDamageLogData({ detail, pending, attacker, isSoulstitchProtect
         saveRawRolls: detail.rawRolls,
         forcedMode: pending.metamagicHeighten ? 'disadvantage' : 'normal',
         bonusDetail: detail.bonusDetail,
-        finalDamage: appliedDamage || finalDamage,
+        // fixpass#628 (||-face sweep, #613 honest-null contract): the old
+        // `appliedDamage || finalDamage` claimed the RAW pre-application total
+        // on an engine REFUSAL (appliedDamage null) or a resolved 0 — the
+        // renderer's '→ N TYPE damage' suffix (LogRollEntry.jsx:251, gated on
+        // `finalDamage != null`) then printed damage the engine never applied.
+        // Honest shape: the applied value — null on refusal (no suffix), 0 on a
+        // resolved floor ('→ 0 fire damage'), the applied number otherwise.
+        finalDamage: appliedDamage,
         isAoe: pending.isAoe || false,
         aoeAffectedCount: pending.isAoe ? (detail.aoeAffectedCount || null) : null,
         soulstitchProtected: isSoulstitchProtected,
@@ -420,8 +448,16 @@ function buildApplyDamageOptions(secondaryData, finalDamage, isSpellDamage) {
         : { isSpellDamage };
 }
 
-function buildSaveDamageBreakdown(applyResult, pending, appliedDamage, finalDamage, secondaryResult) {
-    const damageBreakdown = buildDamageBreakdownEntries(applyResult, pending.damageType, appliedDamage || finalDamage);
+function buildSaveDamageBreakdown(applyResult, pending, appliedDamage, secondaryResult) {
+    // fixpass#628 (||-face sweep, #613 honest-null contract) — the plain lane's
+    // buildDamageBreakdown twin: a refused primary leg (appliedDamage null)
+    // produces NO entry (the row must not claim its damageType/amount); a
+    // legitimate resolved 0 keeps its entry (amount 0 + the engine status
+    // frame). The old `appliedDamage || finalDamage` claimed the RAW
+    // pre-application primary total on both falsy faces.
+    const damageBreakdown = appliedDamage != null
+        ? buildDamageBreakdownEntries(applyResult, pending.damageType, appliedDamage)
+        : [];
     if (secondaryResult) {
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
@@ -557,7 +593,7 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
 
     const { hpLost, tempHpAbsorb, newHp, maxHp, hpAfterDamage, oldHp, isUnconscious, threshold, isPlayer } = computeSaveDamageOutcome({ applyResult, secondaryResult, isIntercepted, appliedDamage, secondaryFinalDamage, combatSummary, pendingTargetName, targetMaxHp });
 
-    const damageBreakdown = buildSaveDamageBreakdown(applyResult, pending, appliedDamage, finalDamage, secondaryResult);
+    const damageBreakdown = buildSaveDamageBreakdown(applyResult, pending, appliedDamage, secondaryResult);
 
     postSaveHpChange({ pendingTargetName, campaignName: pending.campaignName, hpLost, hpAfterDamage, maxHp, isUnconscious, damageBreakdown, threshold, isPlayer, tempHpAbsorb, sourceName: attacker });
 
@@ -565,7 +601,7 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
 
     logEntry(buildSaveRollLogData({ detail, pending, attacker }));
 
-    logEntry(buildSaveDamageLogData({ detail, pending, attacker, isSoulstitchProtected, appliedDamage, finalDamage, secondaryResult }));
+    logEntry(buildSaveDamageLogData({ detail, pending, attacker, isSoulstitchProtected, appliedDamage, secondaryResult }));
 
     await applyOverchannelSelfDamage({ pending, characterName, campaignName, charactersRef, logEntry });
 
@@ -588,10 +624,10 @@ async function handleSaveResult(detail, { characterName, campaignName, logEntry,
     if (spellHandlerOwnsLastAttack(checkLastAttack, pending)) {
         return;
     }
-    const saveLastAttackData = buildSaveLastAttackData({ detail, pending, characterName, appliedDamage, finalDamage });
+    const saveLastAttackData = buildSaveLastAttackData({ detail, pending, characterName, appliedDamage });
     setRuntimeValue('campaign', 'lastAttack', saveLastAttackData, pending.campaignName);
 
-    const popupData = buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, appliedDamage, finalDamage, secondaryResult });
+    const popupData = buildSavePopupData({ detail, pending, applyResult, newHp, maxHp, appliedDamage, secondaryResult });
     const setPopupHtml = getPendingPopupSetter(detail.promptId);
     if (setPopupHtml) {
         setPopupHtml(popupData);

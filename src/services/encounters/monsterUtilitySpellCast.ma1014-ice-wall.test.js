@@ -26,7 +26,8 @@
 //   old 'refuses with the shared popup...'   → double-press cycle (latch #949)
 //   old 'non-utility action...'              → kept, strengthened with the
 //     zero-store-reads guard pin (#1035); the sibling ma1016 copy of this
-//     guard press is a duplicate — removal recommended there, not done here.
+//     guard press was already removed per #1157 (its header now delegates the
+//     guard press here as the stronger copy).
 import { describe, it, expect, vi } from 'vitest';
 import { resolveUtilitySpellCastRow } from './monsterUtilitySpellCast.js';
 

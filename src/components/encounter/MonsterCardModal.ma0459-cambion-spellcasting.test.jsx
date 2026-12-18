@@ -8,7 +8,7 @@
 // prose and the e2e proves save_dc 14 reaches the seam), per-qualifier <em> toContain
 // bytes (subsumed by byte-for-byte strip-tags equality), counter bytes on chips
 // (render format pinned by ability-save-uses.test.jsx:127 '(2/Day · 2 left)' and
-// 2/Day Each + 1/Day tier gates by ma0543-cyclops-oracle:213; gate BINDING for this
+// 2/Day Each + 1/Day tier gates by ma0543-cyclops-oracle 'Cyclops Oracle Spellcasting chips' describe; gate BINDING for this
 // row is data-locked here), save-clickable absence negative (spell-attack seam owned
 // by MonsterCardModal.spell-attack.test.jsx), generic spend/refuse/advisory lanes
 // cited-skipped to owners (spellcasting.test.jsx #588 :195/:281-315/:518-533; usage

@@ -11,7 +11,7 @@
 //   T1 kills (a) spec removed/reordered after the accumulator guard,
 //      (b) label derived from the registry def ('Frozen Grip') instead of the
 //      spec's numeric face, (c) keeper built with the wrong remove key,
-//      (d) tooltip losing the source/numeric/§70 honesty clauses;
+//      (d) tooltip losing the source/numeric/GM-enforced honesty clauses;
 //   T2 kills a stale RAW-10 read that ignores the live te.value ledger.
 // Fixtures are byte-faithful to the two real write sites: the hit-clause
 // passthrough registerTargetEffect (handlePlainDamage.js:1122 → te without
@@ -100,14 +100,16 @@ describe('MA-1012 frozen_grip badge consumer', () => {
         expect(screen.queryByText('Frozen Grip')).toBeNull();
         expect(badge.querySelector('i')).toHaveClass(def.icon);
 
-        // Tooltip honesty clauses (source + numeric ledger + §70 advisory);
-        // full-byte prose is spec copy owned with the builder, not this lane.
+        // Tooltip honesty clauses (source + numeric ledger + GM-enforced
+        // idiom — §-nomenclature is banned from rendered copy, #616/#622
+        // register); full-byte prose is spec copy owned with the builder, not
+        // this lane.
         const tooltip = badge.getAttribute('title');
         expect(tooltip).toContain(`Frozen Grip by ${DEVIL}`);
         expect(tooltip).toContain('Speed reduced by 10 ft');
         expect(tooltip).toContain('no Reactions');
         expect(tooltip).toContain('GM-enforced');
-        expect(tooltip).toContain('§70 advisory');
+        expect(tooltip).not.toContain('§');
 
         // The keeper's remove key, proven behaviorally: one strict campaign
         // write with the survivors as a fixture literal — the grip evicted,

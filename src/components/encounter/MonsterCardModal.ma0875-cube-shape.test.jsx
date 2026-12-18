@@ -132,5 +132,13 @@ describe('MA-0875 Hunger DC chip now opens the area picker (was inline single-ta
     expect(advisory).toBeTruthy();
     expect(advisory.description).toMatch(/Cube — modeled as a 30-foot radius/i);
     expect(advisory.description).toMatch(/within 60 ft/i);
+    // §-class banned from the rendered zone-grant copy (the #633
+    // semantic-inverse shape — class-general, mutant-discriminating).
+    expect(advisory.description).not.toContain('§');
+    // The #633-f/u-1 adjudication dropped the consumer-absence shape clause;
+    // the "modeled as a radius picker" operational clause above is the
+    // retained content (semantic-inverse guard — clause-specific, not a
+    // vocabulary-wide regex).
+    expect(advisory.description).not.toContain('no Cube shape consumer');
   });
 });

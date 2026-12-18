@@ -5,8 +5,11 @@
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal logs  -> damageReductionHandler.normal.test.js
-//   - THIS FILE: handleRedirect / executeRedirect / redirectSaveDc / getMonkLevel
-//     (sole getMonkLevel home in the repo — it is only reachable via redirectSaveDc).
+//   - THIS FILE: handleRedirect / executeRedirect / redirectSaveDc (the Focus-DC
+//     lane — fixpass#615 replaced the fabricated 8+DEX+monkLevel+PB fallback with
+//     the rules-authorized Monk's Focus DC, 8 + WIS + PB; getMonkLevel died with it).
+//     fixpass#623: the redirect damage TYPE now threads from the triggering attack
+//     (lastAttack.primaryDamageType) — the hardcoded ['Force'] is gone.
 // Full-string pins here own deflectRedirect modal + executeRedirect log composition.
 // Turn-based only; no game timers.
 
@@ -70,14 +73,14 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'test-campaign';
 
-// Monk 5 (+1 Rogue), Dex +2, proficiency +3
-// → redirectSaveDc fallback = 8 + 2 + 5 + 3 = 18; martial arts die defaults to 4.
+// Monk 5 (+1 Rogue), Dex +2, Wis +4, proficiency +3
+// → redirectSaveDc Focus DC = 8 + 4 (WIS) + 3 (PB) = 15; martial arts die defaults to 4.
 function makeMonkPlayerStats(overrides = {}) {
   return {
     name: 'MonkHero',
     level: 5,
     proficiency: 3,
-    abilities: [{ name: 'Dexterity', bonus: 2 }],
+    abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Wisdom', bonus: 4 }],
     class: {
       class_levels: [
         { class: 'Monk', name: 'Monk', level: 5 },
@@ -128,6 +131,9 @@ function setupBaseMocks() {
     targetName: 'MonkHero',
     totalDamage: 10,
     damageTypes: ['Slashing'],
+    // findLastAttack's canonical shape always synthesizes primaryDamageType
+    // (damageRollback.js:38) — the redirect lane reads it (fixpass#623).
+    primaryDamageType: 'Slashing',
   });
   damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
   applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 10 });
@@ -179,6 +185,22 @@ describe('damageReductionHandler - redirect flow', () => {
       });
     }
 
+    // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the modal
+    // copy IS the evaluated expression, verbatim — the authored row's expression
+    // rides into featureDescription exactly as executeRedirect rolls it.
+    // Mutant-discriminating: reverting featureDescription to the hand-composed
+    // "2 × MA-die + Dexterity modifier" copy goes RED here (the authored
+    // expression vanishes from the copy while the roll still uses it).
+    it('modal copy carries the AUTHORED redirectDamage expression verbatim, never the default 2×MA-die copy', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+      const result = await handle(makeRedirectAction({ redirectDamage: '3d6 + DEX modifier' }), makeMonkPlayerStats(), campaignName, null);
+
+      expect(result.payload.featureDescription).toBe(
+        'Target makes a DEX saving throw (DC 15) or takes 3d6 + DEX modifier Slashing damage.',
+      );
+    });
+
     it('uses custom saveDc when provided', async () => {
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       const ps = makeMonkPlayerStats();
@@ -186,6 +208,20 @@ describe('damageReductionHandler - redirect flow', () => {
       const result = await handle(makeRedirectAction({ saveDc: 17 }), ps, campaignName, null);
 
       expect(result.payload.featureDescription).toContain('DC 17');
+    });
+
+    // fixpass#615 mutant guard: the Focus DC is Wisdom-based (Monk's Focus law),
+    // NOT the target-save DEX and NOT level-scaled. Both operands varied against
+    // the base fixture (Dex 6 / Wis 1) so every wrong formula prints a distinct
+    // number: DEX-driven 8+6+3=17, old fabricated 8+6+5+3=22 — only 8+1+3=12 is
+    // the rules-authorized Focus DC.
+    it('derives the Focus DC from Wisdom, not the DEX save ability (Monk Focus law)', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      const ps = makeMonkPlayerStats({ abilities: [{ name: 'Dexterity', bonus: 6 }, { name: 'Wisdom', bonus: 1 }] });
+
+      const result = await handle(makeRedirectAction(), ps, campaignName, null);
+
+      expect(result.payload.featureDescription).toContain('DC 12');
     });
 
     it('maps combat creatures to modal targets (enemy HP from context, player HP from runtime)', async () => {
@@ -262,7 +298,7 @@ describe('damageReductionHandler - redirect flow', () => {
       { success: false, damageOnSave: 10 },
       { success: true, damageOnSave: 5 },
     ]) {
-      it(`computes and applies ${damageOnSave} Force damage when DEX save ${success ? 'succeeds' : 'fails'}`, async () => {
+      it(`computes and applies ${damageOnSave} Slashing damage (the fixture attack's type) when DEX save ${success ? 'succeeds' : 'fails'}`, async () => {
         runtimeState.getRuntimeValue.mockReturnValue(1);
         damageUtils.getCombatContext.mockResolvedValue(goblinContext());
         armRedirectExecution({ success, damageOnSave });
@@ -276,7 +312,7 @@ describe('damageReductionHandler - redirect flow', () => {
           expect.anything(),
           'Goblin',
           damageOnSave,
-          ['Force'],
+          ['Slashing'],
           { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
         );
       });
@@ -320,7 +356,7 @@ describe('damageReductionHandler - redirect flow', () => {
       );
     });
 
-    it('creates save listener with computed fallback DC (8 + DEX + monk level + proficiency)', async () => {
+    it('creates save listener with the rules-authorized Focus DC (8 + WIS + PB)', async () => {
       runtimeState.getRuntimeValue.mockReturnValue(1);
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       armRedirectExecution();
@@ -331,7 +367,7 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'DEX',
-        saveDc: 18,
+        saveDc: 15,
         actionName: 'Deflect Attacks',
       });
     });
@@ -351,8 +387,98 @@ describe('damageReductionHandler - redirect flow', () => {
           characterName: 'MonkHero',
           abilityName: 'Deflect Attacks',
           targetName: 'Goblin',
-          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 18) and took 10 Force damage (2 * 4 + DEX modifier = 20).',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Slashing damage (2 * 4 + DEX modifier = 20).',
         }),
+      );
+    });
+  });
+
+  // fixpass#623 (artifact head #5): the redirect damage type threads from the
+  // triggering attack (2024 PHB p.103: "The damage is the same type dealt by
+  // the attack"). Mutant-discriminating: reverting executeRedirect to the
+  // hardcoded ['Force'], passing the whole damageTypes array, or reading
+  // damageTypes[0] instead of primaryDamageType each goes RED here.
+  describe('redirect damage type follows the triggering attack (fixpass#623)', () => {
+    function armAttackTypeStamp(overrides = {}) {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName: 'MonkHero' },
+        targetName: 'MonkHero',
+        totalDamage: 10,
+        damageTypes: ['Fire'],
+        primaryDamageType: 'Fire',
+        ...overrides,
+      });
+    }
+
+    it('Deflect Energy lane: a Fire attack redirects as Fire end-to-end (modal copy + applied type + log), never Force', async () => {
+      armAttackTypeStamp();
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution({ success: false, damageOnSave: 10 });
+
+      const result = await handle(makeRedirectAction({ trigger: 'any_damage' }), makeMonkPlayerStats(), campaignName, null);
+
+      expect(result.payload.featureDescription).toContain('Fire damage');
+      await result.payload.onTargetSelected('Goblin');
+
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+        expect.anything(),
+        'Goblin',
+        10,
+        ['Fire'],
+        { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          abilityName: 'Deflect Attacks',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Fire damage (2 * 4 + DEX modifier = 20).',
+        }),
+      );
+    });
+
+    it('multi-type attack: the redirect takes the primary damage type, not the whole array (pick-at-dispatch judgment)', async () => {
+      // The stamp law (applyDamage.js buildLastAttackUpdate) keeps
+      // primaryDamageType = damageTypes[0] on the primary hit; the redirect is
+      // ONE new instance and deals the primary type only — secondary types are
+      // not duplicated onto it.
+      armAttackTypeStamp({ totalDamage: 14, damageTypes: ['Piercing', 'Fire'], primaryDamageType: 'Piercing' });
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution({ success: false, damageOnSave: 10 });
+
+      const result = await handle(makeRedirectAction({ trigger: 'bludgeoning_piercing_slashing_damage' }), makeMonkPlayerStats(), campaignName, null);
+      await result.payload.onTargetSelected('Goblin');
+
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+        expect.anything(),
+        'Goblin',
+        10,
+        ['Piercing'],
+        { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
+      );
+    });
+
+    it('spell-save stamp (no damageTypes array): the redirect takes the stamp damageType via primaryDamageType', async () => {
+      // findLastAttack surfaces a spell-save stamp's damageType as
+      // primaryDamageType with damageTypes [] — the reachable shape that rules
+      // out reading damageTypes[0] (a save-based fire spell would otherwise
+      // redirect as untyped).
+      armAttackTypeStamp({ damageTypes: [] });
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution({ success: false, damageOnSave: 10 });
+
+      const result = await handle(makeRedirectAction({ trigger: 'any_damage' }), makeMonkPlayerStats(), campaignName, null);
+      await result.payload.onTargetSelected('Goblin');
+
+      expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+        expect.anything(),
+        'Goblin',
+        10,
+        ['Fire'],
+        { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
       );
     });
   });
@@ -389,7 +515,7 @@ describe('damageReductionHandler - redirect flow', () => {
             expect.anything(),
             'Goblin',
             dct.expectedDamage,
-            ['Force'],
+            ['Slashing'],
             { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
           );
         } else {
@@ -425,24 +551,25 @@ describe('damageReductionHandler - redirect flow', () => {
     });
   });
 
-  describe('redirect - getMonkLevel edge cases (sole home — only reachable via redirectSaveDc)', () => {
-    it('handles playerStats with no class_levels', async () => {
+  describe('redirect - Focus DC carries no Monk-level term (fixpass#615)', () => {
+    it('handles playerStats with no class_levels (DC stays 8 + WIS + PB, not NaN)', async () => {
       runtimeState.getRuntimeValue.mockReturnValue(1);
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       armRedirectExecution({ success: true, damageOnSave: 10 });
 
-      // getMonkLevel → 0 ⇒ fallback DC is 8 + 2 + 0 + 3 = 13 (not NaN).
+      // The Focus DC (8 + WIS + PB) has no level term — a missing class_levels
+      // cannot perturb it (the retired fallback's getMonkLevel leg is gone).
       const ps = makeMonkPlayerStats({ class: {} });
       const result = await handle(makeRedirectAction(), ps, campaignName, null);
 
       expect(result.type).toBe('modal');
-      expect(result.payload.featureDescription).toContain('DC 13');
+      expect(result.payload.featureDescription).toContain('DC 15');
       await result.payload.onTargetSelected('Goblin');
       expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
         expect.anything(),
         'Goblin',
         10,
-        ['Force'],
+        ['Slashing'],
         { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
       );
     });

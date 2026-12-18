@@ -13,9 +13,11 @@ export async function triggerForcecage(spell, metaCtx, playerStats, campaignName
     // rulesFactory.js:27 `playerSummary.rules || '5e'`).
     //   2024 public/data/2024/spells.json:5866-5868 'Concentration, up to 1 hour', true
     //   5e   public/data/spells.json:4352-4354       '1 hour', false (NON-concentrated)
-    // Duration policy: both texts are >= 1 minute, so the cage te is combat-scoped
-    // either way (cleared at initiative/rest seams by the handler lane) — never a
-    // wall clock; only the breakable-concentration flag differs per RAW.
+    // Duration policy: both texts are >= 1 minute and the authored hour lands on
+    // the 'rest' ladder rung — the handler stamps {rounds:600, until:'rest'} (a
+    // short OR long rest sweeps it; an initiative roll NEVER drains it — owner
+    // ruling W18=A removed forcecage from INITIATIVE_CLEARED_EFFECT_KEYS) — never
+    // a wall clock; only the breakable-concentration flag differs per RAW.
     const is2024Host = playerStats?.rules === '2024';
     const diskRow = is2024Host
         ? { duration: 'Concentration, up to 1 hour', concentration: true, ruleset: '2024' }

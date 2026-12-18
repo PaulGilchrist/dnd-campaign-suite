@@ -8,8 +8,9 @@
 // (tracking swept, tracking without saveDc, te on another creature). The two
 // positive legs (no-roster undefined-stats / roster threading) are ONE
 // parameterized contract, matching the stinking-cloud sibling idiom
-// (expireStaleEffects.test.js SP-111 block). Maturity arithmetic: the twin
-// expirations_expireStaleEffects.test.js; real-clear E2E: expireStaleEffects
+// (expireStaleEffects.test.js SP-111 block). Maturity arithmetic:
+// expirationQueue.test.js (the twin expirations_expireStaleEffects.test.js
+// delegates its arithmetic edges there); real-clear E2E: expireStaleEffects
 // .test.js; save CONTENT (STR recurring save, already-Restrained skip, fire
 // gap): webAreaSaveHandler.areaSave.test.js, whose quintet seam map cites
 // this file's dispatch + negative pins. saveType is NOT consumed by this

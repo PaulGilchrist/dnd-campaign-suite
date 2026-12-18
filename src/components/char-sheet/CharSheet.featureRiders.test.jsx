@@ -55,7 +55,8 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
 }));
 
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn().mockReturnValue({ damageApplied: true }),
+  // fixpass#630: async shape — the engine is async (applyDamage.js:1286).
+  applyDamageToTarget: vi.fn().mockResolvedValue({ damageApplied: true }),
 }));
 
 vi.mock('../../services/rules/spells/empoweredSpellService.js', () => ({
@@ -291,6 +292,24 @@ describe('handleBardicInspirationOffense', () => {
     const entry = addEntry.mock.calls[0][1];
     expect(entry.abilityName).toBe('Combat Inspiration - Offense');
     expect(entry.biDieRoll).toBe(4);
+  });
+
+  // fixpass#630 (census :1163 regression): the awaited engine result gates the
+  // combatSummary persist. Under the un-awaited shape the gate saw a truthy
+  // Promise and persisted even on refusal — the null leg below is the mutant
+  // discriminator (no-await ⇒ the persist fires ⇒ the pin fails).
+  it('skips the combatSummary persist when the damage application is refused (null)', async () => {
+    const { applyDamageToTarget } = await import('../../services/rules/combat/applyDamage.js');
+    const storage = await import('../../services/ui/storage.js');
+    mockStore.set('campaign:lastAttack', { targetName: 'Goblin', damageType: 'Slashing' });
+    mockStore.set('Test Character:bardicInspirationUses', { current: 3 });
+
+    applyDamageToTarget.mockResolvedValueOnce(null);
+
+    await handleBardicInspirationOffense(createPlayerStats(), campaignName, [], 4, 'd6');
+
+    expect(applyDamageToTarget).toHaveBeenCalled();
+    expect(storage.default.set).not.toHaveBeenCalledWith('combatSummary', expect.anything(), campaignName);
   });
 });
 

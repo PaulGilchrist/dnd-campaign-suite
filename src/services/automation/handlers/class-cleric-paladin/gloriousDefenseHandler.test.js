@@ -18,8 +18,7 @@
 // Full-string pins: copy changes to the popup/log prose must be mirrored here
 // deliberately. Known quirks pinned as-is: target range is not enforced by the
 // handler (upstream decides targeting), the outcome notes hardcode the feature
-// name, effectiveAc affects display only (new AC is computed from targetAc), and
-// uses are still spent when no counterattack weapon exists.
+// name, and uses are still spent when no counterattack weapon exists.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -155,8 +154,8 @@ describe('gloriousDefenseHandler.handle — attack still hits (popup, no side ef
     // a full popup string with no rollback and no use spent:
     // - ally target: threads target/attacker names from the last-attack record.
     // - negative Charisma: the CHA modifier floors at +1 (new AC 16+1=17, 23 still hits).
-    // - effectiveAc quirk (current behaviour): the original-roll line displays
-    //   effectiveAc, but the new AC is always computed from targetAc (16+3=19).
+    // - cover-differing effectiveAc: the verdict and the display share the SAME
+    //   resolved AC — new AC is effectiveAc + CHA (18+3=21), never targetAc alone.
     const stillHitsCases = [
         {
             label: 'ally target threads names from the record',
@@ -170,9 +169,9 @@ describe('gloriousDefenseHandler.handle — attack still hits (popup, no side ef
             description: '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(16) + 7 = 23 vs AC 16 → <b>HIT</b><br/>With CHA modifier (1): d20(16) + 7 = 23 vs AC 17 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
         },
         {
-            label: 'effectiveAc affects display only; new AC comes from targetAc',
-            attack: { d20: 15, effectiveAc: 18 }, // display AC 18; new AC 16+3=19 → still hits
-            description: '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 18 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 19 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
+            label: 'verdict and display share the cover-adjusted effectiveAc',
+            attack: { d20: 15, effectiveAc: 18 }, // shown AC 18; new AC 18+3=21 → still hits
+            description: '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 18 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 21 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
         },
     ];
 
@@ -233,6 +232,23 @@ describe('gloriousDefenseHandler.handle — block and counterattack', () => {
             targetName: 'Goblin',
             timestamp: expect.any(Number),
         });
+    });
+
+    it('applies the CHA modifier to the cover-adjusted effectiveAc — verdict flips to a miss and blocks', async () => {
+        // Cover-differing: targetAc 16, effectiveAc 20 (d20(15)+7=22 hits the shown AC 20).
+        // CHA +3 applied to the SHOWN AC 20 → 23 → 22 misses. A targetAc-alone verdict
+        // (16+3=19) would wrongly still-hit — re-introducing that drift turns this RED.
+        mockLastAttack({ d20: 15, targetAc: 16, effectiveAc: 20 });
+        rollbackDamage.mockResolvedValue(10);
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'attack_roll',
+            payload: { attack: LONGSWORD, targetName: 'Goblin', sourceName: 'Glorious Defense' },
+        });
+        expect(rollbackDamage).toHaveBeenCalledWith('Goblin', playerName, campaignName, 'Glorious Defense');
+        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'gloriousDefenseUses', 3, campaignName);
     });
 
     it('still counterattacks and spends the use when rollback negates 0 damage — log omits the negation sentence', async () => {

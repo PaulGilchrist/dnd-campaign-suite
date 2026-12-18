@@ -13,7 +13,7 @@
 //  - triggerSpells.js:292/305/318 dominate/ray call sites + invocationCallOrder-before-trigger:
 //    spellCastService.noformula-utility.test.js / .noformula-services.test.js.
 //  - cast-time duel stamp (addExpiration te, concentration): compelledDuelService.test.js
-//    + compelledDuelHandler.test.js:163-218.
+//    + compelledDuelHandler.test.js (handle — failed save applies the duel describe).
 // This lane runs the REAL handler via an importActual spy so the end-to-end caller→body
 // contract (exact arg tuple, formula gate, te removal payload incl. skipSync, removed log)
 // is verified, and pins source-keyed te filtering with a same-effect duel from ANOTHER

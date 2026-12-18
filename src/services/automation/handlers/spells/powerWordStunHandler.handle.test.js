@@ -21,6 +21,9 @@
  * (production dispatch is keyed on automation.type — unreachable branch).
  * Mock isolation: addEntry's resolve implementation is re-armed in beforeEach so a
  * rejecting test cannot leak its implementation (vi.clearAllMocks keeps impls).
+ * Added 2026-12-18 (10 → 11): speed_zero non-array coercion twin (backlog :721 —
+ * mirrors the handler's :11-12 Array.isArray guard onto the speed_zero path;
+ * string input would spread char-by-char unguarded).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -242,6 +245,16 @@ describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)',
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(conditionsWrittenTo('Dragon')).toEqual(['frightened', 'speed_zero']);
+  });
+
+  it('should coerce non-array stored conditions (null or string) to a clean list', async () => {
+    for (const stored of [null, 'frightened']) {
+      vi.clearAllMocks();
+      setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: stored });
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(conditionsWrittenTo('Dragon')).toEqual(['speed_zero']);
+    }
   });
 });
 

@@ -6,11 +6,29 @@ import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntrance
 function StealthAttackModal({ action, playerStats, campaignName, costD6, availableDice, onClose }) {
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY FLEET): handleApply awaits
+    // applyStealthAttack INLINE (self-apply; the result face swaps the view
+    // only post-resolve), so a same-tick double-press re-fires the apply over
+    // the whole await window (double stealthAttackCost write + double
+    // ability_use row). State drives both footer faces' disabled + the
+    // committed note; the ref guards same-tick re-entry. Release assessment
+    // (#519 discipline): applyStealthAttack cannot reject (sync
+    // setRuntimeValue mirror + floating addEntry .catch) and BOTH arms are
+    // terminal result faces — the success leg and the not-enough-dice refusal
+    // popup each render the result view + Done — with NO retry face → HOLDS;
+    // the result view replaces the chooser on settle (terminal) and the host
+    // (CharActionModals.SecondaryModals) unmounts only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
     const handleApply = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyStealthAttack(action, playerStats, campaignName, costD6);
         setResult(res);
         setApplied(true);
@@ -62,12 +80,19 @@ function StealthAttackModal({ action, playerStats, campaignName, costD6, availab
                 </div>
                 <div className="sp-body">
                     <p>Activate Stealth Attack? This will cost <b>{costD6}d6</b> of your Sneak Attack dice ({availableDice}d6 available). Your Invisible condition will be preserved when you end your turn behind Three-Quarters Cover or Total Cover.</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={dispatched}>
                         <i className="fa-solid fa-eye-slash"></i> Activate Stealth Attack
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

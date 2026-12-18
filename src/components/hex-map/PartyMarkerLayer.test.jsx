@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 import { hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 
@@ -8,6 +8,12 @@ import { hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
 // prop-driven menu visibility/actions, and the drag lane. The right-click
 // GESTURE (pointer capture seam, menu mounting through the svg root) is owned
 // by PartyMarkerLayer.context-menu-real-mouse.test.jsx — not duplicated here.
+
+// House convention (RiverLayer.test.jsx): the console.error spy in the
+// rejection-lane pin below is restored here, not by hand.
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 const HEX_SIZE = 30;
 
@@ -107,6 +113,53 @@ describe('PartyMarkerLayer', () => {
             const { props, container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 } });
             fireEvent.click(container.querySelector('.party-menu-hit'));
             expect(props.onEncounter).toHaveBeenCalledWith(5, 3);
+        });
+
+        it('a rejecting onEncounter is caught: one loud console.error, the rejection handled, the menu stays usable', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const boom = new Error('generator exploded');
+            // Handler-attachment tracker: shadow .then on the EXACT rejected
+            // promise the mock returns, proving in-process that the COMPONENT
+            // attached a rejection handler. Deliberately NOT a vi.fn: vitest 5's
+            // mock wrapper attaches its own fulfillment/rejection tracking
+            // handlers to every returned Promise (the settledResult lane in
+            // vitest's spy chunk), which would mask the component's own
+            // attachment. And window/process 'unhandledrejection' listeners
+            // never fire from test code (separate realm — the same constraint
+            // ElementalAttunementModal.error-handling.test.jsx documents for
+            // its guard), so the tracker is the only in-test proof.
+            const onEncounterCalls = [];
+            let rejectionHandlerAttached = false;
+            const nativeThen = Promise.prototype.then;
+            const rejected = Promise.reject(boom);
+            rejected.then = function (onFulfilled, onRejected) {
+                if (typeof onRejected === 'function') rejectionHandlerAttached = true;
+                return nativeThen.call(this, onFulfilled, onRejected);
+            };
+            const onEncounter = (...args) => {
+                onEncounterCalls.push(args);
+                return rejected;
+            };
+            const { container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 }, onEncounter });
+
+            fireEvent.click(container.querySelector('.party-menu-hit'));
+
+            // The call rides the marker position, and the rejection handler is
+            // attached synchronously inside the click lane.
+            expect(onEncounterCalls).toEqual([[5, 3]]);
+            expect(rejectionHandlerAttached).toBe(true);
+            // The catch lane logs loudly with the exact rejection reason.
+            await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(1));
+            expect(errSpy.mock.calls[0][0]).toContain('[PartyMarkerLayer]');
+            expect(errSpy.mock.calls[0][1]).toBe(boom);
+
+            // The component keeps functioning after the caught rejection: the
+            // marker and menu survive, and a second hit is caught the same way.
+            expect(container.querySelector('g.party-marker-layer')).toBeInTheDocument();
+            expect(screen.getByText('Start Encounter')).toBeInTheDocument();
+            fireEvent.click(container.querySelector('.party-menu-hit'));
+            await vi.waitFor(() => expect(errSpy).toHaveBeenCalledTimes(2));
+            expect(onEncounterCalls).toEqual([[5, 3], [5, 3]]);
         });
     });
 

@@ -1051,7 +1051,18 @@ function gateThoughtShieldPsychicIdentity(action, warlockName, campaignName, las
         return { refusal: refuse(`The last attack dealt ${lastAttack.damageTypes?.join(', ') || 'unknown'} damage, not psychic damage. Thought Shield only reflects psychic damage.`) };
     }
 
-    const actualWarlockDamage = lastAttack.actualDamage || lastAttack.rawDamage || 0;
+    // fixpass#637 (#628 family law, honest-0 reader face): actualDamage is the
+    // POST-application damage — every stamper that can reach the psychic gate
+    // stamps an HONEST 0 on resistance floors, immunity, full absorption and
+    // engine refusals (applyDamage recordActualDamageInLastAttack stamps
+    // wardDamage; handlePlainDamage storeDamageLastAttack always stamps it).
+    // The old `|| rawDamage` leg fell through that honest 0 to the PRE-
+    // application total, so a resisted/immune hit reflected raw damage the
+    // warlock never took — contradicting the lane's own "same amount" contract
+    // and making the zero-damage refusal below unreachable. One canonical
+    // shape: the applied number; absent (the corrupt-store refusal face, where
+    // the engine logged the damage as NOT applied) reads as an honest 0.
+    const actualWarlockDamage = lastAttack.actualDamage ?? 0;
     if (actualWarlockDamage <= 0) {
         return { refusal: refuse('The attacker dealt no damage to you (immune/resistant). Thought Shield reflects the damage you took, which was 0.') };
     }

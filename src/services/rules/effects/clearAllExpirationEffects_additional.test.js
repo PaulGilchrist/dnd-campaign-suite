@@ -121,9 +121,11 @@ describe('clearAllExpirationEffects — expiration queues', () => {
   // The seam now dispatches only class-marked entries the seam drains — the
   // full class × seam matrix is pinned in the ladder describe below. This
   // test owns the retired-sentinel tolerance: the MARKER, not the round
-  // count, drives the drain.
+  // count, drives the drain. Vehicle: aura_of_life_hp_protection_end (the
+  // tashas_laughter_expiration vehicle died with its dead damageTrigger leg —
+  // the sentinel-tolerance purpose is vehicle-independent).
   it('drains an until:combat entry carrying the retired Infinity expiryRounds sentinel — legacy disk shape still dispatches at the seam', () => {
-    const legacy = { target: 'Human', effects: [{ type: 'tashas_laughter_expiration' }], appliedRound: 1, expiryRounds: Infinity, until: 'combat' };
+    const legacy = { target: 'Human', effects: [{ type: 'aura_of_life_hp_protection_end' }], appliedRound: 1, expiryRounds: Infinity, until: 'combat' };
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === KEY && name === 'Goblin') return [legacy];
       if (key === KEY) return [];
@@ -132,8 +134,8 @@ describe('clearAllExpirationEffects — expiration queues', () => {
 
     clearAllExpirationEffects('Goblin', 'MyCampaign'); // default seam 'newCombat'
 
-    // Dispatched: the target's damage-trigger flag resets...
-    expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'tashas_laughter_Human_damageTrigger', false, 'MyCampaign');
+    // Dispatched: the target's Aura-of-Life HP-protection flag resets...
+    expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'auraOfLifeHpMaxProtected', false, 'MyCampaign');
     // ...and the drained entry leaves the queue via the merged self write.
     expect(writesTo('Goblin', KEY).length).toBe(0);
     const selfWrites = objectWritesTo('Goblin');

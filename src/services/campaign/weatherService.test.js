@@ -42,7 +42,7 @@ const TERRAIN_BIOME = {
 // - budgetMod → useTravelManagement.js L306 (`w?.budgetMod ?? 1`, floored —
 //   the floor/consumption behavior is the useTravelManagement lanes' face,
 //   e.g. useTravelManagement.weather-budget-init; the base-budget bytes are
-//   travelService.test.js's face (getDailyHexBudget, travelService.js L86) —
+//   travelService.test.js's face (getDailyHexBudget, travelService.js L82) —
 //   this lane pins ONLY the mod bytes)
 // - moveCostMod → useTravelManagement.js L341 and L525
 //   (`weather?.moveCostMod === null` → impassable/halt message)

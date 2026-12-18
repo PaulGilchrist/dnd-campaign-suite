@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // MA-0306/MA-0307/MA-0308 regression: Arch-hag legendary_actions[0] carried
 // "Legendary Action Uses: 3 (4 in Lair)" ONLY as name-text — no numeric
 // `uses` — so legendaryHeaderAction() returned null and the card rendered the
@@ -26,9 +26,9 @@
 // advisory_message — the phrase only survives in the fallback branch, which
 // monsterLegendaryUses.test.js owns via Cloaked Flight). Live presses
 // STRENGTHENED with exact spend-log arithmetic (expends-a-legendary-use
-// verb ×1; "2 of 3 left" — the "4 in lair advisory" tail
-// monsterLegendaryUses.js:332 prints on lair-less monsters is a known engine
-// quirk, deliberately NOT pinned; androsphinx-lane precedent).
+// verb ×1; "2 of 3 left" — the former hardcoded "4 in lair advisory" tail
+// quirk is FIXED by fixpass#506 (the tail rides the header's "(N in Lair)"
+// marker only; lair-less monsters get NO tail; androsphinx-lane precedent).
 //
 // TRIM (this pass): the old "anchor discipline" green/night/sea-hag test was
 // VACUOUS — all three daughters carry legendary_actions: [] so every

@@ -259,9 +259,10 @@ function NoteModal({
               // (SessionPlannerModal Save gate, improve 2026-11-12 NN backlog):
               // an empty Party Location keeps Save inert so a saved row can
               // never silently relabel itself "No location". The existing
-              // description gate stays; the legacy "No location" row-label
-              // fallback still renders for older rows (server stays
-              // permissive — only the client save path is gated).
+              // description gate stays; the list face renders partyLocation
+              // bare — no "No location" fallback label exists anywhere for
+              // older rows (server stays permissive — only the client save
+              // path is gated).
               disabled={
                 saving ||
                 !formData.description.trim() ||

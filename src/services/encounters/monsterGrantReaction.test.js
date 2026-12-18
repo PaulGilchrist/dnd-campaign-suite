@@ -179,8 +179,11 @@ describe('MA-0882 grant press', () => {
     expect(grant.description).toContain('`incite_rampage`');
     expect(grant.description).toContain('can take a Reaction to make one melee attack (GM-enforced)');
     expect(grant.description).toContain('Rampage Bonus Action prerequisite');
-    expect(grant.description).toContain('§70');
-    expect(grant.description).toContain('§42');
+    // §-class banned from the rendered grant copy (the #633 semantic-inverse
+    // shape): the Rampage-prerequisite + range clauses ride the registry
+    // incite_rampage idiom "GM-adjudicated" with the §-markers dropped.
+    expect(grant.description).not.toContain('§');
+    expect(grant.description).toContain('GM-adjudicated');
     expect(grant.description).toContain('Recharge 5-6 spent');
     // the ONLY store write is the spent stamp — zero dice rolled here (d6 5-6 recovery
     // rides rollMonsterRecharges, owned by the monsterRecharge lane #1072) — and it is

@@ -447,9 +447,10 @@ export function createPreviousCreatureHandler({
 }) {
     return async function handlePreviousCreature() {
         // Disabled arm stays Silent-by-design: the container renders the button
-        // `disabled` in exactly this state (isPreviousDisabled Initiative.jsx:705) and
-        // gates ArrowLeft (:563), so the click never fires — the greyed button IS the
-        // acknowledgment. Only the stale-floor arm below can be reached by a live click.
+        // `disabled` in exactly this state (isPreviousDisabled, Initiative.jsx) and
+        // gates ArrowLeft in its keydown handler, so the click never fires — the
+        // greyed button IS the acknowledgment. Only the stale-floor arm below can
+        // be reached by a live click.
         if (isPreviousDisabled) return
         const cs = combatSummaryRef.current
         if (!cs) return
@@ -460,7 +461,7 @@ export function createPreviousCreatureHandler({
         // start). Within-round back-steps are the untouched roundDecrement:false arm above
         // (getPreviousCreatureName walks creatures[index-1]). Stay put — honestly: ONE
         // campaign-log refusal, zero state writes. The container's disabled Prev button
-        // (isPreviousDisabled, Initiative.jsx:705 + keydown gate :563) covers fresh state;
+        // (isPreviousDisabled + the keydown gate, Initiative.jsx) covers fresh state;
         // this arm acknowledges stale-prop clicks so the button never appears dead.
         // NO-CLOCK law: refusal moves nothing — not the pointer, not the round, no clock.
         if (roundDecrement && (roundRef.current ?? 1) <= 1) {

@@ -168,7 +168,7 @@ describe('MA-1720 honest triple press — AT WILL zero-spend, real te latch, re-
     // The wisp renders the family else-copy verbatim — the duergar-residual
     // "or uses its Enlarge" clause is asserted honestly (the wisp has no
     // Enlarge; the real enders are attack/Consume Life, §70 advisory) (#1140).
-    expect(logs[0].description).toBe("Will-o'-Wisp 1 Invisibility: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).");
+    expect(logs[0].description).toBe("Will-o'-Wisp 1 Invisibility: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced.");
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible'));
     // At Will, no uses authored → no uses counter in the popup (§230).
     expect(setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('use(s) left'));

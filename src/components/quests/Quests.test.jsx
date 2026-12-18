@@ -12,8 +12,8 @@
 //   save-failure face + console census (logError:false wiring, one line per
 //   failure, modal stays open, Save re-armed) → Quests.save-error-single-log.test.jsx, Quests.conflict-reload.test.jsx
 //   SSE list sync → Quests.sse-sync.test.jsx
-//   markdown row preview + 100-char truncation → Quests.preview-markdown.test.jsx
-//   row Show more / Show less toggle → Quests.row-preview-toggle.test.jsx
+//   markdown row preview rendering → Quests.preview-markdown.test.jsx
+//   row Show more / Show less toggle + 100-char truncation → Quests.row-preview-toggle.test.jsx
 //   .ct-* kit classes + byte-pinned form ids → Quests.kit-classes.test.jsx
 //   Print Quest Board handout → Quests.print-board.test.jsx
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';

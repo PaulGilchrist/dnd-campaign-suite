@@ -118,6 +118,10 @@ export function getShortRestResources() {
   return [...SHORT_REST_RESOURCES]
 }
 
+// Deduped 2026-12-18 (fixpass#617 📌 hygiene batch 4): a legacy second block
+// repeated 16 keys already registered above (null re-arm is idempotent — dead
+// weight only); first occurrences kept, membership unchanged (every pin is
+// membership/iteration-based).
 export const LONG_REST_RESOURCES = [
   'healingHandsUses',
   'ragePoints',
@@ -166,21 +170,7 @@ export const LONG_REST_RESOURCES = [
        'piercerPunctureUsedThisTurn',
      '_Savage_Attacker_usedRound',
      '_friendsCastTargets',
-    'secondWindUses',
-  'psionicEnergy',
-  'focusPoints',
   'psychicWhispersFreeUsed',
-  'uncannyMetabolismUses',
-  'sorceryPoints',
-  'arcaneRecoveryLevels',
-  'superiorityDice',
-  'kiPoints',
-  'actionSurgeUses',
-  'actionSurgeUsedThisRound',
-   'layOnHandsPool',
-   'preserveLifePool',
-   'gloriousDefenseUses',
-   'warlockPactMagic',
   'innateSorceryUses',
   'psychicVeilUses',
   'sorcerousRestorationUses',
@@ -264,8 +254,6 @@ export const LONG_REST_RESOURCES = [
      'searingVengeanceUses',
     'darkOnesLuckUses',
     '_fiendishResilienceUsed',
-    '_Boon_of_Combat_Prowess_usedRound',
-    'strokeOfLuckUsed',
    '_boonOfEnergyResistanceUsedThisRest',
    '_Energy_Resistances_chosenTypes',
    '_guardedMind_usedRest',

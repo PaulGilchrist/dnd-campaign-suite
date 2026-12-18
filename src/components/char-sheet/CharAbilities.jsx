@@ -135,11 +135,20 @@ function otherSaveAdvantageSource(conditionEffects, playerStats) {
 function wardingBondBonusParts(conditionEffects) {
     const parts = [];
     if (!conditionEffects?.saveBonusExpression) return parts;
-    const match = conditionEffects.saveBonusExpression.match(/\+\s*(\d+)/g);
+    // #477 grammar: the warding-bond lane appends ANY truthy saveBonus as
+    // '+ -N' (negatives included), so the chip regex must accept a signed
+    // token — the old positive-only /\+\s*(\d+)/ hid a negative bond's chip
+    // while the save-column VALUE already folded it (roll/display
+    // disagreement). Truthy gate: a zero token adds nothing, no chip.
+    // Known pre-existing sloppiness (reported, not fixed here): the expression
+    // is a flat untagged append shared with the save_modifier lane, so EVERY
+    // numeric token is labelled [Warding Bond]; token attribution would need a
+    // grammar change in the shared producer lanes (outside this lane's scope).
+    const match = conditionEffects.saveBonusExpression.match(/\+\s*(-?\d+)/g);
     if (match) {
         match.forEach(m => {
             const val = parseInt(m.replace(/\+\s*/, ''), 10);
-            if (val > 0) parts.push(`+${val} [Warding Bond]`);
+            if (val) parts.push(`${signFormatter.format(val)} [Warding Bond]`);
         });
     }
     return parts;

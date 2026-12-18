@@ -20,8 +20,6 @@
 // removal; its tripwire rows were pruned with this pass.
 //
 // Pinned quirks (spellValidation.js file:line):
-//  - :81 extractRaceSpells joins ARRAY descriptions for 5e only; 2024 reads them raw.
-//    Disk-inert today (no 2024 race carries an array description) but pinned via a STRUCT row.
 //  - :454 hasMagicalSecretsAccess is a pure level-number gate (Bard+2024, lv>=10, parseInt
 //    coercion); it does NOT read class_levels.
 //
@@ -260,10 +258,12 @@ describe('spellValidation', () => {
       expect(sources.class.isSpellcaster).toBe(expected);
     });
 
-    it('branches on version: 5e joins array descriptions, 2024 does not (STRUCT fixture)', async () => {
-      // Same two-element array description through both version arms: 5e joins to
-      // "…Guidance cantrip." (capture fires); 2024 reads it raw and string-coercion
-      // inserts a comma that breaks the \s+ gate -> no capture.
+    it('joins array descriptions identically in BOTH version arms (STRUCT fixture)', async () => {
+      // Same two-element array description through both version arms: BOTH coerce via the
+      // shared joinDescription and the catalog-validated parser captures. Pre-fix the 2024
+      // arm read the array raw and string-coercion inserted a comma that broke the \s+
+      // gate -> no capture (retired disk-inert quirk; extractor-family consistency — the
+      // feat/background extractors always join).
       const structRace = {
         name: 'STRUCT Race',
         traits: [{ description: ['You know the Guidance', 'cantrip.'] }],
@@ -271,11 +271,10 @@ describe('spellValidation', () => {
       };
       vi.mocked(dataLoader.loadRaceData).mockResolvedValue([structRace]);
 
-      const s5e = await getSpellSources({ class: { name: 'Wizard' }, race: { name: 'STRUCT Race' } }, '5e');
-      expect(s5e.race).toStrictEqual({ name: 'STRUCT Race', spells: [], cantrips: ['Guidance', 'Light'] });
-
-      const s24 = await getSpellSources({ class: { name: 'Wizard' }, race: { name: 'STRUCT Race' } }, '2024');
-      expect(s24.race).toStrictEqual({ name: 'STRUCT Race', spells: [], cantrips: [] });
+      const formData = { class: { name: 'Wizard' }, race: { name: 'STRUCT Race' } };
+      const expectedRace = { name: 'STRUCT Race', spells: [], cantrips: ['Guidance', 'Light'] };
+      expect((await getSpellSources(formData, '5e')).race).toStrictEqual(expectedRace);
+      expect((await getSpellSources(formData, '2024')).race).toStrictEqual(expectedRace);
     });
 
     it.each([

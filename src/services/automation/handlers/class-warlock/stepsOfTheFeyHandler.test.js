@@ -1,6 +1,9 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic: handle() is pure over mocked
-// getRuntimeValue/evaluateAutoExpression/getCombatContext; every test pins a distinct
-// branch (free-cast-count popup guard at 0 — deliberate asymmetry vs mistyEscapeHandler,
+// getRuntimeValue/evaluateAutoExpression/getCombatContext; the save DC rides the REAL
+// buildSaveDc (savePrompt.js unmocked — fixpass#615: the handler delegates the row's
+// authored DC contract instead of a baked CHA formula; the real-resolver precedent is
+// quiveringPalmHandler.saveDc.test.js). Every test pins a distinct branch
+// (free-cast-count popup guard at 0 — deliberate asymmetry vs mistyEscapeHandler,
 // which defers exhaustion to the taunt modal showing count 0, while this lane guards
 // with a popup; count-read truth table Number(runtime ?? (eval || 1)) — runtime wins
 // (including 0, ?? not ||), usesMax when runtime unset, 1 when eval falsy, default
@@ -9,7 +12,8 @@
 // solo-warlock and all-same-name roster shapes; full modal own-composition pin with
 // exact-key freeCastCountKey and warlock-name target filtering (exact + same-name);
 // custom action.name drives featureName and the derived _<featureName>_freeCastCount
-// key; save-Dc edge table — prof/CHA defaults, Charisma selection among abilities).
+// key; save-Dc edge table — prof/CHA defaults, Charisma selection among abilities,
+// saveAbility-following mutant guard).
 // Seam: this is the 'stepsOfTheFey' producer of the shared stepsOfTheFeyTaunt modal
 // and OWNS the _Steps_of_the_Fey_freeCastCount write-side pool via the modal payload's
 // freeCastCountKey (decrement lives in the taunt-modal confirm lane). mistyEscape pins
@@ -53,6 +57,10 @@ function makeAction(overrides = {}) {
         automation: {
             type: 'free_cast',
             uses_expression: 'CHA modifier_min_1',
+            // The authored row's DC contract (2024 classes.json steps_of_the_fey:
+            // saveDc:'ability' + saveAbility:'CHA') — buildSaveDc resolves it.
+            saveDc: 'ability',
+            saveAbility: 'CHA',
             ...overrides.automation,
         },
         ...overrides,
@@ -110,7 +118,7 @@ describe('stepsOfTheFeyHandler.handle', () => {
             getRuntimeValue.mockReturnValue(null);
             evaluateAutoExpression.mockReturnValue(2);
             setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-            const action = makeAction({ automation: { type: 'free_cast', uses_expression: '2d4' } });
+            const action = makeAction({ automation: { type: 'free_cast', uses_expression: '2d4', saveDc: 'ability', saveAbility: 'CHA' } });
 
             const result = await handle(action, makePlayerStats(), campaignName, null);
 
@@ -135,7 +143,7 @@ describe('stepsOfTheFeyHandler.handle', () => {
             getRuntimeValue.mockReturnValue(null);
             evaluateAutoExpression.mockReturnValue(2);
             setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
-            const action = makeAction({ automation: { type: 'free_cast' } });
+            const action = makeAction({ automation: { type: 'free_cast', saveDc: 'ability', saveAbility: 'CHA' } });
 
             const result = await handle(action, makePlayerStats(), campaignName, null);
 
@@ -215,7 +223,7 @@ describe('stepsOfTheFeyHandler.handle', () => {
             expect(result.payload.mode).toBe('stepsOfTheFey');
             // exact-name filter: warlock player AND same-name NPC excluded
             expect(result.payload.targets.map(t => t.name)).toEqual(['Goblin', 'Orc']);
-            expect(result.payload.saveDc).toBe(13); // 8 + 2 (CHA) + 3 (prof)
+            expect(result.payload.saveDc).toBe(13); // 8 + 2 (CHA via the row's saveAbility) + 3 (prof), via buildSaveDc
             expect(result.payload.featureName).toBe('Steps of the Fey');
             expect(result.payload.newCount).toBe(2);
             expect(result.payload.freeCastCountKey).toBe('_Steps_of_the_Fey_freeCastCount');
@@ -267,6 +275,24 @@ describe('stepsOfTheFeyHandler.handle', () => {
             );
 
             expect(result.payload.saveDc).toBe(16); // 8 + 5 (CHA) + 3 (prof)
+        });
+
+        // fixpass#615 mutant guard: the DC's ability comes from the row's saveAbility
+        // contract — a baked CHA formula would ignore it and print 8 + 2 + 3 = 13.
+        // (makeAction's top-level ...overrides clobbers the merged automation, so the
+        // override carries the full DC contract — the existing override tests' shape.)
+        it('follows the row contract when saveAbility differs from Charisma', async () => {
+            setupUses(1);
+            setupCombatContext({ creatures: [{ name: 'Goblin', type: 'npc' }] });
+
+            const result = await handle(
+                makeAction({ automation: { saveDc: 'ability', saveAbility: 'WIS' } }),
+                makePlayerStats({ abilities: [{ name: 'Charisma', bonus: 2 }, { name: 'Wisdom', bonus: 4 }] }),
+                campaignName,
+                null
+            );
+
+            expect(result.payload.saveDc).toBe(15); // 8 + 4 (WIS via saveAbility) + 3 (prof)
         });
     });
 });

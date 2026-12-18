@@ -251,10 +251,25 @@ function poisonSavePromptData(ctx, lastAttack, targetName, saveDc) {
     saveType: 'CON',
     saveDc: saveDc,
     attackerName: ctx.playerStats.name,
-    damageFormula: `${lastAttack.damageFormula || '1d8'}+${lastAttack.modifier || 0}`,
-    damageType: lastAttack.damageType || lastAttack.primaryDamageType || 'slashing',
+    // fixpass#628 (||-face sweep — no-fallback law on display faces, #469
+    // absent-face precedent): the old `|| '1d8'` / `|| 'slashing'` /
+    // `|| 'Weapon'` literals fabricated prompt-copy legs whenever the
+    // lastAttack fields were absent — the pipeline stamps lastAttack.
+    // damageFormula from context.autoDamageFormula (weapon attacks never set
+    // it, so '1d8+0' fired on EVERY weapon poison prompt) and damageType rides
+    // two key names across lastAttack writers (null when neither is authored).
+    // The fabrications landed in the save-prompt modal copy (buildSaveStakesLine)
+    // AND the durable save_result ledger row (buildSaveResultEntry's truthy
+    // gates stamped damageFormula/damageType/sourceName). The honest absent
+    // face is null — the save-prompt lane's OWN normalization (buildPromptPayload
+    // damageFormula/damageType/sourceName `|| null`) and every consumer
+    // (stakes line, outcome row) already handle null gracefully. The
+    // `primaryDamage || 0` leg stays: absent raw damage = 0 is the numeric
+    // default class (#480 tempHp idiom), not a rule fabrication.
+    damageFormula: lastAttack.damageFormula ? `${lastAttack.damageFormula}+${lastAttack.modifier || 0}` : null,
+    damageType: lastAttack.damageType || lastAttack.primaryDamageType || null,
     rawDamage: lastAttack.primaryDamage || 0,
-    sourceName: lastAttack.attackName || 'Weapon',
+    sourceName: lastAttack.attackName || null,
   };
 }
 
@@ -741,13 +756,36 @@ async function consumeCleaveLatch(ctx) {
 
 async function handleCleaveTargetSelected(ctx, cleaveTargetName) {
   if (!cleaveTargetName || !ctx.rollDamage) return;
+  // fixpass#628 (||-face sweep — no-fallback law): the old
+  // `ctx._cleaveAttackInfo?.damageFormula || '0'` rolled a fabricated '0'
+  // formula whenever the recorded attack carried no damage formula — the
+  // pipeline stamps lastAttack.damageFormula from context.autoDamageFormula
+  // (weapon attacks never set it), so EVERY weapon cleave rolled the '0'
+  // face: a 0-damage cleave claim (roll row formula '0', popup '0 damage')
+  // the engine never resolved. Refuse BEFORE the once-per-turn latch — WM-001
+  // consumes on the attack being made, and a refused cleave made none
+  // (burning the latch would log a false "already used this turn" on the next
+  // selection) — and before any roll: loud refusal + ONE honest row (#480
+  // absent-face canon), zero damage claims.
+  const cleaveFormula = ctx._cleaveAttackInfo?.damageFormula;
+  if (!cleaveFormula) {
+    console.error('[attackRollPostDamage] Refusing Cleave — the recorded attack carries no damageFormula (no fabricated \'0\' roll):', cleaveTargetName);
+    addEntry(ctx.campaignName, {
+      type: 'ability_use',
+      characterName: ctx.playerStats.name,
+      abilityName: 'Cleave',
+      description: `Cleave against ${cleaveTargetName} refused — the attack's damage formula is not recorded; no cleave damage rolled, once-per-turn use not consumed.`,
+      targetName: cleaveTargetName,
+    }).catch((e) => { console.error('[attackRollPostDamage:log-error]', e); });
+    ctx.setSecondaryTargetModal?.(null);
+    return;
+  }
   if (await consumeCleaveLatch(ctx)) return;
 
   const combatSummary = await getCombatContext(ctx.campaignName);
   const target = combatSummary?.creatures?.find(c => c.name === cleaveTargetName);
   const targetAc = target?.ac || 0;
   const roll = rollCleaveAttack(ctx, targetAc);
-  const cleaveFormula = ctx._cleaveAttackInfo?.damageFormula || '0';
   const damageResult = roll.hit ? rollExpression(cleaveFormula) : null;
 
   ctx.setSecondaryTargetModal?.(null);

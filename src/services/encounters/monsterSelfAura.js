@@ -21,7 +21,7 @@ import { registerTargetEffect } from '../combat/conditions/targetEffectDefinitio
 import { armDurationClockIfEnforced, durationArmNote } from '../rules/effects/zoneDurationClock.js';
 import { monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalLog, buildAbilitySaveRefusalPopup } from './monsterAbilityUses.js';
 
-export const SELF_AURA_LIGHT_ADVISORY = 'No illumination model (§70): darkness does not obscure, suppress darkvision, or block light in-engine — GM-enforced.';
+export const SELF_AURA_LIGHT_ADVISORY = 'Darkness does not obscure, suppress darkvision, or block light — GM-enforced.';
 
 // MA-0043 zone dict honored on an actions[] row ONLY when authored
 // self-origin and save-less: {self:true, radius_ft:N, no_save:true}.
@@ -30,7 +30,7 @@ export function isSelfAuraRow(row) {
 }
 
 // Authored zone.advisory rides log/popup; rows without one get the generic
-// §70 copy — never both (no duplicated advisory).
+// fallback copy — never both (no duplicated advisory).
 function selfAuraAdvisory(action) {
   return action?.zone?.advisory || SELF_AURA_LIGHT_ADVISORY;
 }
@@ -69,7 +69,7 @@ export function buildSelfAuraDoubleSpendRefusalPopup({ monsterName, useKey, maxU
 
 // One chip click = one adjudicated activation. Exhausted rows refuse with
 // zero te and zero spend; otherwise spend 1/day FIRST (double-spend guard),
-// then grant the self te and log the arm with the §70 light advisory.
+// then grant the self te and log the arm with the light advisory.
 // #1136: BOTH refusal arms speak to the player — the gate-exhausted arm via
 // the shared "Uses Exhausted" popup, the mid-flight guard via the local
 // "Already Armed" popup (reason-distinct copy, #1348).

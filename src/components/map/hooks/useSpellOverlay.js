@@ -36,7 +36,10 @@ const skipNullRows = (rows, lane) => {
 
 // Unpack an SSE payload once, null-guarding shared rows before any lane
 // derefs .id. Non-array payloads pass through — the lanes' own
-// `newOverlays?.length` gates own them.
+// `newOverlays?.length` gates own nullish ones; a non-empty STRING payload
+// would reach `.filter` and throw, but that face is unreachable in practice:
+// the server 400s non-array payloads before broadcast (spell-overlay.js's
+// overlayPayloadError add/update law).
 const parseOverlayEvent = (data) => {
     const { action, overlays, overlayId, mapName } = data || {};
     return { action, overlayId, mapName, newOverlays: Array.isArray(overlays) ? skipNullRows(overlays, 'SSE') : overlays };

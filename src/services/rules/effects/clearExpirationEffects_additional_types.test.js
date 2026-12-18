@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 /**
  * Lane: the distinct effect TYPES dispatched by the EXPIRATION_HANDLERS table
  * in clearExpirationEffects.js that no other lane pins. Tested at the unit
@@ -16,7 +16,7 @@
  *     clearAllExpirationEffects_additional.test.js
  *   - rest-scene cleanup (Otto, Flesh to Stone, Prismatic Spray, 8h preserve):
  *     clearAllExpirationEffects_rest_cleanup.test.js
- *   - remove_aura_of_life_buff / aura_of_life_hp_protection_end:
+ *   - aura_of_life_hp_protection_end:
  *     clearExpirationEffects.aura-of-life.test.js (SP-008, stronger merged-write pin)
  *   - hurl_through_hell_return / calm_emotions_end / fly_speed_equals_walk_speed /
  *     dragon_wings / frightful_presence_immunity_grant / weakening_breath_auto_success:

@@ -86,7 +86,7 @@ const raceRules = {
             resistances.push("Charm"); // Fey Ancestry
          } else if(playerSummary.race.name === "Halfling") {
             resistances.push("Frightened"); // Brave
-            if(playerSummary.race.subrace && playerSummary.race.subrace.name === "Scout Halfling") {
+            if(playerSummary.race.subrace && playerSummary.race.subrace.name === "Stout Halfling") {
                 resistances.push("Poison"); // Scout Resilience
            }
         } else if(playerSummary.race.name === "Tiefling") {

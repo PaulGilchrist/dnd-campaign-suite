@@ -30,8 +30,9 @@
 //   .test.jsx :71 pins buildSaveOptions generically; the swarm absence-of-dc_success byte
 //   is locked in the disk test below, so the row-specific 'half' re-derivation was shed
 // - FP full row + repeat-save lane + typo residual "within 10 feet ofthe tarrasque" byte:
-//   MonsterCardModal.ma1577-tarrasque-frightful-presence.test.jsx :100-119 (#711) — the
-//   FP presence guard here was dropped: its full-row toEqual strictly dominates
+//   MonsterCardModal.ma1577-tarrasque-frightful-presence.test.jsx :39-59 (the
+//   2026-12-11 trim) — the FP presence guard here was dropped: its full-row
+//   toEqual strictly dominates
 // - Bite grapple twin + Swallow clause-less guard: MonsterCardModal.ma1573-tarrasque-bite
 //   -grapple.test.js :157-166; condition landing machinery (applyFailedSaveConditions/
 //   meta stamps): handlePlainDamage .hitClause owner lane — transport pins stop at ctx.

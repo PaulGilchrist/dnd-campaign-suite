@@ -23,10 +23,10 @@
 // deleted citing their owners:
 // - base ability select & ranged+melee combination → attackCalc2024.test.js:123-142
 //   ('selects Dexterity for ranged weapon attacks' pins Dexterity/abilityBonus/Action)
-// - Archery on light ranged → attackCalc2024-fighting-styles.test.js:98-123 and
-//   :241-251 (full-row toEqual truth table; Archery is applied by the SAME
-//   buildRangedActionAttack used by both ranged branches, so the Light
-//   property cannot change its output)
+// - Archery on light ranged → attackCalc2024-fighting-styles.test.js's
+//   'attackCalc2024 - fighting styles' describe (full-row toEqual truth table;
+//   Archery is applied by the SAME buildRangedActionAttack used by both ranged
+//   branches, so the Light property cannot change its output)
 // - light-seam placement pattern twin → attackCalc2024-light-melee.test.js:91-186
 // Only combatData is stubbed (SSE-backed, unavoidable; null = Swift Quiver
 // concentration inactive). No campaignName on the test characters, so the Nick

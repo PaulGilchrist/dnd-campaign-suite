@@ -445,9 +445,9 @@ const rules = {
           applyHalflingNimbleness(playerStats);
           playerStats.inventory.magicItems = getMagicItems(allMagicItems, playerSummary, playerStats);
 
-        // 2024-specific: set senses early, store equipment
+        // 2024-specific: store equipment (senses are computed once later —
+        // computeSenses assigns playerStats.senses in BOTH branch arms)
         if (is2024(playerStats, playerSummary)) {
-            playerStats.senses = [];
             playerStats.equipment = allEquipment;
         }
 

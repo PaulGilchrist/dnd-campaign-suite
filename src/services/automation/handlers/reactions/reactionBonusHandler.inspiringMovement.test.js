@@ -4,6 +4,11 @@
 // timers. Bend Fate / applyD20Modifier / AC bonus / Leap Aside / Veer are canonical in
 // reactionBonusHandler.test.js (main lane); Unbreakable Majesty lives in its own lane;
 // UI lanes (useCharActionsModalHandlers.inspiration, CharReactions.*) pin delegation only.
+// @maintained-by-ai 2026-12-18 — fixpass#597: the applyInspiringMovement addEntry log's
+// no-provocation claim is gated on noOAs like the stamps/popup (the pre-fix log hardcoded
+// it in BOTH ally-ternary branches — a noOAs:false use logged a claim the stamped gate
+// never granted). The noOAs:true log pin strengthened to the joined ally+claim copy;
+// the noOAs:false test gained the claim-absence + ally-mention log pins (mutant pair).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, applyInspiringMovement } from './reactionBonusHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -254,7 +259,7 @@ describe('applyInspiringMovement — grants', () => {
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'inspiring_movement_granted' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard' });
   });
 
-  it('logs the ability use with the ally and returns the usage popup', async () => {
+  it('logs the ability use with the ally and the no-provocation claim, and returns the usage popup', async () => {
     const result = await applyInspiringMovement({
       action: makeAction({ noOAs: true }),
       playerStats: makePlayerStats({ name: 'Bard' }),
@@ -270,7 +275,8 @@ describe('applyInspiringMovement — grants', () => {
         type: 'ability_use',
         characterName: 'Bard',
         abilityName: 'Inspiring Movement',
-        description: expect.stringContaining('Ally: Fighter'),
+        // noOAs:true — the claim is present and backed by the stamped no-OA state.
+        description: expect.stringContaining('Ally: Fighter. Movement does not provoke Opportunity Attacks.'),
       })
     );
     expect(result.type).toBe('popup');
@@ -282,7 +288,7 @@ describe('applyInspiringMovement — grants', () => {
     expect(result.payload.description).toContain('does not provoke Opportunity Attacks');
   });
 
-  it('keeps no-OA off the ally when noOAs is false', async () => {
+  it('keeps no-OA off both self and ally when noOAs is false', async () => {
     const result = await applyInspiringMovement({
       action: makeAction({ noOAs: false }),
       playerStats: makePlayerStats({ name: 'Bard' }),
@@ -299,18 +305,29 @@ describe('applyInspiringMovement — grants', () => {
     expect(expirations.addExpiration).toHaveBeenCalledWith(
       expect.objectContaining({ targetName: 'Fighter', effects: [{ type: 'inspiring_movement_granted' }] })
     );
-    // …but no-OA does not, and the popup drops the no-provocation sentence.
-    // (Self-stamp stays unconditional in the handler — pinned as current behaviour.)
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+    // …but no-OA does not — for EITHER leg (the self stamp mirrors the ally
+    // gate), and the popup drops the no-provocation sentence.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
       'Bard', 'inspiringMovementNoOA', true, campaignName
     );
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
       'Fighter', 'inspiringMovementNoOA', true, campaignName
     );
     expect(expirations.addExpiration).not.toHaveBeenCalledWith(
-      expect.objectContaining({ targetName: 'Fighter', effects: [{ type: 'inspiring_movement_no_oa' }] })
+      expect.objectContaining({ effects: [{ type: 'inspiring_movement_no_oa' }] })
     );
     expect(result.payload.description).not.toContain('does not provoke');
+    // …and the LOG tells the same honest story (fixpass#597): the ally is still
+    // named, but the no-provocation claim is ABSENT — the pre-fix log hardcoded
+    // it in both ternary branches, claiming a state the stamped gate never grants.
+    expect(logService.addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({ description: expect.stringContaining('Ally: Fighter') })
+    );
+    expect(logService.addEntry).not.toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({ description: expect.stringContaining('does not provoke') })
+    );
   });
 });
 

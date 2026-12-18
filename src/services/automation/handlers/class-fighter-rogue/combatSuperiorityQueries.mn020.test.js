@@ -95,4 +95,22 @@ describe('MN-020 handleAttackRiderPrompt — save spec passthrough', () => {
         expect(result.payload.action.automation.saveDc).toBe('ability');
         expect(result.payload.action.automation.saveAbility).toEqual(['STR', 'DEX']);
     });
+
+    it('an authored numeric attackContext saveDc: 0 rides through — no demotion to the character spec (#495 — fixpass#629)', async () => {
+        // The old `attackContext?.saveDc || spec.saveDc` demoted an authored 0
+        // to the character's own 'ability' spec; the ?? leg (the file's own
+        // idiom in characterSuperioritySaveSpec) keeps the declared 0.
+        // MUTANT NOTE: reverting to `||` reddens this pin.
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'pendingCombatSuperiorityPrompt') return { attackContext: { hit: true, weaponType: 'melee', targetName: 'Knight 1', saveDc: 0 } };
+            if (key === 'BattleMasterManeuvers_selection') return ['Trip Attack'];
+            if (key === 'superiorityDice') return 4;
+            return undefined;
+        });
+
+        const result = await handleAttackRiderPrompt({}, stats(), CAMPAIGN, null);
+
+        expect(result.payload.saveDc).toBe(0);
+        expect(result.payload.action.automation.saveDc).toBe('ability');
+    });
 });

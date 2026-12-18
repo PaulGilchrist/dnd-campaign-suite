@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // spellCastHandler .resourceCost lane (#1970) — owns the resource-cost accounting
-// of spellCastHandler.js: handleChannelDivinity charge math (L155-199) +
-// resolveChannelDivinityMaxCharges (L149-152), FREE_CAST_ROUTES (L387-392,
-// evaluated L416) + both counter handlers (handleUsesExpressionFreeCast
-// L201-227, handleUsesRechargeFreeCast L235-261), and rechargeTextFor
-// (L229-233). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
+// of spellCastHandler.js: handleChannelDivinity charge math (L166-206) +
+// resolveChannelDivinityMaxCharges (L160-162), FREE_CAST_ROUTES (L479-484,
+// evaluated L522) + both counter handlers (handleUsesExpressionFreeCast
+// L232-279, handleUsesRechargeFreeCast L287-334), and rechargeTextFor
+// (L281-285). SEPTET SEAM MAP lives in spellCastHandler.damage.test.js header
 // (SEPTET HEAD — the law). This lane's canonical holds: exact decrement tables,
 // persistence write values, block-at-zero payloads, and the rechargeTextFor
 // prose canon.
@@ -21,20 +21,24 @@
 // intercepts the popup. Pinned as charge-first-write, content delegated.
 //
 // Drift findings (locked AS-IS, pinned honestly below):
-//   D1: handleUsesExpressionFreeCast's block text (L212) hardcodes 'Long Rest'
+//   D1: handleUsesExpressionFreeCast's block text (L263) hardcodes 'Long Rest'
 //     and never consults auto.recharge nor rechargeTextFor — a short_rest
 //     expression feature that hits zero still says 'Long Rest'.
 //   D2 (multiSpell lane's pin, not duplicated here): the multi exhausted
-//     ternary (L282-284) duplicates rechargeTextFor minus its short_rest arm —
-//     prose canon remains HERE.
+//     ternary is GONE — fixpass#587 substituted rechargeTextFor, so the
+//     exhausted popup composes through the helper (short_rest surfaces its own
+//     arm); prose canon remains HERE.
 //   Q2 (FLIPPED — channel_divinity ||-chain family fix): resolveChannelDivinityMaxCharges
 //     now resolves via the level-matched find() idiom + a full ?? chain (the
 //     saveAttackHandler fixpass#14 shape). An authored channel_divinity: 0
 //     (disk-shaped 2024 Cleric L1 / 2024 Paladin L1-2; 5e Cleric L1 authors
 //     class_specific 0) is RESPECTED → refusal, zero writes; class_specific and
 //     the terminal 2 fire only on TRUE absence. Pinned below.
-//   Q3: on route[1] a multi-spell auto interpolates spellName as an ARRAY into
-//     the html — JS join gives 'False Life,Invisibility' (comma, NO space). Pinned.
+//   Q3 (FLIPPED — fixpass#600 head #17): on route[1] a multi-spell auto used
+//     to interpolate spellName as an ARRAY into the html — JS join gave
+//     'False Life,Invisibility' (comma, NO space). The resolution point now
+//     normalizes the array to the spaced ' or ' label (the multi lane's own
+//     spellLabel join) before interpolation. Pinned below.
 //   Q1 (verified non-issue, no pin): getRuntimeValue(characterKey, propertyName)
 //     (useRuntimeState.js:141) takes exactly TWO params — the campaignName
 //     third argument at the 3-arg call sites is inert, so the 2-arg charge read
@@ -46,7 +50,7 @@
 //   the counter popups' own-composition html (canonical HERE).
 // • #1968 (multiSpell.test.js) owns the multi chooser/exhausted popups —
 //   Shadow Magic below proves the route[1] intercept happens BEFORE the multi
-//   gate (L421) and that NO chooser/freeCast stamp fires.
+//   gate (L527) and that NO chooser/freeCast stamp fires.
 // • #1971 (specialCases.test.js) owns activateWarGodsBlessing content, the
 //   perSpellTracking reset block + its log, and fetch URL selection — the War
 //   God test below pins only that the charge write precedes their popup.
@@ -554,6 +558,36 @@ describe('spellCastHandler.resourceCost - route[0] uses_expression counter (hand
       ['TestWizard', '_Fey_Step_freeCastCount', 1, campaignName],
     ]);
   });
+
+  // fixpass#600 (Q3 regression, route[0] face): an ARRAY auto.spell on the
+  // uses_expression route — prod shape: Star Map (2024/classes.json) ships
+  // ['Guidance','Guiding Bolt'] + uses_expression; the builder enriches it
+  // with usesMax (automationInfoBuilder/spell.js), routing it HERE. The label
+  // must be the spaced ' or ' join. Mutant-discriminating: revert the
+  // resolution point to raw interpolation → 'Guidance,Guiding Bolt' turns this
+  // pin AND the flipped Shadow Magic pin RED.
+  it('Q3 regression: route[0] array spell renders the spaced " or " label — no comma-glue (Star Map, builder-enriched)', async () => {
+    const action = makeAction('Star Map', {
+      spell: ['Guidance', 'Guiding Bolt'],
+      uses_expression: 'WIS modifier_min_1',
+      usesMax: 3,
+      uses: 3,
+      recharge: 'long_rest',
+    });
+
+    const result = await handle(action, ps(), campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        html: '<b>Star Map</b><br/><br/><br/><b>Free cast of:</b> Guidance or Guiding Bolt (2 remaining).<br/><br/><em>Open your spell sheet and cast Guidance or Guiding Bolt normally — no spell slot will be consumed.</em>',
+      },
+    });
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      ['TestWizard', '_Star_Map_freeCastCount', 2, campaignName],
+    ]);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + rechargeTextFor canon (L229-261)', () => {
@@ -584,7 +618,7 @@ describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + recha
     ]);
   });
 
-  it('prod live Shadow Magic: route[1] intercepts the multi array BEFORE the #1968 gate — Q3 comma-no-space join, counter stamp ONLY', async () => {
+  it('prod live Shadow Magic: route[1] intercepts the multi array BEFORE the #1968 gate — Q3 spaced " or " label, counter stamp ONLY', async () => {
     // Verbatim campaign row (public/campaigns/test-campaign/HexWarlock.json).
     const action = makeAction('Shadow Magic', {
       spell: ['False Life', 'Invisibility'],
@@ -595,12 +629,13 @@ describe('spellCastHandler.resourceCost - route[1] uses+recharge counter + recha
 
     const result = await handle(action, ps(), campaignName, null);
 
-    // spellName = auto.spell (the ARRAY, L397) → template-literal join is
-    // comma-without-space. Pinned as-is (Q3).
+    // fixpass#600 (Q3 flipped): the resolution point normalizes the ARRAY to
+    // the spaced ' or ' label (the multi lane's spellLabel join) before the
+    // template literals interpolate it — never the raw toString comma-glue.
     expect(result).toEqual({
       type: 'popup',
       payload: {
-        html: '<b>Shadow Magic</b><br/><br/><br/><b>Free cast of:</b> False Life,Invisibility (0 remaining).<br/><br/><em>Open your spell sheet and cast False Life,Invisibility normally — no spell slot will be consumed.</em>',
+        html: '<b>Shadow Magic</b><br/><br/><br/><b>Free cast of:</b> False Life or Invisibility (0 remaining).<br/><br/><em>Open your spell sheet and cast False Life or Invisibility normally — no spell slot will be consumed.</em>',
       },
     });
     // The multi chooser and its stamps NEVER run (the counter route returns at

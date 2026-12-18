@@ -553,6 +553,45 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
       expect(result).toEqual({ data: { _done: true } });
     });
 
+    // fixpass#628 (||-face sweep — no-fallback law on display faces, #469
+    // absent-face precedent): the poison prompt's literal defaults
+    // (|| '1d8' / || 'slashing' / || 'Weapon') fabricated prompt-copy legs AND
+    // durable save_result ledger stamps whenever the lastAttack fields were
+    // absent — the pipeline stamps lastAttack.damageFormula from
+    // context.autoDamageFormula, which weapon attacks never set, so the '1d8+0'
+    // face fired on EVERY weapon poison prompt. The honest absent face is null
+    // (the save-prompt lane's own buildPromptPayload normalization; the stakes
+    // line and the outcome row already handle null gracefully).
+    // Mutant-discriminating: revert any literal → its field below goes RED.
+    it('poison armed, lastAttack formula/type/name ABSENT → prompt config carries nulls — no fabricated 1d8/slashing/Weapon', async () => {
+      runtimeStore.set('TestChar|poisonedWeaponsActive', true);
+      runtimeStore.set('campaign|lastAttack', {
+        hit: true,
+        targetName: 'Goblin',
+        primaryDamage: 11,
+      });
+      createSaveListener.mockImplementation(() => ({
+        promptId: 'prompt-1',
+        promise: Promise.resolve({ success: true }),
+      }));
+      loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', currentHp: 30 }] });
+      const ctx = makeCtx({ formula: '1d8+2', total: 11, rolls: [5, 6], modifier: 2, playerStats: poisonStats });
+
+      const result = await steps[17].handler(ctx);
+
+      expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
+        targetName: 'Goblin',
+        saveType: 'CON',
+        saveDc: 13,
+        attackerName: 'TestChar',
+        damageFormula: null,
+        damageType: null,
+        rawDamage: 11,
+        sourceName: null,
+      });
+      expect(result).toEqual({ data: { _done: true } });
+    });
+
     // fixpass#483 (immune-face honesty — the no-fallback law's falsy-conflation
     // class): the IMMUNE face of the dose. The target carries Poison immunity,
     // so computePoisonDamageVsDefenses resolves actualPoisonDamage = 0 and the

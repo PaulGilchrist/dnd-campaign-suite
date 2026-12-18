@@ -2,11 +2,16 @@
 // getRuntimeValue/getCombatContext/addEntry; every test pins a distinct branch
 // (4 manual-gate refusals, auto-lane bypass/refusal, resolveSchool precedence/
 // fallback/case, CLA-037 unlimited payload, no-counter guard, target filter,
-// null-context grace, save-DC default table). No cross-file overlap — the auto
+// null-context grace). No cross-file overlap — the auto
 // trigger's own gating lives in postCastRiderService.test.js with executeHandler mocked.
 // CLA-037: Bewitching Magic is an unlimited free Misty Step rider. These tests
 // flip the old pins that bound it to the Steps of the Fey uses counter
 // (_Steps_of_the_Fey_freeCastCount) — the handler must never read or write it.
+// @maintained-by-ai 2026-12-18: fixpass#621 REMOVED the dead saveDc payload field
+// (#618 adjudication — the bewitching_magic row authors NO saveDc contract and the
+// modal's bewitching mode has NO save lane; the taunt/dreadful lanes own theirs).
+// The save-DC default-table describe block was deleted with it as an HONEST flip
+// (#611 dead-key discipline — a dead-field regression pin would re-bless it).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './bewitchingMagicHandler.js';
 
@@ -197,40 +202,6 @@ describe('bewitchingMagicHandler', () => {
 
             expect(result.type).toBe('modal');
             expect(result.payload.targets).toEqual([]);
-        });
-    });
-
-    describe('save DC calculation', () => {
-        it('calculates save DC with proficiency and CHA bonus', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
-
-            expect(result.payload.saveDc).toBe(13); // 8 + 2 (CHA) + 3 (prof)
-        });
-
-        it('defaults proficiency to 0 when missing', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats({ proficiency: undefined }), campaignName, 'map');
-
-            expect(result.payload.saveDc).toBe(10); // 8 + 2 (CHA) + 0 (no prof)
-        });
-
-        it('defaults CHA bonus to 0 when missing', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats({ abilities: [] }), campaignName, 'map');
-
-            expect(result.payload.saveDc).toBe(11); // 8 + 0 (no CHA) + 3 (prof)
-        });
-
-        it('defaults to 8 when both proficiency and CHA bonus are missing', async () => {
-            setupManualAttack({ attackerName: playerName, spellSchool: 'enchantment' });
-
-            const result = await handle(makeAction(), makePlayerStats({ proficiency: undefined, abilities: [] }), campaignName, 'map');
-
-            expect(result.payload.saveDc).toBe(8);
         });
     });
 });

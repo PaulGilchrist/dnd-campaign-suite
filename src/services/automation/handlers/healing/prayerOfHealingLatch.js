@@ -8,10 +8,11 @@ import { markFortifiedHealthUsed } from '../../../combat/automation/automationSe
 // a Long Rest." The old round-scoped stamp (prayerOfHealing_lastUsedRound_<T>)
 // re-opened one round later AND survived the target's Long Rest (zero clear
 // consumers) — wrong in both directions. CLA-288 byte-twin (relentlessEnduranceUsed,
-// restRules-longRest.js:697): the latch lives on the AFFECTED creature's own
-// runtime store under a static key, nulled ONLY by the Long Rest batch — it is
-// registered in LONG_REST_RESOURCES (restRules-constants.js; CLA-130 rule: a
-// latch missing from the reset lists never re-arms).
+// restRules-longRest.js's resetFlags entry): the latch lives on the AFFECTED
+// creature's own runtime store under a static key, nulled ONLY by the Long Rest
+// batch — the reset is the hard-coded resetFlags entry in restRules-longRest.js
+// (the key is NOT in LONG_REST_RESOURCES/restRules-constants.js — CLA-130 rule:
+// a latch missing from the reset lists never re-arms).
 
 export const PRAYER_OF_HEALING_AFFECTED_KEY = 'prayerOfHealingAffected';
 

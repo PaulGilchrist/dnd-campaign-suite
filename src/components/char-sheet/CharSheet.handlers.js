@@ -259,7 +259,10 @@ export async function handleBardicInspirationOffense(playerStats, campaignName, 
     const damageType = la?.damageType || 'Bludgeoning';
     const damageTypes = Array.isArray(damageType) ? damageType : [damageType];
     if (targetName) {
-        const applyResult = applyDamageToTarget(cs, targetName, dieValue, damageTypes, { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+        // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286) — un-awaited,
+        // `if (applyResult)` saw a truthy Promise (dead gate: the persist fired even on
+        // refusal). Awaited, the gate distinguishes refusal (null → skip).
+        const applyResult = await applyDamageToTarget(cs, targetName, dieValue, damageTypes, { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
         if (applyResult) {
             storageService.default.set('combatSummary', cs, campaignName);
         }

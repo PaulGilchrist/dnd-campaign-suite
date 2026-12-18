@@ -19,7 +19,12 @@
 // Grammar invariants:
 //   • or-chains select the first rollable leg and echo the SELECTED part's
 //     formula; plus-chains sum every leg and echo the full input; bare
-//     constants ('4 plus 3') add to total+modifier with zero dice.
+//     constants ('4 plus 3') add to total+modifier with zero dice. An
+//     all-junk plus-chain fails honestly to null on every roll surface —
+//     canRoll is false, and a fabricated {total: 0} roll violates #945.
+//     Junk legs INSIDE a contributing chain are skipped (canRoll's some()).
+//     The doubled twin's or/plus gates are case-insensitive like the
+//     reference legs (fix#337S #1072 parity, extended to the twin).
 //   • Zero-COUNT dice ('0d6') are disk-honest zero-contribution (True
 //     Strike 2024 damage_at_slot_level "0": "0d6") — legal, 0 RNG, total =
 //     modifier only (#1072).
@@ -198,6 +203,7 @@ describe('canRollExpression', () => {
     ['', false],
     ['[tag]', false],
     ['junk', false],
+    ['junk plus junk', false], // all-junk plus-chain: can false ⇒ roll null (#945)
     ['4', false], // bare constant: parseConstant yes, canRoll no
     ['2d', false],
     ['d0', false], // refused: no d0 in RAW — phantom-immune (#1072)
@@ -222,6 +228,7 @@ describe('rollExpression', () => {
     { formula: '1d8+3 OR 2d6', seq: [0.5], rolls: [5], modifier: 3, total: 8, echo: '1d8+3' },
     { formula: 'invalid or 2d6', seq: [0.5, 0.5], rolls: [4, 4], modifier: 0, total: 8, echo: '2d6' },
     { formula: '4 plus 3', seq: [], rolls: [], modifier: 7, total: 7, echo: '4 plus 3' },
+    { formula: '2d6 plus STRENGTH', seq: [0.5, 0.5], rolls: [4, 4], modifier: 0, total: 8, echo: '2d6 plus STRENGTH' }, // junk leg skipped while a leg contributes (canRoll some())
   ])('rolls $formula → total $total from pinned bytes, consuming exactly $seq.length', ({ formula, seq, rolls, modifier, total, echo }) => {
     const rng = pinRandom(seq);
     // "or" results echo the selected part's formula, "plus" results the full input.
@@ -233,9 +240,11 @@ describe('rollExpression', () => {
   // fail honestly to null with 0 RNG consumed (#945). The full parse-failure
   // class is pinned in the parseExpression table; these representatives cover
   // rollExpression's OWN pre-parse arms (falsy / tag-stripped-empty /
-  // parse-null / all-junk or-chain / d0 phantom immunity) plus the 0-RNG
-  // contract — pre-fix '2d0+5' fabricated total 7 from a phantom die (#1072).
-  it.each(['', '[tag]', '4', '2d6kh1', 'junk or nonsense', '2d0+5'])('returns null for $formula (consuming 0)', (formula) => {
+  // parse-null / all-junk or-chain / all-junk plus-chain — pre-fix it
+  // fabricated {total: 0} while canRoll said false / d0 phantom immunity)
+  // plus the 0-RNG contract — pre-fix '2d0+5' fabricated total 7 from a
+  // phantom die (#1072).
+  it.each(['', '[tag]', '4', '2d6kh1', 'junk or nonsense', 'junk plus junk', '2d0+5'])('returns null for $formula (consuming 0)', (formula) => {
     const rng = pinRandom([]);
     expect(rollExpression(formula)).toBeNull();
     expect(rng).toHaveReturnedTimes(0);
@@ -262,6 +271,12 @@ describe('rollExpressionDoubled', () => {
     { formula: '1d8+3', seq: [0.5], rolls: [5], doubledRolls: [5, 5], modifier: 3, total: 13, echo: '1d8+3' },
     { formula: '1d8+7 plus 4', seq: [0.5], rolls: [5], doubledRolls: [5, 5], modifier: 11, total: 21, echo: '1d8+7 plus 4' },
     { formula: '1d8 plus 2d6', seq: [0.5, 0.5, 0.5], rolls: [5, 4, 4], doubledRolls: [5, 5, 4, 4, 4, 4], modifier: 0, total: 26, echo: '1d8 plus 2d6' },
+    // Uppercase word parity — the fix#337S #1072 twin row: canRoll('1d8 PLUS
+    // 2d6') true + rollExpression rolls it, so the doubled gate/split must be
+    // /i too (pre-fix the case-sensitive gate returned null here).
+    { formula: '1d8 PLUS 2d6', seq: [0.5, 0.5, 0.5], rolls: [5, 4, 4], doubledRolls: [5, 5, 4, 4, 4, 4], modifier: 0, total: 26, echo: '1d8 PLUS 2d6' },
+    { formula: '2D6 plus 3', seq: [0.5, 0.5], rolls: [4, 4], doubledRolls: [4, 4, 4, 4], modifier: 3, total: 19, echo: '2D6 plus 3' }, // uppercase die + constant leg
+    { formula: '2d6 plus STRENGTH', seq: [0.5, 0.5], rolls: [4, 4], doubledRolls: [4, 4, 4, 4], modifier: 0, total: 16, echo: '2d6 plus STRENGTH' }, // junk leg skipped while a leg contributes
     { formula: '1d8+3 or 2d6', seq: [0.5], rolls: [5], doubledRolls: [5, 5], modifier: 3, total: 13, echo: '1d8+3' },
   ])('doubles $formula → total $total (modifier flat), consuming exactly $seq.length', ({ formula, seq, rolls, doubledRolls, modifier, total, echo }) => {
     const rng = pinRandom(seq);
@@ -271,9 +286,10 @@ describe('rollExpressionDoubled', () => {
 
   // The full parse-failure class is pinned in the parseExpression table;
   // these representatives cover doubled's own arms (falsy / tag-stripped-
-  // empty / parse-null). d0 is the documented pre-fix fabricator here:
+  // empty / parse-null / all-junk plus-chain — pre-fix it fabricated
+  // {total: 0}, #945). d0 is the documented pre-fix fabricator here:
   // doubled('1d0') fabricated total 2 (#1072).
-  it.each(['', '[tag]', '1d0'])('returns null for $formula (consuming 0)', (formula) => {
+  it.each(['', '[tag]', '1d0', 'junk plus junk'])('returns null for $formula (consuming 0)', (formula) => {
     const rng = pinRandom([]);
     expect(rollExpressionDoubled(formula)).toBeNull();
     expect(rng).toHaveReturnedTimes(0);

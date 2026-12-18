@@ -70,6 +70,30 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
     // confirm, after its gates pass; the ref guard pins exactly ONE spend per
     // modal session even if a branch aborts and a second branch is clicked.
     const chargeSpentRef = useRef(false);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY FLEET): BOTH chooser faces
+    // (handleHeal / handleHarm) dispatch INLINE through the first await
+    // (isWithinRange), so a same-tick double-press — same button OR the other
+    // branch — re-fires the whole lane over the await window: the heal leg
+    // double-heals + double-logs; the harm leg arms a SECOND save prompt (two
+    // GM adjudications, double damage downstream). The ref is the only guard in
+    // the window. REF-ONLY latch (the #551 HurlThroughHell / #548
+    // WildCompanion shape — no dispatched state): setMode + setRolling batch
+    // the chooser face away at stamp time, so the "Rolling…" face replaces it
+    // for the whole pending window and NO committed face survives to drive —
+    // a state face would be dead code. Latch placement: the fail-closed roll
+    // gate (#449 defect 6) sits AFTER the range await, so a null roll
+    // (unresolvable expression) returns the chooser RE-ARMABLE — the release
+    // leg resets the ref on both abort branches (#510-#512: a refusal never
+    // wedges behind a committed face; the abort-then-confirm charge pin
+    // depends on it). Release assessment (#519): the dispatch chain cannot
+    // reject (isWithinRange / getCombatContext / getCoronaSaveDisadvantage all
+    // catch internally — the #449 DESIGN-EXACT trace) and every post-stamp
+    // face is terminal (refusal / heal / harm result views + Done) → HOLDS.
+    // The save-lane applyHarmDamage await is event-driven (promptId-gated,
+    // self-removing, one per armed prompt) — downstream of this latch, never a
+    // double-press face.
+    const dispatchedRef = useRef(false);
     // Header freeze fix (2026-11-06): the ref guards the double-spend but never
     // re-renders — on the harm lane spendCharge is the last statement (no setState
     // follows until the save resolves), so the header kept showing the open-time
@@ -138,6 +162,8 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
     };
 
     const handleHeal = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
         setRolling(true);
         setMode('heal');
 
@@ -151,6 +177,10 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
         const maximize = hasHealingMaximization(playerStats);
         const rollResult = maximize ? rollExpressionMaximized(healExpression) : rollExpression(healExpression);
         if (!rollResult) {
+            // Roll-gate release (#510-#512): nothing committed — the chooser
+            // returns RE-ARMABLE (the abort-then-confirm charge lane depends
+            // on the other branch staying live).
+            dispatchedRef.current = false;
             setMode(null);
             setRolling(false);
             return;
@@ -198,6 +228,8 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
     };
 
     const handleHarm = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
         setRolling(true);
         setMode('harm');
 
@@ -210,6 +242,10 @@ function DivineSparkModal({ featureName, attackerName, targetName, campaignName,
 
         const rollResult = rollExpression(damageExpression);
         if (!rollResult) {
+            // Roll-gate release (#510-#512): nothing committed — the chooser
+            // returns RE-ARMABLE (the abort-then-confirm charge lane depends
+            // on the other branch staying live).
+            dispatchedRef.current = false;
             setMode(null);
             setRolling(false);
             return;

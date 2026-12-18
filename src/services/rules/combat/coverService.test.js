@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // Lane: computeCover rules TABLE (items / doors / walls / geometry) — SOLE OWNER.
 // Consumer lanes cite here, never re-drive the table:
 //   services/maps/effectiveWalls.test.js .. walls Set/array/nullish coercion + secret-door
 //                                           derivation internals (row "u" wires them
 //                                           THROUGH computeCover as consumers see them)
-//   services/combat/coverService.test.js .. intervening-CREATURE −2 lane (different module)
+//   services/combat/coverService.test.js .. intervening-CREATURE +2 lane (different module)
 //   automation/contextBuilder-*.test.js ... computeCover MOCKED there
 //
 // One parameterized truth table; every row is an exact pinned outcome with a distinct

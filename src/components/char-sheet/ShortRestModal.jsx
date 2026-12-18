@@ -624,6 +624,18 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
     const [recoveredHp, setRecoveredHp] = React.useState(0);
     const [rollLog, setRollLog] = React.useState([]);
     const [songOfRestApplied, setSongOfRestApplied] = React.useState(false);
+    // Press-time latch for handleApplySongOfRest (fixpass#561 — confirmStartedRef
+    // idiom, templates HypnoticPatternShakeModal/SleepShakeModal): one opened
+    // modal = at most one Song of Rest. Claimed SYNCHRONOUSLY before the first
+    // await (the getCombatContext fetch), so a same-tick raw double-dispatch or
+    // a re-press inside the fetch window stands down; the songOfRestApplied
+    // state flag alone is set AFTER the await and is re-entered by the second
+    // press (stale closure) — two dice rolled, applyHealingToTarget twice,
+    // recoveredHp double-accumulated, two roll-log rows. HELD, never released:
+    // the lenient getCombatContext cannot reject (damageUtils.js catch → null),
+    // and the applied flag unmounts the section on settle. The state flag
+    // remains the RENDER gate (SongOfRestSection `applied`).
+    const songOfRestAppliedRef = React.useRef(false);
     const [restorationRequested, setRestorationRequested] = React.useState(false);
     const [celestialResilienceModal, setCelestialResilienceModal] = React.useState(null);
     // In-flight double-click latch (fixpass#33 LongRestButton restInFlightRef idiom,
@@ -805,7 +817,8 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
      };
 
     const handleApplySongOfRest = async () => {
-        if (!songOfRestDie || songOfRestApplied) return;
+        if (!songOfRestDie || songOfRestAppliedRef.current) return;
+        songOfRestAppliedRef.current = true;
         const { total } = rollDice(1, songOfRestDie);
         const bonus = Math.max(1, total + conBonus);
         const combatSummary = await getCombatContext(campaignName);

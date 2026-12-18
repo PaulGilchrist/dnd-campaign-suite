@@ -14,12 +14,35 @@ function CelestialRevelationModal({ action: _action, playerStats, campaignName, 
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A): handleApply
+    // awaits confirmCelestialRevelation INLINE (self-apply; the result face
+    // swaps the view only post-resolve), so a same-tick double-press re-fires
+    // the transform over the whole await window: the uses gate reads the sync
+    // mirror, so a second press with uses exhausted renders a FALSE 'has been
+    // used' refusal popup + refusal row over the successful cast (and with
+    // uses > 1 it double-decrements). State drives both footer faces'
+    // disabled + the committed note; the ref guards same-tick re-entry.
+    // Release assessment (#519 discipline): confirmCelestialRevelation cannot
+    // reject on production props (sync setRuntimeValue mirror writes + the
+    // floating .catch'd addEntry legs; the Necrotic Shroud condition leg rides
+    // the LENIENT getCombatContext — transport failure reads as null,
+    // damageUtils.js:41 — the internally-caught loadMonsters and the caught
+    // log legs) and NO retry face exists (no setError) → HOLDS; the popup
+    // branch's result view replaces the chooser on settle (terminal), the
+    // setCondition branch unmounts via the host (onClose + onSetConditionModal
+    // null celestialRevelationModal and open SetConditionModal —
+    // CharActionModals.SecondaryModals LegacyLineageModals).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await confirmCelestialRevelation(playerStats, selected, campaignName);
         if (res?.type === 'setCondition') {
             onClose();
@@ -80,12 +103,19 @@ function CelestialRevelationModal({ action: _action, playerStats, campaignName, 
                     <p className="celestial-revelation-hint">
                         Extra damage: Proficiency Bonus ({playerStats.proficiency || 0}) of {selected ? TRANSFORMATION_OPTIONS.find(o => o.name === selected)?.damageType : '—'} type per turn during transformation.
                     </p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-star"></i> Transform
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

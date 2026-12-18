@@ -6,7 +6,7 @@
 //   - equipment gates (requiresShield / requiresShieldOrWeapon, hasShield internals) -> damageReductionHandler.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal/log/popup -> damageReductionHandler.normal.test.js
-//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / getMonkLevel) -> damageReductionHandler.redirect.test.js
+//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 // The internal shield gate is pinned WITHOUT the requiresShield flag so the outer equipment
 // gate stays inert (its inertness is main's canon) — the refusal proves the inner gate fired.
 // Turn-based only; no game timers.

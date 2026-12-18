@@ -20,9 +20,14 @@ function computeHealEvasionDamage(combatSummary, targetName, rawDamage, success,
     return computeDamageAfterEvasion(rawDamage, success, 'half', evasionActive);
 }
 
-function applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, success, saveRollTotal, saveBonus, rawDamage, finalDamage, damageRoll }) {
+// fixpass#630 (census :1163): async + awaited engine call (applyDamage.js:1286) —
+// un-awaited, the log row's `applyResult?.finalDamage ?? finalDamage` ALWAYS fell
+// back to the pre-resistance value (Promise.finalDamage is undefined). Awaited,
+// the log row carries the applied damage; the fallback stays only for the
+// null-refusal leg.
+async function applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, success, saveRollTotal, saveBonus, rawDamage, finalDamage, damageRoll }) {
     if (finalDamage <= 0) return;
-    const applyResult = applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName, suppressHpLog: false });
+    const applyResult = await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName, suppressHpLog: false });
 
     addEntry(campaignName, {
         type: 'roll', characterName: attackerName, rollType: 'save-damage',
@@ -37,7 +42,7 @@ function applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, at
     }).catch((e) => { console.error('[SaveAttackHealModal] Error logging damage:', e); });
 }
 
-function resolveHealNpcTarget({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, saveBonus }) {
+async function resolveHealNpcTarget({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, saveBonus }) {
     const saveRoll = rollExpression('1d20');
     const saveRollTotal = saveRoll?.total ?? 0;
     const saveTotal = saveRollTotal + saveBonus;
@@ -59,7 +64,9 @@ function resolveHealNpcTarget({ combatSummary, campaignName, featureName, attack
 
     logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRollTotal], bonus: saveBonus });
 
-    applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, success, saveRollTotal, saveBonus, rawDamage, finalDamage, damageRoll });
+    // fixpass#630: awaited so each NPC's damage lands before the next target's
+    // resolution (deterministic per-target log/persist order).
+    await applyAndLogHealNpcDamage({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, success, saveRollTotal, saveBonus, rawDamage, finalDamage, damageRoll });
 
     return { targetName, success, roll: saveRollTotal, total: saveTotal, saveBonus, rawDamage, finalDamage };
 }
@@ -103,10 +110,14 @@ function rollAndComputeSaveDamage(combatSummary, targetName, damageExpression, s
 // 2024/classes.json: half damage on a successful CON save) — half must land, not
 // just display. Mirrors this file's NPC lane (applyAndLogHealNpcDamage applies any
 // finalDamage > 0) and SaveAttackAoeModal's prompt lane (:1775 applyPlayerSaveDamage).
-function applyAndLogSaveDamage({ campaignName, attackerName, featureName, damageExpression, damageType, targetName, saveType, saveDc, saveRoll, saveBonus, success, damageRoll, rawDamage, finalDamage, combatSummary }) {
+// fixpass#630 (census :1163): async + awaited engine call (applyDamage.js:1286) —
+// un-awaited, the log row's `applyResult?.finalDamage ?? finalDamage` ALWAYS fell
+// back to the pre-resistance value. Awaited, the log row carries the applied
+// damage; the fallback stays only for the null-refusal leg.
+async function applyAndLogSaveDamage({ campaignName, attackerName, featureName, damageExpression, damageType, targetName, saveType, saveDc, saveRoll, saveBonus, success, damageRoll, rawDamage, finalDamage, combatSummary }) {
     if (finalDamage <= 0) return;
     const characters = combatSummary?.creatures?.filter(c => c.type === 'player') || [];
-    const applyResult = applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName, suppressHpLog: false });
+    const applyResult = await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName, suppressHpLog: false });
     addEntry(campaignName, {
         type: 'roll', characterName: attackerName, rollType: 'save-damage',
         name: featureName, formula: damageExpression,
@@ -160,7 +171,9 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
             const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
 
             if (isNpc) {
-                lastNpcResult = resolveHealNpcTarget({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, saveBonus });
+                // fixpass#630: awaited — the NPC lane's damage now lands before the
+                // next target resolves (deterministic per-target order).
+                lastNpcResult = await resolveHealNpcTarget({ combatSummary, campaignName, featureName, attackerName, saveDc, saveType, damageExpression, damageType, characters, targetName, saveBonus });
                 results.push(lastNpcResult);
             } else {
                 const promptId = utils.guid();
@@ -195,8 +208,9 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
     // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
     // idiom). The base forwards the render-snapshot ctx, so two save-results for
     // one promptId inside ONE flush would both pass the findIndex below and
-    // double-resolve — this handler rolls AND applies damage before its first
-    // await, so the duplicate would double-dip the HP ledger.
+    // double-resolve — this handler rolls AND applies damage at its first await
+    // (fixpass#630), so the duplicate would double-dip the HP ledger; the claim
+    // below lands synchronously ahead of both legs.
     const claimedPromptIdsRef = useRef(new Set());
 
     const handleSaveResultOverride = useCallback(async (event, ctx) => {
@@ -224,7 +238,9 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
         logSaveEntry({ campaignName, featureName, attackerName, targetName, saveDc, saveType, success, total: saveTotal, rolls: [saveRoll], bonus: saveBonus });
 
         const { damageRoll, rawDamage, finalDamage } = rollAndComputeSaveDamage(combatSummary, targetName, damageExpression, success, saveType);
-        applyAndLogSaveDamage({ campaignName, attackerName, featureName, damageExpression, damageType, targetName, saveType, saveDc, saveRoll, saveBonus, success, damageRoll, rawDamage, finalDamage, combatSummary });
+        // fixpass#630: awaited — the damage lands before the lastAttack stamp and
+        // the result row below (deterministic order; see the #515 claim note above).
+        await applyAndLogSaveDamage({ campaignName, attackerName, featureName, damageExpression, damageType, targetName, saveType, saveDc, saveRoll, saveBonus, success, damageRoll, rawDamage, finalDamage, combatSummary });
 
         await setRuntimeValue('campaign', 'lastAttack', buildSaveAttackPayload({ attackerName, targetName, detail, success, saveType, saveDc, damageExpression, featureName, damageType, rawDamage, finalDamage }), campaignName);
 

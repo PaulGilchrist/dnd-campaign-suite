@@ -64,7 +64,7 @@ export function noiseAt(col, row) {
     return (h >>> 0) / 4294967295;
 }
 
-// 1 at a spine hex, 0.5 for its 6-neighbours, 0 beyond — noise × this
+// 1 at a spine hex, 0.55 for its 6-neighbours, 0 beyond — noise × this
 // corrugates mountain/hill hexes ALONG their ridgelines instead of
 // confetti-dotting every cell.
 export function ridgeWeight(col, row, terrain) {

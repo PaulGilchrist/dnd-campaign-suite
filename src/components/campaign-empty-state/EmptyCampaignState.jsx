@@ -1,4 +1,4 @@
-// @improved-by-ai
+// @maintained-by-ai 2026-12-18
 
 import { useEffect, useState } from 'react';
 import { loadStarterSeed } from '../../services/campaign/starterSeedService.js';

@@ -173,10 +173,20 @@ function secondaryRiderBlockedByAdvantageGate(context, lastAttack) {
     return context?.secondaryCondition === 'advantage' && lastAttack?.forcedMode !== 'advantage';
 }
 
+// Refusal honesty (artifact head #6, fixpass#624): an engine refusal (null
+// applyResult — applyDamage.js:1287/:1288/:1290/:1324; the LIVE co-occurrence
+// with an ACTIVE ray reduction is :1324's #395 monster-leg corrupt-HP refusal)
+// must NEVER be stamped. withRayReduction deliberately does not paper over a
+// null input (no-fallback constitution): its spread would fabricate a
+// { rayOfEnfeebleReduction } stand-in carrying no finalDamage — truthy, so it
+// slips past every !applyResult guard downstream (popup damageApplied verdict,
+// hit-clause riders) and past resolveAppliedDamage's honest-null (#613). The
+// three stamp sites below guard instead: a refusal stays null — this lane's
+// canonical no-apply shape (the no-secondary early return, the no-target init).
 async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target, reducedTotal, damageType, ignoreResistance, rayReduction, characters, campaignName, characterName, name, lastAttack }) {
     if (!context?.autoDamageSecondaryFormula) {
         const primaryApplyResult = await applyDamageToTarget(combatSummary, target.name, reducedTotal, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: characterName, suppressHpLog: true });
-        return { applyResult: withRayReduction(primaryApplyResult, rayReduction), secondaryResult: null, secondaryFinalDamage: 0 };
+        return { applyResult: primaryApplyResult ? withRayReduction(primaryApplyResult, rayReduction) : null, secondaryResult: null, secondaryFinalDamage: 0 };
     }
     const secondaryFormula = context.autoDamageSecondaryFormula;
     const secondaryName = context.autoDamageSecondaryName || name;
@@ -192,7 +202,7 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
             timestamp: Date.now(),
         }).catch((e) => { console.error('[MA-0889] Error logging secondary damage skip:', e); });
         const primaryApplyResult = await applyDamageToTarget(combatSummary, target.name, reducedTotal, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: characterName, suppressHpLog: true });
-        return { applyResult: withRayReduction(primaryApplyResult, rayReduction), secondaryResult: null, secondaryFinalDamage: 0 };
+        return { applyResult: primaryApplyResult ? withRayReduction(primaryApplyResult, rayReduction) : null, secondaryResult: null, secondaryFinalDamage: 0 };
     }
     const secondaryDamageType = context.autoDamageSecondaryDamageType;
     const damageSequenceId = `seq_${Date.now()}_${Math.random()}`;
@@ -216,7 +226,7 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
     const totalConcentrationDamage = reducedTotal + secondaryOutcome.secondaryResult.total;
     const primaryApplyResult = await applyDamageToTarget(combatSummary, target.name, reducedTotal, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: characterName, suppressHpLog: true, damageSequenceId, concentrationTotalDamage: totalConcentrationDamage });
     clearReTriggeredSequence(damageSequenceId);
-    return { applyResult: withRayReduction(primaryApplyResult, rayReduction), secondaryResult: secondaryOutcome.secondaryResult, secondaryFinalDamage: secondaryOutcome.secondaryFinalDamage };
+    return { applyResult: primaryApplyResult ? withRayReduction(primaryApplyResult, rayReduction) : null, secondaryResult: secondaryOutcome.secondaryResult, secondaryFinalDamage: secondaryOutcome.secondaryFinalDamage };
 }
 
 // Dismiss hygiene (save-dismissed sweep family, 2026-11-05): an un-rolled
@@ -449,7 +459,7 @@ async function applyDamageForTarget({ context, target, combatSummary, characters
     const { applyResult, secondaryResult, secondaryFinalDamage } = await rollAndApplySecondaryPlainDamage({
         context, combatSummary, target, reducedTotal, damageType, ignoreResistance, rayReduction, characters, campaignName, characterName, name, lastAttack,
     });
-    return { applyResult, secondaryResult, secondaryFinalDamage, reducedTotal, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll };
+    return { applyResult, secondaryResult, secondaryFinalDamage, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll };
 }
 
 function resolveCurrentHp(target) {
@@ -457,7 +467,7 @@ function resolveCurrentHp(target) {
     return target.type === 'player' ? (getRuntimeValue(target.name, 'currentHitPoints') ?? target.currentHp) : target.currentHp;
 }
 
-function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, reducedTotal, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
+function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll }) {
     return {
         type: 'roll',
         characterName,
@@ -469,7 +479,15 @@ function buildPlainDamageLogData({ characterName, name, modifier, formula, rolls
         modifier,
         damageType,
         targetName: target?.name,
-        finalDamage: appliedDamage || reducedTotal,
+        // fixpass#628 (||-face sweep, #613 honest-null contract): the old
+        // `appliedDamage || reducedTotal` claimed the RAW pre-application total
+        // whenever the engine REFUSED (appliedDamage null — no damage was
+        // applied) or resolved a legitimate 0 (immunity/resistance floor). The
+        // row now claims exactly what was applied: null on refusal (the
+        // codebase's no-claim marker — logService.js:104's '→ N final' summary
+        // gates on `!= null`, and the twin lane's pre-apply rows stamp the same
+        // null), 0 on a resolved floor, the applied number otherwise.
+        finalDamage: appliedDamage,
         note: 'combined_damage_roll',
         isCrit,
         gwfApplied: gwfDisplayRolls !== gwfBaseRolls,
@@ -1252,8 +1270,18 @@ function writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxH
     }
 }
 
-function buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage, reducedTotal) {
-    const damageBreakdown = buildDamageBreakdownEntries(applyResult, damageType, appliedDamage || reducedTotal);
+function buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage) {
+    // fixpass#628 (||-face sweep, #613 honest-null contract): the old
+    // `appliedDamage || reducedTotal` claimed the RAW pre-application total for
+    // the primary leg on BOTH falsy faces — a legitimate resolved 0 (immunity/
+    // resistance floor; the entry keeps its engine status frame) AND an engine
+    // REFUSAL (appliedDamage null — the leg was never processed, so the row must
+    // not claim its damageType/amount at all: NO entry). The renderer
+    // (LogHpHealingEntry DamageBreakdown) draws one damage-type chip per entry,
+    // so a refusal entry would print a damage type that never landed.
+    const damageBreakdown = appliedDamage != null
+        ? buildDamageBreakdownEntries(applyResult, damageType, appliedDamage)
+        : [];
     if (secondaryResult) {
         damageBreakdown.push(...buildDamageBreakdownEntries(secondaryResult, secondaryResult.damageType, secondaryResult.finalDamage));
     }
@@ -1317,7 +1345,6 @@ export function createPlainDamageHandler(deps) {
         let applyResult = null;
         let secondaryResult = null;
         let secondaryFinalDamage = 0;
-        let reducedTotal = 0;
         let rayReduction = 0;
         let rayOfEnfeebleRoll = null;
         let weakeningReduction = 0;
@@ -1326,7 +1353,7 @@ export function createPlainDamageHandler(deps) {
         let resistanceRoll = null;
 
         if (target) {
-            ({ applyResult, secondaryResult, secondaryFinalDamage, reducedTotal, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll } = await applyDamageForTarget({
+            ({ applyResult, secondaryResult, secondaryFinalDamage, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll } = await applyDamageForTarget({
                 context, target, combatSummary, characters, campaignName, characterName, attackerName, damageType, adjustedTotal, name,
             }));
         }
@@ -1342,11 +1369,11 @@ export function createPlainDamageHandler(deps) {
 
         const isCrit = context?.isAutoCrit || false;
 
-        const logEntryData = buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, reducedTotal, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
+        const logEntryData = buildPlainDamageLogData({ characterName, name, modifier, formula, rolls, displayRolls, gwfBaseRolls, gwfDisplayRolls, target, damageType, adjustedTotal, appliedDamage, isCrit, rayReduction, rayOfEnfeebleRoll, weakeningReduction, weakeningBreathRoll, resistanceReduction, resistanceRoll });
         assignSecondaryFields(logEntryData, secondaryResult, SECONDARY_LOG_SUFFIXES);
         logEntry(logEntryData);
 
-        const damageBreakdown = buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage, reducedTotal);
+        const damageBreakdown = buildDamageBreakdown(applyResult, secondaryResult, damageType, appliedDamage);
 
         writePlainHpResults({ campaignName, target, hpLost, hpAfterDamage, maxHp, isUnconscious, threshold, damageBreakdown, tempHpAbsorb, newHp, oldHp, sourceName: attackerName || characterName });
 

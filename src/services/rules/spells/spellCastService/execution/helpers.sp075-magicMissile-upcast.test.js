@@ -92,7 +92,8 @@ vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../../rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn((...args) => {
+  // fixpass#630: async stub shape — the engine is async (applyDamage.js:1286).
+  applyDamageToTarget: vi.fn(async (...args) => {
     if (!hoisted.applyImpl) throw new Error('unstubbed applyDamageToTarget — every damage-applying test must define the outcome (#1380)');
     return hoisted.applyImpl(...args);
   }),

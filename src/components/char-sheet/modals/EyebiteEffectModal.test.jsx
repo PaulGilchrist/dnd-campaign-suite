@@ -107,7 +107,6 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
 vi.mock('../../../services/combat/auras/auraConditionImmunity.js', () => ({
     getAuraConditionImmunities: vi.fn(() => Promise.resolve({ immunities: [], immunitySources: {} })),
     auraCoversCondition: vi.fn(() => false),
-    splitAuraCoveredConditions: vi.fn((saveConditions) => ({ covered: [], applicable: saveConditions || [] })),
     logAuraConditionImmunity: vi.fn(),
 }));
 
@@ -197,7 +196,6 @@ afterEach(() => {
     utils.guid.mockReset().mockReturnValue('test-guid-123');
     auraService.getAuraConditionImmunities.mockReset().mockResolvedValue(DEFAULT_AURA);
     auraService.auraCoversCondition.mockReset().mockReturnValue(false);
-    auraService.splitAuraCoveredConditions.mockReset().mockImplementation((saveConditions) => ({ covered: [], applicable: saveConditions || [] }));
     auraService.logAuraConditionImmunity.mockReset();
 });
 

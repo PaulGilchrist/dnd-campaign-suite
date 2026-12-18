@@ -127,9 +127,13 @@ function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, linkMaps,
 // every row below it down one slot — the offsets and the height live in ONE
 // pure helper so the component body stays under the complexity ceiling and
 // the row math can never drift between the height calc and the y positions.
-function poiMenuMetrics(hasLink, hasRoads, showBindRow) {
+// Base count is 4 (Hide, Rename, Link/Unlink, Delete): LinkOption renders
+// ONE row in BOTH link states, so hasLink never changes the count — the old
+// hasLink ternary allocated a phantom 5th row (22px dead space on every
+// linked-POI menu, backlog run2#2324 head #9).
+function poiMenuMetrics(hasRoads, showBindRow) {
     const bindRowOffset = showBindRow ? 22 : 0;
-    const rowCount = (hasLink ? 5 : 4) + (hasRoads ? 1 : 0) + (showBindRow ? 1 : 0);
+    const rowCount = 4 + (hasRoads ? 1 : 0) + (showBindRow ? 1 : 0);
     return { bindRowOffset, rowCount };
 }
 
@@ -202,7 +206,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
     // outdoorEditorDelta refuses the write anyway; the lane simply doesn't
     // advertise it). The row offsets live in poiMenuMetrics above.
     const showBindRow = isLocalhost && typeof onBind === 'function';
-    const { bindRowOffset, rowCount } = poiMenuMetrics(hasLink, hasRoads, showBindRow);
+    const { bindRowOffset, rowCount } = poiMenuMetrics(hasRoads, showBindRow);
     const baseMenuHeight = rowCount * 22 + 8; // 22px per row + padding
     const pickerLayout = getLinkPickerLayout(showLinkPicker, linkMaps);
     const menuHeight = baseMenuHeight + pickerLayout.extraHeight;

@@ -183,7 +183,12 @@ export async function handleAttackRiderPrompt(action, playerStats, campaignName,
             maxOptions: available.length,
             selectionMode: false,
             attackContext,
-            saveDc: attackContext?.saveDc || characterSuperioritySaveSpec(playerStats).saveDc,
+            // ?? not ||: an authored numeric attackContext saveDc: 0 must ride
+            // through to the payload as 0 (savePrompt.js contract — #495
+            // idiom, the sibling in characterSuperioritySaveSpec above); only
+            // null/undefined fall back to the character's own save spec. The
+            // old || demoted an authored 0 to the character spec.
+            saveDc: attackContext?.saveDc ?? characterSuperioritySaveSpec(playerStats).saveDc,
             saveType: attackContext?.saveType || null,
         },
     };

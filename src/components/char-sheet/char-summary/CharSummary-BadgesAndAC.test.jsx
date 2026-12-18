@@ -173,6 +173,19 @@ describe('CharSummary - AC Warding Bond Bonus', () => {
         expect(screen.getByText('(\u22122 from Slow)')).toBeInTheDocument();
         expect(armorClassLine()).toHaveTextContent('Armor Class: 17');
     });
+
+    // #477 family idiom (AC face): a dialled/GM-stamped NEGATIVE bond is folded
+    // into the roll's effective AC, so the badge must render it too — the >0
+    // gate used to hide the value the total already includes (roll/display
+    // disagreement). Signed value, not hidden.
+    it('renders a negative bond honestly — (-2 from Warding Bond) badge folded into the total, never hidden', () => {
+        renderSummary({ conditionEffects: { wardingBondAcBonus: -2, acPenalty: 2 } });
+        const wardBadge = screen.getByText('(-2 from Warding Bond)');
+        expect(armorClassLine()).toContainElement(wardBadge);
+        expect(wardBadge).toHaveAttribute('title', 'From Warding Bond');
+        expect(screen.getByText('(\u22122 from Slow)')).toBeInTheDocument();
+        expect(armorClassLine()).toHaveTextContent('Armor Class: 14');
+    });
 });
 
 // ---------------------------------------------------------------------------

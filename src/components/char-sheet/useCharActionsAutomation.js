@@ -181,7 +181,7 @@ async function refuseTriggerGate({ action, playerStats, campaignName, setPopupHt
 
 // Check trigger conditions for gated actions
 async function gateTriggerRequirement({ auto, action, playerStats, campaignName, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry }) {
-    if (auto?.trigger && auto.trigger !== '' && auto.trigger === 'after_casting_action_spell') {
+    if (auto?.trigger === 'after_casting_action_spell') {
         const lastCast = getRuntimeValue(playerStats.name, 'lastActionSpellCast', campaignName);
         if (!lastCast) {
             await refuseTriggerGate({ action, playerStats, campaignName, setPopupHtml, addEntry,
@@ -475,7 +475,7 @@ export default function useCharActionsAutomation({
         if (!gate.allowed) return;
 
         const playerName = playerStats.name;
-        const activeBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName) || [];
+        const activeBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName);
         const cloakActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'cloak_of_shadows');
 
         const auto = action.automation;

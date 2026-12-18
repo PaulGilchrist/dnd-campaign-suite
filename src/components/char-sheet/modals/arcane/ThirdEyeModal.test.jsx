@@ -258,7 +258,14 @@ describe('ThirdEyeModal', () => {
     expect(consoleError).toHaveBeenCalled();
   });
 
-  it('stays in the selection view when the handler resolves null, and Cancel still closes cleanly', async () => {
+  it('null settle leaves the selection view committed-inert under the held latch — resolved-settle truth, no re-click invitation', async () => {
+    // Flipped with the fixpass#551 SUB-BATCH B latch (FiendishLegacy defect-2
+    // template): the handler's null arm (unknown option — unreachable: the
+    // radios are the handler's own three options) is a RESOLVED settle, not a
+    // reject, and the latch has NO release leg (no retry face exists) — the
+    // selection view stays open but COMMITTED-INERT: both footer faces
+    // disabled + the family note. Mutant-discriminating against a
+    // held-latch regression that re-armed the faces: the disabled pins bite.
     const props = makeProps();
     applyThirdEye.mockResolvedValue(null);
     render(<ThirdEyeModal {...props} />);
@@ -267,8 +274,58 @@ describe('ThirdEyeModal', () => {
     });
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('radio')).toHaveLength(3);
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Use Bonus Action' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    expect(applyThirdEye).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
+  // idiom): handleApply awaited applyThirdEye INLINE plus the logEntries
+  // flush with NO dispatchedRef latch — a same-tick double-press re-fired the
+  // whole cycle over the await window (double buff-array write attempt +
+  // double ability_use log rows). Raw-dispatchEvent same-tick shape
+  // (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
+  // disabled buttons, so the ref latch is the only guard in the window — the
+  // addEntry times(1) pin bites the double-flush leg independently. HOLD
+  // verdict (#519 discipline): applyThirdEye cannot reject (sync reads +
+  // awaited setRuntimeValue sync-mirror) and the flush legs are each .catch'd
+  // (resolve-only); NO retry face exists — the latch holds through the
+  // settle; the result view is the terminal truth.
+  it('same-tick double-press on Use Bonus Action applies once (single log flush), commits both footer faces inert, and swaps to the result view', async () => {
+    const entries = [
+      { characterName: 'Wizard1', type: 'ability_use', description: 'uses The Third Eye', timestamp: 123 },
+    ];
+    let resolveApply;
+    applyThirdEye.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+    render(<ThirdEyeModal {...makeProps()} />);
+
+    act(() => {
+      const btn = screen.getByRole('button', { name: 'Use Bonus Action' });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(applyThirdEye).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // + the family committed-note.
+    expect(screen.getByRole('button', { name: 'Use Bonus Action' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
+    expect(applyThirdEye).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the apply result: the flush runs ONCE, then the result
+    // view replaces the chooser — one dispatch for the whole cycle, latch held.
+    await act(async () => {
+      resolveApply(thirdEyeResult('Granted.', entries));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(applyThirdEye).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', entries[0]);
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 // Shared full-viewport popup surface for roll results, feature descriptions and
 // loud zero-stakes refusals (e.g. .mc-no-target-refusal). Modal-family dismissal
 // law (backlog XE 2026-11-16): every face whose onClickOrKeyDown is a plain close

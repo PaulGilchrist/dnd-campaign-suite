@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ArcaneChargeModal from './ArcaneChargeModal.jsx';
 
@@ -162,6 +162,48 @@ describe('ArcaneChargeModal', () => {
     expect(screen.getByText('Arcane Charge requires Action Surge used this turn.')).toBeInTheDocument();
     fireEvent.click(done);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
+  // idiom): handleConfirm awaited confirmArcaneCharge INLINE with NO
+  // dispatchedRef latch — a same-tick double-press re-fired the confirm over
+  // the await window (double ability_use log rows). Raw-dispatchEvent
+  // same-tick shape (#511/#521 mutant-discriminating): jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in
+  // the window. HOLD verdict (#519 discipline): confirmArcaneCharge has ZERO
+  // awaits (floating addEntry .catch + sync popup return) so it cannot
+  // reject, and NO retry face exists — the latch holds through the settle;
+  // the result view (resolutions AND refusals) is the terminal truth.
+  it('same-tick double-press on Teleport confirms once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveConfirm;
+    confirmArcaneCharge.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }));
+    render(<ArcaneChargeModal {...makeProps()} />);
+
+    act(() => {
+      const btn = screen.getByRole('button', { name: 'Teleport' });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // + the family committed-note.
+    expect(screen.getByRole('button', { name: 'Teleport' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: 'Teleport' }));
+    expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the confirm result: the result view replaces the
+    // chooser — one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveConfirm(confirmResponse(defaultAction, '30 ft'));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
   });
 

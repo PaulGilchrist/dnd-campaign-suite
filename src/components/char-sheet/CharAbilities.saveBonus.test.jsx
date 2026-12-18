@@ -172,6 +172,26 @@ describe('CharAbilities save bonus rendering', () => {
       expect(title).toContain('Spell Resistance');
       expect(title).toContain('+2 [Warding Bond]');
     });
+
+    // #477 family idiom (chip face): the warding-bond lane appends a NEGATIVE
+    // saveBonus as '+ -N', so the chip must render it too — the old
+    // positive-only regex hid the chip while the save-column VALUE already
+    // folded the bond (roll/display disagreement). Zero stays hidden (the fold
+    // adds nothing).
+    it('shows a negative bond chip honestly — "0 + -3" lands as "-3 [Warding Bond]" beside the folded value', () => {
+      const ce = { saveBonusExpression: '0 + -3', saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] };
+      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
+      // STR save 6 + (-3) — the value lane was already honest post-#477; the
+      // chip must agree with it.
+      expect(getSaveTexts(container)[0]).toBe('+3');
+      expect(getSaveCells(container)[0].title).toBe('-3 [Warding Bond]');
+    });
+
+    it('keeps a zero token hidden — no chip for "0 + 0"', () => {
+      const ce = { saveBonusExpression: '0 + 0', saveBonusAbilities: ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] };
+      const { container } = render(<CharAbilities {...defaultProps} conditionEffects={ce} />);
+      expect(getSaveCells(container)[0].title).not.toContain('Warding Bond');
+    });
   });
 
   describe('auto fail interaction with save bonus', () => {

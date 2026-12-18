@@ -49,8 +49,29 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
     const damageDealt = damageTotal != null && damageTotal > 0;
     const canShowDamageMasteries = damageTotal == null || damageDealt;
 
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH B): handleActivate
+    // awaits applyMasteryEffect INLINE (self-apply; the result face swaps the
+    // view only post-resolve), so a same-tick double-press re-fires the
+    // effect write over the whole await window (double targetEffects rows +
+    // double log rows on the ungated mastery legs). State drives both footer
+    // faces' disabled + the committed note; the ref guards same-tick
+    // re-entry. Release assessment (#519 discipline): applyMasteryEffect
+    // CANNOT reject on production props (sync store reads +
+    // writeTargetEffectsBucket + lenient getCombatContext legs +
+    // getMonsterData → loadMonsters resolves [] on failure + floating
+    // addEntry .catch) and NO retry face exists (no error state) → HOLDS;
+    // the result view replaces the chooser on settle (terminal) and the host
+    // (CharActionModals) unmounts only via onClose. The null arm (unknown
+    // mastery name — corrupt feature data only) is a RESOLVED settle: the
+    // selection view stays COMMITTED-INERT under the held latch.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+
     const handleActivate = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyMasteryEffect(selected, playerStats, campaignName, targetName);
         setResult(res);
         setApplied(true);
@@ -119,12 +140,19 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
                     <p className="wm-mastery-hint">
                         You can activate one mastery property per hit.
                     </p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleActivate} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleActivate} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-crosshairs"></i> Activate
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Skip</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Skip</button>
                 </div>
             </div>
         </div>

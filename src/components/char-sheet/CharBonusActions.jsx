@@ -858,6 +858,38 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
     const psychicTeleportationAuto = findPsychicTeleportationAuto(playerStats);
     const showPsychicTeleportation = !!psychicTeleportationAuto && !cannotAct;
 
+    // Same-tick double-press latch (fixpass#580 — #546 doctrine: a same-tick
+    // double-press is ONE user action and must consume ONCE). The fresh-read
+    // `currentDoses <= 0` gate below closes the NEGATIVE/exhaustion axis only:
+    // both dispatches of a misfired press run this fully-synchronous body (no
+    // await), so dispatch 2's fresh getRuntimeValue read sees dispatch 1's
+    // synchronous mirror-write (useRuntimeState.js:177 store.set) — the
+    // POST-decrement value — and passes the gate whenever uses ≥ 2, DOUBLE-
+    // CONSUMING a dose + writing a second audit row. Why not the landed
+    // siblings: the ResourcePoolModal round-scoped used-key would add an
+    // owner-visible once-per-round restriction the rules do not author (the
+    // #548/#546 rejection reasoning); the lane-keyed WeakSet carrier (#546
+    // member 2 / #570) needs a per-press lane payload object — this face is a
+    // PERSISTENT inline row (no unmount on commit, no payload key); a held-
+    // forever component ref (#548 shape) would wedge the next legitimate press
+    // (the row never unmounts while doses remain). The #561 ref shape ADAPTED
+    // to the synchronous handler: claimed AFTER every refuse gate (a refused
+    // press spends nothing and stays re-armable) and released on settle — the
+    // release cannot be the synchronous body's end (dispatch 2 runs only after
+    // dispatch 1's handler returns, so an inline release lands BEFORE it), it
+    // rides the microtask queue (Promise.resolve().then — the landed focus-
+    // restore deferral, useOverlayEntranceFocus.js:73). #519 reject-trace:
+    // nothing in the commit path can reject (mirror-writes sync + fire-and-
+    // forget PATCH, addEntry .catch'd, setPopupHtml sync) — the release is
+    // unconditional and the latch never wedges a later deliberate press; the
+    // ref is instance-scoped (a remounted sheet gets a fresh latch).
+    // Carrier shape: ONE component-scoped ref with per-lane fields — the two
+    // consume faces are INDEPENDENT lanes (a poison press must not stand down a
+    // treat press), and the single declaration keeps the component body within
+    // the max-statements cap (the hoist-out discipline of CLA-066's
+    // targetSpellPopupsArmed guard above).
+    const consumableDispatchLatchesRef = React.useRef({ poison: false, treat: false });
+
     const handleApplyPoison = React.useCallback(async () => {
         // L5-001/RB-1115: cannotAct fed into the gate — blocked press pops the
         // shared reason (UI-only denial, zero dose/state writes, zero logs).
@@ -878,6 +910,10 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
             return;
         }
         if (currentDoses <= 0) return;
+        // Misfire stand-down (latch comment above): a same-tick second dispatch
+        // of THIS press — silent, zero-write, the exhausted gate's own shape.
+        if (consumableDispatchLatchesRef.current.poison) return;
+        consumableDispatchLatchesRef.current.poison = true;
         // L5-002: the poison is applied here — charge the bonus slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });
         const dexMod = playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus ?? 0;
@@ -896,8 +932,20 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         }).catch((e) => { console.error("[charBonusActions:log-error]", e); });
         const html = `<b>Apply Poison</b><br/>Poison applied to weapons. Doses Remaining ${currentDoses - 1}.<br/>When a creature takes damage from a poisoned weapon, it must succeed on a CON save (DC ${saveDc}) or take 2d8 Poison damage and have the Poisoned condition until the end of your next turn.<br/><span class="dice-roll-hint">click to dismiss</span>`;
         setPopupHtml(html);
+        // Settle-release (microtask deferral — latch comment above): queued past
+        // the same-tick window so dispatch 2 stands down, then drained so the
+        // next deliberate press re-arms.
+        Promise.resolve().then(() => { consumableDispatchLatchesRef.current.poison = false; });
     }, [cannotAct, campaignName, setPopupHtml, playerStats.abilities, playerStats.name, playerStats.proficiency]);
 
+    // Same-tick double-press latch (fixpass#580 — #546 doctrine; full
+    // adjudication at the Apply Poison latch above — same lane shape, same
+    // idiom; rides the shared carrier's `treat` field). The fresh-read
+    // `current <= 0` gate below closes the NEGATIVE/exhaustion axis only: a
+    // same-tick double-press's dispatch 2 reads the POST-decrement store
+    // (dispatch 1's synchronous mirror-write) and passes whenever uses ≥ 2 —
+    // DOUBLE-CONSUMING a treat, DOUBLE-GRANTING temp HP (setTempHp) and
+    // writing a second audit row.
     const handleEatBolsteringTreat = React.useCallback(async () => {
         // L5-001/RB-1115: cannotAct fed into the gate — blocked press pops the
         // shared reason (UI-only denial, zero temp-HP/state writes, zero logs).
@@ -920,6 +968,10 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
             return;
         }
         if (current <= 0) return;
+        // Misfire stand-down (latch comment above): silent, zero-write, the
+        // exhausted gate's own shape.
+        if (consumableDispatchLatchesRef.current.treat) return;
+        consumableDispatchLatchesRef.current.treat = true;
         // L5-002: the treat is eaten here — charge the bonus slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });
         const tempHpAmount = playerStats.proficiency || 0;
@@ -934,6 +986,10 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         }).catch((e) => { console.error("[charBonusActions:log-error]", e); });
         const html = `<b>Bolstering Treat</b><br/>Gained ${tempHpAmount} temporary hit points. (${current - 1} treat${current - 1 !== 1 ? 's' : ''} remaining)<br/><span class="dice-roll-hint">click to dismiss</span>`;
         setPopupHtml(html);
+        // Settle-release (microtask deferral — latch comment above): queued past
+        // the same-tick window so dispatch 2 stands down, then drained so the
+        // next deliberate press re-arms.
+        Promise.resolve().then(() => { consumableDispatchLatchesRef.current.treat = false; });
     }, [cannotAct, hasChefBolsteringTreats, playerStats, campaignName, setPopupHtml]);
 
     const getBonusSpellDamageDisplay = React.useCallback((spell) => {

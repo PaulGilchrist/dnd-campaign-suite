@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-18
 /* Lane — pool-row DELETE on the shared DeleteConfirmModal a11y tier (QA backlog
  * 2026-11-24: the Load-picker row trash retired its native window.confirm, which
  * blocked the whole automation lane until handled and gave the destructive action
@@ -13,7 +13,9 @@
  * .ct-modal-overlay so its own backdrop never closes the Load picker underneath.
  * The shared dialog's internal machinery (Tab trap, aria plumbing) is owned by
  * common/DeleteConfirmModal.test.jsx + MapsManager.delete-a11y.test.jsx;
- * close-on-success/error copy stays in EncounterModal.delete-close.test.jsx. */
+ * close-on-success is OWNED HERE (the confirming row — delete-close's header
+ * names this file its SOLE owner); the failed-delete error copy stays in
+ * EncounterModal.delete-close.test.jsx. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';

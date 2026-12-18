@@ -276,4 +276,68 @@ describe('Plain damage core flow', () => {
             finalDamage: 3,
         });
     });
+
+    // Artifact head #6 (fixpass#624): engine refusal (null applyResult — the
+    // LIVE co-occurrence is applyDamage.js:1324's #395 monster-leg corrupt-HP
+    // refusal) under an ACTIVE ray reduction. The caller-side stamp guard keeps
+    // the refusal null: withRayReduction's spread must never fabricate a
+    // { rayOfEnfeebleReduction } stand-in (no finalDamage) that is truthy and
+    // slips past the lane's !applyResult guards. Mutant-discriminating: revert
+    // the guard → the artifact flows → damageApplied lands true on the popup
+    // and resolveAppliedDamage's honest-null never fires → RED.
+    it('keeps an engine refusal null under an active ray reduction — no fabricated artifact', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getRuntimeValue.mockImplementation((key, prop) => {
+            if (key === 'campaign' && prop === 'targetEffects') {
+                return [{ target: 'TestFighter', effect: 'ray_of_enfeeble_debuff' }];
+            }
+            return key === 'campaign' ? [] : null;
+        });
+        rollExpression.mockReturnValueOnce({ total: 5, rolls: [5], modifier: 0 });
+        applyDamageToTarget.mockReturnValue(null);
+
+        await attack();
+
+        // Precondition: the ray reduction is ACTIVE (te on the attacker, 1d8
+        // rolled 5) and the reduced total (8 − 5) reached the engine — the
+        // refusal happens INSIDE applyDamageToTarget, exactly like #395.
+        expect(logRow()).toMatchObject({ rayOfEnfeebleReduction: 5, rayOfEnfeebleRoll: 5 });
+        expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 3, ['slashing'], expect.any(Object));
+
+        // The refusal stays null end-to-end: #613's honest-null contract fires
+        // (the artifact would bypass it with undefined finalDamage instead),
+        // and no fabricated damage verdict lands on the popup.
+        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        const popup = deps.setPopupHtml.mock.calls.at(-1)[0];
+        expect(popup.damageApplied).toBeUndefined();
+        errSpy.mockRestore();
+    });
+
+    // fixpass#628 (||-face sweep — the two plain-lane faces #624 deferred):
+    // the log row's finalDamage (was `appliedDamage || reducedTotal`) and the
+    // hp_change breakdown (was one entry claiming the raw reduced total). Both
+    // claimed the RAW pre-application total on an engine REFUSAL (appliedDamage
+    // null) or a resolved 0. Mutant-discriminating: revert either face → RED.
+    it('engine refusal: log row finalDamage null + EMPTY hp_change breakdown — never the raw reduced total', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        applyDamageToTarget.mockReturnValue(null);
+
+        await attack();
+
+        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        expect(logRow().finalDamage).toBeNull();
+        expect(hpCall()[1].damageBreakdown).toEqual([]);
+        errSpy.mockRestore();
+    });
+
+    it('resolved 0 (immune floor): log row finalDamage 0 + breakdown entry amount 0 with the engine status — never the raw total', async () => {
+        applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 13, oldHp: 13, damageReduced: true, resistanceDetails: [{ status: 'immune' }] });
+
+        await attack();
+
+        expect(logRow().finalDamage).toBe(0);
+        expect(hpCall()[1].damageBreakdown).toEqual([
+            expect.objectContaining({ damageType: 'slashing', amount: 0, status: 'immune' }),
+        ]);
+    });
 });

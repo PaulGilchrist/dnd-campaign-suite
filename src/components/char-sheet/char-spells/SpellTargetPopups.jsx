@@ -97,19 +97,33 @@ const SpellTargetPopups = function SpellTargetPopups({
                     onSkip={handleMultiTargetSkip}
                 />
             )}
+            {/* HOST-LANE OBSERVATIONS batch (Observation 3): the
+                Words-of-Creation producer (useSpellMetamagicGates.js
+                openPowerWordTargetModal) sends the KEYED ENVELOPE
+                `{ secondaryTargetModal: config }` — the setter-arg shape every
+                production caller of the setSecondaryTargetModal contract uses
+                (CharActions passes the raw multi-key setModalState, which keys
+                the store by `secondaryTargetModal`; CharSpells passes the raw
+                useState setter, which stores the envelope at the state ROOT).
+                This consumer therefore reads the config from INSIDE the
+                envelope — the same `.secondaryTargetModal.*` access the
+                CharActions host performs on its keyed store. The producer's
+                send shape is pinned by
+                useSpellMetamagicGates.powerWordSlots.test.js; the wired
+                round-trip by CharSpells.Popups.spellCast.test.jsx. */}
             {wordsOfCreationTarget && (
                 <SecondaryTargetModal
-                    title={wordsOfCreationTarget.title}
-                    targets={wordsOfCreationTarget.targets}
-                    onTargetSelected={wordsOfCreationTarget.onTargetSelected}
-                    onSkip={wordsOfCreationTarget.onSkip}
-                    featureDescription={wordsOfCreationTarget.featureDescription}
-                    description={wordsOfCreationTarget.description}
-                    confirmLabel={wordsOfCreationTarget.confirmLabel}
-                    confirmIcon={wordsOfCreationTarget.confirmIcon}
+                    title={wordsOfCreationTarget.secondaryTargetModal.title}
+                    targets={wordsOfCreationTarget.secondaryTargetModal.targets}
+                    onTargetSelected={wordsOfCreationTarget.secondaryTargetModal.onTargetSelected}
+                    onSkip={wordsOfCreationTarget.secondaryTargetModal.onSkip}
+                    featureDescription={wordsOfCreationTarget.secondaryTargetModal.featureDescription}
+                    description={wordsOfCreationTarget.secondaryTargetModal.description}
+                    confirmLabel={wordsOfCreationTarget.secondaryTargetModal.confirmLabel}
+                    confirmIcon={wordsOfCreationTarget.secondaryTargetModal.confirmIcon}
                     campaignName={campaignName}
                     attackerName={playerStats.name}
-                    rangeFt={wordsOfCreationTarget.range ? rangeToFeet(wordsOfCreationTarget.range) : null}
+                    rangeFt={wordsOfCreationTarget.secondaryTargetModal.range ? rangeToFeet(wordsOfCreationTarget.secondaryTargetModal.range) : null}
                 />
             )}
         </>

@@ -104,7 +104,7 @@ describe('MA-0780 honest double press — ghost-legit prose + ethereality_refuse
     // the border branch (subject "ghost", "Border Ethereal", visibility
     // clause) and of the `ethereality_refused` latch promise it quotes.
     expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'ethereal_granted', characterName: 'Ghost 1', abilityName: 'Ethereality' });
-    expect(logs[0].description).toBe("Ghost 1 Ethereality: te `ethereal` armed on itself for 4800 rounds (8 hours) — the ghost enters the Border Ethereal — visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced (§70 advisory). At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `ethereality_refused` / already_ethereal latch.");
+    expect(logs[0].description).toBe("Ghost 1 Ethereality: te `ethereal` armed on itself for 4800 rounds (8 hours) — the ghost enters the Border Ethereal — visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `ethereality_refused` / already_ethereal latch.");
 
     // Press 2 — latch read off the REAL store bytes press 1 wrote (#949).
     const second = await press();

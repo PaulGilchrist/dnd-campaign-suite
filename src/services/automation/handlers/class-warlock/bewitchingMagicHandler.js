@@ -72,7 +72,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const cs = await getCombatContext(campaignName);
     const eligibleTargets = cs?.creatures?.filter(c => c.name !== playerName) || [];
-    const saveDc = 8 + (playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0) + (playerStats.proficiency || 0);
 
     return {
         type: 'modal',
@@ -84,7 +83,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             action,
             playerStats,
             campaignName,
-            saveDc,
             featureName: 'Bewitching Magic',
             // CLA-037: unlimited free rider — no uses counter, no freeCastCountKey.
             unlimited: true,

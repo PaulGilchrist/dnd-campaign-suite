@@ -19,6 +19,48 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     const [result, setResult] = useState(null);
     const [choice, setChoice] = useState(null);
 
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom — B-sev-3
+    // modal-local commit-face fleet, the filed ⚠ line test-maintain-backlog.md
+    // :1373): ONE latch guards ALL SEVEN commit faces (applyBewitchingFreeCast,
+    // applyRefreshingStep, applyDisappearingStep, handleSkip, handleFreeCastSkip,
+    // handleTauntConfirm, handleDreadfulConfirm) — the #524 A8 /
+    // CombatSuperiorityModal multi-leg shape. The trace proves ONE shared state
+    // machine: every face awaits applyMistyStepTokenMove (all 7 — getCombatContext
+    // + applyTeleportTokenMove; a same-tick double-press DOUBLE-TELEPORTS the
+    // token and double-logs the move row), 4 of 7 also await decrementCount, and
+    // all 7 end in setResult/setApplied. The taunt/dreadful picker exposes Confirm
+    // AND Skip in the same tick, and the picker's own #520 latch guards only its
+    // Confirm CTA — its Skip button and Escape lane call onSkip raw, and here
+    // onSkip (handleSkip) IS a commit face — so per-face latches would not cover
+    // the cross-press. State drives the commit faces' disabled + the committed
+    // note (plus confirmDisabled on both pickers, the picker's existing prop for
+    // in-flight hosts); the ref guards same-tick re-entry — the only guard in the
+    // pre-re-render window. The confirm views' Cancel stays live: it is a pure
+    // zero-write navigation (setChoice(null)), the picker's own zero-write-dismiss
+    // law shape — every face it can navigate TO is ref-guarded + disabled.
+    // The bewitching chooser's Decline face joins the same latch as a REJECT
+    // face (filed ⚠ backlog line): it is NOT one of the seven commit faces and
+    // NOT the zero-write Cancel class — it WRITES (a declined row + onClose).
+    // Left live during an in-flight free-cast dispatch it unmounted the modal
+    // while the applyMistyStepTokenMove chain's writes (getCombatContext +
+    // applyTeleportTokenMove — two awaited round-trips) still landed, so a
+    // "declined — no free Misty Step cast" row COEXISTED with the cast row
+    // (contradictory records for one cast). Now ref-guarded + disabled on the
+    // same latch (#522 CalmEmotions "dismiss face inert during dispatch"
+    // precedent); the Cancel zero-write law is untouched.
+    // Release assessment (#519 discipline — ALL SEVEN HOLD, WeaponKindMasteryModal
+    // precedent): NOTHING in any awaited chain can reject — setRuntimeValue is a
+    // sync mirror write returning undefined (the campaign branch returns a
+    // .catch'd fetch promise), getCombatContext is lenient (null on transport
+    // fault), applyTeleportTokenMove degrades every failure to {moved:false},
+    // every addEntry/logSaveDismissed is inline-.catch'd, and waitForSaveResult
+    // resolves on window events — and no face carries an error/retry face, so
+    // there is nothing to release into: a resolved dispatch commits, the result
+    // view replaces the chooser on settle (terminal), and the hosts unmount only
+    // via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+
     // fix#145 family (ledger run2#257): every 'save-result' listener registered
     // by waitForSaveResult on the taunting/dreadful confirm lanes is tracked in
     // this listener ledger and drained on unmount. Pre-fix the anonymous handlers
@@ -100,12 +142,25 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     };
 
     const applyBewitchingFreeCast = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const move = await logFreeCast('');
         setResult({ description: `${featureName}: Cast Misty Step without expending a spell slot (${remainingText}). Teleport up to 30 feet${move.moved ? ` — ${movedClause(move)}` : ' — GM positions the token.'}` });
         setApplied(true);
     };
 
     const declineBewitching = () => {
+        // Latched (shared latch — REJECT face, not a commit face): an in-flight
+        // committed dispatch owns the choice, so a declined row would COEXIST
+        // with the cast row and the onClose unmount would orphan the mid-await
+        // chain whose writes still land. The ref covers the same-tick
+        // pre-re-render window in BOTH orders (commit-then-Decline stands down
+        // here; Decline-then-commit latches so the commit face stands down);
+        // the button's disabled={dispatched} covers the post-render latency
+        // window (#522 CalmEmotions precedent).
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
         addEntry(campaignName, {
             type: 'automation',
             characterName: playerName,
@@ -171,6 +226,9 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     };
 
     const applyRefreshingStep = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const remainingSuffix = await decrementCount();
         const tempHpRoll = Math.floor(Math.random() * 10) + 1;
         setTempHp(playerName, tempHpRoll, campaignName);
@@ -190,6 +248,9 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     };
 
     const applyDisappearingStep = async () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const remainingSuffix = await decrementCount();
         const storedConditions = getRuntimeValue(playerName, 'activeConditions', campaignName) || [];
         const conditions = Array.isArray(storedConditions) ? storedConditions : [];
@@ -226,6 +287,13 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         // Label the feature actually being acted on: the skipped CHOICE
         // (handleSkip is only reachable from the taunting/dreadful choosers),
         // mirroring the hardcoded labels in handleTauntConfirm/handleDreadfulConfirm.
+        // Latched (shared 7-face latch): this face is reachable from the
+        // picker's UN-latched Skip button AND its Escape lane (the picker's
+        // #520 latch guards only its Confirm CTA), and from a cross-press
+        // against handleTauntConfirm/handleDreadfulConfirm in the same tick.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const modeLabel = choice === 'dreadful' ? 'Dreadful Step' : 'Taunting Step';
         const move = await applyMistyStepTokenMove(featureName);
         addEntry(campaignName, {
@@ -243,6 +311,10 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     const handleFreeCastSkip = async () => {
         // CLA-037: every resolution logs — the plain free-cast lane previously set
         // result text only, violating the app-wide "every automation must log" rule.
+        // Latched (shared 7-face latch; also guards the handleSkipChoice wrapper).
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const move = await applyMistyStepTokenMove(featureName);
         addEntry(campaignName, {
             type: 'ability_use',
@@ -303,6 +375,14 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     });
 
     const handleTauntConfirm = async (selectedTargets) => {
+        // Latched (shared 7-face latch): the picker's own #520 latch guards this
+        // CTA against a same-face double-press, but NOT the cross-press — Skip/
+        // Escape first (handleSkip) leaves the picker's latch untouched, and its
+        // confirmDisabled face only lands post-render. The ref covers the
+        // same-tick window.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const remainingSuffix = await decrementCount();
         const move = await applyMistyStepTokenMove('Taunting Step');
         const promptIds = [];
@@ -398,6 +478,11 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
     };
 
     const handleDreadfulConfirm = async (selectedTargets) => {
+        // Latched (shared 7-face latch) — same cross-press reasoning as
+        // handleTauntConfirm.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const remainingSuffix = await decrementCount();
         const move = await applyMistyStepTokenMove('Dreadful Step');
         const promptIds = [];
@@ -487,12 +572,19 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 <div className="sp-body">
                     <p>Cast <b>Misty Step</b> without expending a spell slot?</p>
                     <p>Bewitching Magic has no uses limit — the free teleport is always available after a qualifying cast. Teleport up to 30 feet — GM positions the token.</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why the cast face AND Decline are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={applyBewitchingFreeCast} data-testid="bewitching-free-cast-btn" type="button">
+                    <button className="sp-roll-btn" onClick={applyBewitchingFreeCast} disabled={dispatched} data-testid="bewitching-free-cast-btn" type="button">
                         <i className="fa-solid fa-wand-sparkles"></i> Misty Step (free cast)
                     </button>
-                    <button className="sp-dismiss-btn" onClick={declineBewitching} type="button">Decline</button>
+                    <button className="sp-dismiss-btn" onClick={declineBewitching} disabled={dispatched} type="button">Decline</button>
                 </div>
             </div>
         </div>
@@ -527,9 +619,16 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                             </p>
                         )}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why the free-cast Skip is inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={handleSkipChoice} type="button">{mode === 'mistyEscape' || title === 'Bewitching Magic' ? 'Misty Step only (free cast)' : 'Skip'}</button>
+                    <button className="sp-dismiss-btn" onClick={handleSkipChoice} disabled={dispatched} type="button">{mode === 'mistyEscape' || title === 'Bewitching Magic' ? 'Misty Step only (free cast)' : 'Skip'}</button>
                 </div>
             </div>
         </div>
@@ -544,9 +643,16 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 <div className="sp-body">
                     <p>Use <b>Disappearing Step</b>?</p>
                     <p className="fey-taunt-confirm-detail">You gain the Invisible condition until the start of your next turn.</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why the accept face is inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={applyDisappearingStep}>
+                    <button className="sp-roll-btn" onClick={applyDisappearingStep} disabled={dispatched}>
                         <i className="fa-solid fa-eye-slash"></i> Disappear
                     </button>
                     <button className="sp-dismiss-btn" onClick={handleCancel} type="button">Cancel</button>
@@ -564,9 +670,16 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                 <div className="sp-body">
                     <p>Use <b>Refreshing Step</b>?</p>
                     <p className="fey-taunt-confirm-detail">You gain 1d10 Temporary Hit Points.</p>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why the accept face is inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={applyRefreshingStep}>
+                    <button className="sp-roll-btn" onClick={applyRefreshingStep} disabled={dispatched}>
                         <i className="fa-solid fa-heart-pulse"></i> Refresh
                     </button>
                     <button className="sp-dismiss-btn" onClick={handleCancel} type="button">Cancel</button>
@@ -584,6 +697,11 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
             note="Dreadful Step: Select creatures to target."
             confirmLabel="Dreadful"
             confirmIcon="fa-brain"
+            // confirmDisabled (the picker's existing in-flight-host prop): after
+            // a modal-level dispatch (e.g. the picker's own Skip → handleSkip)
+            // the Confirm CTA goes inert post-render — the picker's internal
+            // #520 latch only covers its own Confirm lane.
+            confirmDisabled={dispatched}
             onConfirm={handleDreadfulConfirm}
             onSkip={handleSkip}
         />
@@ -598,6 +716,8 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
             note="Taunting Step: Select creatures to taunt."
             confirmLabel="Taunt"
             confirmIcon="fa-wand-sparkles"
+            // confirmDisabled — same in-flight-host face as renderDreadfulConfirm.
+            confirmDisabled={dispatched}
             onConfirm={handleTauntConfirm}
             onSkip={handleSkip}
         />

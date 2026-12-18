@@ -5,13 +5,15 @@
 // SINGLE registration-membership proof. All claNN echo-less SR lanes rest on it
 // (cla140/cla096/cla099/cla130/cla048 single-key twins add nothing to the batch
 // byte itself). Gate semantics are owned here: the skipAutoRecovery gate at
-// restRules-shortRest.js:453 wraps ONLY Arcane Recovery — one gate-discipline face
+// restRules-shortRest.js (applyShortRest options destructure) wraps ONLY Arcane
+// Recovery — one gate-discipline face
 // with bait inside (slots stay spent) and outside (Font of Inspiration still writes).
 // CLA-226 memorizeSpellUsedSinceRest and FT-046 inspiringLeaderUsedSinceRest are
 // registered-generic null-flag twins folded INTO the full-set pattern's sibling lanes
 // (restRules-shortRest.cla226-memorize-spell.test.js /
 // restRules-shortRest.ft046-inspiring-leader.test.js — cited, not re-run). FS-010
-// fighter numeric-overwrite of superiorityDice at :440 vs the generic :75 pre-set is
+// fighter numeric-overwrite of superiorityDice (addFighterResourceUpdates) vs
+// the generic getShortRestResources null pre-set is
 // owned by restRules-shortRest.superiorityFs010.test.js — not re-run here. The
 // plain (non-modal) lane Font of Inspiration restore cited by
 // restRules-shortRest.cla145-font-of-inspiration.test.js:14-15 lives in the crown

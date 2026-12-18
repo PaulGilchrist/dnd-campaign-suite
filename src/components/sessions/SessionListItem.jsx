@@ -22,7 +22,12 @@ function SessionMetaBadges({ played, isActive }) {
 
 function SessionListItem({ session, isActive = false, onEdit, onPrint = null }) {
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'Enter') {
+      onEdit(session);
+    } else if (e.key === ' ') {
+      // Space's browser default scrolls the page — suppress it so a focused
+      // role="button" row opens the editor without also scrolling.
+      e.preventDefault();
       onEdit(session);
     }
   };

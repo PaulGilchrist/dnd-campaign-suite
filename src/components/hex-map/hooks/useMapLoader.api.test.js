@@ -51,7 +51,8 @@ vi.mock('../../../services/campaign/travelService.js', () => ({
 
 import * as mapsService from '../../../services/maps/mapsService.js';
 import { hexGridPixelBounds, clampHexPan, centerHexView, VIEW_RESET_ZOOM, HEX_FIT_VERSION } from '../../../services/maps/hexViewMath.js';
-import { hexColsForSquare } from '../../../config/outdoorConfig.js';
+import { DEFAULT_GRID_SIZE, DEFAULT_MI_PER_HEX, hexColsForSquare, MIN_ZOOM, DEFAULT_TERRAIN } from '../../../config/outdoorConfig.js';
+import { hexKey } from '../../../services/maps/hexMapUtils.js';
 
 const CAMPAIGN = 'test-campaign';
 const MAP = 'test-map';
@@ -125,6 +126,20 @@ const savedSnapshot = (overrides = {}) => ({
     fitVersion: HEX_FIT_VERSION,
     ...overrides,
 });
+
+// The fresh create lane's terrain: a full grid of the config default terrain
+// over hexColsForSquare(DEFAULT_GRID_SIZE) × DEFAULT_GRID_SIZE cells —
+// exactly what buildInitialMapData stamps for a renderFreshMap document.
+const freshPlains = () => {
+    const terrain = {};
+    const cols = hexColsForSquare(DEFAULT_GRID_SIZE);
+    for (let row = 0; row < DEFAULT_GRID_SIZE; row++) {
+        for (let col = 0; col < cols; col++) {
+            terrain[hexKey(col, row)] = DEFAULT_TERRAIN;
+        }
+    }
+    return terrain;
+};
 
 // Renders the hook against an already-loaded map and waits for the load to
 // settle with waitFor (no raw timers), so tests exercise the post-load API.
@@ -359,6 +374,246 @@ describe('useMapLoader - API & persistence', () => {
             marchingOrder: ['Gandalf', 'Thorin'],
             partyPosition: { col: 5, row: 2 },
             weather: 'clear',
+            travelState: null,
+            fitVersion: HEX_FIT_VERSION,
+        });
+    });
+
+    // Triage #21 — the in-place switch's MISS target (the renderFreshMap
+    // lane, shared with the reject lane): A carries a live trip + trail; B's
+    // load misses, so the create lane's renderFreshMap must zero EVERY
+    // trip-shaped slot the way the adopt path's no-trip branch does —
+    // travelStateRef collapses to the pristine null shape through the SAME
+    // trail seam, travelInit is rebuilt as buildTravelInit's zero shape — so
+    // the new map's first envelope carries a NULL travelState instead of
+    // riding the previous map's bytes. Removing either reset leg turns this
+    // RED. (A's rivers/roads/pois/weather deliberately COINCIDE with the
+    // fresh map's values so the census stays about the trip slots.)
+    it('in-place switch to a MISS target: renderFreshMap zeroes the trip slots — null travelState ref, zero travelInit, first PUT under B travel-clean', async () => {
+        const tripBytes = {
+            travelMode: 'traveling',
+            travelPace: 'normal',
+            destination: { col: 14, row: 10 },
+            path: [{ col: 18, row: 10 }],
+            pathIndex: 0,
+            accruedCost: 3,
+            dailyBudget: 4,
+            dayExhausted: false,
+            forcedMarchHours: 0,
+            // A NON-EMPTY trail: the fresh map must not resurrect it either —
+            // the synced-empty collapse is only pristine once the previous
+            // map's trail bytes are gone.
+            visitedHexes: [{ col: 18, row: 10 }],
+            visitedPois: [],
+        };
+        mapsService.loadMapData.mockImplementation((_campaign, name) =>
+            (name === MAP
+                ? Promise.resolve({ ...loadedMap(), rivers: [], pois: [], weather: null, travelState: tripBytes })
+                : Promise.resolve(null)));
+
+        const { result, rerender } = renderHook(
+            ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
+            { initialProps: { mapName: MAP } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        // The trip is live in BOTH slots before the switch (adopt-path canon).
+        expect(result.current.travelStateRef.current).toEqual(tripBytes);
+        expect(result.current.travelInit.travelMode).toBe('traveling');
+
+        rerender({ mapName: 'map-b' });
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // The miss lane ran under B: the create lane's direct save fired and
+        // nothing else — zero-edit B stays quiet past the debounce window
+        // (the reset envelope == the persistence envelope).
+        expect(mapsService.saveMapData.mock.calls.map(call => call[1])).toEqual(['map-b']);
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+
+        // THE LAW (triage #21): renderFreshMap zeroed BOTH trip slots.
+        expect(result.current.travelStateRef.current).toBeNull();
+        expect(result.current.resumedTripRef.current).toBe(false);
+        // buildTravelInit({}, null) — the adopt path's own builder, empty
+        // source + no weather: the zero shape (dailyBudget 4 = the mocked
+        // getDailyHexBudget('normal')).
+        expect(result.current.travelInit).toEqual({
+            travelMode: 'inactive',
+            travelPace: 'normal',
+            forcedMarchHours: 0,
+            accruedCost: 0,
+            dailyBudget: 4,
+            destination: null,
+            path: [],
+            pathIndex: 0,
+            dayExhausted: false,
+        });
+
+        // The wire face: B's first real edit PUTs the fresh envelope with a
+        // NULL travelState — never the previous map's bytes.
+        act(() => { result.current.setWeather('rain'); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
+        expect(mapsService.saveMapData).toHaveBeenLastCalledWith(CAMPAIGN, 'map-b', {
+            type: 'outdoor',
+            displayName: 'map-b',
+            gridSize: DEFAULT_GRID_SIZE,
+            hexCols: hexColsForSquare(DEFAULT_GRID_SIZE),
+            miPerHex: DEFAULT_MI_PER_HEX,
+            terrain: freshPlains(),
+            rivers: [],
+            roads: [],
+            pois: [],
+            zoom: MIN_ZOOM,
+            panX: 0,
+            panY: 0,
+            marchingOrder: ['Thorin', 'Gandalf'],
+            partyPosition: {
+                col: Math.floor(hexColsForSquare(DEFAULT_GRID_SIZE) / 2),
+                row: Math.floor(DEFAULT_GRID_SIZE / 2),
+            },
+            weather: 'rain',
+            travelState: null,
+        });
+    });
+
+    // fixpass#603 follow-on — the COLLECTION-slot twin of the #21 pin above.
+    // #603's fixture deliberately gave A's rivers/roads/pois/weather values
+    // that COINCIDED with fresh; this pin gives them that DIFFER (roads too —
+    // loadedMap's default roads:[] would coincide). The persistence effect
+    // reads the LIVE rivers/roads/pois/weather slots into every envelope while
+    // renderFreshMap's buildEnvelope baseline hardcodes the fresh empties, so
+    // without the four resets the in-place switch's envelope ≠ baseline: the
+    // settling PUT fires immediately under B's URL carrying A's stale bytes.
+    // Mutant-discriminating per reset leg: remove one reset and its slot
+    // assertion goes RED, the settling-PUT census goes RED (a second write
+    // fires), and the wire-face envelope goes RED (A's bytes ride B's edit).
+    it('in-place switch to a MISS target: renderFreshMap zeroes the collection slots — fresh rivers/roads/pois/weather, zero settling PUT under B, edit envelope carries no stale bytes', async () => {
+        // A's collections DIFFER from fresh on ALL FOUR slots (roads included).
+        mapsService.loadMapData.mockImplementation((_campaign, name) =>
+            (name === MAP
+                ? Promise.resolve({ ...loadedMap(), roads: [{ hexes: ['1,1'] }] })
+                : Promise.resolve(null)));
+
+        const { result, rerender } = renderHook(
+            ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
+            { initialProps: { mapName: MAP } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        // A's non-fresh collection values are live in state before the switch.
+        expect(result.current.rivers).toEqual([{ hexes: ['2,2'] }]);
+        expect(result.current.roads).toEqual([{ hexes: ['1,1'] }]);
+        expect(result.current.pois).toEqual([{ name: 'Watchtower' }]);
+        expect(result.current.weather).toBe('fog');
+
+        rerender({ mapName: 'map-b' });
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // THE LAW: renderFreshMap dropped all four collection slots to the
+        // fresh defaults its baseline hardcodes.
+        expect(result.current.rivers).toEqual([]);
+        expect(result.current.roads).toEqual([]);
+        expect(result.current.pois).toEqual([]);
+        expect(result.current.weather).toBeNull();
+
+        // Baseline == envelope: the create lane's direct save is the ONLY
+        // write — zero-edit B emits NO settling PUT past the debounce window
+        // (A's stale bytes never ride under B's URL).
+        expect(mapsService.saveMapData.mock.calls.map(call => call[1])).toEqual(['map-b']);
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+
+        // The wire face: B's first real edit (terrain — deliberately NOT
+        // weather, so the fresh weather:null leg stays visible on the wire)
+        // PUTs the fully fresh envelope with every collection slot empty.
+        act(() => { result.current.setTerrain({ '0,0': 'forest' }); });
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
+        expect(mapsService.saveMapData).toHaveBeenLastCalledWith(CAMPAIGN, 'map-b', {
+            type: 'outdoor',
+            displayName: 'map-b',
+            gridSize: DEFAULT_GRID_SIZE,
+            hexCols: hexColsForSquare(DEFAULT_GRID_SIZE),
+            miPerHex: DEFAULT_MI_PER_HEX,
+            terrain: { '0,0': 'forest' },
+            rivers: [],
+            roads: [],
+            pois: [],
+            zoom: MIN_ZOOM,
+            panX: 0,
+            panY: 0,
+            marchingOrder: ['Thorin', 'Gandalf'],
+            partyPosition: {
+                col: Math.floor(hexColsForSquare(DEFAULT_GRID_SIZE) / 2),
+                row: Math.floor(DEFAULT_GRID_SIZE / 2),
+            },
+            weather: null,
+            travelState: null,
+        });
+    });
+
+    // fixpass#605 follow-on / triage #618 #8 — the WEATHER twin on the
+    // applyExistingMap lane (#603's pin above owns the renderFreshMap/MISS
+    // lane): A carries weather; B is an EXISTING doc whose weather key is
+    // ABSENT — the shape of builder-created docs, fresh create-lane docs,
+    // and the pre-weather hand-authored docs still on disk (2026-12-18
+    // census: 4 of 12 outdoor docs lack the key). applyExistingMap used to
+    // set weather CONDITIONALLY (`if (existing.weather)`) while
+    // rivers/roads/pois set unconditionally, so the switch left A's weather
+    // LIVE in the slot — baseline (undefined) ≠ envelope ('fog') — and the
+    // settling PUT carried A's weather under B's URL. The unconditional
+    // `existing.weather || null` set drops the slot to the fresh null: the
+    // settling write stamps the adoption default (weather: null), exactly
+    // the one write a fresh mount of the same doc emits. Revert the fix and
+    // BOTH legs go RED (state leg: 'fog' survives the switch; wire leg:
+    // 'fog' rides the PUT body).
+    it('in-place switch to an existing doc WITHOUT the weather key: the slot drops to null — the settling PUT stamps weather: null, never the previous map weather', async () => {
+        const loadedMapB = () => {
+            const doc = loadedMap();
+            doc.displayName = 'The Weatherless Wilds';
+            // THE NARROW: B's doc lacks the weather key ENTIRELY.
+            delete doc.weather;
+            return doc;
+        };
+        mapsService.loadMapData.mockImplementation((_campaign, name) =>
+            (name === MAP ? Promise.resolve(loadedMap()) : Promise.resolve(loadedMapB())));
+
+        const { result, rerender } = renderHook(
+            ({ mapName }) => useMapLoader(CAMPAIGN, mapName, characters),
+            { initialProps: { mapName: MAP } },
+        );
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        // A's weather is live before the switch.
+        expect(result.current.weather).toBe('fog');
+
+        rerender({ mapName: 'map-b' });
+        await waitFor(() => expect(result.current.loading).toBe(false));
+
+        // THE LAW: B's weather-less doc drops the slot to the fresh null —
+        // A's 'fog' never survives the switch.
+        expect(result.current.weather).toBeNull();
+
+        // The settling write is QUEUED, not immediate, and it is the ONLY
+        // write under B (B is otherwise settled — the weather adoption stamp
+        // is the single delta against the stored baseline).
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
+        await settleAutosave();
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, 'map-b', {
+            type: 'outdoor',
+            displayName: 'The Weatherless Wilds',
+            gridSize: 12,
+            hexCols: hexColsForSquare(12),
+            miPerHex: 6,
+            terrain: { '1,1': 'hills' },
+            rivers: [{ hexes: ['2,2'] }],
+            roads: [],
+            pois: [{ name: 'Watchtower' }],
+            zoom: 3,
+            panX: PAN_12.x,
+            panY: PAN_12.y,
+            marchingOrder: ['Gandalf', 'Thorin'],
+            partyPosition: { col: 7, row: 3 },
+            weather: null,
             travelState: null,
             fitVersion: HEX_FIT_VERSION,
         });

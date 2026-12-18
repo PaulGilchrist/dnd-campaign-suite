@@ -105,6 +105,28 @@ export default function useCharActionsEventListeners({
                 size: c.size,
                 type: c.type,
             }));
+            // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): this onSkip IS a
+            // commit face — temp HP to SELF (setTempHp) + a roll audit row —
+            // and the picker's Skip/Escape lane calls it RAW
+            // (SecondaryTargetModal.jsx:444/:295; the picker's dispatched latch
+            // tracks the CONFIRM dispatch only, the Skip face is never disabled
+            // during the skip window). A same-tick double-skip duplicated the
+            // temp-HP audit row (the #526 audit-dup class) + a redundant
+            // setTempHp write.
+            // LATCH-ONLY per owner escalation E2 (gated addendum 3): the FACE
+            // question (skipLabel relabel / onDismiss tier) is pending — no
+            // relabel, no dismiss, no ruleset gate here; the latch is correct
+            // under both pending resolutions (the scan endorsed latch-first).
+            // Shape (#570 rationale): per-lane closure claim — one bus event
+            // builds ONE modal config and every picker generation receives the
+            // SAME onSkip closure, so a captured boolean is the per-lane claim
+            // (#564 handler-local re-entry). #519 verdict: HOLD — every leg of
+            // the skip is synchronous (setTempHp writes synchronously, the
+            // addEntry promise is discarded, the clear is queued synchronously
+            // last), so there is no await to release against and the modal
+            // unmounts at the flush: the closure dies with it. A fresh bus
+            // event builds a fresh closure (free by construction — no wedge).
+            let skipInFlight = false;
             setModalState({ secondaryTargetModal: {
                 title,
                 targets: allyTargets,
@@ -123,6 +145,8 @@ export default function useCharActionsEventListeners({
                     setModalState({ secondaryTargetModal: null });
                 },
                 onSkip: () => {
+                    if (skipInFlight) return;
+                    skipInFlight = true;
                     setTempHp(attackerName, tempHp, evtCampaignName);
                     addEntry(evtCampaignName, {
                         type: 'roll',
@@ -132,7 +156,7 @@ export default function useCharActionsEventListeners({
                         targetName: attackerName,
                         note: `Gained ${tempHp} temporary hit points from Potent Spellcasting`,
                         total: tempHp,
-                    });
+                    }).catch((e) => { console.error("[CharActions] Error:", e); });
                     setModalState({ secondaryTargetModal: null });
                 },
                 featureDescription: `Grant ${tempHp} temporary hit points to a creature within 60 feet.`,

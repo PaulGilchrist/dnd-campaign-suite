@@ -737,8 +737,6 @@ function MusicPlayer({ campaignName, visible = true }) {
   }, [editMood, music, campaignName, showToast, seedDraft, moodLabel, refuseMissingMood, setLocalTracks, draftUploadsRef]);
 
   // --- Campaign-specific categories (improve 2026-11-07) -------------------
-
-  // --- Campaign-specific categories (improve 2026-11-07) -------------------
   // Same permission model as track editing (user decision: ambience duty is
   // delegable, so DJs — GM or player — may create/delete custom categories).
   // Built-in moods are permanent; only custom entries get the ×/delete lane.

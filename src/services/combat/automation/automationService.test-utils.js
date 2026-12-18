@@ -22,7 +22,10 @@ vi.mock('../../shared/abilityLookup.js', () => ({
       canonical = ABILITY_NAMES.find(n => n.toLowerCase() === lower)
       if (!canonical) return 0
     }
-     // resolveDiceExpression passes playerStats.abilities which defaults to {} not []
+     // The real path passes playerStats.abilities || [] (automationExpressions.js
+     // resolveDiceExpression) — no production abilities:{} default exists; the
+     // Array.isArray guard tolerates non-array TEST fixtures (a legacy {} sheet
+     // shape would char-index) rather than mirroring a production default.
     if (!Array.isArray(abilities)) return 0
     return abilities.find(a => a.name === canonical)?.bonus ?? 0
   }),

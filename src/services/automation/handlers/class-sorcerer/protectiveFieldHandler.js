@@ -14,13 +14,27 @@ function rollProtectiveFieldDie(psionicDieSize, playerStats) {
     return { dieValue, intMod };
 }
 
+// CLA-027 pool contract (canon: guardedMindHandler resolveUses): stored
+// null/absent = re-armed (fall back to max); a non-finite stored value
+// self-heals to max — never a NaN write. Explicit numeric — including a
+// genuine 0 — is honored.
+function resolveUses(stored, maxUses) {
+    if (stored == null) return maxUses;
+    const numeric = Number(stored);
+    return Number.isFinite(numeric) ? numeric : maxUses;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Protective Field';
     const usesKey = 'psionicEnergy';
-    const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? defaultMax);
+    // Canonical resolver shape (guardedMindHandler CLA-027 canon): max via ??
+    // so an explicit max:0 is honored (|| resurrected the default over a
+    // genuine 0); the stored read routed through resolveUses' isFinite gate so
+    // a non-finite stored value self-heals to max instead of writing NaN.
+    const defaultMax = playerStats._trackedResources?.[usesKey]?.max ?? 6;
+    const currentUses = resolveUses(getRuntimeValue(playerName, usesKey, campaignName), defaultMax);
 
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared

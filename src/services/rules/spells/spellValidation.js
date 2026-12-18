@@ -53,13 +53,13 @@ async function extractRaceSpells(raceData, version = '5e') {
     return result;
   }
 
-  // Traits + subrace descriptions share one extraction loop; version only selects the
-  // description coercion (5e joins array descriptions, 2024 reads them raw — pinned quirk).
+  // Traits + subrace descriptions share one extraction loop. BOTH rulesets coerce through
+  // the shared joinDescription — the same fix#342(b) recipe the feat/background extractors
+  // use — so ONE canonical shape reaches the parser across the arms (the 2024 raw-read
+  // quirk is retired; disk-inert: zero array descriptions in either races.json).
   const entries = [...(raceData.traits || []), ...(raceData.subraces || [])];
   for (const entry of entries) {
-    const raw = entry.description || '';
-    const desc = version === '2024' ? raw : (Array.isArray(raw) ? raw.join(' ') : raw);
-    await extractSpellsFromDescription(desc, result, version);
+    await extractSpellsFromDescription(joinDescription(entry.description), result, version);
   }
   
   return result;

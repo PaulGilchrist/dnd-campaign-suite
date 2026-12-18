@@ -14,7 +14,7 @@
 // :185/:276; gated spend/refusal wording spellcasting.test.jsx:282/:318/:508 +
 // archpriest:198 (1/Day Each twin); usage-text format MonsterCardHelpers.usage
 // .test.js:16-38 (MA-0049); counter bytes ability-save-uses.test.jsx:127; tier
-// renders ma0543:213; attack-seam negatives spell-attack.test.jsx. loadSpells
+// renders ma0543-cyclops-oracle 'Cyclops Oracle Spellcasting chips' describe; attack-seam negatives spell-attack.test.jsx. loadSpells
 // mock now returns the FULL disk tables (ma0619/bullywug/ma0532 pattern) — the
 // old 5e-subset mock forced findMonsterSpell's (MonsterCardModal.jsx:1852) dead
 // 2024-fallback branch for At-Will names that resolve 5e-first. Dead mocks

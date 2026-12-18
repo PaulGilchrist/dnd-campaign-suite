@@ -69,7 +69,7 @@ function getActiveBuffList(targetName, campaignName) {
     return Array.isArray(activeBuffs) ? activeBuffs : [];
 }
 
-function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, expiry, campaignName, skippedTargets }) {
+function processBarkskinTarget({ targetName, targetCharacter, casterName, duration, expiry, campaignName, skippedTargets, alreadyTargets }) {
     const targetAc = targetCharacter?.computedStats?.armorClass ?? targetCharacter?.armorClass ?? 10;
 
     if (targetAc >= 17) {
@@ -79,15 +79,22 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
 
     const buffs = getActiveBuffList(targetName, campaignName);
     const existingBarkskin = buffs.some(b => b.name === BARKSKIN_BUFF_NAME);
-    if (!existingBarkskin) {
-        buffs.push({
-            name: BARKSKIN_BUFF_NAME,
-            effect: 'barkskin',
-            duration,
-            sourceCharacter: casterName,
-        });
-        setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
+    if (existingBarkskin) {
+        // Re-application to a target that already has Barkskin has no effect
+        // per the spell's effect (triage #15 re-application family, twin of
+        // hasteHandler): no expiry-clock re-arm, no log row, and no "gained"
+        // count — the popup states the honest no-effect instead.
+        alreadyTargets.push(targetName);
+        return false;
     }
+
+    buffs.push({
+        name: BARKSKIN_BUFF_NAME,
+        effect: 'barkskin',
+        duration,
+        sourceCharacter: casterName,
+    });
+    setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
 
     addExpiration({ attackerName: casterName, targetName, effects: [
         { type: 'remove_active_buff', buffName: BARKSKIN_BUFF_NAME }
@@ -139,6 +146,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
 
     let appliedTargets = [];
     let skippedTargets = [];
+    let alreadyTargets = [];
 
     for (const targetName of targetNames) {
         const targetCharacter = resolveTargetCharacter(targetName, characters, csAcMap);
@@ -150,12 +158,13 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     expiry,
     campaignName,
     skippedTargets,
+    alreadyTargets,
 })) {
             appliedTargets.push(targetName);
         }
     }
 
-    const popupDescription = buildDescription(appliedTargets, skippedTargets, targetNames.length);
+    const popupDescription = buildDescription(appliedTargets, skippedTargets, alreadyTargets, targetNames.length);
     const popupPayload = {
         type: 'automation_info',
         name: action.name,
@@ -169,7 +178,7 @@ export async function applyBarkskin({ action, playerStats, campaignName, targetN
     };
 }
 
-function buildDescription(applied, skipped, totalRequested) {
+function buildDescription(applied, skipped, already, totalRequested) {
     const parts = [];
 
     if (applied.length > 0) {
@@ -188,6 +197,11 @@ function buildDescription(applied, skipped, totalRequested) {
         } else {
             parts.push(`Barkskin would not improve: ${skippedDetails}.`);
         }
+    }
+
+    if (already.length > 0) {
+        const alreadyList = already.length === 1 ? already[0] : already.join(', ');
+        parts.push(`Barkskin has no effect on ${alreadyList} — ${already.length === 1 ? 'the target already has' : 'the targets already have'} Barkskin.`);
     }
 
     return parts.join(' ');

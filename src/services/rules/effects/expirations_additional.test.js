@@ -11,8 +11,9 @@
 // fallback tick + latch HERE; regenerateHandler.active.test.js cites this
 // file as the turn-seam owner. Orchestration dispatch/order lives in
 // applyTurnStartEffects.test.js. Inner Radiance empty-list inertness:
-// turnStartEffects_innerRadiance.test.js. addExpiration queue write +
-// barrel-import smoke: #1280/#1281 lanes.
+// turnStartEffects_innerRadiance.test.js. addExpiration queue write:
+// addExpiration.test.js / addExpiration.ba001-single-write.test.js;
+// barrel-import smoke: this file's barrel lane.
 // Prod dupe kept as an honest pin (owner ruling pending): the wrapper
 // re-logs the same turn_start_behavior entry handleConfusionTurnStart
 // already logged (flagged in confusionTurnStartHandler.test.js as "owned by

@@ -13,7 +13,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /* (runMarkedTargetSpell :869-877, castHex :722-732 as the SOLE hex   */
 /* writer — the dead :747-749 post-cast call is deleted).             */
 /* FOLDED OUT (owners cited, never re-grown): silence popup/log bytes */
-/* + no-V guard -> noformula-modals.test.js:484-531 (SP-106); corrupt */
+/* + no-V guard -> ../spellCastService.noformula-modals.test.js      */
+/* (SP-106 silence verbal-component gate describe); corrupt */
 /* activeConditions ABORT bytes -> featureTriggers.test.js:400 +      */
 /* spellCastService.test.js:408 slim fold row; modal arms + the       */
 /* confusion-await Promise quirk (:954-1001, :966-975) ->             */
@@ -321,7 +322,7 @@ function runCast(spell, playerStats = makePlayerStats(), metaCtx = { targetName:
 
 /* Exact refusal bytes (index.js checkSilenceBlock :181-197) — identity
    of the exit point is pinned here; the silence lane's own ownership of
-   these bytes lives in noformula-modals:484-531 (SP-106). */
+   these bytes lives in ../spellCastService.noformula-modals.test.js (SP-106). */
 const SILENCE_POPUP = {
   automationPopup: {
     type: 'popup',

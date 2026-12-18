@@ -142,7 +142,7 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
     expect(logs[0]).toMatchObject({ type: 'ability_use', characterName: 'Green Hag 1', abilityName: 'Invisible Passage' });
     expect(logs[0].description).toBe('Green Hag 1 uses Invisible Passage — 1 use spent, 0 left today (resets at dawn, GM-enforced for monsters).');
     expect(logs[1]).toMatchObject({ type: 'automation', automationType: 'invisible_granted', characterName: 'Green Hag 1', abilityName: 'Invisible Passage' });
-    expect(logs[1].description).toBe('Green Hag 1 Invisible Passage: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).');
+    expect(logs[1].description).toBe('Green Hag 1 Invisible Passage: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced.');
     // Green-hag-only economy copy: at-will twins never render a uses note.
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('0 use(s) left (recharges after a short or long rest'));

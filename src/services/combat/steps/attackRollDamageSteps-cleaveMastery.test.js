@@ -422,4 +422,40 @@ describe('cleaveMastery step (assembled)', () => {
     expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
+
+  // fixpass#628 (||-face sweep — no-fallback law): the old
+  // `ctx._cleaveAttackInfo?.damageFormula || '0'` rolled a fabricated '0'
+  // formula whenever the recorded attack carried no damage formula — the
+  // pipeline stamps lastAttack.damageFormula from context.autoDamageFormula
+  // (weapon attacks never set it) — so EVERY weapon cleave claimed a 0-damage
+  // hit the engine never resolved. Honest refusal BEFORE the latch (WM-001
+  // consumes on the attack being made; a refused cleave made none), loud
+  // console.error + ONE honest row + modal dismiss, zero damage claims.
+  // Mutant-discriminating: revert to `|| '0'` → rollDamage fires with a '0'-
+  // formula miss + the latch burns → RED.
+  it('t7 refusal: recorded attack carries no damage formula — no roll, no latch burn, ONE honest refusal row', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    seed('campaign', 'lastAttack', { hit: true, targetName: 'Orc', attackName: 'Greataxe' });
+    collectWeaponMastery.mockReturnValue({ baseMastery: 'Cleave', extraMasteries: [] });
+    loadCombatSummary.mockResolvedValue(boardWithGoblin());
+
+    const rollDamage = vi.fn();
+    const ctx = makeCtx({ setSecondaryTargetModal: vi.fn(), attack: { name: 'Greataxe' }, rollDamage });
+    await cleaveStep(steps).handler(ctx);
+    await ctx.setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin');
+
+    expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing Cleave — the recorded attack carries no damageFormula (no fabricated \'0\' roll):', 'Goblin');
+    expect(rollDamage).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled(); // the once-per-turn latch is NOT consumed by a refusal
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'ability_use',
+      characterName: 'TestChar',
+      abilityName: 'Cleave',
+      description: 'Cleave against Goblin refused — the attack\'s damage formula is not recorded; no cleave damage rolled, once-per-turn use not consumed.',
+      targetName: 'Goblin',
+    });
+    expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
+    errSpy.mockRestore();
+  });
 });

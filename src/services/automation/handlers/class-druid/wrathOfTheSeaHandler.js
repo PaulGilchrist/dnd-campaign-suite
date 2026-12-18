@@ -132,7 +132,11 @@ async function resolveNpcSaveAndDamage({ action, combatSummary, target, playerNa
     const saveSuccess = saveTotal >= saveDc;
 
     const finalDamage = saveSuccess ? 0 : damageResult.total;
-    const applyResult = applyDamageToTarget(combatSummary, target.name, finalDamage, ['cold'], { campaignName, characters: [playerStats], ignoreResistance: false, attackerName: playerName, suppressHpLog: false });
+    // fixpass#630 (census :1163): ASYNC engine (applyDamage.js:1286) — un-awaited,
+    // the `?? finalDamage` / `?? target.currentHp` fallbacks below ALWAYS fired,
+    // so results carried pre-resistance damage and pre-damage HP. Awaited, the
+    // fallbacks stay only for the null-refusal leg.
+    const applyResult = await applyDamageToTarget(combatSummary, target.name, finalDamage, ['cold'], { campaignName, characters: [playerStats], ignoreResistance: false, attackerName: playerName, suppressHpLog: false });
 
     const actualDamage = applyResult?.finalDamage ?? finalDamage;
     const newHp = applyResult?.newHp ?? target.currentHp;

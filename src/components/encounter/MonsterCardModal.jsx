@@ -507,7 +507,7 @@ function executeBlockSaveRoll({ action, spellInfo, saveDamageFormula, saveCondit
           automationType: 'cube_area_advisory',
           characterName: monsterName,
           abilityName: action.name,
-          description: `${monsterName} conjures a ${aoe.feet}-foot Cube — modeled as a ${aoe.feet}-foot radius picker (no Cube shape consumer); the point origin is GM-placed within ${rangeToFeet(action?.range) ?? aoe.feet} ft. Darkness, Difficult Terrain, 1-minute Concentration duration and the turn-start/first-entry repeat save are GM-enforced (§70 advisory).`,
+          description: `${monsterName} conjures a ${aoe.feet}-foot Cube — modeled as a ${aoe.feet}-foot radius picker; the point origin is GM-placed within ${rangeToFeet(action?.range) ?? aoe.feet} ft. Darkness, Difficult Terrain, 1-minute Concentration duration and the turn-start/first-entry repeat save are GM-enforced.`,
           timestamp: Date.now(),
         }).catch((e) => { console.error('[MonsterCardModal] Error logging Cube area advisory:', e); });
       }
@@ -2190,7 +2190,8 @@ export function buildAbilitySaveRollContext({ monsterName, target, spellName, ac
     // turn-end repeat-save marker at the failed-save seam in saveProcessing.
     repeatSave: action?.repeat_save || null,
     // MA-0501: Cockatrice staged petrify ladder (Restrained → turn-END repeat
-    // save → Petrified 24h) — arm for the saveProcessing failed-save seam.
+    // save → Petrified, CLASS-5 indefinite per the 2026-11-29 lane-B ruling —
+    // no expiration clock) — arm for the saveProcessing failed-save seam.
     stagedPetrify: parseStagedPetrifyClause(action),
     // MA-0038: authored failed-save concentration-disadvantage clause
     // (Cloud of Insects) — te producer arm for saveProcessing on a fail.

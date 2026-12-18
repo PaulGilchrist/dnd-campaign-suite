@@ -145,7 +145,7 @@ describe('MA-1551 honest double press — real te store latch, one merged rounds
     // vice versa") and latch slug (`etherealness_refused`, matching press 2
     // below) from THIS row's own name/description — not the ghost's border
     // copy. §70 residual unchanged.
-    expect(logs[0].description).toBe("Succubus/Incubus 1 Etherealness: te `ethereal` armed on itself for 4800 rounds (8 hours) — the fiend enters the Ethereal Plane from the Material Plane, or vice versa — plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced (§70 advisory). At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `etherealness_refused` / already_ethereal latch.");
+    expect(logs[0].description).toBe("Succubus/Incubus 1 Etherealness: te `ethereal` armed on itself for 4800 rounds (8 hours) — the fiend enters the Ethereal Plane from the Material Plane, or vice versa — plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `etherealness_refused` / already_ethereal latch.");
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('is Ethereal'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Border Ethereal'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('At Will'));

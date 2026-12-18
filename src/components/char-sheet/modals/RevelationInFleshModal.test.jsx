@@ -235,4 +235,60 @@ describe('RevelationInFleshModal', () => {
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
+
+  // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+  // handleApply awaits applyRevelationOptions INLINE (self-apply — the result
+  // face swaps the view only post-resolve), so a same-tick double-press re-fires
+  // the spend over the window: the sorceryPoints read is the sync mirror, so the
+  // second press's spend gate PASSES and DOUBLE-SPENDS (double activeBuffs write
+  // + double log rows); with SP for only one selection it renders a FALSE 'Not
+  // enough Sorcery Points' refusal over the successful cast. Raw-dispatchEvent
+  // shape (#511/#521 mutant-discriminating): jsdom fires onClick on
+  // programmatically disabled buttons, so the ref latch is the only guard in the
+  // window — WITHOUT it the second press re-enters the handler. The hanging
+  // first settle holds the await window open so the committed face is observable
+  // mid-window; the post-flush re-click leg proves the held latch survives.
+  it('same-tick double-press activates ONCE — the second press stands down on the latch (committed face inert)', async () => {
+    let resolveApply;
+    revelationHandler.applyRevelationOptions.mockReturnValueOnce(
+      new Promise(r => { resolveApply = r; })
+    );
+    render(<RevelationInFleshModal {...makeProps()} />);
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+
+    act(() => {
+      const activate = screen.getByRole('button', { name: /Activate Revelation in Flesh/ });
+      activate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      activate.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE dispatch with the exact args.
+    expect(revelationHandler.applyRevelationOptions).toHaveBeenCalledTimes(1);
+    expect(revelationHandler.applyRevelationOptions).toHaveBeenCalledWith(
+      baseProps.action,
+      baseProps.playerStats,
+      baseProps.campaignName,
+      ['Charm Person']
+    );
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Activate Revelation in Flesh/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Activate Revelation in Flesh/ }));
+    expect(revelationHandler.applyRevelationOptions).toHaveBeenCalledTimes(1);
+
+    // The wait ends: the activation completes EXACTLY ONCE — result screen,
+    // one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveApply(successResult('Revelation in Flesh: Charm Person chosen. (1 SP spent, duration: 10 minutes)', []));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(revelationHandler.applyRevelationOptions).toHaveBeenCalledTimes(1);
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
 });

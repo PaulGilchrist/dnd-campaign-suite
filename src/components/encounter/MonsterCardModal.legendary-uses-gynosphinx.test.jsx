@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // Gynosphinx legendary-economy lane (uses:2 pool): header/delegate data locks,
 // the exact-exhausting cost-2 Teleport, and the MA-1883 insufficient-cost
 // refusal (costs-3 vs 2-pool — impossible on the Androsphinx 3-pool sibling;
@@ -20,9 +20,10 @@
 // byte-exact to disk; interpolated popup/log pins use the surviving-
 // directive fragments (androsphinx-lane pattern) plus an /invisibility/
 // negative proving the row-copy branch beats the MA-0058 fallback. The spend
-// log's hardcoded "4 in lair advisory" tail is deliberately NOT pinned — it
-// is wrong for this lair-less uses:2 monster (source bug reported, not
-// papered over).
+// log's "in lair advisory" tail is NOT re-pinned here — fixpass#506 fixed
+// the former hardcoded-tail bug: the tail rides the header's "(N in Lair)"
+// marker only, so this lair-less uses:2 monster's spend log carries NO tail
+// (the parse→tail contract lives in monsterLegendaryUses.test.js).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';

@@ -9,11 +9,38 @@ function WarMagicSpellModal({ action, playerStats, campaignName, options, option
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A): handleConfirm
+    // awaits confirmWarMagicSpell INLINE (self-apply; the result face swaps
+    // the view only post-resolve), so a same-tick double-press re-fires the
+    // chain over the whole await window: the slot read is the sync mirror, so
+    // with ≥2 slots the second press SPENDS A SECOND SLOT (second save
+    // listener + second weapon attack + double rows); with 1 slot it renders
+    // a FALSE 'no spell slots' refusal row over the successful cast. State
+    // drives both footer faces' disabled + the committed note; the ref guards
+    // same-tick re-entry. Release assessment (#519 discipline): the only
+    // rejection exposure is applyDamageToTarget's corrupt-data guards
+    // (applyDamage.js:607 currentHitPoints-not-found leg, :177 class_levels
+    // guard) — not a production-props path; every other leg is guarded
+    // (loadSpellData's loader-body catch, isWithinRange's internal catch, the
+    // save-listener promise caller-try/catch'd, the floating/.catch'd addEntry
+    // legs, the sync setRuntimeValue mirror). NO retry face exists (no
+    // setError) → HOLDS — and catch-release would be affirmatively WRONG:
+    // the slot is spent BEFORE the damage leg, so a rejected resolve on a
+    // partially-committed dispatch would re-arm a SECOND slot spend (the
+    // #510-#512 'failed dispatch committed nothing' premise fails). The
+    // result view replaces the chooser on settle (terminal); the host
+    // (CharActionModals.SecondaryModals) unmounts only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
     const handleConfirm = async () => {
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await confirmWarMagicSpell(action, playerStats, campaignName, selected);
         setResult(res);
         setApplied(true);
@@ -72,16 +99,23 @@ function WarMagicSpellModal({ action, playerStats, campaignName, options, option
                             </button>
                         ))}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
                     <button
                         className="sp-roll-btn war-magic-spell-confirm"
-                        disabled={!selected}
+                        disabled={!selected || dispatched}
                         onClick={handleConfirm}
                     >
                         <i className="fa-solid fa-bolt"></i> Replace Attack
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

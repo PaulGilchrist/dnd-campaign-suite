@@ -71,7 +71,9 @@ function setupMocks() {
     rollExpression.mockReturnValue(null);
     addEntry.mockResolvedValue(undefined);
     getCombatContext.mockResolvedValue(null);
-    applyDamageToTarget.mockReturnValue(null);
+    // fixpass#630: async contract — the engine is async (applyDamage.js:1286);
+    // a sync mock hides the un-awaited shape (the census class).
+    applyDamageToTarget.mockResolvedValue(null);
     findMostRecentRollAcrossCreatures.mockResolvedValue(null);
 }
 
@@ -261,12 +263,39 @@ describe('Portent Handler', () => {
         it('triggers damage when miss becomes a hit', async () => {
             mockPortentDice('[15, 8]');
             rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
-            applyDamageToTarget.mockReturnValue({ applied: true });
+            applyDamageToTarget.mockResolvedValue({ applied: true });
 
             await applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext()));
 
             expect(rollExpression).toHaveBeenCalledWith('1d8+3');
             expect(applyDamageToTarget).toHaveBeenCalled();
+        });
+
+        // fixpass#630 (census :1163 regression): the awaited engine result gates the
+        // damage claim. Under the un-awaited shape the gate saw a truthy Promise and
+        // claimed damage even on refusal — the refusal leg below is the mutant
+        // discriminator (no-await ⇒ "Damage rolled" present ⇒ fail).
+        it('claims the damage roll in the log when the application is applied', async () => {
+            mockPortentDice('[15, 8]');
+            rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
+            applyDamageToTarget.mockResolvedValue({ applied: true });
+
+            await applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext()));
+
+            const logEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.abilityName === 'Portent');
+            expect(logEntry.description).toContain('Damage rolled: 8.');
+        });
+
+        it('drops the damage claim from the log when the application is refused (null)', async () => {
+            mockPortentDice('[15, 8]');
+            rollExpression.mockReturnValue({ total: 8, rolls: [5, 3], modifier: 0 });
+            applyDamageToTarget.mockResolvedValue(null);
+
+            await applyPortentChoice(missToHitArgs(baseAttackEvent(), baseContext()));
+
+            expect(applyDamageToTarget).toHaveBeenCalled();
+            const logEntry = addEntry.mock.calls.map(c => c[1]).find(e => e.abilityName === 'Portent');
+            expect(logEntry.description).not.toContain('Damage rolled');
         });
 
         it('does not trigger damage when rollExpression returns null or zero', async () => {

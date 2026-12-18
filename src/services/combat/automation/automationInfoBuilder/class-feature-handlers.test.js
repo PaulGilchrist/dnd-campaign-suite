@@ -69,7 +69,11 @@ describe('classFeatureHandlers – telekinetic_shove', () => {
     it.each([
         ['ability keyword computes 8 + mod + prof', { saveDc: 'ability' }, 12],
         ['explicit numeric passes through', { saveDc: 15 }, 15],
-        ['missing saveDc falls back to 10', {}, 10]
+        // fixpass#629 cluster contract: declared numeric 0 rides through
+        // (the #495 buildSaveDc contract — the old `|| 10` collapsed it);
+        // MUTANT: reverting the else-leg reddens this + the null pin below.
+        ['declared numeric 0 rides through (#495)', { saveDc: 0 }, 0],
+        ['missing saveDc renders null — no fabricated DC (fixpass#629)', {}, null]
     ])('saveDc ternary: %s', (_label, automation, expectedDc) => {
         const result = classFeatureHandlers.telekinetic_shove(
             makeFeature({ type: 'telekinetic_shove', ...automation }), BASE_STATS)

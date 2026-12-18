@@ -212,6 +212,75 @@ describe('save-result event', () => {
         }));
     });
 
+    // --- fixpass#628 ||-face sweep: #613's honest-null contract on the save lane ---
+    // The retired `appliedDamage || finalDamage` faces claimed the RAW
+    // pre-application total (15) whenever the engine REFUSED (appliedDamage
+    // null) or resolved a legitimate 0, and buildSavePopupData hardcoded
+    // damageApplied: true. Mutant-discriminating: revert any face → its pin
+    // below goes RED.
+    it('engine refusal claims NOTHING — lastAttack 0/false, log row finalDamage null, popup unapplied, no hp_change row', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        applyDamageToTarget.mockReturnValue(null);
+        const setPopupHtml = vi.fn();
+        createSavePrompt('p628r');
+        registerPendingPopupSetter('p628r', setPopupHtml);
+        await fire({ promptId: 'p628r' });
+
+        // #613's honest-null contract fires — the refusal is loud.
+        expect(errSpy).toHaveBeenCalledWith('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        // lastAttack: no fabricated actualDamage/damageApplied (the 'resolved'
+        // gates in monsterJinx/GuardianProtection/RedirectAttack read these).
+        const lastAttackCall = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackCall[2]).toMatchObject({ actualDamage: 0, damageApplied: false });
+        // combined save-damage row: no finalDamage claim (LogRollEntry's
+        // '→ N TYPE damage' suffix gates on != null — stays silent).
+        const combined = findLogEntry(e => e.note === 'combined_save_damage_roll');
+        expect(combined.finalDamage).toBeNull();
+        // popup: unapplied — the renderer's damageApplied gate stays off.
+        expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            total: null, finalDamage: null, damageApplied: false,
+        }));
+        // No hp_change row on refusal (postSaveHpChange's hpLost<=0 fence).
+        expect(addEntry.mock.calls.filter(c => c[1]?.type === 'hp_change')).toHaveLength(0);
+        errSpy.mockRestore();
+    });
+
+    it('resolved 0 (immunity floor) claims the FLOOR, never the raw total — lastAttack 0/false, log row 0, popup 0+applied', async () => {
+        applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 15, oldHp: 15, damageReduced: true, resistanceDetails: [{ status: 'immune' }] });
+        const setPopupHtml = vi.fn();
+        createSavePrompt('p628z');
+        registerPendingPopupSetter('p628z', setPopupHtml);
+        await fire({ promptId: 'p628z' });
+
+        const lastAttackCall = setRuntimeValue.mock.calls.find(c => c[1] === 'lastAttack');
+        expect(lastAttackCall[2]).toMatchObject({ actualDamage: 0, damageApplied: false });
+        const combined = findLogEntry(e => e.note === 'combined_save_damage_roll');
+        expect(combined.finalDamage).toBe(0);
+        // The renderer's expected immunity face: engine-processed 0 → the
+        // applied row prints "0 damage applied" (damageApplied true).
+        expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            total: 0, finalDamage: 0, damageApplied: true,
+        }));
+    });
+
+    it('refused primary + applied secondary: the hp_change breakdown carries the SECONDARY entry only — no raw primary claim', async () => {
+        applyDamageToTarget
+            .mockReturnValueOnce(null) // primary — refused
+            .mockReturnValue({ finalDamage: 5, newHp: 10, oldHp: 15, damageReduced: false }); // secondary — applied 5
+        createSavePrompt('p628s', {
+            autoDamageSecondaryFormula: '1d10', autoDamageSecondaryName: 'Secondary',
+            autoDamageSecondaryDamageType: 'necrotic',
+        });
+        await fire({ promptId: 'p628s' });
+
+        const hpCall = addEntry.mock.calls.find(c => c[1]?.type === 'hp_change');
+        // The refused primary leg produces NO entry (the old face claimed its
+        // raw 15 fire total next to the honest secondary leg).
+        expect(hpCall[1].damageBreakdown).toEqual([
+            expect.objectContaining({ damageType: 'necrotic', amount: 5 }),
+        ]);
+    });
+
     // --- evasion (CLA-211 chooser-gated; pure math owned by computeDamageAfterEvasion lane) ---
     it("target's own matching evasion flags evasionActive and logs its own ledger row", async () => {
         deps.charactersRef.current = [{ name: 'Goblin', computedStats: { evasionEffects: [{ saveType: 'DEX' }] } }];

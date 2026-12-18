@@ -194,6 +194,7 @@ export function getAllSaveProficiencies(features, playerStats) {
         if (!feature?.automation) return
         const automations = Array.isArray(feature.automation) ? feature.automation : [feature.automation]
         for (const auto of automations) {
+            if (!auto) continue;
             if (auto.type === 'auto_reroll' && auto.target === 'saving_throw') {
                 for (const save of allSaves) {
                     result.add(save)

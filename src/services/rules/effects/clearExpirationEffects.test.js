@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 /**
  * Lane: MAIN per-type clear dispatch, pinned through the PUBLIC wrapper
  * clearAllExpirationEffects (rest/initiative seam): queue read → class
@@ -10,20 +10,23 @@
  * (the class matrix is pinned in clearAllExpirationEffects_additional.test.js
  * and the expirationQueue lane) — this harness seeds its fixtures with the
  * 'combat' marker (they model combat-duration clocks) so every seam call
- * reaches the per-type handlers; maturity math is expireStaleEffects.test.js
- * / the expirationQueue lane.
+ * reaches the per-type handlers; maturity math lives in expirationQueue.test.js
+ * (arithmetic edges) + the expirations_expireStaleEffects.test.js wiring twin.
  *
  * Owned elsewhere — do not duplicate here:
- *   - unknown-type no-op, shape-family, charmed/dominated, break_concentration,
+ *   - unknown-type no-op, shape-family, break_concentration,
  *     clear_runtime_value, remove_smite_of_protection, clear_silence_zone,
  *     remove_summoned_creatures: clearExpirationEffects_additional_types.test.js (#1287)
+ *   - charmed/dominated strip bytes + the dominated→charmed mapping:
+ *     clearExpirationEffects.condition-expiry-log.test.js (delegated from
+ *     additional_types)
  *   - outgoing/incoming queue wiring, multi-entry scan + Infinity purge seam,
  *     remove_heroism_buff, remove_target_effect FT-082 scoping, max-HP reverts,
  *     bait_and_switch_clear on a remote target: clearAllExpirationEffects_additional.test.js (#1285)
  *   - rest-scene cleanup (Flesh to Stone, Prismatic Spray, Otto's Irresistible
  *     Dance, Sanctuary badges, object transforms, coverRefresh, early returns,
  *     8h buff preserve): clearAllExpirationEffects_rest_cleanup.test.js (#1286)
- *   - remove_aura_of_life_buff / aura_of_life_hp_protection_end merged-write
+ *   - aura_of_life_hp_protection_end merged-write
  *     leg (SP-008): clearExpirationEffects.aura-of-life.test.js (#1289)
  *   - calm_emotions_end (SP-020 B5): clearExpirationEffects.calm-emotions-end.test.js (#1290)
  *   - fly_speed_equals_walk_speed buff strip + CLA-096/CLA-096-incapacitated
@@ -436,26 +439,6 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
         }
       },
     );
-  });
-
-  describe('tashas_laughter_expiration effect type', () => {
-    // Simple-name dispatch via the same wrapper is pinned by #1285's
-    // retired-Infinity-sentinel test; this pins the whitespace→underscore
-    // damage-trigger key transformation.
-    it('resets the damage trigger flag under the space-to-underscore key', () => {
-      emptyRuntime(
-        [{ target: 'Orc War Chief', effects: [{ type: 'tashas_laughter_expiration' }], appliedRound: 1 }],
-      );
-
-      clearAllExpirationEffects('Goblin', 'MyCampaign');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Orc War Chief',
-        'tashas_laughter_Orc_War_Chief_damageTrigger',
-        false,
-        'MyCampaign',
-      );
-    });
   });
 
   describe('speed_zero effect type', () => {

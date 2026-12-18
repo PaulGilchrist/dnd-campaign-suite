@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-18
 // MA-1582: Tarrasque legendary "Chomp (Costs 2 Actions)" was plain text with
 // zero affordance (FAIL(b)/DATA). Fix bytes: one DATA field
 // `delegates_to:"Bite"` after name, before description — the MA-0375 beholder
@@ -11,20 +11,21 @@
 // 4-lane tarrasque ownership (#1102 owner table @ma1579 header — ma1582 =
 // THIS lane = Chomp delegate + cost-2 economy):
 //   ma1579 (general) → header uses:3 + typo fix + cost-1 pool walk (owner)
-//   ma1580 (Attack)  → delegates_to:"Claw" delegate seam       (owner :52-118)
-//   ma1581 (Move)    → advisory:"movement" child seam           (owner :64-123)
+//   ma1580 (Attack)  → delegates_to:"Claw" delegate seam       (owner)
+//   ma1581 (Move)    → advisory:"movement" child seam           (owner)
 //   ma1582 (Chomp)   → delegates_to:"Bite" + cost-2 spend      (THIS file)
 // COST-2 adjudication (honest): the generic legendaryActionCost grammar, the
 // insufficient-cost refusal vocabulary and the Demogorgon even-2-pool demands
-// are owned by monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js
-// :136-244 — cited, not re-driven. THIS lane drives the parsed cost through
+// are owned by monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js —
+// the '(Costs N Actions)' grammar + parsed-cost/Demogorgon-pool describes —
+// cited, not re-driven. THIS lane drives the parsed cost through
 // Tarrasque's own row: cost resolves 2 off the Chomp disk name, the spend
 // decrements by 2 against the uses:3 header (odd-pool exact chunk 3→1) and
 // the next-boundary re-press is the near-miss insufficient-cost #943 with
 // ZERO extra spend (used stays 2) — distinct from ma1579's cost-1 walk and
 // ma1883's max:2 pool. Header uses + turn-latch/exhausted/own-turn refusal
-// generics cite MA-0021 monsterLegendaryUses.test.js :79-110 + ma1579:86-117,
-// never re-added (#1102/#1103 recs applied).
+// generics cite MA-0021 monsterLegendaryUses.test.js expend-gate/lifecycle
+// describes + ma1579:86-117, never re-added (#1102/#1103 recs applied).
 //
 // DOCUMENTED ACCEPTED RESIDUAL (no code, this comment only): SWALLOW SECOND
 // OPTION UNEXPRESSIBLE — RAW "…or uses its Swallow" cannot be offered on the

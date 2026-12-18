@@ -25,8 +25,11 @@
  * playerStats.resistances; damageUtils.js consumes it for damage application —
  * so exact strings are the contract (exact-set toEqual). Ordering: with custom
  * resistances present, deduplicateAndSort ASCII-sorts; without them, output is
- * insertion order — the final .sort() at 2024.js:136 compares a.name on strings
- * (always 0, no-op), so it never reorders. utils.js is NOT called by
+ * insertion order — there is NO final sort: the former name-key comparator at
+ * 2024.js compared a.name on strings (always undefined → always 0, a no-op that
+ * never reorders) and was removed as dead code (artifact-632 head #9; the
+ * sibling getImmunities/getSenses comparators are LIVE object sorts — different
+ * adjudication, untouched here). utils.js is NOT called by
  * getResistances (no mock). getRuntimeValue is only consulted for a Tiefling
  * with no subrace (sheet chooser refinement).
  */

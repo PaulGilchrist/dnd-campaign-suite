@@ -223,6 +223,23 @@ describe('TARGET_EFFECT_DEFINITIONS golden census (#820)', () => {
       }
     }
   });
+
+  it('rendered descriptions carry no §-nomenclature or engine-internal vocabulary (#616 register)', () => {
+    // #616 register (c8e8ee73c precedent): rendered registry copy states the
+    // operational clause + the (GM-enforced) idiom only — §-markers / "in-engine"
+    // / "not parsed" / model-absence framing lives SOLELY in the source comments
+    // (repo idiom: dev-facing §-nomenclature STAYS). Repo-wide falsifier over
+    // every def's description — this file is the canonical registry owner, so one
+    // pass guards all defs including the rewritten rapport_spores/bolster_advantage/
+    // enlarged/ethereal/disguised/invisible/incite_rampage/redirect_attack/
+    // frozen_grip/falling entries. Copy-only law: shape pins above stay untouched.
+    // #633 extension: the unhyphenated "in this engine" model-absence form
+    // (the lair_darkness class) joins the ban — the 8 descriptions carrying it
+    // were rewritten in the same register idiom in the same change.
+    for (const def of TARGET_EFFECT_DEFINITIONS) {
+      expect(def.description, def.effect).not.toMatch(/§|in-engine|in this engine|not parsed/i);
+    }
+  });
 });
 
 // Advisory prose guards for copy consumers quote verbatim (badges, modals, tickets).
@@ -237,6 +254,45 @@ describe('description copy guards', () => {
     ['frozen_grip', ['Speed is reduced by N feet', "can't take Reactions", 'move or take one action on its turn, not both', 'GM-enforced']],
     ['pulled_toward', ['pulled N feet straight toward the source', 'GM-enforced']],
   ])('te "%s" copy stays in force', (effect, phrases) => {
+    const def = getEffectDefinition(effect);
+    for (const phrase of phrases) {
+      expect(def.description, `${effect}: ${phrase}`).toContain(phrase);
+    }
+  });
+});
+
+// #633-f/u-1 per-site adjudication guards (2026-12-18): the out-of-guard-class
+// model-absence residuals the adjudication rewrote stay rewritten. Clause-
+// specific pins ONLY (the #634 semantic-inverse shape) — deliberately NOT a
+// falsifier-regex extension (the #633 falsifier stays as-is per the dispatch;
+// the adjudication decides per site, not the guard). The KEPT cadence
+// divergences (fog_cloud/slimy_ground/spectral_eyes "advisory while
+// enforcement is off") and the unfiled consumer siblings (indifferent /
+// lair_sand_cloud / dream_plane contested-check) are NOT policed here.
+describe('#633-f/u-1 adjudicated residuals', () => {
+  it('the adjudicated consumer-absence framings stay out of every rendered description', () => {
+    const banned = [
+      'no auto-dismiss-on-recast consumer',
+      'no turn-end zone-damage consumer exists',
+      'no rescue-engine consumer',
+      'no turn-start zone-save consumer',
+      'rounds:1 matured',
+      'legacy rounds:2',
+    ];
+    for (const def of TARGET_EFFECT_DEFINITIONS) {
+      for (const phrase of banned) {
+        expect(def.description, `${def.effect}: ${phrase}`).not.toContain(phrase);
+      }
+    }
+  });
+
+  it.each([
+    ['lair_insect_cloud', ['takes the same damage again', 'engine-consumed at the turn-end seam when zones enforcement is on', 'GM-adjudicated while off']],
+    ['lair_spike_growth', ['difficult terrain', 'Lasts until the dragon uses this lair action again or the dragon dies — GM-enforced']],
+    ['lair_mud', ['restrained until freed by a DC 15 Strength check action — GM-enforced']],
+    ['lair_volcanic_gas', ['starts its turn in the cloud repeats the save — GM-enforced']],
+    ['lair_dream_plane', ['initiative count 20 on the next round', 'nearest-seam approximation rather than the RAW cadence', 'GM-enforced']],
+  ])('te "%s" keeps its operational content after the adjudication', (effect, phrases) => {
     const def = getEffectDefinition(effect);
     for (const phrase of phrases) {
       expect(def.description, `${effect}: ${phrase}`).toContain(phrase);

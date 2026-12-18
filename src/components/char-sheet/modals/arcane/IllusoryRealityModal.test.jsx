@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import IllusoryRealityModal from './IllusoryRealityModal.jsx';
 
@@ -161,6 +161,48 @@ describe('IllusoryRealityModal', () => {
       props.campaignName,
       '  stone  '
     );
+  });
+
+  // ── Latch / committed-face legs (fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
+  // FLEET — ShieldBash #481 / #510 / #511 / #519 / #521 / #524 / #528 / #551
+  // idiom) ──
+  // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
+  // fires onClick on programmatically disabled buttons, so the ref latch is the
+  // only guard in the window; WITHOUT it the second dispatch re-fires
+  // confirmIllusoryReality (times(2): double illusoryRealityObject write +
+  // double once-per-turn stamp + double ability_use row). The latch HOLDS
+  // (#519 release assessment): confirmIllusoryReality cannot reject and no
+  // retry face exists — the result view replaces the chooser on settle.
+  it('same-tick double-press on Make Object Real applies once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveConfirm;
+    confirmIllusoryReality.mockReturnValueOnce(new Promise(r => { resolveConfirm = r; }));
+    render(<IllusoryRealityModal {...makeProps()} />);
+    fill('stone');
+
+    act(() => {
+      const btn = screen.getByRole('button', { name: /Make Object Real/ });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(confirmIllusoryReality).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Make Object Real/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Make Object Real/ }));
+    expect(confirmIllusoryReality).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the confirm result: the result view replaces the chooser —
+    // one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveConfirm(confirmResponse('Illusory Reality', 'stone'));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(confirmIllusoryReality).toHaveBeenCalledTimes(1);
   });
 
   it('swaps to the Done-only result view with the handler description, and Done closes once without resubmitting', async () => {

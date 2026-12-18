@@ -197,6 +197,20 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
     // and falsely refused the at-will spell after `level` casts.
     if (!isTrackedUsesLaneActive(auto)) return null;
 
+    // fixpass#586 RECHARGE-COPY FAMILY (adjudicated FIX): the refusal copy
+    // names the rest off the DATA's recharge authorship — the 5e Breath
+    // Weapon row (public/data/races.json) authors recharge:'short_rest'
+    // ("you cannot use it again until you complete a short or long rest"),
+    // and this gate used to refuse it with fixed Long Rest copy. ONE
+    // derivation feeds the lane's three copy faces (corrupt-bucket guard +
+    // exhaustion why + exhaustion popup), mirroring the healingHandler
+    // gateTrackedUses conditional rest-name idiom; this lane's
+    // long_rest_or_expend_rage class is long-rest-based (its restore leg is
+    // payWithRagePointOrRefuse), so it folds into the Long Rest side.
+    const restName = auto.recharge === 'long_rest' || auto.recharge === 'long_rest_or_expend_rage'
+        ? 'Long Rest'
+        : 'Short Rest';
+
     const resolvedUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? playerStats.level;
     const maxUses = resolvedUses > 0 ? resolvedUses : 0;
 
@@ -211,18 +225,20 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
         // faces (numeric strings included) are untouched — finiteness, not typeof.
         if (storedValue != null && !Number.isFinite(currentUses)) {
             console.error('[saveAttackHandler] Refusing tracked-uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey, storedValue);
-            return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
+            return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a ${restName}.`);
         }
         if (currentUses <= 0) {
             if (auto.recharge === 'long_rest_or_expend_rage') {
                 return payWithRagePointOrRefuse(action, auto, playerStats, campaignName);
             } else {
                 // W13=A refusal row (popup kept): uses-exhausted leg — the fleet
-                // tracked-uses token, why mirroring the popup's Long Rest copy
-                // (buffHandler gateBuffUses / zealousPresenceHandler precedents).
-                // Before any payment — "Nothing spent." stays honest on both legs.
-                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
-                return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
+                // tracked-uses token, why AND popup naming the rest off the
+                // data's recharge authorship (fixpass#586 idiom; the fixed Long
+                // Rest copy this gate used to carry is gone — the 5e Breath
+                // Weapon row authors short_rest). Before any payment —
+                // "Nothing spent." stays honest on both legs.
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${restName}).` });
+                return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a ${restName}.`);
             }
         } else {
             await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);

@@ -746,10 +746,27 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         await modalState.deflectRedirectModal.onTargetSelected(targetName);
     }, [modalState.deflectRedirectModal, setModalState]);
 
+    // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
+    // skip IS a commit face — the producer's onSkip (damageReductionHandler.js:405)
+    // writes the ability_use "chose not to redirect force" audit row — and the
+    // picker's Skip/Escape lane calls onSkip RAW (SecondaryTargetModal.jsx:444/
+    // :295, the zero-write-dismiss law leaves it un-latched). State-flag guard +
+    // clear-first cannot stand a same-tick second press down (the queued clear
+    // never lands before it; the stale closure still sees the truthy captured
+    // flag), so the double-skip duplicated the audit row (the #526 mutant
+    // class). #526/#561 ref-latch: claim SYNCHRONOUSLY before the await,
+    // release at settle. #519 reject-trace: the awaited onSkip is the
+    // producer's addEntry inline-.catch'd commit — nothing can reject — so the
+    // release is unconditional; a reopened picker skips again (a second skip is
+    // a second, deliberate use).
+    const redirectSkipInFlightRef = React.useRef(false);
     const handleRedirectSkip = React.useCallback(async () => {
         if (!modalState.deflectRedirectModal) return;
+        if (redirectSkipInFlightRef.current) return;
+        redirectSkipInFlightRef.current = true;
         setModalState({ deflectRedirectModal: null });
         await modalState.deflectRedirectModal.onSkip?.();
+        redirectSkipInFlightRef.current = false; // settle releases the latch
     }, [modalState.deflectRedirectModal, setModalState]);
 
     const handleEnergyRedirectionConfirm = React.useCallback(async (targetName) => {
@@ -762,10 +779,27 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
     }, [modalState.energyRedirectionModal, setModalState, setPopupHtml]);
 
+    // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
+    // skip IS a commit face — the producer's onSkip (reactionDamageHandler.js:1346)
+    // writes the ability_use "chose not to redirect energy" audit row — and the
+    // picker's Skip/Escape lane calls onSkip RAW (SecondaryTargetModal.jsx:444/
+    // :295, the zero-write-dismiss law leaves it un-latched). State-flag guard +
+    // clear-first cannot stand a same-tick second press down (the queued clear
+    // never lands before it; the stale closure still sees the truthy captured
+    // flag), so the double-skip duplicated the audit row (the #526 mutant
+    // class). #526/#561 ref-latch: claim SYNCHRONOUSLY before the await,
+    // release at settle. #519 reject-trace: the awaited onSkip is the
+    // producer's addEntry inline-.catch'd commit — nothing can reject — so the
+    // release is unconditional; a reopened picker skips again (a second skip is
+    // a second, deliberate use).
+    const energyRedirectionSkipInFlightRef = React.useRef(false);
     const handleEnergyRedirectionSkip = React.useCallback(async () => {
         if (!modalState.energyRedirectionModal) return;
+        if (energyRedirectionSkipInFlightRef.current) return;
+        energyRedirectionSkipInFlightRef.current = true;
         setModalState({ energyRedirectionModal: null });
         await modalState.energyRedirectionModal.onSkip?.();
+        energyRedirectionSkipInFlightRef.current = false; // settle releases the latch
     }, [modalState.energyRedirectionModal, setModalState]);
 
     const handleSearingVengeanceConfirm = React.useCallback(async (selectedTargets) => {
@@ -787,8 +821,25 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
     }, [modalState.searingVengeanceModal, setModalState, playerStats, setPopupHtml]);
 
+    // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
+    // skip IS a commit face — skipSearingVengeance (searingVengeanceHandler.js:360)
+    // writes the ability_use "declined Searing Vengeance" audit row — and the
+    // picker's Skip/Escape lane calls onSkip RAW (CreatureSelectionModal.jsx:713/
+    // :478 via SearingVengeanceModal, the zero-write-dismiss law leaves it
+    // un-latched). State-flag guard + clear-first cannot stand a same-tick
+    // second press down (the queued clear never lands before it; the stale
+    // closure still sees the truthy captured flag), so the double-skip
+    // duplicated the audit row (the #526 mutant class). #526/#561 ref-latch:
+    // claim SYNCHRONOUSLY before the await, release at settle. #519
+    // reject-trace: skipSearingVengeance's addEntry is inline-.catch'd and the
+    // popup build synchronous — nothing can reject — so the release is
+    // unconditional; a reopened picker skips again (a second skip is a second,
+    // deliberate use).
+    const searingVengeanceSkipInFlightRef = React.useRef(false);
     const handleSearingVengeanceSkip = React.useCallback(async () => {
         if (!modalState.searingVengeanceModal) return;
+        if (searingVengeanceSkipInFlightRef.current) return;
+        searingVengeanceSkipInFlightRef.current = true;
         setModalState({ searingVengeanceModal: null });
         const { campaignName: modalCampaign, automation } = modalState.searingVengeanceModal;
         const result = await skipSearingVengeance(automation, playerStats, modalCampaign, modalState.searingVengeanceModal);
@@ -797,6 +848,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 setPopupHtml(result.payload);
             }
         }
+        searingVengeanceSkipInFlightRef.current = false; // settle releases the latch
     }, [modalState.searingVengeanceModal, setModalState, playerStats, setPopupHtml]);
 
     const handleCommandingPresenceConfirm = React.useCallback(async (targetName) => {
@@ -812,13 +864,31 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
     }, [modalState.commandingPresenceReactionModal, setModalState, setPopupHtml]);
 
+    // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
+    // skip IS a commit face — the producer's onSkip (executeActionManeuvers.js:879)
+    // calls commandingPresenceRefuse (:785), which writes the automation
+    // "commanding_presence_refused / declined" audit row — and the picker's
+    // Skip/Escape lane calls onSkip RAW (SecondaryTargetModal.jsx:444/:295, the
+    // zero-write-dismiss law leaves it un-latched). State-flag guard +
+    // clear-first cannot stand a same-tick second press down (the queued clear
+    // never lands before it; the stale closure still sees the truthy captured
+    // flag), so the double-skip duplicated the audit row (the #526 mutant
+    // class). #526/#561 ref-latch: claim SYNCHRONOUSLY before the await,
+    // release at settle. #519 reject-trace: the producer's onSkip body is the
+    // SYNCHRONOUS commandingPresenceRefuse (its addEntry inline-.catch'd) —
+    // nothing can reject — so the release is unconditional; a reopened picker
+    // skips again (a second skip is a second, deliberate use).
+    const commandingPresenceSkipInFlightRef = React.useRef(false);
     const handleCommandingPresenceSkip = React.useCallback(async () => {
         if (!modalState.commandingPresenceReactionModal) return;
+        if (commandingPresenceSkipInFlightRef.current) return;
+        commandingPresenceSkipInFlightRef.current = true;
         setModalState({ commandingPresenceReactionModal: null });
         const { onSkip } = modalState.commandingPresenceReactionModal;
         if (onSkip) {
             await onSkip();
         }
+        commandingPresenceSkipInFlightRef.current = false; // settle releases the latch
     }, [modalState.commandingPresenceReactionModal, setModalState]);
 
     const getTargetInfo = React.useCallback(async () => {

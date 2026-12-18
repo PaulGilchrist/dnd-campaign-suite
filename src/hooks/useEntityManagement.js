@@ -67,6 +67,16 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
     if (itemsRef.current.length === 0) setLoading(true);
     try {
       const response = await loadFn(campaignName);
+      // Post-await campaign-identity guard — the useCampaignMeta /
+      // useJourneyChoices / usePoiStoryData idiom ("a slow response from the
+      // campaign you LEFT can never paint over the one you entered"):
+      // `campaignName` is the campaign this request was issued for. The
+      // switch effect above keeps campaignRef on the CURRENT campaign and
+      // runs at commit time — strictly before any in-flight response can
+      // resolve — so a response landing after a campaign switch names a
+      // campaign we already left: discard it instead of applying the old
+      // campaign's rows to the new one (backlog run2#3323 / fixpass#612).
+      if (campaignRef.current !== campaignName) return;
       const data = responseKey ? (response?.[responseKey] ?? []) : response;
       applyItems(Array.isArray(data) ? data : []);
     } catch (error) {

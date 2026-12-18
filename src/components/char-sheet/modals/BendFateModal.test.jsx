@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import BendFateModal from './BendFateModal.jsx';
 
@@ -14,14 +14,24 @@ import BendFateModal from './BendFateModal.jsx';
 //   campaign log): reactionBonusHandler.test.js — this file only pins the modal's
 //   exact call payload with same-object identity for the pass-through props.
 //
-// Resource gating: none by design — Bend Luck rolls a free 1d4 and consumes no
-// sorcery points in this implementation, so the apply buttons are never disabled.
-// If a resource cost is ever added, gate and pin it here.
+// Resource gating: none by design — Bend Luck rolls a free 1d4 in the modal, so
+// the modal never resource-gates the apply buttons (the ONLY disabled window is
+// the committed latch — see the defect ledger below). If a resource cost is ever
+// gated in the modal, gate and pin it here.
 //
 // Conventions: makeProps returns a fresh onClose vi.fn per call (no cross-test bleed);
 // afterEach mockReset on the module mock so per-test mockResolved/Reject implementations
 // never leak; findBy idiom for async result screens; role-scoped queries throughout.
 // No inline styles in the component (sp-* classes from SavePromptModal.css).
+//
+// Defect ledger (fixpass#551 SUB-BATCH B, B4-FAMILY SELF-APPLY FLEET):
+// 1. No in-flight guard (FIXED): handleChoice awaited applyBendFateChoice with NO
+//    dispatchedRef latch — a same-tick double-press (incl. a cross-leg bonus+penalty
+//    press) re-fired the service call over the await window (double Sorcery Point
+//    spend + double log rows). The committed latch pins below assert times(1) + the
+//    inert committed faces. This is the batch's CATCH-RELEASE member (the
+//    FiendishLegacyModal template): the try/catch → setError face IS the retry face,
+//    so a rejected dispatch RELEASES the latch — the release-window pin covers it.
 
 vi.mock('../../../services/automation/handlers/reactions/reactionBonusHandler.js', () => ({
     applyBendFateChoice: vi.fn(),
@@ -258,6 +268,100 @@ describe('BendFateModal - error handling', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
         await screen.findByRole('button', { name: 'Done' });
+        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(2);
+
+        consoleSpy.mockRestore();
+    });
+});
+
+// ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY FLEET,
+// SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom): ONE
+// latch guards BOTH dispatch legs (the #524 A8 multi-leg shape — either leg
+// commits the Sorcery Point spend + outcome shift). Raw-dispatchEvent
+// same-tick shape (#511/#521 mutant-discriminating): jsdom fires onClick on
+// programmatically disabled buttons, so the ref latch is the only guard in
+// the window — WITHOUT it the second dispatch re-fires applyBendFateChoice
+// (times(2): double spend + double log rows). CATCH-RELEASE verdict (#519
+// discipline — the FiendishLegacyModal template): the try/catch → setError
+// face IS the retry face, so a rejected dispatch RELEASES the latch.
+describe('BendFateModal - committed latch', () => {
+    it('same-tick double-press (incl. a cross-leg press) dispatches once, commits all three footer faces inert, and swaps to the result view', async () => {
+        let resolveApply;
+        reactionBonusHandler.applyBendFateChoice.mockReturnValueOnce(
+            new Promise(r => { resolveApply = r; })
+        );
+        renderModal();
+
+        act(() => {
+            const bonus = screen.getByRole('button', { name: 'Apply +3 (Bonus)' });
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            // Cross-leg press inside the same pending window — the SHARED latch
+            // stands it down (per-leg latches would not).
+            screen.getByRole('button', { name: 'Apply -3 (Penalty)' })
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(1);
+
+        // Committed face: all three footer faces inert for the whole pending
+        // window + the family committed-note.
+        expect(screen.getByRole('button', { name: 'Apply +3 (Bonus)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Apply -3 (Penalty)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
+        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(1);
+
+        // The wait ends on the apply result: the result view replaces the
+        // chooser — one dispatch for the whole cycle, latch still held.
+        await act(async () => {
+            resolveApply(resolvedResult);
+        });
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('a rejection during the pending window RELEASES the latch — the error face is the retry face, never a wedge', async () => {
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        let rejectApply;
+        reactionBonusHandler.applyBendFateChoice.mockReturnValueOnce(
+            new Promise((_r, rej) => { rejectApply = rej; })
+        );
+        renderModal();
+
+        act(() => {
+            const bonus = screen.getByRole('button', { name: 'Apply +3 (Bonus)' });
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        // The double-press stands down on the latch DURING the pending window…
+        expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(1);
+        expect(screen.getByRole('button', { name: 'Apply +3 (Bonus)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Apply -3 (Penalty)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // …the reject flushes: catch-release lifts the latch, the error
+        // paragraph is the retry face, the committed note is gone.
+        await act(async () => {
+            rejectApply(new Error('Network error'));
+        });
+        expect(consoleSpy).toHaveBeenCalledWith('Bend Luck failed', expect.any(Error));
+        expect(screen.getByText('Failed to apply Bend Luck: Network error')).toBeInTheDocument();
+        expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Apply +3 (Bonus)' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Apply -3 (Penalty)' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+
+        // The released face is live: a retry reaches the seam again (back on
+        // the resolvedResult impl below) and swaps to the result view.
+        reactionBonusHandler.applyBendFateChoice.mockResolvedValue(resolvedResult);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
+        });
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
         expect(reactionBonusHandler.applyBendFateChoice).toHaveBeenCalledTimes(2);
 
         consoleSpy.mockRestore();

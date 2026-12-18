@@ -183,7 +183,10 @@ describe('MA-0694 Bolster press path — real tempHpService, one merged clock, z
     expect(deps.store.logs[1].description).toBe('Empyrean 1 Bolster: 10 Temporary Hit Points granted via tempHpService (replace-if-larger — 10 THP standing).');
     expect(deps.store.logs[0].description).toMatch(/armed on itself for 2 rounds/);
     expect(deps.store.logs[0].description).toMatch(/and allies within 30 ft/);
-    expect(deps.store.logs[0].description).toMatch(/§42/);
+    // §-class banned from the rendered grant copy (the #633 semantic-inverse
+    // shape); the operational "GM-enforced" clause stays pinned.
+    expect(deps.store.logs[0].description).not.toContain('§');
+    expect(deps.store.logs[0].description).toContain('GM-enforced');
     expect(deps.store.logs[2].description).toMatch(/stamped on itself \+ Bandit 1, Bandit 2/);
     expect(deps.store.logs[2].description).toMatch(/exact 30-ft radius \+ ally membership GM-enforced/);
 

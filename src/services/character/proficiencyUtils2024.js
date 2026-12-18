@@ -1,6 +1,26 @@
 export { getProficiencies } from './proficiencyUtils.js';
 
 /**
+ * Count a proficiency-options entry's choose value into the lane it routes to
+ * (skills vs non-skills), keyed on the "Skill: " prefix of from[0]. A missing
+ * or empty from contributes 0 — the guarded from[0] read shared by the
+ * starting_proficiency_options, traits, and major lanes.
+ * @param {Object} options - { choose, from } entry from race options, a race trait, or a major
+ * @param {boolean} skills
+ * @returns {number}
+ */
+function countChoicesForLane(options, skills) {
+  if (!options || !options.from || options.from.length === 0) {
+    return 0;
+  }
+  const isSkillChoice = options.from[0].startsWith('Skill: ');
+  if ((skills && isSkillChoice) || (!skills && !isSkillChoice)) {
+    return options.choose;
+  }
+  return 0;
+}
+
+/**
  * Calculate the number of proficiency choices allowed by class and race (2024 rules).
  * @param {Object} playerStats
  * @param {boolean} skills
@@ -20,36 +40,22 @@ export function getProficiencyChoiceCount(playerStats, skills = true) {
     }
    }
 
-  if (playerStats.race.starting_proficiency_options && ((skills && playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')) || (!skills && !playerStats.race.starting_proficiency_options.from[0].startsWith('Skill: ')))) {
-    proficiencyChoiceCount += playerStats.race.starting_proficiency_options.choose;
-   }
+  // Race starting proficiency options (synthetic on 2024 — guarded like traits/major)
+  proficiencyChoiceCount += countChoicesForLane(playerStats.race.starting_proficiency_options, skills);
 
   // Count proficiency choices from race traits (e.g., Human's Skillful)
   if (playerStats.race?.traits) {
     playerStats.race.traits.forEach(trait => {
-      if (trait.proficiency_choices) {
-        const pc = trait.proficiency_choices;
-        if (pc.from && pc.from.length > 0) {
-          const isSkillChoice = pc.from[0].startsWith('Skill: ');
-          if ((skills && isSkillChoice) || (!skills && !isSkillChoice)) {
-            proficiencyChoiceCount += pc.choose;
-          }
-        }
-      }
+      proficiencyChoiceCount += countChoicesForLane(trait.proficiency_choices, skills);
     });
   }
 
   // Count proficiency choices from subclass/major (e.g., Battle Master's Student of War)
   if (playerStats.class.major?.proficiency_choices) {
     playerStats.class.major.proficiency_choices.forEach(pc => {
-      if (pc.from && pc.from.length > 0) {
-        const isSkillChoice = pc.from[0].startsWith('Skill: ');
-        if ((skills && isSkillChoice) || (!skills && !isSkillChoice)) {
-          proficiencyChoiceCount += pc.choose;
-        }
-      }
+      proficiencyChoiceCount += countChoicesForLane(pc, skills);
     });
-   }
+  }
 
   return proficiencyChoiceCount;
 }

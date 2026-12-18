@@ -17,13 +17,15 @@
 //   - resolveTarget(campaignName, healerName) with silent self-default
 //     (targetInfo?.target?.name || playerStats.name) — quirk: the monk lane
 //     removed this in CLA-159; the uses/flat lanes keep it today
-//   - handleUsesHealing exhaustion gate: hardcoded '…cannot be used again
-//     until you finish a Long Rest.' INDEPENDENT of auto.recharge (quirk vs
-//     the self lane's recharge-aware gateTrackedUses message in
-//     healingHandler.test.js) — pinned with a short_rest fixture, the one
-//     probe that FAILS if the message ever becomes recharge-aware. Since the
-//     unlogged-refusal fix 2026-12-15 the gate also writes its W13=A refusal
-//     row (reason no_uses_remaining, fixed Long Rest why) — census pinned below
+//   - handleUsesHealing exhaustion gate: recharge-aware '…until you finish a
+//     ${Long|Short} Rest.' off auto.recharge — the SAME conditional as the
+//     self lane's recharge-aware gateTrackedUses in healingHandler.test.js
+//     (fixpass#586 removed the hardcoded Long Rest copy this gate used to
+//     carry). Pinned with a short_rest fixture, the one discriminating probe:
+//     it FAILS on ANY change to the recharge-aware text, including a revert
+//     to hardcoded Long Rest. Since the unlogged-refusal fix 2026-12-15 the
+//     gate also writes its W13=A refusal row (reason no_uses_remaining,
+//     recharge-aware why) — census pinned below
 //   - handleUsesExpressionHealing: expression roll, bonus weaving, ally-
 //     scoped maximization/rerollOnes branch selection (one it.each, mirroring
 //     the self lane's branch family), evaluated-number expressions
@@ -116,6 +118,16 @@
 //   length-strict — a 4-arg pin would not match the 5-arg call); combatData
 //   mocked so the no-row default is explicit and the row-fallback face can
 //   seed a live board.
+// 2026-12-18 (fixpass#586 recharge fix): the uses-lane gate's faces became
+//   recharge-aware — the same conditional as the self lane's
+//   gateTrackedUses (auto.recharge === 'long_rest' ? 'Long Rest' : 'Short
+//   Rest') in the exhaustion popup, the refusal why, AND the NaN-guard popup.
+//   FLIPPED the two short_rest pins (exhaustion-gate test + NaN-GATE
+//   it.each) from the hardcoded Long Rest expectations to Short Rest; both
+//   keep their short_rest fixtures — the strongest form: a revert to
+//   hardcoded copy REDs them. The 2026-12-13 long_rest blind-spot trim
+//   STANDS (a long_rest fixture passes the hardcoded copy and the
+//   recharge-aware code alike — zero discrimination either way).
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
@@ -320,13 +332,14 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(result.payload.description).toBe('Cure Wounds on TestHealer: 1d8=5 (5) — Regained 5 HP (no uses remaining).');
     });
 
-    it('refuses with the hardcoded Long Rest message even when recharge is short_rest — the gate ignores auto.recharge, touching nothing', async () => {
-      // Quirk: gate is before target resolution and hardcodes Long Rest
-      // regardless of auto.recharge (self lane's gateTrackedUses is
-      // recharge-aware — healingHandler.test.js). short_rest is the one
-      // probe that fails if the message ever becomes recharge-aware; a
-      // long_rest fixture would pass either way (blind spot, trimmed
-      // 2026-12-13).
+    it('refuses with the Short Rest recharge copy under a short_rest fixture — the gate is recharge-aware like the self lane\'s, touching nothing', async () => {
+      // fixpass#586: the gate is before target resolution and now mirrors the
+      // self lane's gateTrackedUses conditional (auto.recharge ===
+      // 'long_rest' ? 'Long Rest' : 'Short Rest') in BOTH faces (popup +
+      // refusal why). short_rest is the discriminating probe: it FAILS on ANY
+      // change to the recharge-aware text, including a revert to the
+      // hardcoded Long Rest copy; a long_rest fixture would pass the
+      // hardcoded copy too (blind spot, trimmed 2026-12-13 — trim stands).
       runtimeMap({ currentHitPoints: 10, cureWoundsUses: 0 });
       const ps = makePlayerStats();
       const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1, recharge: 'short_rest' });
@@ -339,7 +352,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
           type: 'automation_info',
           name: 'Cure Wounds',
           automationType: 'healing',
-          description: 'Cure Wounds has been used and cannot be used again until you finish a Long Rest.',
+          description: 'Cure Wounds has been used and cannot be used again until you finish a Short Rest.',
         },
       });
       expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
@@ -347,10 +360,10 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-      // W13=A (unlogged-refusal fix 2026-12-15): the gate now also writes the
+      // W13=A (unlogged-refusal fix 2026-12-15): the gate also writes the
       // refusal row the sibling gateTrackedUses always had (in-file divergence
-      // closed; popup unchanged). why is fixed Long Rest copy — this gate
-      // ignores auto.recharge (the short_rest fixture above proves it).
+      // closed). The why is recharge-aware too (fixpass#586) — the short_rest
+      // fixture proves it (a hardcoded Long Rest why REDs this census).
       expect(addEntry).toHaveBeenCalledTimes(1);
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
@@ -358,7 +371,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         reason: 'no_uses_remaining',
         characterName: 'TestHealer',
         abilityName: 'Cure Wounds',
-        description: 'Cure Wounds refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+        description: 'Cure Wounds refused: no uses remaining (recharges on a Short Rest). Nothing spent.',
       }));
     });
 
@@ -370,7 +383,9 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     // exhaustion case above) but adds a loud console.error and NO refusal-log
     // row (a corrupt store is NOT a uses-exhausted row). ZERO writes, before
     // target resolution. Finite uses are covered by the success tests below.
-    // Finiteness, not typeof.
+    // Finiteness, not typeof. The popup is the exhaustion face's OWN
+    // recharge-aware copy (fixpass#586) — the short_rest fixtures below pin
+    // its Short Rest arm (a revert to hardcoded Long Rest REDs them).
     it.each([
       ['a non-numeric string', 'abc'],
       ['an object', {}],
@@ -389,7 +404,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
             type: 'automation_info',
             name: 'Cure Wounds',
             automationType: 'healing',
-            description: 'Cure Wounds has been used and cannot be used again until you finish a Long Rest.',
+            description: 'Cure Wounds has been used and cannot be used again until you finish a Short Rest.',
           },
         });
         expect(consoleErrorSpy).toHaveBeenCalledWith(

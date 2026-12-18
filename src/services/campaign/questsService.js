@@ -6,7 +6,7 @@
 /**
  * Load all quests for a campaign.
  * @param {string} campaignName
- * @returns {Promise<{ quests: Array }>}
+ * @returns {Promise<Array>}
  */
 export async function loadQuests(campaignName) {
   const url = `/api/campaigns/${encodeURIComponent(campaignName)}/quests`;

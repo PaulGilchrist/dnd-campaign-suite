@@ -85,7 +85,12 @@ function resolveNpcDamageResult({ combatSummary, characters, target, targetName,
     const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: target.resistances || [], immunities: target.immunities || [] });
     const finalDamage = resResult.finalDamage;
 
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStatsName, suppressHpLog: false });
+    // fixpass#645 (DOUBLE-RESISTANCE): finalDamage above is ALREADY resistance-reduced, so
+    // ignoreResistance:true keeps the engine from re-applying it (applyDamage.js:1302 would
+    // halve the pre-reduced value AGAIN — a resistant target took floor(raw/4) while the log
+    // and summary claimed floor(raw/2)). The landed convention is SaveAttackAoeModal
+    // (:151/:260): locally pre-reduced + ignoreResistance:true.
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStatsName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
     logEntry.rolls = damageRoll?.rolls ?? [];
@@ -193,7 +198,9 @@ function resolveNpcPushResult({ combatSummary, characters, target, targetName, s
 
     const { damageRoll, rawDamage, finalDamage } = resolveNpcPushDamage(elementData, success, target);
 
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStatsName, suppressHpLog: false });
+    // fixpass#645: same convention as resolveNpcDamageResult — resolveNpcPushDamage
+    // pre-reduced resistance locally, so ignoreResistance:true (the engine must not halve twice).
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStatsName, suppressHpLog: false });
 
     if (!success) {
         applyNpcPush({ targetName, elementData, actionName, campaignName });
@@ -273,7 +280,9 @@ function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, raw
     const finalDamage = resResult.finalDamage;
 
     const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName, suppressHpLog: false });
+    // fixpass#645: same convention as resolveNpcDamageResult — the resistance pre-reduction
+    // above is the ONLY halving, so ignoreResistance:true (the engine must not halve twice).
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
     logEntry.rolls = [rawDamage];

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-18
 // MA-1580 lane: Tarrasque legendary_actions "Attack" was plain text with zero
 // affordance — the claw-or-tail choice was never consumable (post-MA-1579 the
 // row was the MA-0510 silent-burn shape: Expend chip armed, click spends,
@@ -18,14 +18,16 @@
 //   ma1581 (Move)         → advisory:"movement" child seam        (owner)
 //   ma1582 (Chomp)        → delegates_to:"Bite" + MA-1883 cost-2 (owner)
 // Generic gate/expend/refusal vocabulary is owned by monsterLegendaryUses.test.js
-// (MA-0021 :79-134, MA-0022 :171-218) — cited, not re-driven here; expend-gate
-// generics per @monsterLegendaryUses.test.js:79-110 (CANON #1082).
+// (MA-0021 header/expend-gate/lifecycle/refusal-vocabulary describes + MA-0022
+// delegates_to describe) — cited, not re-driven here; expend-gate generics per
+// the base file's 'MA-0021 expend gate — canonical truth-table' describe
+// (CANON #1082).
 //
 // old->new map (this pass, 9→3):
 //   header bytes old:46-52        → deleted (sole uses-lane owner ma1579:39-67;
 //                                    delegate-spend test below proves max:3 arming — #1102 rec, #1038 verified)
-//   siblings old:54-70            → deleted (Move byte @ma1581:35-41, Chomp byte
-//                                    @ma1582:43-56, name-list @ma1582:83 — transitive dups)
+//   siblings old:54-70            → deleted (Move byte @ma1581 disk-lock describe, Chomp byte
+//                                    + name-list @ma1582 disk-bytes describe — transitive dups)
 //   label old:84-88               → folded into spend regex (production log line)
 //   no-delegate old:90-95        → deleted (generic :191-196; Chomp→Bite @ma1582:64-73)
 //   own-turn old:126-134         → deleted (generic :93-97 + ma1579 own-turn leg)

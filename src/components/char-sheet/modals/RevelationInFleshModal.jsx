@@ -8,6 +8,23 @@ function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) 
     const [selected, setSelected] = useState([]);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A): handleApply
+    // awaits applyRevelationOptions INLINE (self-apply; the result face swaps
+    // the view only post-resolve), so a same-tick double-press re-fires the
+    // spend over the whole await window: the sorceryPoints read is the sync
+    // mirror, so the second press's spend gate PASSES and DOUBLE-SPENDS
+    // (double activeBuffs write + double log rows). State drives both footer
+    // faces' disabled + the committed note; the ref guards same-tick re-entry.
+    // Release assessment (#519 discipline): applyRevelationOptions cannot
+    // reject on production props (sync getClassFeatures/getCurrentSorceryPoints
+    // reads + the sync setRuntimeValue mirror + window.dispatchEvent; the
+    // modal-side logEntries legs each carry their own .catch) and NO retry
+    // face exists (no setError) → HOLDS; the result view replaces the chooser
+    // on settle (terminal) and the host (CharActionModals) unmounts only via
+    // onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -23,7 +40,9 @@ function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) 
     };
 
     const handleApply = async () => {
-        if (selected.length === 0) return;
+        if (selected.length === 0 || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyRevelationOptions(action, playerStats, campaignName, selected);
         if (res?.logEntries) {
             for (const entry of res.logEntries) {
@@ -79,12 +98,19 @@ function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) 
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={selected.length === 0}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={selected.length === 0 || dispatched}>
                         <i className="fa-solid fa-dna"></i> Activate {action.name}
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

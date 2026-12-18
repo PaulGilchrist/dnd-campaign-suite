@@ -5,7 +5,7 @@
 //   - equipment gates (requiresShield / requiresShieldOrWeapon)  -> damageReductionHandler.test.js
 //   - zero_on_success effect (Intervene Shield)                  -> damageReductionHandler.zero-on-success.test.js
 //   - non-falling matchesTrigger table, deflect heal/log/popup  -> damageReductionHandler.normal.test.js
-//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / getMonkLevel) -> damageReductionHandler.redirect.test.js
+//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 //   - THIS FILE: triggerRefusal falling-vs-generic wording, falling trigger gate,
 //     reaction round latch (stamp / same-round refusal / re-arm), latch never stamped
 //     for non-falling triggers. Latch is cleared at round-wrap by initiative.jsx /

@@ -138,6 +138,90 @@ describe('useEntityManagement', () => {
       expect(result.current.items).toEqual([{ id: 2 }]);
       expect(result.current.loading).toBe(false);
     });
+
+    // Stale-response race (backlog run2#3323 / triage #25): the two switch
+    // tests above only cover the first-load-completes-BEFORE-the-switch
+    // ordering. These pin the post-await campaign-identity guard in
+    // loadItems — a response issued for the campaign we LEFT must be
+    // discarded when it lands after the switch, never applied over the new
+    // campaign's list.
+    it('discards a stale in-flight load from the campaign it was issued for when it resolves after the switch', async () => {
+      const hooks = createHooks();
+      let resolveFirst;
+      hooks.load
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockResolvedValue([{ id: 2 }]);
+
+      const { result, rerender } = renderHook(
+        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
+        { initialProps: { campaign: campaignName } }
+      );
+
+      // Campaign A's load is in flight (nothing on screen → spinner up).
+      expect(result.current.loading).toBe(true);
+
+      // Switch to campaign B: the switch effect clears the rows and B's
+      // load resolves to its own rows.
+      rerender({ campaign: 'test-campaign-2' });
+      await flush();
+      expect(hooks.load.mock.calls).toEqual([[campaignName], ['test-campaign-2']]);
+      expect(result.current.items).toEqual([{ id: 2 }]);
+      expect(result.current.loading).toBe(false);
+
+      // A's stale response lands AFTER B's rows are mounted: the guard
+      // discards it instead of applying A's rows over B's list.
+      resolveFirst([{ id: 1 }]);
+      await flush();
+      expect(result.current.items).toEqual([{ id: 2 }]);
+      expect(result.current.loading).toBe(false);
+    });
+
+    it('keeps the cleared list empty when a stale response lands while the new campaign load is still in flight', async () => {
+      const hooks = createHooks();
+      let resolveFirst;
+      let resolveSecond;
+      hooks.load
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const { result, rerender } = renderHook(
+        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
+        { initialProps: { campaign: campaignName } }
+      );
+
+      // Switch to campaign B with A's load still in flight; B's load is
+      // also still pending.
+      rerender({ campaign: 'test-campaign-2' });
+      expect(result.current.items).toEqual([]);
+      expect(result.current.loading).toBe(true);
+
+      // A's stale response lands while B has not answered yet: the rows
+      // stay cleared — campaign B must never briefly render A's list.
+      resolveFirst([{ id: 1 }]);
+      await flush();
+      expect(result.current.items).toEqual([]);
+
+      // B's own response then lands normally.
+      resolveSecond([{ id: 2 }]);
+      await flush();
+      expect(result.current.items).toEqual([{ id: 2 }]);
+      expect(result.current.loading).toBe(false);
+    });
   });
 
   describe('loadItems', () => {

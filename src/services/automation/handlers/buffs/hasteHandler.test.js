@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-18
 //
 // Unit tests for the Haste automation handler (./hasteHandler.js).
 // Fully deterministic: the runtime store, combat summary, log service,
@@ -8,7 +8,10 @@
 // the expiration test pins the true {rounds, until} clock shape derived
 // from the authored duration text. What this suite pins:
 //   - handle()        → haste_target_selection popup payload
-//   - applyHaste()   → buff write, DEX save advantage, expiration, logging
+//   - applyHaste()   → buff write, DEX save advantage, expiration, logging;
+//     re-application to an already-hasted target is a NO-OP (triage #15
+//     re-application family): no advantage re-increment, no backstop-clock
+//     re-arm, no log row, no "gained" claim — honest no-effect popup
 //   - isHasteActive()→ stored-buff lookup (name AND effect must match)
 // If the handler's output contract changes, update this file alongside it.
 
@@ -335,7 +338,7 @@ describe('hasteHandler.applyHaste', () => {
         }
     });
 
-    it('skips the buff write for an already-hasted target but still expires and logs it', async () => {
+    it('re-application to an already-hasted target has NO side effects and no "gained" claim', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'activeBuffs') {
                 if (name === 'Ally1') return [{ name: 'Haste', effect: 'haste' }];
@@ -348,11 +351,48 @@ describe('hasteHandler.applyHaste', () => {
         const result = await applyHaste(makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1', 'Ally2']);
 
         expect(result).not.toBeNull();
+        // Only the fresh target (Ally2) receives writes — no buff rewrite…
         const buffsWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'activeBuffs');
         expect(buffsWrites).toHaveLength(1);
         expect(buffsWrites[0][0]).toBe('Ally2');
-        expect(addExpiration).toHaveBeenCalledTimes(2);
-        expect(addEntry).toHaveBeenCalledTimes(2);
+        // …and no save-advantage re-increment for the already-hasted target
+        // (triage #15 re-application family: the DEX advantage is part of the
+        // existing Haste effect, never double-counted).
+        const conditionWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'conditionEffects');
+        expect(conditionWrites).toHaveLength(1);
+        expect(conditionWrites[0][0]).toBe('Ally2');
+        // No backstop-clock re-arm and no log row for the already-hasted target.
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Ally2' }));
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            description: expect.stringContaining('Wizard1 cast Haste on Ally2'),
+        }));
+        // The popup claims "gained" for the fresh target only and states the
+        // honest no-effect for the already-hasted one (mutant: restoring the
+        // re-application would claim Ally1 gained and double the clock/log).
+        expect(result.payload.description).toContain('Ally2 gained Haste from Haste.');
+        expect(result.payload.description).toContain('Haste has no effect on Ally1');
+        expect(result.payload.description).toContain('already hasted');
+        expect(result.payload.description).not.toContain('Ally1 gained');
+    });
+
+    it('every target already hasted: honest no-effect popup, zero side effects, no "gained" claim', async () => {
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (key === 'activeBuffs') return [{ name: 'Haste', effect: 'haste' }];
+            if (key === 'conditionEffects') return {};
+            return null;
+        });
+
+        const result = await applyHaste(makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1', 'Ally2']);
+
+        expect(result).not.toBeNull();
+        expect(result.payload.description).not.toContain('gained');
+        expect(result.payload.description).toContain('Haste has no effect on Ally1, Ally2');
+        expect(result.payload.description).toContain('the targets are already hasted');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });
 

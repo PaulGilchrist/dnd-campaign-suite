@@ -496,12 +496,12 @@ export async function applyShortRest(playerStats, campaignName, options = {}) {
   // ingredients and Cook's Utensils on hand. You can prepare enough of this
   // food for a number of creatures equal to 4 plus your Proficiency Bonus."
   // The refill is tied to the REST itself, never to auto-recovery; the
-  // :453 skipAutoRecovery gate wraps ONLY automatic pool recovery (Arcane
+  // skipAutoRecovery gate (below) wraps ONLY automatic pool recovery (Arcane
   // Recovery) — an engine UI choice with no RAW analogue — and the meal's
   // extra healing even requires the eater to actively spend Hit Dice.
   // The ungated call is CORRECT per disk text: it re-arms the pool the
   // modal sole spender charges (fix#165; ShortRestModal.jsx:695-704).
-  // Do NOT move inside the :453 gate. Pin: restRules-shortRest.test.js
+  // Do NOT move inside the skipAutoRecovery gate. Pin: restRules-shortRest.test.js
   // 'Chef Replenishing Meal' skipAutoRecovery refute-preservation arm.
   resetReplenishingMeals(name, playerStats, campaignName)
 

@@ -2,8 +2,8 @@
 // Lane: Compelled Duel CONSUMER seam in applyDamageToTarget — damage landing on a
 // duel target ends the duel ONLY when the attacker is neither the caster nor the
 // target. This is the damage-trigger expiry lane; duel APPLICATION and the internal
-// bytes of endCompelledDuel are owned by compelledDuelHandler.test.js:330-368
-// (#1183-#1186 family) — never re-driven here.
+// bytes of endCompelledDuel are owned by compelledDuelHandler.test.js's
+// endCompelledDuel describe (#1183-#1186 family) — never re-driven here.
 //
 // Producer bytes consulted (#967):
 //   applyDamage.js:883            wardDamage > 0 gate — whole warded-events dispatch
@@ -17,7 +17,8 @@
 //   compelledDuelHandler.js:145-173  REAL, deliberately NOT mocked (store-faithful #1137):
 //                                 writes the exact tuple-filtered campaign targetEffects with
 //                                 skipSync=true + condition-removed log. Internals cited to
-//                                 compelledDuelHandler.test.js:330-368 — this lane only proves
+//                                 compelledDuelHandler.test.js's endCompelledDuel
+//                                 describe — this lane only proves
 //                                 applyDamage REACHES it with the right arguments.
 //   compelledDuelHandler.js:83-88    DUEL_TE verbatim BY NAME (#977/#993).
 //

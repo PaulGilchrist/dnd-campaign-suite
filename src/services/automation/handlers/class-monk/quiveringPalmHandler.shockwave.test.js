@@ -110,7 +110,7 @@ describe('quiveringPalmHandler.applyShockwave — edge cases', () => {
     rollExpression.mockReturnValue(DEFAULT_ROLL);
     getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin' }] });
     getRuntimeValue.mockReturnValue([{ name: 'TestMonk' }]);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 55 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 55 });
   });
 
   it('uses default damageExpression and damageType when automation omits them', async () => {
@@ -165,7 +165,7 @@ describe('quiveringPalmHandler.applyShockwave — edge cases', () => {
       damageType: 'Force',
     });
 
-    applyDamageToTarget.mockReturnValue({ finalDamage: 27 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 27 });
 
     const consoleSpy = vi.spyOn(console, 'error');
 
@@ -188,7 +188,7 @@ describe('quiveringPalmHandler.applyShockwave — edge cases', () => {
     });
 
     rollExpression.mockReturnValue(null);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 0 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 0 });
 
     const result = await applyShockwave(action, makePlayerStats(), campaignName, 'Goblin');
 

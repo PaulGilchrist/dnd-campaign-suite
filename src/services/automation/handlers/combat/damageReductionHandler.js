@@ -38,12 +38,6 @@ function hasShieldOrWeapon(playerStats) {
     return false;
 }
 
-function getMonkLevel(playerStats) {
-    if (!playerStats.class?.class_levels) return 0;
-    const monkLevel = playerStats.class.class_levels.find(cl => cl.class === 'Monk' || cl.name === 'Monk');
-    return monkLevel?.level || 0;
-}
-
 function getMartialArtsDie(playerStats) {
     return playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.martial_arts_die || 4;
 }
@@ -267,7 +261,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
 
-        const redirectResult = await handleRedirect(action, auto, playerStats, campaignName, featureName);
+        const redirectResult = await handleRedirect(action, playerStats, campaignName, featureName, lastAttack.primaryDamageType);
         if (redirectResult) {
             return redirectResult;
         }
@@ -321,12 +315,48 @@ function buildAttackDetailsHTML({ lastAttack, playerName, totalDamage, primaryDa
     `;
 }
 
+// fixpass#615 (head #28 Baked-DC family — LIVE DEFECT): the retired fallback
+// (8 + DEX + Monk level + PB) fabricated a DC no rule authorizes — the wrong
+// ability (the target's DEX save is not the DC's source) plus a Monk-level
+// term that scales the REDUCTION (1d10 + DEX + Monk level) and the redirect
+// damage (2 × MA die + DEX), never a DC. The 2024 textbook fixes this lane's
+// DC through Monk's Focus: "Some features that use Focus Points require your
+// target to make a saving throw. The save DC equals 8 plus your Wisdom
+// modifier and Proficiency Bonus." — and the Deflect Attacks / Deflect Energy
+// redirect leg spends a Focus Point (the 2024 classes.json rows carry no
+// saveDc; the Focus DC is the only rules-authorized DC for this lane — the
+// same law CLA-277 landed for Quivering Palm). Numeric saveDc pass-through
+// keeps the explicit-DC override shape (pinned).
 function redirectSaveDc(auto, playerStats) {
-    const dexBonus = playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus || 0;
-    return auto.saveDc || (8 + dexBonus + getMonkLevel(playerStats) + (playerStats.proficiency || 0));
+    if (typeof auto.saveDc === 'number') return auto.saveDc;
+    const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
+    return 8 + wisBonus + (playerStats.proficiency || 0);
 }
 
-async function handleRedirect(action, auto, playerStats, campaignName, featureName) {
+// fixpass#623 (artifact head #5 — LIVE defect): executeRedirect used to stamp
+// every redirect with a hardcoded ['Force'] + "Force damage" copy — an
+// app-invention. 2024 PHB p.103 (Deflect Attacks, textbook-verified by #618):
+// "The damage is the same type dealt by the attack." All three redirect data
+// rows trigger on non-Force damage (5e Deflect Missiles: ranged_weapon_attack_hit;
+// 2024 Deflect Attacks: B/P/S; 2024 Deflect Energy: any_damage), so the Force
+// stamp was wrong on essentially every live redirect. Threaded fix: the
+// triggering attack's type rides along as redirectDamageType =
+// lastAttack.primaryDamageType — findLastAttack's canonical single-type field
+// (attack stamps sync it to damageTypes[0] per applyDamage.js buildLastAttackUpdate;
+// spell-save stamps surface their damageType through findLastAttack's fallback —
+// reading damageTypes[0] instead would redirect those as untyped). MULTI-TYPE
+// edge (row-sanctioned pick-at-dispatch judgment): the redirect is ONE new
+// damage instance taking the attack's primary type — secondary types are not
+// duplicated; the fleet twin is reactionDamageHandler's energyRedirection
+// (matchingTypes[0] threaded through modal copy + apply + log). Typeless is
+// unreachable by construction (every damage-bearing stamper syncs
+// primaryDamageType; zero-damage stamps fail the any_damage gate, AoE stamps
+// fail the targetName gate) — no fallback branch per the no-fallback law.
+// Signature note: the redundant `auto` param (always action.automation — a
+// derived value passed beside its source) collapses into an internal
+// derivation, keeping the positional signature at the max-params ceiling.
+async function handleRedirect(action, playerStats, campaignName, featureName, redirectDamageType) {
+    const auto = action.automation;
     const playerName = playerStats.name;
 
     const cost = auto.redirectCost?.amount || 1;
@@ -397,10 +427,17 @@ async function handleRedirect(action, auto, playerStats, campaignName, featureNa
             targets,
             confirmLabel: 'Redirect Force',
             confirmIcon: 'fa-bolt',
-            featureDescription: `Target makes a DEX saving throw (DC ${finalSaveDc}) or takes 2 × ${martialArtsDie}-sided die + Dexterity modifier Force damage.`,
+            // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the
+            // damage text IS the evaluated expression, verbatim — executeRedirect
+            // rolls redirectDamageExpression (the row's AUTHORED redirectDamage,
+            // or the default derivation above), so the modal copy can no longer
+            // describe the default "2 × MA-die + DEX" for an authored-expression
+            // row (reactionDamageHandler:1300-1305 / quiveringPalmHandler:200
+            // raw-expression copy idiom; no hand-composed dice + bonus sum).
+            featureDescription: `Target makes a DEX saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpression} ${redirectDamageType} damage.`,
             description: `You reduced the damage to 0. You expend 1 ${resource.replace('_', ' ')} to redirect the force to a creature.`,
             onTargetSelected: async (targetName) => {
-                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc });
+                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType });
             },
             onSkip: async () => {
                 await addEntry(campaignName, {
@@ -414,7 +451,7 @@ async function handleRedirect(action, auto, playerStats, campaignName, featureNa
     };
 }
 
-async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc }) {
+async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType }) {
     if (!targetName) return;
 
     const cs = await getCombatContext(campaignName);
@@ -450,14 +487,14 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
     const damageOnSave = computeDamageAfterSave(redirectDamage, saveResult.success, null);
 
     if (damageOnSave > 0 && cs) {
-        await applyDamageToTarget(cs, targetName, damageOnSave, ['Force'], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+        await applyDamageToTarget(cs, targetName, damageOnSave, [redirectDamageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
     }
 
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} redirected force to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} DEX save (DC ${finalSaveDc}) and took ${damageOnSave} Force damage (${rollDisplay}).`,
+        description: `${playerName} redirected force to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} DEX save (DC ${finalSaveDc}) and took ${damageOnSave} ${redirectDamageType} damage (${rollDisplay}).`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error(`[${featureName}] Error:`, e); });

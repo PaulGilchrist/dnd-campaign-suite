@@ -141,7 +141,7 @@ const raceRules = {
             resistances = deduplicateAndSort([...resistances, ...playerSummary.resistances]);
         }
 
-        return resistances.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        return resistances;
           },
     getSenses: (playerStats) => {
             // 2024 Rules: Extract senses from racial traits and class features

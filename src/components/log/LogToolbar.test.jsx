@@ -2,8 +2,9 @@
 // TOOLBAR lane — Log.jsx toolbar + note-add chrome presence contracts only.
 // Not owned here: add-note submit/keyboard/short-circuit dispatch (#885 LogNotes),
 // note/roll/etc entry content and container loading/empty states (#876-#887,
-// pins at LogEntryRendering.test.jsx), entry routing (#879). The filter bar,
-// render window, and "Post as:" author label are owned by LogFilters.test.jsx.
+// pins at LogEntryRendering.test.jsx), entry routing (#879). The filter bar and
+// render window are owned by LogFilters.test.jsx; the "Post as:" author label
+// (composer census) is owned HERE.
 //
 // 2026-11-21 author-authority law (owner ruling): no Anonymous in the compose
 // lane. GM tab census = ['GM', ...players, ...initiative creatures] defaulting

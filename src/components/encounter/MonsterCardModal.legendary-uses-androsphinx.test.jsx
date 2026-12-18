@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // MA-0269 regression: Androsphinx legendary_actions had NO economy header at
 // all — rows[0] WAS the Claw Attack prose row, so legendaryHeaderAction()
 // returned null, the card rendered the UNGATED branch (no counter, no chips),
@@ -26,8 +26,10 @@
 // re-pinned off the stripped "advisory record" phrase onto the surviving
 // row copy. Live presses STRENGTHENED with exact spend-log arithmetic
 // (spends-N verb ×1; "1 of 3 left" partial pay / "0 of 3 left" full pay —
-// the "4 in lair advisory" tail monsterLegendaryUses.js:332 prints on
-// lair-less monsters is a known engine quirk, deliberately NOT pinned).
+// the former hardcoded "4 in lair advisory" tail quirk is FIXED by
+// fixpass#506: the tail rides the header's "(N in Lair)" marker only, so
+// this lair-less monster's spend log carries NO tail; the parse→tail
+// contract is pinned in monsterLegendaryUses.test.js, not re-driven here).
 //
 // CITATION-SKIP (generic engine, do not re-litigate here): counter/spend/
 // latch/exhausted/regain/refusal mechanics — services/encounters/

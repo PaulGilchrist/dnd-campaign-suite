@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 // Arrival toast — display-only "travel complete" confirmation (backlog 2026-10-25 pm).
 // ARRIVAL flips travel-mode inactive and the TravelPanel unmounts, taking its
 // lastMessage with it, so the completion used to close silently mid-harness.

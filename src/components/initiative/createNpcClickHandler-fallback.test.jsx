@@ -3,7 +3,7 @@
 // ("fallback hit + no-statblock no-op", per the cite map in createNpcClickHandler-early-return.test.jsx:9).
 // Cite map (siblings own the rest — do not duplicate here):
 //   localhost guard truth table (blocked + obeyed)      → createNpcClickHandler-early-return.test.jsx:4-6
-//   npc path / format-null fall-INTO fallback / skips   → createNpcClickHandler-npc-path.test.jsx (:103, :128)
+//   npc path / format-null fall-INTO fallback / skips   → createNpcClickHandler-npc-path.test.jsx (:107, :131)
 //   wildshape / polymorph / shapechange form handlers    → createNpcClickHandler-{wildshape,polymorph,shapechange}.test.jsx
 //   runtime monsterIndex merge path                      → createNpcClickHandler-monster-path.test.jsx
 // Old -> new map:

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { findFeat, resetFeatFinderMissLog } from './featFinder.js';
@@ -11,7 +11,10 @@ import feats2024 from '../../../public/data/2024/feats.json';
 // lane). Store-free, clock-free, pure: reads only its two arguments. Every target
 // row below is a REAL disk row imported from public/data/feats.json (5e) and
 // public/data/2024/feats.json; synthetic strings are X-labeled and justified by
-// the disk census (test 1): BOTH tables contain ZERO parenthetical-name rows, so
+// the disk census (test 1): BOTH tables contain ZERO TOP-LEVEL
+// parenthetical-name rows (the census scans top-level names; a nested option
+// row like '1d8 Damage (No Weapons)' in 2024/feats.json carries no top-level
+// paren name), so
 // any paren query/variant row is necessarily synthetic input shape — it exercises
 // findFeat's exact-then-stripped branch order over REAL target rows.
 // Mock census: 0 vi.mock; console.error spy only where misses are intentional

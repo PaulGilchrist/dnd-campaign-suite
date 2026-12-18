@@ -15,17 +15,18 @@
 //   - CharActionModals.* lanes mock this wrapper (host prop wiring only).
 // This file is the ONLY lane rendering the real wrapper over the real picker. It
 // owns the wrapper's open-props contract and callback bindings: hardcoded
-// title/description/confirm copy + fa-shield-heart icons (typo regression pin,
-// bug-shortrest-celestial-icon-typo), self/ally temp-HP note interpolation,
-// creatureTargets/maxTargets/onConfirm/onSkip passthrough, and the fact that no
+// title/confirm copy, maxTargets-interpolated description + fa-shield-heart
+// icons (typo regression pin, bug-shortrest-celestial-icon-typo), self/ally
+// temp-HP note interpolation, creatureTargets/maxTargets/onConfirm/onSkip
+// passthrough, and the fact that no
 // campaignName/attackerName is threaded (map lookups must never fire here).
 //
-// Source observation (reported to owner 2026-12-13, not pinned here): the
-// description hardcodes "up to 5" while maxTargets is a live prop. Every producer
-// emits 5 today (celestialResilienceHandler.js:70 `auto.maxAllies || 5`;
-// public/data/2024/classes.json maxAllies: 5), and the inline-mount sibling
-// (CharSpecialActionsModals.jsx:394) interpolates — drift risk if data ever
-// changes, per the fix#158/fix#164 "number from data" coupling law.
+// Source coupling (fixpass#591, 2026-12-18): the description interpolates
+// maxTargets — the inline-mount sibling idiom CharSpecialActionsModals.jsx:394 —
+// per the fix#158/fix#164 "number from data" coupling law. The former hardcoded
+// "up to 5" copy is covered by the maxTargets test below: it renders
+// maxTargets: 2 and asserts the "up to 2" copy, so reverting to a hardcoded
+// count goes RED.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
@@ -107,9 +108,16 @@ describe('CelestialResilienceModal', () => {
         expect(checkbox('Ally3')).toBeInTheDocument();
     });
 
-    it('binds maxTargets and onConfirm: caps the third row, emits the selection once, never onSkip', () => {
+    it('binds maxTargets and onConfirm: caps the third row, tracks the description copy, emits the selection once, never onSkip', () => {
         const props = makeProps({ maxTargets: 2 });
         render(<CelestialResilienceModal {...props} />);
+        // "number from data" coupling (fix#158/fix#164; the inline-mount sibling
+        // idiom CharSpecialActionsModals.jsx:394): the description interpolates
+        // the maxTargets prop. Mutant-discriminating — a hardcoded count renders
+        // "up to 5" and this exact-string query goes RED.
+        expect(screen.getByText(
+            'Choose up to 2 allies to gain temporary hit points from your Celestial Resilience.'
+        )).toBeInTheDocument();
         fireEvent.click(checkbox('Ally1'));
         fireEvent.click(checkbox('Ally2'));
         // maxTargets passthrough binding: at cap the unselected row is disabled.

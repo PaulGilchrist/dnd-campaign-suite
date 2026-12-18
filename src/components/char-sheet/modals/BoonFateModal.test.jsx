@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import BoonFateModal from './BoonFateModal.jsx';
 
@@ -24,8 +24,21 @@ import BoonFateModal from './BoonFateModal.jsx';
 //
 // KNOWN GAP (flagged, not tested): unlike BendFateModal, this component has no
 // try/catch around applyBoonFateChoice — a rejection surfaces as an unhandled
-// promise rejection with no error message in the chooser. Recommend adding the same
-// error lane as BendFateModal, then mirror its retry-after-error test here.
+// promise rejection with no error message in the chooser (and, under the
+// committed latch below, would leave the chooser committed-inert). The service
+// trace proves the reject unreachable on production props (applyD20Modifier:
+// lenient getCombatContext + sync-mirror setRuntimeValue + floating addEntry
+// .catch), which is why the latch HOLDS (no catch leg — the fleet #519
+// discipline: catch-release is REQUIRED only where a retry face exists).
+// Recommend adding the same error lane as BendFateModal, then mirror its
+// retry-after-error test here.
+//
+// Defect ledger (fixpass#551 SUB-BATCH B, B4-FAMILY SELF-APPLY FLEET):
+// 1. No in-flight guard (FIXED): handleChoice awaited applyBoonFateChoice with
+//    NO dispatchedRef latch — a same-tick double-press (incl. a cross-leg
+//    bonus+penalty press) re-fired the service call over the await window
+//    (double lastAttack write + double log rows). The committed latch pin below
+//    asserts times(1) + the inert committed faces + the hold through the settle.
 //
 // Conventions: makeProps returns a fresh onClose vi.fn per call (no cross-test bleed);
 // afterEach mockReset on the module mock so per-test mockResolved implementations never
@@ -276,6 +289,57 @@ describe('BoonFateModal - cancel and inertness', () => {
         fireEvent.click(document.querySelector('.sp-overlay'));
         expect(props.onClose).not.toHaveBeenCalled();
         expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+});
+
+// ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY FLEET,
+// SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom): ONE
+// latch guards BOTH dispatch legs (the #524 A8 multi-leg shape — either leg
+// commits the outcome shift). Raw-dispatchEvent same-tick shape
+// (#511/#521 mutant-discriminating): jsdom fires onClick on programmatically
+// disabled buttons, so the ref latch is the only guard in the window — WITHOUT
+// it the second dispatch re-fires applyBoonFateChoice (times(2): double
+// lastAttack write + double log rows). HOLD verdict (#519 discipline):
+// applyBoonFateChoice cannot reject (applyD20Modifier trace: lenient context
+// read + sync-mirror writes + floating log .catch) and NO retry face exists —
+// the latch holds through the settle; the result view is the terminal truth.
+describe('BoonFateModal - committed latch', () => {
+    it('same-tick double-press (incl. a cross-leg press) dispatches once, commits all three footer faces inert, and swaps to the result view', async () => {
+        let resolveApply;
+        boonOfFateHandler.applyBoonFateChoice.mockReturnValueOnce(
+            new Promise(r => { resolveApply = r; })
+        );
+        renderModal();
+
+        act(() => {
+            const bonus = screen.getByRole('button', { name: 'Apply +5 (Bonus)' });
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            bonus.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            // Cross-leg press inside the same pending window — the SHARED latch
+            // stands it down (per-leg latches would not).
+            screen.getByRole('button', { name: 'Apply -5 (Penalty)' })
+                .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(boonOfFateHandler.applyBoonFateChoice).toHaveBeenCalledTimes(1);
+
+        // Committed face: all three footer faces inert for the whole pending
+        // window + the family committed-note.
+        expect(screen.getByRole('button', { name: 'Apply +5 (Bonus)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Apply -5 (Penalty)' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the pending window — still no second dispatch.
+        fireEvent.click(screen.getByRole('button', { name: 'Apply +5 (Bonus)' }));
+        expect(boonOfFateHandler.applyBoonFateChoice).toHaveBeenCalledTimes(1);
+
+        // The wait ends on the apply result: the result view replaces the
+        // chooser — one dispatch for the whole cycle, latch still held.
+        await act(async () => {
+            resolveApply(resolvedResult);
+        });
+        expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+        expect(boonOfFateHandler.applyBoonFateChoice).toHaveBeenCalledTimes(1);
     });
 });
 

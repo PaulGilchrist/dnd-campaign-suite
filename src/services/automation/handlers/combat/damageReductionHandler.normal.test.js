@@ -4,7 +4,7 @@
 //   - equipment gates (requiresShield / requiresShieldOrWeapon) -> damageReductionHandler.test.js
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
-//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / getMonkLevel) -> damageReductionHandler.redirect.test.js
+//   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 //   - THIS FILE: attackTriggerRefusal, matchesTrigger (non-falling — canonical home),
 //     rollReductionExpression, applyDeflectHeal + logDeflectHeal, ability_use logging, popup composition.
 // Turn-based only; no game timers.

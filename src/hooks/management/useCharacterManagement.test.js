@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-08
+// @maintained-by-ai 2026-12-18
 // Deterministic unit contract for useCharacterManagement (file upload/download,
 // active-character selection). Stable leaf hook — see note in useCharacterManagement.js:
 // intentionally NOT refactored onto useEntityManagement, so these tests ride along with
@@ -499,8 +499,10 @@ describe('useCharacterManagement', () => {
       // fix#36 queue) may consult it, and a cancel must never block dispatch
       // at this layer — asserting not-called + dispatched in one shot proves
       // the retired hook-level guard stays retired. Cancel protection lives
-      // at the confirming leaf (CharSummary-Display.test.jsx:157,
-      // CharSummary-DeleteConfirm.test.jsx).
+      // at the confirming leaf (CharSummary-Display.test.jsx's parameterized
+      // 'deletes the character only when the confirm dialog is …' test — the
+      // DeleteConfirm lane no longer owns cancel after the run2#2948 trim)
+      // plus this hook's own confirm-blindness pin.
       window.confirm = vi.fn(() => false);
     });
 

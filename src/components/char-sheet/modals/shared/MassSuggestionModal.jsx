@@ -107,7 +107,7 @@ function MassSuggestionModal({
             if (!target) continue;
 
             const isNpc = target.type === 'npc';
-            const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
+            const saveBonus = target.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
 
             if (isNpc) {
                 const saveRoll = Math.floor(Math.random() * 20) + 1;

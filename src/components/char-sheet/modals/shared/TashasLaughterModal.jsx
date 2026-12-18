@@ -150,7 +150,6 @@ function TashasLaughterModal({
         addExpiration({ attackerName: casterName, targetName, effects: [
             { type: 'condition', condition: 'prone' },
             { type: 'condition', condition: 'incapacitated' },
-            { type: 'tashas_laughter_expiration' },
         ], campaignName, rounds: concentrationBackstopClock.rounds, until: concentrationBackstopClock.until });
 
         const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];

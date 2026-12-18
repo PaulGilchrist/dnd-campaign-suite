@@ -15,6 +15,15 @@ import SoulstitchSpellsModal from './SoulstitchSpellsModal.jsx';
 // Dropped from the old file: the "No creatures chosen" echo case only asserted the
 // mock's own resolved payload back at itself (vacuous), and the per-fragment
 // description/header/Done cases are consolidated into the result-view test below.
+//
+// Defect ledger (fixpass#551 SUB-BATCH B, B4-FAMILY SELF-APPLY FLEET):
+// 1. No in-flight guard (FIXED): handleApply awaited applySoulstitchSelection
+//    with NO dispatchedRef latch — a same-tick double-press re-fired the stamp
+//    over the await window (double runtime write + double log rows), and a
+//    decline-close inside the pending window could resolve the cast with [].
+//    The committed latch + the handleClose committed-dispatch guard pin below
+//    cover both legs (HOLD verdict — no retry face exists; the result view is
+//    the terminal truth).
 
 // ── Mocked modules ──
 
@@ -240,7 +249,15 @@ describe('SoulstitchSpellsModal', () => {
     expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
   });
 
-  it('stays in the selection view when the handler resolves null, but the cast was already released once', async () => {
+  it('null settle leaves the selection view committed-inert under the held latch — the cast was already released once with the selection', async () => {
+    // Flipped with the fixpass#551 SUB-BATCH B latch (FiendishLegacy defect-2
+    // template): the handler's null arm is unreachable (both arms return a
+    // popup) and a null settle is a RESOLVED settle, not a reject — the latch
+    // has NO release leg (no retry face exists), so the selection view stays
+    // open but COMMITTED-INERT: both footer faces disabled + the family note.
+    // The CLA-321 cast release already happened once with the selection.
+    // Mutant-discriminating against a held-latch regression that re-armed the
+    // faces: the disabled pins bite.
     applySoulstitchSelection.mockResolvedValue(null);
     render(<SoulstitchSpellsModal {...makeProps()} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
@@ -248,9 +265,96 @@ describe('SoulstitchSpellsModal', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
     });
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
+    expect(confirmSoulstitchSelection).toHaveBeenCalledTimes(1);
+    expect(confirmSoulstitchSelection).toHaveBeenCalledWith(['Goblin Acolyte']);
+  });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
+  // idiom): handleApply awaited applySoulstitchSelection INLINE with NO
+  // dispatchedRef latch — a same-tick double-press re-fired the stamp over the
+  // await window (double runtime write + double log rows; the cast release is
+  // one-shot — confirmSoulstitchSelection nulls its resolver). Raw-
+  // dispatchEvent same-tick shape (#511/#521 mutant-discriminating): jsdom
+  // fires onClick on programmatically disabled buttons, so the ref latch is
+  // the only guard in the window. HOLD verdict (#519 discipline):
+  // applySoulstitchSelection cannot reject (awaited setRuntimeValue
+  // sync-mirror + floating addEntry .catch) and NO retry face exists — the
+  // latch holds through the settle; the result view is the terminal truth.
+  it('same-tick double-press on Apply stamps once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveApply;
+    applySoulstitchSelection.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+    const props = makeProps();
+    render(<SoulstitchSpellsModal {...props} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
+
+    act(() => {
+      const btn = screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // + the family committed-note. The cast is NOT yet released (stamp first).
+    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    expect(confirmSoulstitchSelection).not.toHaveBeenCalled();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+    expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the stamp result: the cast releases ONCE with the
+    // selection, then the result view replaces the chooser.
+    await act(async () => {
+      resolveApply(stampResult('Goblin Acolyte takes no damage.'));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
+    expect(confirmSoulstitchSelection).toHaveBeenCalledTimes(1);
+    expect(confirmSoulstitchSelection).toHaveBeenCalledWith(['Goblin Acolyte']);
+  });
+
+  // The member-specific race the latch must also cover: the CLA-321
+  // decline-close (handleClose → confirm([])) in the SAME TICK as the apply
+  // press would resolve the cast as DECLINED while the stamp write is in
+  // flight. The same-tick lane is the real one: after the re-render the Cancel
+  // face is disabled (user contract — React suppresses clicks on disabled
+  // faces), but a press dispatched before the re-render still reaches the
+  // handler — the committed-dispatch guard stands the decline down; the
+  // in-flight apply owns the release. Mutant-discriminating against a
+  // guard-less handleClose: the confirm-not-called pin bites.
+  it('a same-tick decline-close never resolves the cast with [] — the in-flight apply owns the release', async () => {
+    let resolveApply;
+    applySoulstitchSelection.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+    const props = makeProps();
+    render(<SoulstitchSpellsModal {...props} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
+
+    act(() => {
+        // Apply press, then a Cancel press in the SAME tick — the DOM has not
+        // re-rendered yet, so the Cancel click reaches handleClose while
+        // dispatchedRef is already committed.
+        screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        screen.getByRole('button', { name: 'Cancel' })
+            .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
+    // The decline stands down: no confirm([]) — the in-flight apply owns it.
+    expect(confirmSoulstitchSelection).not.toHaveBeenCalled();
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    // The in-flight apply still owns the release: one confirm with the selection.
+    await act(async () => {
+      resolveApply(stampResult('Goblin Acolyte takes no damage.'));
+    });
     expect(confirmSoulstitchSelection).toHaveBeenCalledTimes(1);
     expect(confirmSoulstitchSelection).toHaveBeenCalledWith(['Goblin Acolyte']);
   });

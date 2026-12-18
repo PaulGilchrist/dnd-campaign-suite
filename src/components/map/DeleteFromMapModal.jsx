@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 // Copy layer for the indoor map editor's in-app named confirm (backlog
 // 2026-11-01 AZ2): renders a `pendingDelete` descriptor from usePlacedItems
 // ({ action?, label, confirm }) through the shared DeleteConfirmModal — the

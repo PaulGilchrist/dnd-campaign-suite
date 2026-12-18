@@ -97,12 +97,17 @@ function makeResult(description = 'Sacred Weapon activated for 10 minutes.') {
 //    silently on the picker with no error feedback (picker-resolves-null
 //    variant pinned below; rejection deliberately unpinned to avoid
 //    failing the run on the unhandled rejection).
-// 2. Null-result no-op: handler resolving null trips the `applied && result`
-//    guard false — the picker re-renders with zero feedback while `applied`
-//    sticks true (pinned below).
-// 3. Double-fire: the Activate button is never disabled while the apply
-//    await is in flight — rapid clicks fire the handler repeatedly, each
-//    real activation costing a Channel Divinity charge downstream (pinned).
+// 2. Null-result no-op (FIXED — fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY
+//    FLEET): handler resolving null trips the `applied && result` guard false
+//    — the picker re-renders. Under the committed latch the null settle is a
+//    RESOLVED settle (terminal truth): the picker stays but COMMITTED-INERT
+//    (the pin below asserts the held contract).
+// 3. Double-fire (FIXED — fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY FLEET):
+//    the Activate button used to stay enabled while the apply await was in
+//    flight — rapid clicks re-fired the handler, each real activation costing
+//    a Channel Divinity charge downstream. The dispatchedRef latch + dispatched
+//    state now guard the await window (the same-tick pin below is
+//    mutant-discriminating: WITHOUT the latch the second dispatch re-fires).
 // 4. Dead guard: `if (!selected) return;` is unreachable via the UI — the
 //    button carries disabled={!selected} (pinned: a disabled click never
 //    reaches the seam).
@@ -314,33 +319,55 @@ describe('SacredWeaponModal', () => {
     expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
-  it('fires the apply seam again on a second click while the first await is in flight (defect 3)', async () => {
+  // Defect-3 pin, FLIPPED to the landed latch contract (fixpass#SUB-BATCH-C
+  // B4-FAMILY SELF-APPLY FLEET): raw-dispatchEvent same-tick shape
+  // (#511/#521 mutant-discriminating) — jsdom fires onClick on programmatically
+  // disabled buttons, so the ref latch is the only guard in the window;
+  // WITHOUT it the second dispatch re-fires applyDamageTypeChoice (times(2):
+  // double activeBuffs write + double expiration clock + double ability_use
+  // row). The latch HOLDS (#519 release assessment): the chain cannot reject
+  // and no retry face exists — the result view replaces the picker on settle.
+  it('same-tick double-press on Activate applies once, commits both footer faces inert, and swaps to the result view', async () => {
     let resolveFirst;
-    sacredWeaponHandler.applyDamageTypeChoice.mockImplementationOnce(
-      () => new Promise((resolve) => { resolveFirst = resolve; })
+    sacredWeaponHandler.applyDamageTypeChoice.mockReturnValueOnce(
+      new Promise((resolve) => { resolveFirst = resolve; })
     );
     renderModal();
 
     fireEvent.click(radio('Cold'));
-    await act(async () => {
-      fireEvent.click(activateBtn());
+    act(() => {
+      const btn = activateBtn();
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(sacredWeaponHandler.applyDamageTypeChoice).toHaveBeenCalledTimes(1);
 
-    // Button stays enabled and the view unchanged mid-flight — second click refires.
-    expect(activateBtn()).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(activateBtn());
-    });
-    expect(sacredWeaponHandler.applyDamageTypeChoice).toHaveBeenCalledTimes(2);
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note. Cancel joins — the dispatch is committed,
+    // and abandoning mid-flight would race the CLA-301 refund lane against the
+    // in-flight activation write.
+    expect(activateBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
 
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(activateBtn());
+    expect(sacredWeaponHandler.applyDamageTypeChoice).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the activation result: the result view replaces the
+    // picker — one dispatch for the whole cycle, latch still held.
     await act(async () => {
       resolveFirst(makeResult());
     });
     expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(sacredWeaponHandler.applyDamageTypeChoice).toHaveBeenCalledTimes(1);
   });
 
-  it('silently re-renders the picker when the handler resolves null (defect 2)', async () => {
+  // Defect-2 pin, FLIPPED to the landed HOLD contract: the null settle is a
+  // RESOLVED settle, not a reject — the catch leg is the only release path and
+  // this member has none (no try/catch: the chain cannot reject), so the null
+  // settle leaves the picker COMMITTED-INERT (no re-click invitation).
+  it('leaves the picker committed-inert when the handler resolves null under the held latch (defect 2)', async () => {
     sacredWeaponHandler.applyDamageTypeChoice.mockResolvedValueOnce(null);
     const onClose = vi.fn();
     renderModal({ onClose });
@@ -350,10 +377,15 @@ describe('SacredWeaponModal', () => {
       fireEvent.click(activateBtn());
     });
 
-    // No crash, no feedback: picker re-rendered, no result view, no close.
+    // Picker stays (no crash, no result view) but is now committed-inert:
+    // both footer faces disabled + the family committed-note.
     expect(screen.getByText('Choose the damage type for Sacred Weapon:')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    expect(activateBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+    expect(sacredWeaponHandler.applyDamageTypeChoice).toHaveBeenCalledTimes(1);
   });
 
   // ── Cancel ──

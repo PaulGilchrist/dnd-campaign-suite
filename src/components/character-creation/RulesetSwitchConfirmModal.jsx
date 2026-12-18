@@ -1,4 +1,4 @@
-// @maintained-by-ai
+// @maintained-by-ai 2026-12-18
 /**
  * Confirm modal for the ruleset switch in the character wizard (roadmap Item 2
  * — ruleset-switch data-loss guard). Arms at the exact moment a '5e' ↔ '2024'

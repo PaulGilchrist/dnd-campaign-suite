@@ -47,13 +47,14 @@ function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featu
     // click can never wake twice nor charge the Action slot twice.
     const confirmStartedRef = useRef(false);
 
-    // Single source for the capability name (fix#164 interpolate-single-source):
-    // header, chooser button, and the dispatched action name all read this one
-    // value. The ability_use log row now AGREES: the factory default was
-    // unified to 'Shake Awake' in lane G12a (ledger 2026-11-30), retiring the
-    // documented wakeOnDamageShake.js:178 log-vs-action divergence
-    // (handleConfirm still ignores its action arg — pinned in
-    // sleepShakeHandler.confirm.test.js).
+    // Single source for the capability name (fix#164 interpolate-single-source,
+    // COMPLETED 2026-12-18 — #632-artifact head #2): header, chooser button,
+    // refusal row, and the dispatched action name all read this one value, so
+    // a custom (renamed) feature never shows the factory default on any face.
+    // The ability_use log row AGREES too: handleConfirm interpolates
+    // `action.name || defaultFeatureName` (#484 coherence, landed #625 —
+    // pinned in sleepShakeHandler.confirm.test.js), retiring the old
+    // wakeOnDamageShake.js:178 log-vs-action divergence for good.
     const displayName = featureName || 'Shake Awake';
 
     const handleShake = useCallback(async () => {
@@ -73,7 +74,7 @@ function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featu
         // (e.g. after a GM refund lands via SSE).
         if (chargeSlotState({ creatureName: attackerName, bucket: 'action', campaignName }) === 'exhausted') {
             logFeatureRefusal(campaignName, {
-                featureName: 'Shake Awake',
+                featureName: displayName,
                 characterName: attackerName,
                 reason: 'no action remaining',
                 why: `${attackerName} has no Action remaining this turn.`,
@@ -164,7 +165,7 @@ function SleepShakeModal({ attackerName, campaignName, targets, rangeFeet, featu
                     {!processing ? (
                         <>
                             <button className="sp-roll-btn" onClick={handleShake} disabled={!selected} type="button">
-                                <i className="fa-solid fa-hand"></i> Shake Awake ({selected ? selected : 'none'})
+                                <i className="fa-solid fa-hand"></i> {displayName} ({selected ? selected : 'none'})
                             </button>
                             <button className="sp-dismiss-btn" onClick={onClose} type="button">
                                 Cancel

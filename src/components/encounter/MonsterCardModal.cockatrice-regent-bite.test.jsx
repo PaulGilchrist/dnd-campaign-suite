@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // MA-0503: Cockatrice Regent Petrifying Bite — row-unique disk lock ONLY:
 // the actions[1] byte-shape (DC 14, attack +7, 2d8+4 Piercing,
 // dc_success:"full", staged_petrify indefinite class-5 per the Lane-B
@@ -8,7 +8,8 @@
 // rows, and keyless rows are the ~250-monster common case).
 // Trimmed 2026-12-11: the parseStagedPetrifyClause arming assertion on the
 // DC-14 row dropped — same branch/bytes as cockatrice-bite.test.jsx:45
-// (DC-11 twin, MA-0501) and gorgon-breath.test.jsx:170 (end-to-end arm);
+// (DC-11 twin, MA-0501) and gorgon-breath.test.jsx 'fresh press arms the
+// cone picker' (end-to-end arm);
 // the disk bytes it would read are locked above. OWNERS ELSEWHERE (cited):
 // staged ladder → cockatricePetrifyService.test.js (stage-1 Restrained,
 // turn-END Petrified CLASS 5 — lane-B ruling 2026-11-29); buildSaveOptions/

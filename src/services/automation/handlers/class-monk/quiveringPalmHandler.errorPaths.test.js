@@ -98,7 +98,7 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     rollExpression.mockReturnValue(DEFAULT_ROLL);
     getCombatSummary.mockReturnValue({ creatures: [{ name: 'Goblin' }] });
     addEntry.mockImplementation(() => Promise.resolve());
-    applyDamageToTarget.mockReturnValue({ finalDamage: 55 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 55 });
   });
 
   // applyShockwave logs twice (save-damage prompt, then final result).
@@ -125,14 +125,14 @@ describe('quiveringPalmHandler.applyShockwave — error paths', () => {
     consoleSpy.mockRestore();
   });
 
-  // Canonical ?? no-finalDamage detector: the damage result is read
-  // synchronously, so a result WITHOUT finalDamage must be treated as "no
-  // resistance adjustment" — never a spurious 'Damage adjusted by
-  // resistances' error. (Production applyDamageToTarget is async, so this
-  // branch is defensive; the sync result shape below is the one that
-  // discriminates the ?? operator.)
+  // Canonical ?? no-finalDamage detector: the damage result is read AFTER the
+  // awaited engine call (fixpass#630), so a result WITHOUT finalDamage (or the
+  // null refusal) must be treated as "no resistance adjustment" — never a
+  // spurious 'Damage adjusted by resistances' error. The resolved result shape
+  // below is the async engine contract (applyDamage.js:1286) and discriminates
+  // the ?? operator.
   it('does not log a spurious resistance-adjust error when the damage result lacks finalDamage', async () => {
-    applyDamageToTarget.mockReturnValue({});
+    applyDamageToTarget.mockResolvedValue({});
 
     const consoleSpy = vi.spyOn(console, 'error');
 

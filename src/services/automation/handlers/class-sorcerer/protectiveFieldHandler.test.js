@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-18
 // Behavioural contract suite for protectiveFieldHandler (Psi Warrior protective
-// field): the psionic-energy spend gate (with its fleet-wide refusal row),
+// field): the psionic-energy spend gate (with its fleet-wide refusal row), the
+// CLA-027 pool guards (explicit max:0 honored; corrupt stored value self-heals
+// to max — guardedMindHandler resolveUses canon, fixpass#583),
 // die+INT reduction composition, defender healing via findLastAttack/getCombatContext,
 // and the popup/log copy. Collaborators are mocked; assertions pin observable
 // behaviour only (runtime writes, log rows, returned popup payload, die-roll
@@ -110,6 +112,26 @@ describe('protectiveFieldHandler', () => {
                 reason: 'no_psionic_energy',
                 characterName: playerName,
                 description: 'Protective Field refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+            }));
+        });
+
+        // fixpass#583 (backlog run2#3550 ⚠): `?.max || 6` resurrected an
+        // explicit max:0 pool. `??` honors the genuine 0: a re-armed (null)
+        // pool against a zeroed max resolves to 0 and refuses — the
+        // guardedMindHandler max:0 fixture semantics. Mutant-discriminating:
+        // revert `??` to `||` → RED.
+        it('honors an explicit max:0 pool — a re-armed zero-max pool refuses, not resurrects to 6', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(null);
+            const playerStats = makePlayerStats({ _trackedResources: { psionicEnergy: { max: 0 } } });
+
+            const result = await handle(makeAction(), playerStats, campaignName);
+
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                automationType: 'protective_field_refused',
+                reason: 'no_psionic_energy',
             }));
         });
     });
@@ -264,6 +286,35 @@ describe('protectiveFieldHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName, 'psionicEnergy', 0, campaignName,
             );
+        });
+
+        // fixpass#583 (backlog run2#3550 ⚠): the stored read lacked the
+        // Number.isFinite gate — a corrupt stored value coerced to NaN, `NaN
+        // <= 0` is false, and the spend wrote NaN. CLA-027 canon: a non-finite
+        // stored value self-heals to max (the documented PP130 KEEP-with-basis
+        // contract — not a refusal; the loud-refusal question is gated, stays
+        // gated). Mutant-discriminating: drop the isFinite gate → RED.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('self-heals a corrupt stored pool (%s) to the max — no NaN write', async (_label, stored) => {
+            runtimeState.getRuntimeValue.mockReturnValue(stored);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 5, campaignName);
+            expect(result.payload.description).toContain('Psionic Energy: 5/6');
+        });
+
+        it('honors a finite numeric-string stored value — finiteness, not typeof (no over-refusal)', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue('3');
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 2, campaignName);
+            expect(result.payload.description).toContain('Psionic Energy: 2/6');
         });
     });
 

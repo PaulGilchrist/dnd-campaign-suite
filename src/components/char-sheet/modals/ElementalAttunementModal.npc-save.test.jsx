@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-18
 /**
  * ElementalAttunementModal — NPC SAVE RESOLUTION lane (resolveAllSavesAndDamage NPC branch).
  *
@@ -74,6 +74,18 @@
  *   behavior: the failed save lands the damage AND the canonical campaign-bucket push te; the
  *   saved arm pins the `if (!success)` push gate (half damage, zero store writes).
  *
+ * FIXED (fixpass#645, 2026-12-18 — DOUBLE-RESISTANCE): resolveNpcDamageResult /
+ * resolveNpcPushResult passed the LOCALLY PRE-REDUCED finalDamage with
+ * `ignoreResistance:false` → the engine RE-APPLIED resistance (applyDamage.js:1302) → a
+ * resistant target was halved TWICE (floor(raw/4) applied) while the log row and summary line
+ * claimed floor(raw/2) (#628 claim-mismatch face). Flipped to the SaveAttackAoeModal
+ * convention (:151/:260 — pre-reduced + `ignoreResistance:true`); the 4 convention arg pins
+ * flipped with it. The applyDamageToTarget stub is now an ENGINE-CONTRACT MIRROR: it runs the
+ * REAL computeDamageAfterResistancesWithDetails (importOriginal — no restated rule logic) over
+ * the incoming value unless the caller set ignoreResistance, so the new RESISTANT-target
+ * regressions prove halve-ONCE behaviorally: reverting the convention makes the mirror halve
+ * the pre-reduced value AGAIN (HP moves by floor(raw/4) — RED).
+ *
  * Anti-vacuity: live runtime store (cells inspected directly — a never-issued commit is a missing
  * cell, not a call-recorder echo); live applyDamage mock mutates the ONE by-identity combat
  * fixture so "damage applied / none" is proven on the summary itself; REAL damage math via
@@ -110,17 +122,31 @@ vi.mock('../../../services/dice/diceRoller.js', () => ({
 }));
 
 // LIVE applyDamageToTarget only: it mutates the fixture's currentHp so "damage applied /
-// half / none" is proven on the summary object itself, not on a call-args echo. The REAL
+// half / none" is proven on the summary object itself, not on a call-args echo. fixpass#645:
+// the stub is an ENGINE-CONTRACT MIRROR — it runs the REAL resistance function over the
+// incoming value unless the caller set ignoreResistance (applyDamage.js:1302), so the
+// halve-ONCE convention is proven behaviorally, not just on the arg echo. The REAL
 // computeDamageAfterSave / computeDamageAfterResistancesWithDetails / normalizeSaveType stand
 // in via importOriginal — they are byte-identical on this component's dcSuccess:'half' path,
 // so restating them here would be over-mocking (.summary/.save-dismissed precedent).
-vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => ({
-    ...await importOriginal(),
-    applyDamageToTarget: vi.fn((summary, targetName, damage) => {
-        const creature = summary?.creatures?.find(c => c.name === targetName);
-        if (creature) creature.currentHp = Math.max(0, creature.currentHp - damage);
-    }),
-}));
+vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => {
+    const original = await importOriginal();
+    return {
+        ...original,
+        applyDamageToTarget: vi.fn((summary, targetName, damage, damageTypes, opts = {}) => {
+            const creature = summary?.creatures?.find(c => c.name === targetName);
+            if (!creature) return;
+            const res = original.computeDamageAfterResistancesWithDetails({
+                rawDamage: damage,
+                damageTypes,
+                resistances: creature.resistances || [],
+                immunities: creature.immunities || [],
+                ignoreResistance: opts.ignoreResistance ?? false,
+            });
+            creature.currentHp = Math.max(0, creature.currentHp - res.finalDamage);
+        }),
+    };
+});
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
     sendSavePrompt: vi.fn(),
@@ -212,8 +238,8 @@ function makeProps(overrides = {}) {
 
 // ONE summary per test, handed back by identity; exact-arg/identity assertions prove the
 // component consumed THIS fixture and mutated THIS creature.
-function seedNpc({ saveBonuses = { dex: -10, con: -10 }, currentHp = 7, omitSaveBonuses = false } = {}) {
-    const npc = { name: NPC, type: 'npc', currentHp, maxHp: 7, resistances: [], immunities: [] };
+function seedNpc({ saveBonuses = { dex: -10, con: -10 }, currentHp = 7, omitSaveBonuses = false, resistances = [] } = {}) {
+    const npc = { name: NPC, type: 'npc', currentHp, maxHp: 7, resistances, immunities: [] };
     if (!omitSaveBonuses) npc.saveBonuses = saveBonuses;
     const summary = Object.freeze({ creatures: Object.freeze([npc]) });
     combatData.getCombatSummary.mockReturnValue(summary);
@@ -300,7 +326,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             }]]);
             // Damage applied UNHALVED through the live mutator: exact call args AND the moved HP.
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 5, [damageType], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(2);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith(formula);
@@ -308,6 +334,51 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             // the live cells are the proof, not a call echo.
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);
+        });
+
+        // fixpass#645 (DOUBLE-RESISTANCE regression — mutant-discriminating, the
+        // resolveNpcDamageResult site): a RESISTANT target's damage must halve ONCE. The modal
+        // pre-reduces locally (the REAL computeDamageAfterResistancesWithDetails via
+        // importOriginal) and rides the value with ignoreResistance:true (the SaveAttackAoeModal
+        // :151/:260 convention), so the engine-contract mirror above must NOT halve again.
+        // Revert the convention (ignoreResistance:false) and the mirror halves the pre-reduced
+        // 2 AGAIN → HP moves by floor(2/2)=1 (7−1=6) AND the arg pin flips — RED on both faces.
+        it('fire-resistant NPC (failed save): halves ONCE — the pre-reduced 2 rides with ignoreResistance:true, HP moves exactly the claimed 2', async () => {
+            const { npc, summary } = seedNpc({ resistances: ['fire'] });
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Fire');
+
+            await waitFor(() => expect(logService.addEntry).toHaveBeenCalled());
+            // Exact full row — the log claims the halve-ONCE number (#628 discipline: the log
+            // cannot claim more than the engine applies).
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: NPC,
+                saveType: 'dex',
+                saveDc: 12,
+                saveResult: 'failure',
+                saveRoll: 11,
+                saveBonus: -10,
+                saveRawRolls: [11],
+                timestamp: FROZEN_TS,
+                formula: '1d10',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'fire',
+                finalDamage: 2,
+            }]]);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['fire'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+            });
+            // HP moved exactly the halve-ONCE amount: 7 − 2 = 5 (the mirror's second halve
+            // under the reverted convention would land 6 — the behavioral RED).
+            expect(npc.currentHp).toBe(5);
+            await expectSingleSummaryRow('abjure-result-fail', 'Goblin1: Failed (d20 11+-10 = 1). 1d10 fire: 1d10 [5] = 5 → 2 fire damage');
         });
     });
 
@@ -348,7 +419,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             }]]);
             // Damage applied UNHALVED through the live mutator: exact call args AND the moved HP.
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 5, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(2);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
@@ -407,12 +478,64 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(5);
             // The push gate: a saved target is pushed NOWHERE — zero store writes.
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);
+        });
+
+        // fixpass#645 (DOUBLE-RESISTANCE regression — mutant-discriminating, the
+        // resolveNpcPushResult site): the push lane's damage pre-reduces via
+        // resolveNpcPushDamage and must ride the value with ignoreResistance:true — the
+        // engine-contract mirror halves a thunder-resistant target ONCE. Revert the convention
+        // and the mirror halves the pre-reduced 2 again → HP 6 + the arg pin flips — RED.
+        // The push gate is UNAFFECTED by the convention flip: the failed save still owes its
+        // canonical campaign-bucket push te.
+        it('thunder-resistant NPC (failed save): the push lane halves ONCE — damage 2 + ignoreResistance:true, push te still lands', async () => {
+            const { npc, summary } = seedNpc({ resistances: ['thunder'] });
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Thunder');
+
+            await waitFor(() => expect(logService.addEntry).toHaveBeenCalled());
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: NPC,
+                saveType: 'con',
+                saveDc: 12,
+                saveResult: 'failure',
+                saveRoll: 11,
+                saveBonus: -10,
+                saveRawRolls: [11],
+                timestamp: FROZEN_TS,
+                formula: '1d6',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'thunder',
+                finalDamage: 2,
+            }]]);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['thunder'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(npc.currentHp).toBe(5);
+            const pushEffect = {
+                target: NPC,
+                effect: 'push',
+                source: 'Elemental Attunement',
+                duration: 'instant',
+                value: 10,
+                movedDistanceFt: 10,
+            };
+            expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [pushEffect], CAMPAIGN, true);
+            expect(cells.get('campaign|targetEffects')).toEqual([pushEffect]);
+            expect(cells.size).toBe(1);
+            await expectSingleSummaryRow('abjure-result-fail', 'Goblin1: Failed (d20 11+-10 = 1). 1d6 thunder: 1d6 [5] = 5 → 2 thunder damage');
         });
     });
 
@@ -449,7 +572,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['fire'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(5);
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();

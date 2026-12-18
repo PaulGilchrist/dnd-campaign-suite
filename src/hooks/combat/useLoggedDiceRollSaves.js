@@ -169,11 +169,15 @@ function isShieldBlockingMagicMissile(targetActiveBuffs, pending) {
 
 function logQuickRollEvasion({ pending, saveResult, saveType, evasionFlags, circleOfPowerAdvantage, logEntry }) {
     const { hasOwnEvasion, hasSelectedEvasion } = evasionFlags;
+    // Ledger name convention: the own fold stays 'Evasion'; the chooser-ticked
+    // fold carries the authored feature name 'Leading Evasion' (CLA-211) —
+    // aligned with the sibling lanes (saveProcessing logSaveEvasionRoll,
+    // useLoggedDiceRollEventHandlers logEvasionIfNeeded, handleNpcSaveDamage).
     logEntry({
         type: 'roll',
         characterName: pending.targetName,
         rollType: 'evasion',
-        name: hasOwnEvasion ? 'Evasion' : hasSelectedEvasion ? 'Evasion' : circleOfPowerAdvantage ? 'Circle of Power' : 'Leading Evasion',
+        name: hasOwnEvasion ? 'Evasion' : hasSelectedEvasion ? 'Leading Evasion' : circleOfPowerAdvantage ? 'Circle of Power' : 'Leading Evasion',
         targetName: pending.targetName,
         saveType,
         saveDc: pending.saveDc,

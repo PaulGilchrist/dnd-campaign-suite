@@ -16,6 +16,21 @@ function PrimalCompanionBonusActionModal({ action, playerStats, campaignName, co
     const [useForceDamage, setUseForceDamage] = useState(false);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A): handleApply
+    // awaits applyBonusActionCommand INLINE (self-apply; the result face swaps
+    // the view only post-resolve), so a same-tick double-press re-fires the
+    // command over the whole await window: a DUPLICATE automation log row for
+    // the same commanded bonus action (the command itself is GM-adjudicated
+    // flavor text — the row is the commit). State drives both footer faces'
+    // disabled + the committed note; the ref guards same-tick re-entry.
+    // Release assessment (#519 discipline): applyBonusActionCommand cannot
+    // reject on production props (sync reads + the single .catch'd addEntry
+    // leg) and NO retry face exists (no setError) → HOLDS; the result view
+    // replaces the chooser on settle (terminal) and the host
+    // (CharActionModals.SecondaryModals) unmounts only via onClose.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -23,7 +38,9 @@ function PrimalCompanionBonusActionModal({ action, playerStats, campaignName, co
     const canUseForceDamage = action.automation?.forceDamageOption;
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         const res = await applyBonusActionCommand(action, playerStats, campaignName, selected, useForceDamage);
         setResult(res);
         setApplied(true);
@@ -97,12 +114,19 @@ function PrimalCompanionBonusActionModal({ action, playerStats, campaignName, co
                             </label>
                         </div>
                     )}
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-hands"></i> Command Companion
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

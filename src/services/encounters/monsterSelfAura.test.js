@@ -3,13 +3,13 @@
 // emanation, 1/Day) — self-origin zone rows arm the authored te ON SELF via
 // resolveSelfAuraRow, spend the row's 1/Day through the MA-0020
 // monsterSpellUses economy, and refuse the second activation with
-// `<slug>_refused` + zero spend/zero te. Light/vision legs stay §70 advisory
+// `<slug>_refused` + zero spend/zero te. Light/vision legs stay advisory
 // on the arm log + popup.
 //
 // selfAura family split (cite-owner convention, per #1134 family map):
 //   this file          MA-0554 base CANON — isSelfAuraRow truth table,
 //     first-click/refusal machinery, double-spend guard, inert-row tolerance,
-//     §70 fallback builders + advisory precedence, darkmantle disk bytes.
+//     light-advisory fallback builders + advisory precedence, darkmantle disk bytes.
 //   monsterSelfAura.ink-cloud.test.js  MA-0813/MA-1251 — ink_cloud te
 //     golden, giant-octopus + octopus disk bytes, ungated zero-spend leg.
 //   monsterSelfAura.giant-squid-ink-cloud.test.js  MA-0830 CLOSED #1134 —
@@ -25,7 +25,7 @@
 //    exhausted press → darkness_aura_refused bytes + zero extra te/spend +
 //    'Uses Exhausted' popup (wording shape cited to #1082, never re-pinned).
 //  - isSelfAuraRow truth table, double-spend guard, inert-row tolerance,
-//    §70 fallback builder — cited by BOTH ticket-lane headers (#1134 squid
+//    light-advisory fallback builder — cited by BOTH ticket-lane headers (#1134 squid
 //    :13-15, ink-cloud :17-19 "Never re-driven here"). Both lanes defer
 //    generic false-negatives to this truth table — it is the sole owner.
 //  - :77 te stamp — duration:'concentration' is stamped generically on every
@@ -43,6 +43,11 @@
 // prose; rules meaning intact). Trimmed predicate/length re-proves already
 // owned by the truth table + inert lane; merged the two duration-kind
 // builder legs (same branch; note copy owned by zoneDurationClock.test.js).
+// 2026-12-18 head #6 (fixpass#588): SELF_AURA_LIGHT_ADVISORY rewritten
+// player-facing per the c8e8ee73c data-strip precedent (§70/in-engine
+// dropped, GM-enforced register kept — all four disk self-aura rows carry
+// authored advisories, so the fallback is engine-side insurance only);
+// mutant-discriminating fallback-copy pin added in the builder-legs lane.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isSelfAuraRow,
@@ -117,7 +122,7 @@ describe('isSelfAuraRow truth table (sole owner — both sibling lanes cite here
 });
 
 describe('MA-0554 day economy — full arm + PRESERVED refusal machinery (cited LIVE @ink-cloud #1135)', () => {
-  it('press spends 1/Day, arms lair_darkness te on self r15 with the authored §70 advisory (never fallback-doubled); store-faithful second press refuses darkness_aura_refused with zero extra te and zero extra spend (#1091)', async () => {
+  it('press spends 1/Day, arms lair_darkness te on self r15 with the authored advisory (never fallback-doubled); store-faithful second press refuses darkness_aura_refused with zero extra te and zero extra spend (#1091)', async () => {
     const deps = makeDeps();
     const setPopupHtml = vi.fn();
     const press = () => resolveSelfAuraRow({
@@ -154,7 +159,7 @@ describe('MA-0554 day economy — full arm + PRESERVED refusal machinery (cited 
     expect(arm.characterName).toBe('Darkmantle 1');
     expect(arm.abilityName).toBe('Darkness Aura');
     // Bytes composed from the disk row: advisory precedence falsifier — the
-    // AUTHORED §70 clause rides and the fallback never co-appears (#967/#1036).
+    // AUTHORED clause rides and the fallback never co-appears (#967/#1036).
     expect(arm.description).toBe(`Darkmantle 1 Darkness Aura: lair_darkness self aura armed on Darkmantle 1 (radius 15 ft, no save). ${AURA_ROW.zone.advisory} Duration ${AURA_ROW.duration} — GM-enforced.`);
     expect(arm.description).not.toContain(SELF_AURA_LIGHT_ADVISORY);
     expect(setPopupHtml.mock.calls[0][0]).toBe(`<div class="mc-prerequisite-refusal"><h3>Darkness Aura — 15-ft Aura</h3><p>Darkmantle 1 arms lair_darkness on itself (radius 15 ft, no save). ${AURA_ROW.zone.advisory} 0 use(s) left today (resets at dawn, GM-enforced).</p></div>`);
@@ -236,12 +241,17 @@ describe('inert rows — resolve answers not-self-aura with ZERO writes (#934/#1
   });
 });
 
-describe('§70 builder legs (#903 table — synthetic rows only, #1132: monster bytes owned by their ticket lanes)', () => {
+describe('Light-advisory builder legs (#903 table — synthetic rows only, #1132: monster bytes owned by their ticket lanes)', () => {
   const SYNTH = { name: 'Gloom Shroud', zone: { self: true, radius_ft: 30, no_save: true, effect_key: 'lair_darkness' } };
   const ARM_PREFIX = 'M Gloom Shroud: lair_darkness self aura armed on M (radius 30 ft, no save).';
 
+  it('SELF_AURA_LIGHT_ADVISORY is player-facing — byte-locked copy, zero internal engine vocabulary (head #6: c8e8ee73c stripped the same vocabulary from rendered monster prose)', () => {
+    expect(SELF_AURA_LIGHT_ADVISORY).toBe('Darkness does not obscure, suppress darkvision, or block light — GM-enforced.');
+    expect(SELF_AURA_LIGHT_ADVISORY).not.toMatch(/§|in-engine|illumination model/i);
+  });
+
   it.each([
-    ['arm-log §70 fallback builder: no authored advisory → generic §70 copy, GM-adjudicated duration, no clock',
+    ['arm-log fallback builder: no authored advisory → generic light-advisory copy, GM-adjudicated duration, no clock',
       () => buildSelfAuraArmLog({ monsterName: 'M', action: SYNTH, effectKey: 'lair_darkness', radiusFt: 30 }).description,
       `${ARM_PREFIX} ${SELF_AURA_LIGHT_ADVISORY} Duration GM-adjudicated — GM-enforced.`],
     ['advisory precedence (#967 falsifier): authored zone.advisory rides INSTEAD of the fallback, never both',
@@ -250,7 +260,7 @@ describe('§70 builder legs (#903 table — synthetic rows only, #1132: monster 
     ['duration-kind leg — injected armedRounds embeds the expiry-clock note (owner duration law 2026-11-29: ≥1 minute arms a FINITE count + until:combat marker, never Infinity; note copy itself owned by zoneDurationClock.test.js)',
       () => buildSelfAuraArmLog({ monsterName: 'M', action: { ...SYNTH, duration: '1 hour' }, effectKey: 'lair_darkness', radiusFt: 30, armedRounds: 'combat' }).description,
       `${ARM_PREFIX} ${SELF_AURA_LIGHT_ADVISORY} Duration 1 hour — expiry clock armed (combat duration — finite round count (1 round = 6 seconds) armed, swept early at the next initiative roll or a rest (enforcement: zones)).`],
-    ['popup §70 fallback + honest uses-note omission when remaining is null (ungated rows say nothing about counters)',
+    ['popup fallback + honest uses-note omission when remaining is null (ungated rows say nothing about counters)',
       () => buildSelfAuraPopup({ monsterName: 'M', action: SYNTH, effectKey: 'lair_darkness', radiusFt: 30, remaining: null }),
       '<div class="mc-prerequisite-refusal"><h3>Gloom Shroud — 30-ft Aura</h3><p>M arms lair_darkness on itself (radius 30 ft, no save). ' + SELF_AURA_LIGHT_ADVISORY + '</p></div>'],
   ])('%s', (_label, build, expected) => {

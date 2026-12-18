@@ -949,16 +949,18 @@ async function handleUsesHealing(action, auto, playerStats, campaignName, slotLe
     // uses-exhausted row). Finiteness, not typeof.
     if (!Number.isFinite(currentUses)) {
         console.error('[healingHandler] Refusing uses heal — stored uses bucket is not a finite number:', playerStats.name, usesKey);
-        return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a Long Rest.`);
+        return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}.`);
     }
 
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept) — closes the in-file divergence with
-        // the self lane's gateTrackedUses (:561), which always logged this
-        // face. why is fixed Long Rest copy because THIS gate (unlike the
-        // sibling) ignores auto.recharge. Before the decrement — nothing spent.
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
-        return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a Long Rest.`);
+        // the self lane's gateTrackedUses, which always logged this face.
+        // Recharge-aware like the sibling (fixpass#586): why and BOTH popups
+        // (this face and the NaN guard above) name the rest off
+        // auto.recharge — the fixed Long Rest copy this gate used to carry is
+        // gone. Before the decrement — nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}).` });
+        return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a ${auto.recharge === 'long_rest' ? 'Long Rest' : 'Short Rest'}.`);
     }
 
     const targetInfo = await resolveTarget(campaignName, playerStats.name);

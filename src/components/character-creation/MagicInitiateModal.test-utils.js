@@ -467,7 +467,7 @@ export const createProps = (overrides = {}) => ({
     rules: '5e',
     ...overrides.formData,
   },
-  allSpells: allSpells || allSpells,
+  allSpells,
   onArrayFieldChange: vi.fn(),
   onClose: vi.fn(),
   ...overrides,

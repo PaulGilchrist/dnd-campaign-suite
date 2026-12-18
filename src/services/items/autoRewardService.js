@@ -59,8 +59,8 @@ export async function autoAwardCombatRewards({ campaignName, combatSummary, char
 
     const loot = await generateLootFromCombatSummary(closingRoster, characters, campaignName);
     const numChars = characters.length > 0 ? characters.length : 1;
-    const xpPerChar = Math.floor((loot?.totalEncounterXp || 0) / numChars);
-    const lootItems = filterNoLootSentinel(loot?.lootEntries);
+    const xpPerChar = Math.floor(loot.totalEncounterXp / numChars);
+    const lootItems = filterNoLootSentinel(loot.lootEntries);
 
     // Loot-ledger name law (backlog 2026-12-06 BK, parity with the manual
     // Award lane): the closing roster keeps the board's saved-encounter stamp

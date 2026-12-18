@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-18
 // Phase 1 TV-mode lane (Initiative CONTAINER): proves the presentation toggle
 // (per-client localStorage display setting + the app-shell sidebar-gate
 // broadcast), the wired up-next strip, the HP-diff floater events (emit on
@@ -339,8 +339,9 @@ describe('Initiative TV mode', () => {
 
         // Retirement contract (onHpFeedbackDone ⇒ event dropped): exercised via
         // the stand-in button because jsdom never fires real CSS animationend.
-        // The live HpFeedback wiring (floater onAnimationEnd → onDone) is
-        // confirmed in the browser via Playwright.
+        // The live HpFeedback wiring (floater onAnimationEnd → onDone) now has
+        // UNIT coverage in HpFeedback.test.jsx ('animationend retires the
+        // floater via onDone').
         act(() => { fireEvent.click(screen.getByTestId('retire-Goblin')); });
         await waitFor(() => { expect(screen.queryByTestId('floater-Goblin')).not.toBeInTheDocument(); });
 

@@ -188,4 +188,72 @@ describe('PrimalCompanionBonusActionModal', () => {
     expect(body.innerHTML).toContain('&lt;');
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
+
+  // ── Committed latch (fixpass#551 B4-FAMILY SELF-APPLY FLEET, SUB-BATCH A;
+  // ShieldBash #481 / #511 / #519 / #521 / #524 / #528 idiom) ──
+  // handleApply awaits applyBonusActionCommand INLINE (self-apply — the result
+  // face swaps the view only post-resolve), so a same-tick double-press re-fires
+  // the command over the window: a DUPLICATE automation log row for the same
+  // commanded bonus action (the command itself is GM-adjudicated flavor text —
+  // the row is the commit). Raw-dispatchEvent shape (#511/#521
+  // mutant-discriminating): jsdom fires onClick on programmatically disabled
+  // buttons, so the ref latch is the only guard in the window — WITHOUT it the
+  // second press re-enters the handler. The hanging first settle holds the await
+  // window open so the committed face is observable mid-window; the post-flush
+  // re-click leg proves the held latch survives. HOLD verdict (#519 discipline):
+  // the handler cannot reject (sync reads + the single .catch'd addEntry leg),
+  // no retry face exists, the result view is terminal. See component comment.
+  it('same-tick double-press commands ONCE — the second press stands down on the latch (committed face inert)', async () => {
+    let resolveApply;
+    primalCompanionHandler.applyBonusActionCommand.mockReturnValueOnce(
+      new Promise(r => { resolveApply = r; })
+    );
+    const onClose = vi.fn();
+    render(<PrimalCompanionBonusActionModal {...makeProps({ onClose })} />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Dash/ }));
+
+    act(() => {
+      const command = screen.getByRole('button', { name: /Command Companion/ });
+      command.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      command.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // ONE dispatch with the exact args.
+    expect(primalCompanionHandler.applyBonusActionCommand).toHaveBeenCalledTimes(1);
+    expect(primalCompanionHandler.applyBonusActionCommand).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Primal Companion' }),
+      expect.objectContaining({ name: 'Ranger1' }),
+      'test-campaign',
+      'Dash',
+      false,
+    );
+
+    // Committed face: both footer faces inert for the whole pending window
+    // plus the family committed-note.
+    expect(screen.getByRole('button', { name: /Command Companion/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: /Command Companion/ }));
+    expect(primalCompanionHandler.applyBonusActionCommand).toHaveBeenCalledTimes(1);
+
+    // The wait ends: the command completes EXACTLY ONCE — result screen, one
+    // dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveApply({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Primal Companion',
+          automationType: 'bonus_action',
+          description: 'Primal Companion: Commanded Wolf to take a Dash action as a Bonus Action.',
+          automation: { type: 'bonus_action' },
+        },
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(primalCompanionHandler.applyBonusActionCommand).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

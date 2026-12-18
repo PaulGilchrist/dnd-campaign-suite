@@ -129,6 +129,16 @@ async function handleMantleOfMajesty(action, auto, playerStats, campaignName) {
     };
 }
 
+// fixpass#604 (head #18): the Channel-Divinity-expended claim is DATA-GATED —
+// it renders ONLY on rows whose auto.resourceCost actually pays Channel
+// Divinity; a no-cost row (the Star Map shape) gets the neutral grant copy
+// instead. A popup must never claim a spend the state doesn't record — the
+// same honest-copy law rechargeTextFor follows for recharge prose.
+function channelDivinityClaimFor(auto) {
+    if (auto.resourceCost === 'channel_divinity') return '<b>Channel Divinity expended.</b><br/>';
+    return '';
+}
+
 async function activateWarGodsBlessing(action, auto, playerStats, campaignName) {
     if (!(auto.noConcentration && Array.isArray(auto.spell) && auto.spell.length > 1)) return null;
     await setRuntimeValue(playerStats.name, '_War_Gods_Blessing_active', true, campaignName);
@@ -141,7 +151,7 @@ async function activateWarGodsBlessing(action, auto, playerStats, campaignName) 
     return {
         type: 'popup',
         payload: {
-            html: `<b>${action.name}</b><br/>${action.description || ''}<br/><br/><b>Channel Divinity expended.</b><br/>For 1 minute, you can cast <b>${auto.spell.join(' and ')}</b> without expending a spell slot. The spells do not require Concentration.<br/><br/><em>Open your spell sheet and cast them normally — no spell slot will be consumed.</em>`,
+            html: `<b>${action.name}</b><br/>${action.description || ''}<br/><br/>${channelDivinityClaimFor(auto)}For 1 minute, you can cast <b>${auto.spell.join(' and ')}</b> without expending a spell slot. The spells do not require Concentration.<br/><br/><em>Open your spell sheet and cast them normally — no spell slot will be consumed.</em>`,
         },
     };
 }
@@ -342,9 +352,7 @@ async function handleMultiSpellFreeCast({ action, auto, playerStats, campaignNam
         }
 
         if (availableSpells.length === 0) {
-            const rechargeText = auto.recharge === 'short_or_long_rest'
-                ? 'Finish a Short or Long Rest to regain them.'
-                : 'Finish a Long Rest to regain them.';
+            const rechargeText = rechargeTextFor(auto, 'Finish a Long Rest to regain them.');
             return {
                 type: 'popup',
                 payload: {
@@ -373,7 +381,7 @@ async function handleMultiSpellFreeCast({ action, auto, playerStats, campaignNam
     return {
         type: 'popup',
         payload: {
-            html: `<b>${action.name}</b><br/>${action.description || ''}<br/><br/><b>Channel Divinity expended.</b><br/>You can now cast <b>${spellLabel}</b> without expending a spell slot.${noConcLabel}${durLabel}<br/><br/><em>Open your spell sheet and cast ${spellLabel} normally — no spell slot will be consumed.</em>`,
+            html: `<b>${action.name}</b><br/>${action.description || ''}<br/><br/>${channelDivinityClaimFor(auto)}You can now cast <b>${spellLabel}</b> without expending a spell slot.${noConcLabel}${durLabel}<br/><br/><em>Open your spell sheet and cast ${spellLabel} normally — no spell slot will be consumed.</em>`,
         },
     };
 }
@@ -478,7 +486,21 @@ const FREE_CAST_ROUTES = [
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
-    const spellName = auto.spell || action.name;
+    // fixpass#600 (Q3): auto.spell is a string on single-spell autos, an ARRAY
+    // on multi-spell autos (live: HexWarlock Shadow Magic ['False Life',
+    // 'Invisibility'] on the uses route; Star Map ['Guidance','Guiding Bolt'],
+    // builder-enriched with usesMax, onto the uses_expression route). The raw
+    // array fell through the producers' template literals as JS toString —
+    // 'False Life,Invisibility' (comma, NO space). Normalize to the spaced
+    // free-cast label: the SAME join(' or ') the multi lane composes as
+    // spellLabel below — free-cast copy where the caster casts ONE of them
+    // ("cast X or Y normally"); ' and ' is War God's Blessing's
+    // simultaneous-cast idiom (activateWarGodsBlessing), not this label.
+    // Single-element arrays normalize to their own name (byte-identical copy;
+    // the lookup below now matches the name instead of silently failing).
+    const spellName = Array.isArray(auto.spell)
+        ? auto.spell.join(' or ')
+        : (auto.spell || action.name);
 
     if (auto.resourceCost === 'wild_companion') {
         return handleWildCompanion(action, auto, playerStats, campaignName);

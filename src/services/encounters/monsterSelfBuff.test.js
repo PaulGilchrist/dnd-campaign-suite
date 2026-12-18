@@ -184,7 +184,7 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
       // (initiative/rest prune beside the +10 maturity; the attack/cast/
       // enlarge ender stays the RAW primary ender).
       effect: 'enlarged', row: ENLARGE_ROW, rounds: 10, until: 'combat',
-      grantDesc: 'Duergar 1 Enlarge: te `enlarged` armed on itself for 10 rounds (1 minute) — damage dice on Strength-based weapon attacks doubled by the attack-damage consumer. STR checks/saves advantage and rest-rearm are GM-enforced (§70 advisory).',
+      grantDesc: 'Duergar 1 Enlarge: te `enlarged` armed on itself for 10 rounds (1 minute) — damage dice on Strength-based weapon attacks doubled by the attack-damage consumer. STR checks/saves advantage and rest-rearm are GM-enforced.',
       popupPhrase: 'grows to Large',
     },
     {
@@ -192,7 +192,7 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
       // arms its clock with the class DERIVED via sweepClassForRounds ⇒
       // 'rest' (drains at short/long rest, never at initiative).
       effect: 'invisible', row: INVIS_ROW, rounds: 600, until: 'rest',
-      grantDesc: 'Duergar 1 Invisibility: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).',
+      grantDesc: 'Duergar 1 Invisibility: te `invisible` armed on itself for 600 rounds (1 hour) — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced.',
       popupPhrase: 'Ends on attack, spell cast, or Enlarge',
     },
   ])('$effect: press 1 spends before arming ONE merged rounds:$rounds clock; press 2 refuses already-$effect zero-spend off the REAL store latch; ender drops te; press 3 refuses exhausted with the distinct MA-0020 token', async ({ effect, row, rounds, until, grantDesc, popupPhrase }) => {

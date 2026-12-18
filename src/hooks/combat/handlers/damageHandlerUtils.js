@@ -11,9 +11,25 @@ export function resolveTargetMaxHp(target) {
     return target?.type === 'player' ? (getRuntimeValue(target.name, 'hitPoints') ?? 0) : target?.maxHp ?? 0;
 }
 
+// Fleet consumption contract (fixpass#463 fleet idiom — HurlThroughHellModal.jsx
+// landed this same shape): an INTERCEPTED result carries the applied damage under
+// damageDealt — applyDamage.js:852 stamps it on EVERY intercept row — while every
+// other result stamps finalDamage (buildDamageResult), including a legitimate
+// engine-resolved 0 (immunity/resistance floor), which stays the number 0.
+// A null/absent applyResult means NO damage was applied: the engine's null
+// contract (applyDamage.js:1287 no board / :1288 unusable raw / :1290 target not
+// on the board / :1324 HP-leg refusal) or a caller-side null (no target row,
+// handlePlainDamage.js:1317/:200). Return honest null + log loudly — the old
+// `?? 0` tails fabricated a resolved "0 damage" verdict the engine never
+// rendered, indistinguishable from a real immunity 0, and the intercepted leg's
+// unguarded read would have thrown on a null result.
 export function resolveAppliedDamage(applyResult, isIntercepted) {
-    if (isIntercepted) return applyResult.damageDealt ?? 0;
-    return applyResult?.finalDamage ?? 0;
+    if (applyResult == null) {
+        console.error('[resolveAppliedDamage] applyResult is null — no damage was applied; callers must make no damage claim.');
+        return null;
+    }
+    if (isIntercepted) return applyResult.damageDealt;
+    return applyResult.finalDamage;
 }
 
 // Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog): every

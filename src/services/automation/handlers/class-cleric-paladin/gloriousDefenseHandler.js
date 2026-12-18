@@ -16,9 +16,11 @@ function buildOutcomeDescription({ featureName, targetName, attackerName, d20, b
     return description;
 }
 
-function computeChaAdjustedOutcome(attackEvent, chaMod) {
-    const { d20, bonus, targetAc } = attackEvent;
-    const newAc = targetAc != null ? targetAc + chaMod : null;
+// ac is the resolved AC the popup displays (effectiveAc ?? targetAc) — the
+// verdict must never evaluate a different AC than the display shows.
+function computeChaAdjustedOutcome(attackEvent, ac, chaMod) {
+    const { d20, bonus } = attackEvent;
+    const newAc = ac != null ? ac + chaMod : null;
     const wouldHit = newAc != null ? (d20 + bonus >= newAc) : null;
     return { newAc, wouldHit };
 }
@@ -56,7 +58,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const ac = attackEvent.effectiveAc ?? attackEvent.targetAc;
     const attackerName = lastAttack.attackerName || 'Unknown creature';
     const chaMod = Math.max(1, chaBonus);
-    const { newAc, wouldHit } = computeChaAdjustedOutcome(attackEvent, chaMod);
+    const { newAc, wouldHit } = computeChaAdjustedOutcome(attackEvent, ac, chaMod);
 
     // Calculate if the attack would still hit with the CHA bonus applied
     const originalHit = attackEvent.hit === true;

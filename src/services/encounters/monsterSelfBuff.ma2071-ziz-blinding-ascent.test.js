@@ -200,7 +200,7 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
     // the real enders are attack/cast, §70 advisory, consumer owned by the
     // endSelfBuffOnTrigger describe in monsterSelfBuff.test.js — enders
     // never re-driven here).
-    expect(logs[0].description).toBe('Ziz 1 Blinding Ascent: te `invisible` armed on itself for 2 rounds — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).');
+    expect(logs[0].description).toBe('Ziz 1 Blinding Ascent: te `invisible` armed on itself for 2 rounds — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced.');
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible via Blinding Ascent'));
     // §165 child: no own counter → no uses counter in the popup.
     expect(setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('use(s) left'));

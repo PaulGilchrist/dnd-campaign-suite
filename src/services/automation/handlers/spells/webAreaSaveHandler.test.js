@@ -20,8 +20,7 @@
 //   DCs, missing automation, roll-less saveResult) → #1990 .edgeCases; [web]
 //   console.error catch legs → #1991 .errors; _web_<caster> tracking key, web
 //   te stamps, merged expirations (finite 600 + until:'rest' — the ≥1-hour
-//   ladder class, sweepClassForRounds(600); the source's :214 'combat' comment
-//   is stale) → #1993 .zone.
+//   ladder class, sweepClassForRounds(600)) → #1993 .zone.
 // No range gating in the cast lane: handle() never calls isWithinRange —
 //   negative pin below; the recurring lane's range gate is #1989's.
 // No dice (saves faked via captured createSaveListener promises), no timers:

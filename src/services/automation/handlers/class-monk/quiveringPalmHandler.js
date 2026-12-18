@@ -215,7 +215,11 @@ export async function applyShockwave(action, playerStats, campaignName, targetNa
     const rawDamage = damageRoll?.total || 0;
     const finalDamage = success ? Math.floor(rawDamage / 2) : rawDamage;
 
-    applyShockwaveDamage(campaignName, playerName, targetName, finalDamage, damageType);
+    // fixpass#630 (census :1163, subsumes the :593 quiveringPalm line): the
+    // damage application is awaited so the result log below lands AFTER the
+    // engine's hp_change row (deterministic log order) and the
+    // resistance-adjust detector in applyShockwaveDamage is reachable.
+    await applyShockwaveDamage(campaignName, playerName, targetName, finalDamage, damageType);
 
     addEntry(campaignName, buildShockwaveResultLog(action, {
         playerName, targetName, saveDc, saveType, success, saveResult, damageRoll, rawDamage, finalDamage, damageType, damageExpression,
@@ -245,11 +249,16 @@ export async function applyShockwave(action, playerStats, campaignName, targetNa
     };
 }
 
-function applyShockwaveDamage(campaignName, playerName, targetName, finalDamage, damageType) {
+async function applyShockwaveDamage(campaignName, playerName, targetName, finalDamage, damageType) {
     const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
     const cs = getCombatSummary(campaignName);
     if (!cs) return;
-    const applyResult = applyDamageToTarget(cs, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
+    // fixpass#630 (census :1163 / :593 line): ASYNC engine (applyDamage.js:1286) —
+    // un-awaited, `applyResult?.finalDamage` read a Promise (always undefined), the
+    // `?? finalDamage` fallback made the detector below UNREACHABLE in production
+    // and any rejection became unhandled. Awaited, the detector is live and the
+    // fallback stays only for the null-refusal leg.
+    const applyResult = await applyDamageToTarget(cs, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName });
     const actualDamage = applyResult?.finalDamage ?? finalDamage;
     if (actualDamage !== finalDamage) {
         console.error(`[quiveringPalm] Damage adjusted by resistances: ${finalDamage} → ${actualDamage}`);

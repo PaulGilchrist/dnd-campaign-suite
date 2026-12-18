@@ -33,10 +33,7 @@
 //   the raw-arg half of the old leg is pinned exactly by the latch test below) and the
 //   G5 upcast-ladder legs (resolveAuthoredDuration highest-rung-≤-slot selection + the
 //   malformed/non-numeric loud legs are owned by dominateHandler.person.test.js; the
-//   Monster rest-rung by dominateHandler.monster.test.js). KNOWN GAP (reported, not filed
-//   here): all three handler files hand-copy their ladder fixtures — the disk rows' real
-//   upcast_at_slot_level ladders in public/data/spells.json are pinned nowhere; a
-//   disk-reading data test is the recommended future lane.
+//   Monster rest-rung by dominateHandler.monster.test.js).
 // - Downstream 'dominated' consumers live OUTSIDE this file: damage-triggered repeat saves
 //   + domination end are applyDamage.findDomination/handleDominateRepeatSave (own lane);
 //   turn-bound command enforcement is GM adjudication carried in the note/popup text — no

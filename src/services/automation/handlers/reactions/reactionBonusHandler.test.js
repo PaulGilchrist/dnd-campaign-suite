@@ -47,6 +47,16 @@
 // / gloriousDefenseHandler idiom) and no verdict claim (attackOutcomeTail law). The
 // "AC null" quirk pin FLIPPED to the honest face + an exact-string (toBe) strongest-form
 // regression pin added; the known-AC "still hits" pin (:848) untouched.
+// @maintained-by-ai 2026-12-18 — fixpass#589 (triage head #7 — Defensive
+// Duelist toggle-first face skew): handleAcBonus called toggleBuff FIRST and
+// only then returned "is already active" on wasActive — the toggle had already
+// REMOVED the standing buff, so the copy claimed active while the state was
+// off. The handler now pre-checks isBuffActive (buffHandler.js:243 idiom)
+// BEFORE the toggle and returns the popup WITHOUT mutating state. The
+// already-active pin FLIPPED from the toggleBuff wasActive driver to the
+// pre-check lane with a zero-mutation toggleBuff census (mutant-discriminating:
+// revert to toggle-first → the census goes RED); the activation commit census
+// gained the isBuffActive leg ahead of toggleBuff.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -90,6 +100,7 @@ vi.mock('../../common/damageRollback.js', () => ({
 
 vi.mock('../../common/buffToggle.js', () => ({
     toggleBuff: vi.fn(),
+    isBuffActive: vi.fn(),
 }));
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
@@ -113,7 +124,7 @@ import { rollExpression } from '../../../dice/diceRoller.js';
 import { getCurrentSorceryPoints, spendSorceryPoints } from '../../../../hooks/combat/useMetamagic.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { findAttackRollAgainstTarget } from '../../common/damageRollback.js';
-import { toggleBuff } from '../../common/buffToggle.js';
+import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getClassFeatures } from '../../../../services/character/classFeatures.js';
@@ -188,9 +199,12 @@ describe('reactionBonusHandler main lane', () => {
         getCurrentSorceryPoints.mockReturnValue(3);
         getClassFeatures.mockReturnValue(null);
         getCombatContext.mockReturnValue(null);
-        applyDamageToTarget.mockReturnValue(null);
+        // fixpass#630: async contract — a sync null hides the un-awaited shape
+        // (the census class): under no-await the gate would see a truthy Promise.
+        applyDamageToTarget.mockResolvedValue(null);
         applyHealingToTarget.mockReturnValue(null);
         toggleBuff.mockReturnValue({ wasActive: false });
+        isBuffActive.mockReturnValue(false);
         findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: null, attackerName: null });
     });
 
@@ -371,7 +385,7 @@ describe('reactionBonusHandler main lane', () => {
             const order = [];
             setRuntimeValue.mockImplementation(() => { order.push('setRuntimeValue'); return Promise.resolve(); });
             rollExpression.mockImplementation(() => { order.push('rollExpression'); return { total: 10 }; });
-            applyDamageToTarget.mockImplementation(() => { order.push('applyDamageToTarget'); return { finalDamage: 10 }; });
+            applyDamageToTarget.mockImplementation(async () => { order.push('applyDamageToTarget'); return { finalDamage: 10 }; });
             spendSorceryPoints.mockImplementation(() => { order.push('spendSorceryPoints'); });
             addEntry.mockImplementation(() => { order.push('addEntry'); return Promise.resolve(); });
 
@@ -829,10 +843,11 @@ describe('reactionBonusHandler main lane', () => {
             expect(findAttackRollAgainstTarget.mock.calls.length).toBe(c.expectLookup);
         });
 
-        it('activation commit census: lookup→toggleBuff→addExpiration→log, popup shares log description', async () => {
+        it('activation commit census: lookup→isBuffActive→toggleBuff→addExpiration→log, popup shares log description', async () => {
             findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: mockAttackEvent, attackerName: 'Goblin' });
             const order = [];
-            toggleBuff.mockImplementation(() => { order.push('toggleBuff'); return { wasActive: false }; });
+            isBuffActive.mockImplementation(() => { order.push('isBuffActive'); return false; });
+            toggleBuff.mockImplementation(() => { order.push('toggleBuff'); });
             addExpiration.mockImplementation(() => { order.push('addExpiration'); return Promise.resolve(); });
             addEntry.mockImplementation(() => { order.push('addEntry'); return Promise.resolve(); });
 
@@ -843,7 +858,7 @@ describe('reactionBonusHandler main lane', () => {
             );
 
             expect(findAttackRollAgainstTarget.mock.calls).toEqual([[HERO_NAME, CAMPAIGN]]);
-            expect(order).toEqual(['toggleBuff', 'addExpiration', 'addEntry']);
+            expect(order).toEqual(['isBuffActive', 'toggleBuff', 'addExpiration', 'addEntry']);
             expect(toggleBuff.mock.calls).toEqual([[
                 HERO_NAME, 'Test Reaction',
                 { type: 'reaction_bonus', effect: 'defensive_duelist', acBonus: 3 },
@@ -866,9 +881,16 @@ describe('reactionBonusHandler main lane', () => {
             expect(getCombatContext.mock.calls).toEqual([]);
         });
 
-        it('already-active toggle refuses without expiring or logging', async () => {
+        // Fix head #7 (triage #578): the old pin encoded the toggle-first skew —
+        // it drove the "already active" face through toggleBuff.mockReturnValue({
+        // wasActive: true }), i.e. the toggle had ALREADY removed the standing
+        // buff before the copy claimed it was active. The face is now an
+        // isBuffActive pre-check BEFORE the toggle: flip to the pre-check lane
+        // with a ZERO-MUTATION census (mutant-discriminating — revert the
+        // handler to toggle-first and the toggleBuff census goes RED).
+        it('already-active pre-check refuses WITHOUT toggling — the standing buff stays ON', async () => {
             findAttackRollAgainstTarget.mockResolvedValue({ attackEvent: mockAttackEvent, attackerName: 'Goblin' });
-            toggleBuff.mockReturnValue({ wasActive: true });
+            isBuffActive.mockReturnValue(true);
 
             const result = await handle(
                 makeAction({ automation: { effect: 'ac_bonus' } }),
@@ -877,6 +899,8 @@ describe('reactionBonusHandler main lane', () => {
             );
 
             expect(result).toEqual(infoPopupShape('Test Reaction', 'Test Reaction is already active.', AC_AUTO));
+            expect(isBuffActive.mock.calls).toEqual([[HERO_NAME, 'Test Reaction', CAMPAIGN]]);
+            expect(toggleBuff.mock.calls).toEqual([]);
             expect(addExpiration.mock.calls).toEqual([]);
             expect(addEntry.mock.calls).toEqual([]);
         });

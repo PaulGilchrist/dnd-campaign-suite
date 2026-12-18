@@ -20,7 +20,8 @@
  *    zero writes anywhere — idempotent);
  *  - full log bytes for automationType 'calm_emotions_ended'.
  *
- * 'charmed'/'dominated' condition-clear types are additional_types lane —
+ * 'charmed'/'dominated' condition-clear types are the
+ * condition-expiry-log lane (delegated from additional_types) —
  * this handler never touches activeConditions, pinned via exact write arrays.
  * No timers: Date.now() inside the mocked log payloads is benign.
  */

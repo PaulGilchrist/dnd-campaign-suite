@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 /**
  * hypnoticPatternShake.test.js — HYPNO CONFIG lane (#1926; pair map in
  * hypnoticPatternHandler.test.js). hypnoticPatternShake.js is a thin config
@@ -14,11 +14,16 @@
  *    awakenConditions ['charmed', 'incapacitated'] ('charmed' matches NOTHING
  *    in the sleep config, so this lane is the only place a charmed wake-target
  *    can be proven end-to-end).
- * 2. One honest factory quirk NO sibling pins: hypno targets bypass the range
- *    filter entirely (the awake branch has no range gate), contradicting this
- *    spell's OWN modal copy ("The target must be within N feet",
- *    HypnoticPatternShakeModal.jsx:99) — the sleep siblings never exercise
- *    awake-targets-with-a-map, so the pin lives here where the copy conflict is.
+ * 2. The awake branch's range gate (triage head #19, fixed 2026-12-18): the
+ *    awake branch now applies the SAME isWithinRange gate as eligibleTargets,
+ *    honoring this spell's OWN modal copy ("The target must be within
+ *    {rangeFeet} feet", HypnoticPatternShakeModal.jsx:99) — out-of-range
+ *    sleepers no longer surface. (The former honest-quirk pin — "hypno targets
+ *    bypass the range filter entirely" — is FLIPPED here, where the copy
+ *    conflict lived; the sleep siblings never exercise awake-targets-with-a-map.)
+ * 3. Mixed-range discrimination: an OUT-OF-RANGE sleeper is dropped while an
+ *    in-range one surfaces, and the gated (non-empty) awake list still wins
+ *    the factory's preference over the eligible fallback.
  *
  * handle(): LIVE — char-sheet row → executeHandler → HANDLER_MAP
  * ('hypnotic_pattern_shake') → HypnoticPatternShakeModal. The factory's
@@ -95,17 +100,18 @@ describe('hypnoticPatternShake — hypno config wiring', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('hypno targets bypass the range filter even though the modal copy claims "within range" (honest quirk pin)', async () => {
+  it('out-of-range hypno targets do NOT surface — the awake branch honors the modal range promise (flipped quirk pin, triage head #19)', async () => {
     getCombatContext.mockResolvedValue({ creatures: [
       { name: 'Goblin', type: 'monster', conditions: [{ key: 'charmed' }] },
       { name: 'Orc', type: 'monster', conditions: [{ key: 'incapacitated' }] },
       { name: 'TestCaster', gridX: 5, gridY: 10 },
     ]});
-    // NOTHING is in range — yet both hypno creatures still surface: the awake
-    // branch (wakeOnDamageShake.js:84-92) runs over ALL creatures with no
-    // range gate, while HypnoticPatternShakeModal.jsx:99 tells the player the
-    // target "must be within {rangeFeet} feet". Honest pin; changing this is
-    // an owner decision, not a silent refactor.
+    // NOTHING is in range: the awake branch (wakeOnDamageShake.js) now applies
+    // the SAME isWithinRange gate as eligibleTargets, so both hypno creatures
+    // drop out and the modal never mounts — the handler finally honors its own
+    // copy (HypnoticPatternShakeModal.jsx:99 "must be within {rangeFeet} feet")
+    // instead of surfacing them against it. Mutant-discriminating: removing the
+    // awake-branch gate re-surfaces ['Goblin', 'Orc'] and this pin goes RED.
     isWithinRange.mockResolvedValue(false);
     resolveMapPositions.mockResolvedValue({ attackerPos: { gridX: 5, gridY: 10 } });
 
@@ -116,6 +122,41 @@ describe('hypnoticPatternShake — hypno config wiring', () => {
       mapName,
     );
 
-    expect(result.payload.targets).toEqual(['Goblin', 'Orc']);
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Shake Out Stupor',
+        description: 'No eligible targets within range.',
+        automation: { type: 'hypnotic_pattern_shake', range: '5 ft' },
+      },
+    });
+  });
+
+  it('regression: an OUT-OF-RANGE sleeper does not surface while an in-range one does — and the gated awake list still wins the preference over the eligible fallback', async () => {
+    getCombatContext.mockResolvedValue({ creatures: [
+      { name: 'Goblin', type: 'monster', conditions: [{ key: 'charmed' }] },
+      { name: 'Orc', type: 'monster', conditions: [{ key: 'incapacitated' }] },
+      { name: 'Zombie', type: 'monster', conditions: [{ key: 'frightened' }] },
+      { name: 'TestCaster', gridX: 5, gridY: 10 },
+    ]});
+    // Goblin + Zombie in range, Orc out of range.
+    isWithinRange.mockImplementation(async (_src, tgt) => tgt !== 'Orc');
+    resolveMapPositions.mockResolvedValue({ attackerPos: { gridX: 5, gridY: 10 } });
+
+    const result = await handle(
+      { automation: { type: 'hypnotic_pattern_shake', range: '5 ft' } },
+      { name: 'TestCaster' },
+      campaignName,
+      mapName,
+    );
+
+    // Only Goblin: Orc is gated out despite matching awakenConditions, and
+    // Zombie never surfaces because the NON-EMPTY gated awake list wins the
+    // preference over the eligible fallback (which would be [Goblin, Zombie]).
+    // Mutant-discriminating: removing the gate re-admits Orc (['Goblin','Orc']);
+    // flipping the preference re-admits Zombie (['Goblin','Zombie']).
+    expect(result.type).toBe('modal');
+    expect(result.payload.targets).toEqual(['Goblin']);
   });
 });

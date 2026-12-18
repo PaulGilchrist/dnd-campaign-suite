@@ -3,7 +3,7 @@
 // Pins BUILDER OUTPUT BYTES only (saveType/saveDc/envelope keys) for
 // saveHandlers in ./save.js: census guard + exact BARE default envelopes,
 // full-custom verbatim passthrough with hardcoded-override & unread-key
-// DROP pins, saveDc fallback/coercion loop, expression/scaling/uses/
+// DROP pins, saveDc contract/passthrough loop, expression/scaling/uses/
 // casting_time goldens, boolean !! coercion, null-automation throws.
 // Zero mocks — all handlers are pure; REAL automationExpressions evaluators
 // used locally with hand-derived literals (no formula oracle).
@@ -25,14 +25,16 @@ const CONCENTRATION = 'Concentration, up to 1 minute'
 // Hand-derived exact envelopes for a bare feature makeFeature({ type })
 // against BASE_STATS (level 5, proficiency 3, STR 4 DEX 2 CON 3 INT 1
 // WIS 5 CHA 2). Pins every default, the full key set (extra/dropped keys
-// fail), name forwarding and hasAutomation.
+// fail), name forwarding and hasAutomation. saveDc: null on every bare row —
+// the cluster contract (fixpass#629) renders honest absence for a row that
+// authors no DC contract; the old `|| 10` fabricated a DC no rule authorizes.
 const BARE = {
     save_attack: {
         type: 'save_attack',
         name: NAME,
         action: 'action',
         damage: '',
-        saveDc: 10,
+        saveDc: null,
         uses: 5,
         usesMax: 5,
         hasOptions: false,
@@ -59,7 +61,7 @@ const BARE = {
         damage: '',
         damageType: '',
         saveType: 'DEX',
-        saveDc: 10,
+        saveDc: null,
         saveAbility: 'CON',
         shape: '',
         range: '',
@@ -81,7 +83,7 @@ const BARE = {
         type: 'save_only',
         name: NAME,
         saveType: 'DEX',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: null,
         duration: '',
         successEffect: null,
@@ -91,7 +93,7 @@ const BARE = {
         type: 'charm_person',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         range: '',
         duration: '',
         hasAutomation: true
@@ -100,7 +102,7 @@ const BARE = {
         type: 'flesh_to_stone',
         name: NAME,
         saveType: 'CON',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'restrained',
         duration: CONCENTRATION,
         hasAutomation: true
@@ -109,7 +111,7 @@ const BARE = {
         type: 'hold_monster',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'paralyzed',
         duration: CONCENTRATION,
         hasAutomation: true
@@ -118,7 +120,7 @@ const BARE = {
         type: 'banishment',
         name: NAME,
         saveType: 'CHA',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'incapacitated',
         duration: CONCENTRATION,
         range: '',
@@ -128,7 +130,7 @@ const BARE = {
         type: 'resilient_sphere',
         name: NAME,
         saveType: 'DEX',
-        saveDc: 10,
+        saveDc: null,
         duration: CONCENTRATION,
         hasAutomation: true
     },
@@ -136,7 +138,7 @@ const BARE = {
         type: 'ottos_dance',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         duration: CONCENTRATION,
         hasAutomation: true
     },
@@ -144,14 +146,14 @@ const BARE = {
         type: 'power_word_stun',
         name: NAME,
         saveType: 'CON',
-        saveDc: 10,
+        saveDc: null,
         hasAutomation: true
     },
     sleep: {
         type: 'sleep',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'incapacitated',
         duration: '',
         hasAutomation: true
@@ -160,7 +162,7 @@ const BARE = {
         type: 'stinking_cloud',
         name: NAME,
         saveType: 'CON',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'poisoned',
         duration: '',
         hasAutomation: true
@@ -169,7 +171,7 @@ const BARE = {
         type: 'sleet_storm',
         name: NAME,
         saveType: 'DEX',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'prone',
         duration: '',
         hasAutomation: true
@@ -178,7 +180,7 @@ const BARE = {
         type: 'confusion',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: 'charmed',
         duration: CONCENTRATION,
         hasAutomation: true
@@ -187,7 +189,7 @@ const BARE = {
         type: 'tashas_laughter',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         conditionInflicted: ['prone', 'incapacitated'],
         duration: '',
         hasAutomation: true
@@ -196,7 +198,7 @@ const BARE = {
         type: 'imprisonment',
         name: NAME,
         saveType: 'WIS',
-        saveDc: 10,
+        saveDc: null,
         duration: 'Until dispelled',
         options: [],
         hasAutomation: true
@@ -205,7 +207,7 @@ const BARE = {
         type: 'prismatic_spray',
         name: NAME,
         saveType: 'DEX',
-        saveDc: 10,
+        saveDc: null,
         damage: '10d6',
         hasAutomation: true
     },
@@ -213,7 +215,7 @@ const BARE = {
         type: 'forcecage',
         name: NAME,
         saveType: 'CHA',
-        saveDc: 10,
+        saveDc: null,
         // GF-2 (lane G12a): ruleset-blind 'Concentration, up to 1 hour' fallback killed —
         // 5e disk is '1 hour' NON-concentration / 2024 is the concentration text; both
         // author their own byte, absent now renders '' (sibling idiom).
@@ -372,15 +374,20 @@ describe('saveHandlers', () => {
         }
     })
 
-    it('resolves saveDc from hardcoded ability fallbacks and coerces zero/empty/numeric (#953)', () => {
-        // Every saveDc site is `=== 'ability' ? getSaveDc(...) : auto.saveDc || 10`
-        // — no ?? sites, so a declared 0 collapses to 10 for every handler.
+    it('resolves saveDc from hardcoded ability fallbacks and rides declared contracts through (#953, fixpass#629)', () => {
+        // Cluster contract (fixpass#629): every saveDc site is
+        // `=== 'ability' ? getSaveDc(...) : typeof number ? passthrough : raw || null`
+        // — a declared 0 RIDES THROUGH as 0 (the #495 buildSaveDc contract;
+        // the old `|| 10` collapsed it), '' + absent render null (honest
+        // absence — the old `|| 10` fabricated a DC no rule authorizes).
+        // MUTANT NOTE: reverting the else-leg to `auto.saveDc || 10` reddens
+        // the zero/empty pins here + the BARE census pins above.
         for (const [type, abilityDc] of Object.entries(ABILITY_DC)) {
             const dc = (auto) => saveHandlers[type](makeFeature({ type, ...auto }), BASE_STATS).saveDc
             expect(dc({ saveDc: 'ability' }), `${type} ability`).toBe(abilityDc)
             expect(dc({ saveDc: 'ability', saveAbility: 'STR' }), `${type} STR`).toBe(15)
-            expect(dc({ saveDc: 0 }), `${type} zero`).toBe(10)
-            expect(dc({ saveDc: '' }), `${type} empty`).toBe(10)
+            expect(dc({ saveDc: 0 }), `${type} zero`).toBe(0)
+            expect(dc({ saveDc: '' }), `${type} empty`).toBeNull()
             expect(dc({ saveDc: 15 }), `${type} numeric`).toBe(15)
         }
 

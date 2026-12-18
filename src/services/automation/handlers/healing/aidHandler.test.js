@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // Contract suite for aidHandler (handle popup + applyAid writes). Pins popup
 // payload shape, per-target runtime-store writes, buff composition (append /
 // dedupe / authored duration), expiration DELEGATION (finite rounds + derived
@@ -362,6 +362,27 @@ describe('aidHandler', () => {
         15,
         campaignName,
       );
+    });
+
+    // fixpass#619 regression — Aid currentHp CONTRACT (the #566
+    // heroesFeastHandler precedent shape): Aid raises current HP by exactly
+    // the spell's amount, and raises max (aidHpMaxIncrease) and current
+    // (currentHitPoints) EQUALLY, so no cap is owed. HONEST MUTANT NOTE:
+    // the removed `Math.min(x, x)` was behavior-identical (both args the same
+    // expression), so NO behavior mutation can discriminate old code from
+    // new — this pin guards the contract (the sum lands verbatim), catching
+    // any future re-introduced cap that would clamp the bump.
+    it('raises currentHitPoints by exactly the spell amount (no cap owed — max rises equally)', async () => {
+      getRuntimeValue.mockImplementation((target, key) => {
+        if (key === 'aidHpMaxIncrease') return 0;
+        if (key === 'currentHitPoints') return 20;
+        if (key === 'activeBuffs') return [];
+        return null;
+      });
+
+      await applyAid(makeAction(), makePlayerStats(), campaignName, mapName, ['Ally1']);
+
+      expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'currentHitPoints', 25, campaignName);
     });
 
     it('skips the currentHitPoints update when storedCurrentHp is null', async () => {

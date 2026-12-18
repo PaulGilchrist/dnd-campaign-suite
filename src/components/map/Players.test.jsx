@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-18
 // ─── Lane: Players — core token face ──────────────────────────────────────────
 // Owned here: token count/geometry, portrait-vs-initial rendering, the image
 // URL law, selection + drag state chrome, the fog cull law (visitor hides,
 // GM sees all), and the per-token pointer wiring (drag opener + right-click
 // opener receive the CORRECT player).
-// Owned in sibling files (not re-pinned here): visitor/owned opener GATE law →
-// Players.context-menu-gate.test.jsx; ring color + hideLabel cosmetics →
-// Players.cosmetics.test.jsx; same-cell stacking transform/fade →
+// Owned in sibling files (not re-pinned here): visitor/owned opener GATE law +
+// ring color + hideLabel cosmetics → Players.cosmetics.test.jsx (its header:
+// SOLE OWNER of the gate — batch #334 deleted Players.context-menu-gate.test.jsx
+// into these tests); same-cell stacking transform/fade →
 // Players.token-stacking.test.jsx; zero-chip DOM + ownership ring →
 // Players.token-status.test.jsx; Select-tool exclusion cue →
 // Players.select-armed-cue.test.jsx.

@@ -28,6 +28,25 @@ function CombatStanceModal({ action, playerStats, campaignName, onClose }) {
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#SUB-BATCH-C B4-FAMILY SELF-APPLY FLEET): handleApply awaits
+    // applyStanceOption INLINE (self-apply; the result face swaps the view only
+    // post-resolve), so a same-tick double-press re-fires the activation over
+    // the whole await window (double resource spend + double activeBuffs write
+    // + double log rows). State drives both footer faces' disabled + the
+    // committed note; the ref guards same-tick re-entry. Release assessment
+    // (#519 discipline — THE catch-release member of this batch): the
+    // try/catch → setError face IS the retry face (the error paragraph + the
+    // still-live selection), so the #510-#512 law makes it concrete — a
+    // REJECTED dispatch RELEASES the latch (the failed dispatch committed
+    // nothing, so the retained selection retries instead of wedging behind the
+    // committed face). A RESOLVED dispatch HOLDS: the result view replaces the
+    // chooser on settle (terminal), and a description-less resolve (the latent
+    // teleport follow-up arm — no data row authors one — or a synthetic null)
+    // leaves the chooser COMMITTED-INERT; the catch leg is the only release
+    // path.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -35,12 +54,18 @@ function CombatStanceModal({ action, playerStats, campaignName, onClose }) {
     const options = action.automation?.options || [];
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         try {
             const res = await applyStanceOption(action, playerStats, campaignName, selected);
             setResult(res);
             setApplied(true);
         } catch (e) {
+            // Catch release (#510 idiom): nothing committed — the retained
+            // selection retries, never a dead-end committed footer.
+            dispatchedRef.current = false;
+            setDispatched(false);
             console.error(`${action.name} failed`, e);
             setError(`Failed to apply ${action.name}: ${e.message}`);
         }
@@ -106,12 +131,20 @@ function CombatStanceModal({ action, playerStats, campaignName, onClose }) {
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face): the committed
+                        dispatch is why both footer faces are inert — until a
+                        reject releases it (the catch leg). */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className={`fa-solid ${action.name === 'Rage' ? 'fa-paw' : 'fa-wind'}`}></i> {action.name === 'Rage' ? 'Activate Rage' : 'Activate ' + action.name}
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

@@ -12,14 +12,14 @@
  * the creature's Wisdom modifier, as well as any other bonuses or penalties".
  * The module consumes the sheet's PRE-COMBINED abilities[].bonus (proficiency+
  * expertise+misc folded upstream by abilityCalc/abilityCalc2024 — see
- * abilityCalc2024.test.js:154 '8 = 2 + 3 prof + 3 expertise'); it never re-derives
- * from scores. Boundary: NOT spell save-DC (#1506 computeSpellStats lane), NOT
+ * abilityCalc.expertise-parity.test.js:97 '2 + 3 + 3' (= 8 expert+proficient));
+ * it never re-derives from scores. Boundary: NOT spell save-DC (#1506 computeSpellStats lane), NOT
  * armorClass, NOT initiative. Advantage +5/disadv -5 are not applied here.
  * 2024 ruleset: same 10+bonus consumer shape via 2024.js getSenses.
  *
  * FIXTURE provenance (STRUCT): abilities rows mirror REAL derived PlayerStats shape
  * { name, totalScore, bonus, skills:[{ name, bonus }] } — rules-playerStats-advanced
- * .test.js:111-116 and abilityCalc2024.test.js:154-161; sense entries { name, value }
+ * .test.js:111-116 and abilityCalc.expertise-parity.test.js:97-99; sense entries { name, value }
  * strings mirror 5e.js:103-112 grants. No store/network/timers: mock census exact-of-0,
  * NO-CLOCK pure compute; unit-under-test fully REAL.
  *

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // MA-0104 helper lane: parseBanishTransportClause truth-table owner (MonsterCardHelpers.js:254-257
 // — guard / case-insensitive match / non-match) + BY-name disk fixture arming (#387) for the
 // Adult + Ancient Gold Dragon Banish rows. 2026-12-11 drift fix-up + trim: owner prose-hygiene
@@ -11,7 +11,7 @@
 // Ancient numerics (banish-success-damage.test.jsx:123-127); click->save-context wiring
 // (banish-demiplane.test.jsx:121 / banish-success-damage.test.jsx:145, consumer
 // MonsterCardModal.jsx:2206); Soul Tome "trapped" discrimination (soul-tome-trap.test.js:29);
-// dream-plane lair discrimination (monsterLairActions.test.js:318); failed-save te consumer
+// dream-plane lair discrimination (monsterLairActions.test.js 'dream-plane join' test); failed-save te consumer
 // behavior (saveProcessing.demiplane-transport.test.js — its /GM-enforced/ pin is the
 // hardcoded grant-log copy, saveProcessing.js:1355, not disk prose). Unique here: the unit
 // truth table, the disk clause wording the parser's short regex does not cover (duration

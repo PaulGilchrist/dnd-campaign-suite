@@ -75,6 +75,25 @@ describe('viewport clamp — menu fully inside the visible board', () => {
         expect(rowBaseline(container, 'Delete')).toBe(841 + 86);
     });
 
+    it('a linked POI allocates the SAME 4-row height as an unlinked one (Link/Unlink share one slot — no dead space)', () => {
+        // Same low POI, but linked: LinkOption renders ONE row in both states
+        // (Unlink here, Link there — both at menuY + 64), so the menu is still
+        // 4 rows → height 4*22+8 = 96 → clamp 941 − 96 − 4 = 841. The retired
+        // hasLink ternary allocated height for a phantom 5th row here (118 →
+        // clamp 819): 22px of dead space below Delete on every linked menu.
+        const { container } = renderMenu({
+            selectedPoi: { id: 'poi-1', col: 0, row: 20 },
+            pois: [{ ...BASE_POI, col: 0, row: 20, linkedMap: 'dungeon-map.json' }],
+        });
+        const rect = rectAttrs(panelRect(container));
+        expect(rect).toEqual({ x: 10, y: 841, width: 160, height: 96 });
+        expect(rect.y + rect.height).toBeLessThanOrEqual(BOUNDS.bottom);
+        // The rendered rows ride the panel: Unlink at the LinkOption slot,
+        // Delete as the last row — nothing allocates space past it.
+        expect(rowBaseline(container, 'Unlink Map (Dungeon Map)')).toBe(841 + 64);
+        expect(rowBaseline(container, 'Delete')).toBe(841 + 86);
+    });
+
     it('a taller menu (roads row + open link picker) clamps by its FULL height', () => {
         // Same low POI with roads attached AND the picker opened: 5 rows +
         // 1 picker item → height = 5*22+8 + (1*20+8) = 146 → clamp

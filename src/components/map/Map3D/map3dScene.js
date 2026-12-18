@@ -858,11 +858,16 @@ export class Map3DScene {
             if (!isItemVisible(item, fog, isLocalhost)) continue;
             const isMonster = item.type === 'monster';
             // Monster tokens ride the same cylinder+ring machinery, purple
-            // (parity with the 2D .monster-circle ring). Art parity law with
-            // 2D PlacedItems.jsx — npcImages[item.name] (the name-keyed
-            // bestiary lane, which useNpcImageCache only prefetches for
-            // type:'npc') wins; an inline item.imageUrl (off-catalog art,
-            // e.g. AI-Dress monsters the npc-only filter never hydrates) is
+            // (parity with the 2D .monster-circle ring). Art precedence here
+            // is the 3D lane's OWN intentional design (docs/test-setup-playbook.md
+            // 'Creature art'), NOT a parity law with 2D PlacedItems.jsx — 2D
+            // reads a per-token item.imagePath upload FIRST, then the
+            // name-keyed portrait cache, the OPPOSITE order. HERE:
+            // npcImages[item.name] (the name-keyed bestiary lane, which
+            // useNpcImageCache only prefetches for type:'npc') wins; an inline
+            // item.imageUrl (off-catalog art, e.g. AI-Dress monsters the
+            // npc-only filter never hydrates; no in-app writer — hand-
+            // authored/external map JSON only, documented + intentional) is
             // the fallback; neither → plain disc.
             const token = this._makeToken(item.name || 'NPC',
                 isMonster ? COLORS.monster : COLORS.npc,

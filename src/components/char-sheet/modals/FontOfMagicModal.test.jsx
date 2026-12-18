@@ -29,12 +29,17 @@
  * this seam; no timers of any kind; no log/timestamp seam exists on this component
  * (apply writes the batch and dispatches a bare CustomEvent).
  *
- * NOTE — flagged product defects (FontOfMagicModal audit), pinned to actual, NOT fixed:
- * 1. No double-apply guard (:63-72): handleApply never disables the CTA or claims a
- *    pending flag, and onClose is a caller mock at the modal seam — two clicks in one
- *    flush fire setRuntimeBatch twice and dispatch TWO 'sorcery-points-updated'
- *    events (state is absolute, so the ledger settles once, but every SSE re-reader
- *    refreshes twice). Pinned below.
+ * NOTE — flagged product defects (FontOfMagicModal audit): item 1 is FIXED
+ * (2026-12-17 fixpass, #540-scan adjudication HEAD 2); items 2-7 remain
+ * pinned to actual, NOT fixed:
+ * 1. No double-apply guard (:63-72) — FIXED: handleApply now carries the
+ *    #481-family committed latch (dispatchedRef + dispatched state + disabled
+ *    faces + committed note — one batch/event/close per commit) AND the
+ *    12decd2f8 commit-time live re-read (the stale-dwell family this modal
+ *    was missing — a mid-dwell external write is no longer STOMPED by the
+ *    render-closure absolutes; a gate broken against the live buckets refuses
+ *    before spend). The same-tick double-press + stale-dwell pins below
+ *    assert the fixed shape.
  * 2. Fire-and-forget await gap (:69): setRuntimeBatch's Promise is unawaited; a
  *    rejection is unhandled and onClose has already run. Flag only — a genuine
  *    rejection cannot be pinned without tripping Vitest's unhandled-rejection
@@ -56,13 +61,14 @@
  *    any renamed feature or automation.options drifts silently (structural note; the
  *    props contract at :28 is playerStats/campaignName/onClose only).
  */
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import FontOfMagicModal from './FontOfMagicModal.jsx';
 
 // ── LIVE runtime store (anti-vacuous): apply writes cells here; read back directly ──
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   const cells = new Map();
+  const listeners = new Set();
   const liveRead = (name, key) => cells.get(`${name}|${key}`) ?? null;
   const liveBatch = (name, updates, campaignName) => {
     void campaignName;
@@ -71,8 +77,18 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   };
   return {
     cells,
+    listeners,
     getRuntimeValue: vi.fn(liveRead),
     setRuntimeBatch: vi.fn(liveBatch),
+    // Working listener registry (the live-adoption leg of the 12decd2f8
+    // stale-dwell idiom): tests fire `listeners` to simulate the
+    // change-<campaign>-<char> echo landing; the stale-dwell commit-guard
+    // tests seed cells WITHOUT firing (the echo-lagging-the-press scenario
+    // the commit-time re-read exists for).
+    addStorageChangeListener: vi.fn((_name, listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }),
   };
 });
 
@@ -83,7 +99,7 @@ vi.mock('../../../services/character/classFeatures.js', () => ({
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js';
 import { getClassFeatures } from '../../../services/character/classFeatures.js';
 
-const { cells, getRuntimeValue, setRuntimeBatch } = runtime;
+const { cells, listeners, getRuntimeValue, setRuntimeBatch, addStorageChangeListener } = runtime;
 
 // ── Fixtures (frozen; consumed by identity — the ledger proves THESE values shipped) ──
 const PLAYER = 'Throg';
@@ -175,11 +191,16 @@ afterEach(() => {
   cleanup();
   window.removeEventListener('sorcery-points-updated', sorceryListener);
   cells.clear();
+  listeners.clear();
   getRuntimeValue.mockReset().mockImplementation((name, key) => cells.get(`${name}|${key}`) ?? null);
   setRuntimeBatch.mockReset().mockImplementation((name, updates, campaignName) => {
     void campaignName;
     Object.entries(updates).forEach(([key, value]) => cells.set(`${name}|${key}`, value));
     return Promise.resolve();
+  });
+  addStorageChangeListener.mockReset().mockImplementation((_name, listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   });
   getClassFeatures.mockReset().mockImplementation(() => FEATURES);
 });
@@ -221,6 +242,11 @@ describe('FontOfMagicModal', () => {
     // Identity pin: the exact frozen props object reaches the features seam.
     expect(getClassFeatures).toHaveBeenCalledTimes(1);
     expect(getClassFeatures.mock.calls[0][0]).toBe(STATS_5E);
+    // Live-adoption registration (the 12decd2f8 template wiring): the
+    // character-bucket listener is armed exactly once on mount.
+    expect(addStorageChangeListener).toHaveBeenCalledTimes(1);
+    expect(addStorageChangeListener.mock.calls[0][0]).toBe(PLAYER);
+    expect(typeof addStorageChangeListener.mock.calls[0][1]).toBe('function');
   });
 
   it('renders the exact cell matrix: RAW 5e slot rows, creation costs 2-6 SP, zero inputs, disabled Apply', () => {
@@ -488,26 +514,114 @@ describe('FontOfMagicModal', () => {
     expect(cells.size).toBe(0);
   });
 
-  it('double-click Apply fires twice — two byte-identical batches, two events, two closes (flag 1); absolute writes settle the ledger once', () => {
+  // ── Committed latch + stale-dwell commit guard (flag 1 FIXED — the #481
+  // held-latch family + the 12decd2f8 stale-dwell templates; 2026-12-17
+  // #540-scan adjudication HEAD 2) ──
+
+  it('same-tick double-press dispatches ONCE — the latch blocks the twin, one batch/event/close land, and the committed faces pin inert', () => {
     const props = makeProps();
     render(<FontOfMagicModal {...props} />);
     setInput(0, 1, 1);
 
-    // CTA never disables (handleApply is sync + onClose is a mock): both click 1's
-    // twin lands — no in-flight/disposed guard exists.
-    fireEvent.click(applyBtn());
-    fireEvent.click(applyBtn());
+    // Raw-dispatchEvent same-tick shape (#511/#521 mutant-discriminating):
+    // both clicks land BEFORE React's re-render can disable the CTA (the host
+    // unmounts the modal on the onClose beat), so the dispatchedRef latch is
+    // the only guard in the window — WITHOUT it the twin re-fires the commit
+    // (two byte-identical batches + a duplicate sorcery-points-updated
+    // CustomEvent).
+    act(() => {
+      const btn = applyBtn();
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
 
     const batch = { sorceryPoints: 11, ...fullSlotLedger({ 1: 3 }) };
-    expect(setRuntimeBatch.mock.calls).toEqual([
-      [PLAYER, batch, CAMPAIGN],
-      [PLAYER, batch, CAMPAIGN],
-    ]);
-    expect(sorceryEvents).toHaveLength(2);
-    expect(props.onClose).toHaveBeenCalledTimes(2);
-    // State is absolute, so the ledger still settles exactly once.
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatch.mock.calls[0]).toEqual([PLAYER, batch, CAMPAIGN]);
+    expect(sorceryEvents).toHaveLength(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    // State is absolute, so the ledger settles exactly once.
     expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe(11);
     expect(cells.get(`${PLAYER}|spell_slots_level_1`)).toBe(3);
+    // Committed faces: both footer faces inert + the family committed-note.
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    // Post-render user click — React suppresses it on the disabled face;
+    // still no second dispatch.
+    fireEvent.click(applyBtn());
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(sorceryEvents).toHaveLength(1);
+  });
+
+  it('mid-dwell external write before the press: the commit-time live re-read writes LIVE-derived absolutes — the fresh bucket is never stomped', () => {
+    const props = makeProps();
+    render(<FontOfMagicModal {...props} />);
+    setInput(0, 1, 1); // render closure: SP 10→11, lv1 slots 4→3
+
+    // The external seam lands mid-dwell with the echo lagging the press (no
+    // re-render between the seed and the click): another client spent 2
+    // sorcery points and 3 level-1 slots.
+    seed('sorceryPoints', 8);
+    seed('spell_slots_level_1', 1);
+
+    fireEvent.click(applyBtn());
+
+    // Live-derived commit: 8+1=9 SP, lv1 1-1=0 — the external values ride
+    // through. The stale render-closure absolutes (11 / 3) would have
+    // stomped both.
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatch.mock.calls[0]).toEqual([
+      PLAYER,
+      { sorceryPoints: 9, ...fullSlotLedger({ 1: 0 }) },
+      CAMPAIGN,
+    ]);
+    expect(cells.get(`${PLAYER}|sorceryPoints`)).toBe(9);
+    expect(cells.get(`${PLAYER}|spell_slots_level_1`)).toBe(0);
+    expect(sorceryEvents).toHaveLength(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('mid-dwell external write breaks the gate: the commit REFUSES — zero batch, zero event, no close — and the tick re-render flips the faces honest', () => {
+    const props = makeProps();
+    render(<FontOfMagicModal {...props} />);
+    setInput(0, 1, 2); // render closure: convert 2 lv1 slots of 4 — legal
+
+    // The external seam lands mid-dwell: lv1 slots dropped to 1, so
+    // converting 2 is no longer legal.
+    seed('spell_slots_level_1', 1);
+
+    fireEvent.click(applyBtn());
+
+    // Refuse-before-spend: nothing written, no event, no close.
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
+    expect(sorceryEvents).toEqual([]);
+    expect(props.onClose).not.toHaveBeenCalled();
+    expect(cells.get(`${PLAYER}|spell_slots_level_1`)).toBe(1); // seed untouched
+
+    // The refuse tick re-rendered: the render face re-read the live bucket
+    // (1 / 4) and the conversion of 2 exceeds it → Apply flips disabled.
+    expect(bodyRows(0).map(row => rowCells(row)[1]))
+      .toEqual(['1 / 4', '3 / 3', '3 / 3', '3 / 3', '1 / 1']);
+    expect(applyBtn()).toBeDisabled();
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+  });
+
+  it('live-adoption: the change-echo re-anchor re-renders the render face against the live buckets before any press', () => {
+    render(<FontOfMagicModal {...makeProps()} />);
+
+    // The echo lands mid-dwell: another client consumed 2 level-1 slots.
+    seed('spell_slots_level_1', 2);
+    act(() => {
+      listeners.forEach(fn => fn());
+    });
+
+    // The render face re-anchored without any press: Available column shows
+    // the live count and the input max follows it.
+    expect(bodyRows(0).map(row => rowCells(row)[1]))
+      .toEqual(['2 / 4', '3 / 3', '3 / 3', '3 / 3', '1 / 1']);
+    expect(inputAt(0, 1)).toHaveAttribute('max', '2');
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
   });
 
   // ── Close semantics ──

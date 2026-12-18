@@ -224,7 +224,14 @@ describe('WeaponMasteryModal', () => {
     expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
-  it('stays on the selection screen when applyMasteryEffect resolves null', async () => {
+  it('null settle leaves the selection view committed-inert under the held latch — resolved-settle truth, no re-click invitation', async () => {
+    // Flipped with the fixpass#551 SUB-BATCH B latch (FiendishLegacy defect-2
+    // template): the null arm (unknown mastery name — corrupt feature data
+    // only; MASTERY_EFFECTS covers every real mastery) is a RESOLVED settle,
+    // not a reject, and the latch has NO release leg (no retry face exists) —
+    // the selection view stays open but COMMITTED-INERT: both footer faces
+    // disabled + the family note. Mutant-discriminating against a
+    // held-latch regression that re-armed the faces: the disabled pins bite.
     applyMasteryEffect.mockResolvedValue(null);
     await renderModal();
 
@@ -235,7 +242,55 @@ describe('WeaponMasteryModal', () => {
 
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
     expect(screen.queryAllByRole('radio')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Skip' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    expect(applyMasteryEffect).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#551 B4-FAMILY SELF-APPLY
+  // FLEET, SUB-BATCH B; ShieldBash #481 / #511 / #519 / #521 / #524 / #528
+  // idiom): handleActivate awaited applyMasteryEffect INLINE with NO
+  // dispatchedRef latch — a same-tick double-press re-fired the effect write
+  // over the await window (double targetEffects rows + double log rows on the
+  // ungated mastery legs). Raw-dispatchEvent same-tick shape (#511/#521
+  // mutant-discriminating): jsdom fires onClick on programmatically disabled
+  // buttons, so the ref latch is the only guard in the window. HOLD verdict
+  // (#519 discipline): applyMasteryEffect cannot reject (sync bucket writes +
+  // lenient context legs + loadMonsters resolves [] on failure + floating
+  // addEntry .catch) and NO retry face exists — the latch holds through the
+  // settle; the result view is the terminal truth.
+  it('same-tick double-press on Activate applies once, commits both footer faces inert, and swaps to the result view', async () => {
+    let resolveApply;
+    applyMasteryEffect.mockReturnValueOnce(new Promise(r => { resolveApply = r; }));
+    await renderModal();
+
+    fireEvent.click(screen.getAllByRole('radio')[0]);
+
+    act(() => {
+      const btn = screen.getByRole('button', { name: 'Activate' });
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(applyMasteryEffect).toHaveBeenCalledTimes(1);
+
+    // Committed face: both footer faces inert for the whole pending window
+    // + the family committed-note.
+    expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+    expect(applyMasteryEffect).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the apply result: the result view replaces the chooser
+    // — one dispatch for the whole cycle, latch still held.
+    await act(async () => {
+      resolveApply(popup('Vex applied to Goblin.'));
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(applyMasteryEffect).toHaveBeenCalledTimes(1);
   });
 
   it('closes via Skip without applying anything', async () => {

@@ -7,7 +7,7 @@
 // automationPassives, rulesFactory/spellCalc2024 (nature's ward); restRules clears it
 // on a long rest. Routing/handler lanes are deferred to those suites.
 
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CircleOfTheLandSpellsModal from './CircleOfTheLandSpellsModal.jsx';
 
@@ -202,6 +202,52 @@ describe('CircleOfTheLandSpellsModal', () => {
       description: 'Chose land type: Tropical. Always-prepared at fixed levels: ',
     });
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Same-tick double-press regression (fixpass#481 held-latch family —
+  // 2026-12-17 #540-scan adjudication, B-sev-4 SYNC trio member 2): the raw
+  // dispatchEvent shape (#511/#521 mutant-discriminating) — both clicks land
+  // BEFORE React's re-render can disable the faces (the host unmounts the
+  // modal on the onClose beat, so the same-tick window is the reachable
+  // pending lane), making the dispatchedRef latch the only guard in the
+  // window. WITHOUT it the twin re-fires the whole dispatch (idempotent value
+  // write + a DUPLICATE ability_use log row — the B-sev-4 double-log-row
+  // shape). Post-render, React suppresses synthetic clicks on the already-
+  // disabled faces (the #553 harness nuance).
+  it('same-tick double-press writes, logs, and closes ONCE — the twin stands down on the latch and every face commits inert', () => {
+    const props = makeProps();
+    render(<CircleOfTheLandSpellsModal {...props} />);
+
+    act(() => {
+      const btn = landButton('Arid');
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Eldara', '_circleOfTheLandType', 'Arid', 'test-campaign');
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'ability_use',
+      characterName: 'Eldara',
+      abilityName: 'Circle of the Land Spells',
+      description: LANDS[0].logDescription,
+    });
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+
+    // Committed faces: all four territory buttons + Cancel inert, plus the
+    // family committed-note.
+    LANDS.forEach(({ label }) => {
+      expect(landButton(label)).toBeDisabled();
+    });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // Post-render user click on a DIFFERENT territory — React suppresses it
+    // on the disabled face; still no second dispatch.
+    fireEvent.click(landButton('Polar'));
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledTimes(1);
   });
 
   describe('close behavior', () => {

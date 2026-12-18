@@ -106,8 +106,9 @@ function diceFor(saveRoll) {
 // log-vs-apply divergence fails loudly. Full write-back integration lives in
 // npc-heal.test.jsx.
 function spyOnDamageSink() {
+  // fixpass#630: async shape — the engine is async (applyDamage.js:1286).
   return vi.spyOn(applyDamage, 'applyDamageToTarget').mockImplementation(
-    (_combatSummary, _targetName, damage) => ({ finalDamage: damage })
+    async (_combatSummary, _targetName, damage) => ({ finalDamage: damage })
   );
 }
 

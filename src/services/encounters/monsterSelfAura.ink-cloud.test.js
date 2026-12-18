@@ -44,6 +44,18 @@
 // tests read mock.calls), and the giant-octopus gated lifecycle (redundant
 // with the squid lane per the family map above). Strengthened: the te
 // description golden pins the full rules-clause set, not one regex.
+//
+// 2026-12-18 maintenance (fixpass #588 follow-on 2): the ink_cloud te
+// description in the registry itself carried the SAME internal vocabulary
+// the c8e8ee73c strips removed from rendered monster prose ("Cube not
+// parsed, §62" + "no vision model in-engine") — and this description is
+// PLAYER-FACING (badge tooltips, ConditionEffectBadges; EffectAdder
+// descriptions). Rewritten in targetEffectDefinitions.js to the
+// player-facing register (framing dropped, every operational clause kept);
+// the description golden below gains the head #6 guard shape — byte-lock
+// toBe + not.toMatch falsifier (monsterSelfAura.test.js
+// SELF_AURA_LIGHT_ADVISORY). The rules-clause phrase pins stay: every
+// operational phrase survives the rewrite verbatim.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolveSelfAuraRow } from './monsterSelfAura.js';
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
@@ -86,6 +98,16 @@ describe('MA-0813 ink_cloud te description golden', () => {
     ]) {
       expect(def.description, phrase).toContain(phrase);
     }
+  });
+
+  // #588 follow-on 2 (2026-12-18): the head #6 guard shape — byte-lock +
+  // falsifier (monsterSelfAura.test.js SELF_AURA_LIGHT_ADVISORY).
+  // Mutant-discriminating: reverting the registry copy to the old
+  // internal-vocabulary bytes fails BOTH legs here.
+  it('ink_cloud description is player-facing — byte-locked copy, zero internal engine vocabulary (head #6: c8e8ee73c stripped the same vocabulary from rendered monster prose)', () => {
+    const def = getEffectDefinition('ink_cloud');
+    expect(def.description).toBe('Heavily Obscured ink cloud (10-foot Cube centered on the octopus): vision through the ink is blocked — GM-enforced. Lasts 1 minute or until a strong current or similar effect disperses the ink (GM-enforced clock). The octopus moves up to its Swim Speed as it releases the ink (GM-enforced). Underwater trigger is GM-enforced.');
+    expect(def.description).not.toMatch(/§|in-engine|not parsed|vision model/i);
   });
 });
 

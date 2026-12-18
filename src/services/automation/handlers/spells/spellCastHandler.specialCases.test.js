@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-18
 // spellCastHandler .specialCases lane (#1971) — owns the named-feature special-case
 // intercepts + shared plumbing fall-throughs of spellCastHandler.js:
-// activateWarGodsBlessing (L132-147), the perSpellTracking reset block inside
-// handleChannelDivinity (L182-196), the FETCH branches of lookupSpellData
-// (URL ternary L322 + reject/miss legs L325-327), and the addEntry .catch paths
-// at L120 (majesty) / L140 (WGB) / L195 (reset). SEPTET SEAM MAP lives in
+// activateWarGodsBlessing (L142-158), the perSpellTracking reset block inside
+// handleChannelDivinity (L213-227), the FETCH branches of lookupSpellData
+// (URL ternary L393 + reject/miss legs L396-398), and the addEntry .catch paths
+// at L120 (majesty) / L150 (WGB) / L226 (reset). SEPTET SEAM MAP lives in
 // spellCastHandler.damage.test.js header (SEPTET HEAD — the law); this header
 // carries this lane's closure + drift notes.
 //
@@ -16,36 +16,40 @@
 //   • WGB intercept — LIVE, unique fingerprint carrier: War God's Blessing
 //     (2024/classes.json L3084): free_spell + ['Shield of Faith','Spiritual
 //     Weapon'] + channel_divinity + noConcentration. Mirrored verbatim below.
-//   • perSpellTracking reset (L182) — NO prod JSON caller today: the block
+//   • perSpellTracking reset (L213) — NO prod JSON caller today: the block
 //     lives INSIDE handleChannelDivinity (needs resourceCost channel_divinity),
 //     and no CD row carries perSpellTracking. Live, reachable code — pinned
 //     below as a live-code contract on honestly-synthetic CD fixtures.
 //   • Fetch URL legs — LIVE on both arms: rules '2024' + Fey Magic verbatim
 //     (2024/feats.json L1260: ['Misty Step'], no CD, no counters, length-1 →
 //     lookup, Misty Step absent from the sheet); rules '5e' + Favored Enemy
-//     automation verbatim (classes.json L8437: "Hunter's Mark", uses_expression
+//     automation verbatim (classes.json L8471: "Hunter's Mark", uses_expression
 //     but NO usesMax → both FREE_CAST_ROUTES miss, #1970 D3).
 //   • majesty reject leg — assigned HERE by the #1967 handoff ("specialCases
 //     #1971 owns the addEntry .catch path … happy-path log pin only there");
 //     fixture mirrors the prod Mantle of Majesty row (2024/classes.json L1960).
 //
 // Drift findings (locked AS-IS, flagged for consolidation):
-//   D1: the "named-feature" intercept is STRUCTURAL, not name-gated (L133 tests
+//   D1: the "named-feature" intercept is STRUCTURAL, not name-gated (L143 tests
 //       only noConcentration + Array + length>1 inside the CD branch): ANY row
 //       with that fingerprint stamps '_War_Gods_Blessing_active' — pinned with a
 //       foreign name. Prod-unique scan keeps it honest: only War God's Blessing
 //       carries the fingerprint today.
-//   D2: the WGB popup hardcodes 'Channel Divinity expended.' and 'For 1 minute' —
-//       auto.duration is never consulted (prod's duration:'1_minute' coincides).
-//       The stamp is a CONSTANT key regardless of action name. Locked.
+//   D2 (partially FIXED — fixpass#604): the WGB popup's 'Channel Divinity
+//       expended.' is no longer hardcoded — channelDivinityClaimFor gates it on
+//       auto.resourceCost (only CD rows reach this face — the caller gates on
+//       resourceCost and the spend has landed — so the claim renders here,
+//       honestly). 'For 1 minute' IS still hardcoded — auto.duration is never
+//       consulted (prod's duration:'1_minute' coincides). The stamp is a
+//       CONSTANT key regardless of action name. Locked.
 //   D3: the reset block overwrites unconditionally with NULL (not false / not
 //       delete) — even over stored `true`. null/false/undefined are
 //       truthy-equivalent for #1968's `!used` reads, but the written value is
 //       null. Locked.
 //   D4 (keys): action-name sanitizing replaces only \s — the colon survives
 //       ('Channel Divinity: Charm' → '_Channel_Divinity:_Charm_…'). Locked.
-//   Q1: lookupSpellData's find-miss returns UNDEFINED (L325), not the explicit
-//       null (L327 sits after the catch) — both flow onward to the #1969 popup;
+//   Q1: lookupSpellData's find-miss returns UNDEFINED (L396), not the explicit
+//       null (L398 sits after the catch) — both flow onward to the #1969 popup;
 //       the JSON-success miss is SILENT (console.warn fires only on reject).
 //       Locked.
 //   Q2: the URL ternary default arm sends EVERY non-'2024' value to
@@ -209,8 +213,9 @@ describe('spellCastHandler.specialCases - activateWarGodsBlessing intercept (L13
 
     // Own composition (map: intercept content is mine) — exact full html, and
     // the payload is BARE html: never an automation_info echo, never #1968's
-    // chooser, never #1969's grant (D2: 'Channel Divinity expended.'/'For 1
-    // minute' are hardcoded prose of THIS function).
+    // chooser, never #1969's grant (D2: 'For 1 minute' is hardcoded prose of
+    // THIS function; 'Channel Divinity expended.' is data-gated via
+    // channelDivinityClaimFor — #604 — rendering here because this row pays CD).
     expect(result).toEqual({
       type: 'popup',
       payload: {

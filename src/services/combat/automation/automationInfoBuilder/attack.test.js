@@ -170,6 +170,19 @@ describe('attackHandlers – attack_rider', () => {
             maxEffects: 3,
         })
     })
+
+    it('rides a declared numeric top-level saveDc: 0 through (#495 — fixpass#629)', () => {
+        // The old `auto.saveDc || null` collapsed an authored 0 to null; the
+        // ?? leg keeps the declared 0 (buildSaveDc contract — the sibling
+        // ?? sites in mapAutomationEffectOption + open_hand_technique).
+        // MUTANT NOTE: reverting to `|| null` reddens this pin.
+        const feature = makeFeature({ type: 'attack_rider', saveType: 'CON', saveDc: 0, saveAbility: 'CON' })
+        const result = attackHandlers.attack_rider(feature, BASE_STATS)
+        expect(result.saveDc).toBe(0)
+        // An absent saveDc still renders null — the honest 'no save authored'
+        // value for the saveless riders (unchanged by the ?? fix).
+        expect(attackHandlers.attack_rider(makeFeature({ type: 'attack_rider' }), BASE_STATS).saveDc).toBeNull()
+    })
 })
 
 describe('attackHandlers – open_hand_technique', () => {

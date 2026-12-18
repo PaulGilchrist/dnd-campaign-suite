@@ -31,8 +31,8 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({
   useMonstersData: vi.fn(),
 }));
 
-// Real useState so opening/closing the load modal triggers genuine re-renders
-// (uncovered-handlers pattern); the rename action delegates to the hoisted spy
+// Real useState so opening/closing the load modal triggers genuine re-renders;
+// the rename action delegates to the hoisted spy
 // so each test resolves or rejects the dispatch.
 vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
   const React = await import('react');

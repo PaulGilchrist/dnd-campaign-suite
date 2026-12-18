@@ -24,10 +24,10 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
  *   carrier's TURN START — Restrained on failure; success leaves it free.
  *   Already-Restrained creatures skip the recurring save (breaking free via
  *   a STR (Athletics) action is a GM-adjudicated residual).
- * - Expires at the combat boundaries (authored ≥1 minute is COMBAT-SCOPED per
- *   the no-timers duration policy — swept at a new initiative roll, short
- *   rest, or long rest) or when concentration breaks (duration:'concentration'
- *   te sweep).
+ * - Expires when its authored clock drains — the Web rows' ≥1-hour authors
+ *   land on the 'rest' ladder rung (600 rounds + until:'rest': a short OR long
+ *   rest drains it, an initiative roll NEVER does — see the sweep-class note
+ *   below) — or when concentration breaks (duration:'concentration' te sweep).
  * Accepted gaps (no consumers in this engine): Difficult Terrain / Lightly
  * Obscured prose, STR (Athletics) break-free modal, anchoring/collapse,
  * flammability / 2d4 fire / burn-away.

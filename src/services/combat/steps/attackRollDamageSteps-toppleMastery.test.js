@@ -20,8 +20,9 @@
 //   attackRollDamageSteps.test.js structure lane (owner).
 // - masteryDone terminal ({ _pipelineComplete:true } riding 'mastery:done' -> 'pipeline:complete',
 //   always-true condition, fires exactly once strictly after mastery):
-//   attackRollPostDamage.masteryDoneTerminal.test.js t1-t3 own it end-to-end through the REAL
-//   runner — this file's old t6 restatement removed (#1348 trim).
+//   attackRollPostDamage.masteryDoneTerminal.test.js t1-t2 own it end-to-end through the REAL
+//   runner (wiring ownership: attackRollDamageSteps.test.js golden census) — this file's old
+//   t6 restatement removed (#1348 trim).
 // - Tactical-master auto-apply exclusion of Topple: attackRollDamageSteps-tacticalMaster.test.js (#1036).
 // - Cleave offer/resolve: attackRollDamageSteps-cleaveMastery.test.js (#1031).
 // - collectWeaponMastery collection + mastery-case gate (#969/#970): passives lanes own it;

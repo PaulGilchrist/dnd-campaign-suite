@@ -239,9 +239,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 // ("until you retract the wings (no action required)") — same-shape OFF-leg
 // exemption as the Wild Shape CLA-391 precedent. The use is NOT refunded;
 // re-activation after retract/expire refuses until the Long Rest re-arm.
+// Triage head #20: the gate (isLongRestFlightBuff) and the strip
+// (isDraconicFlightBuff) agree on the family identity — the fly EFFECT, any
+// name (both disk rows ride it) — and the service's false return is HONORED:
+// a no-op strip never rides a "toggled OFF" popup; the generic name-match
+// toggle lane takes the OFF leg over instead, with a loud error.
 function tryRetractLongRestFlightBuff({ action, auto, playerStats, targetName, campaignName }) {
     if (!isLongRestFlightBuff(auto) || !isBuffActive(targetName, action.name, campaignName)) return null;
-    endDraconicFlightBuff(targetName, campaignName, 'retracted');
+    const retracted = endDraconicFlightBuff(targetName, campaignName, 'retracted');
+    if (!retracted) {
+        console.error(`[buffHandler] ${action.name}: retract strip found no standing ${FLY_SPEED_EFFECT} buff — falling through to the generic toggle`);
+        return null;
+    }
     return buildBuffTogglePopup({ action, auto, playerStats, targetName, wasActive: true, usesKey: null, usesAfterActivation: null });
 }
 

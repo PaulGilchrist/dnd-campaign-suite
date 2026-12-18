@@ -130,7 +130,7 @@ function setupSavePath(wisMod = 1, dc = 12, saveBonus = 0, saveRoll = 5, applyFi
         creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
     });
     getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: saveBonus } });
-    applyDamageToTarget.mockReturnValue({ finalDamage: applyFinalDamage, newHp: 10 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: applyFinalDamage, newHp: 10 });
     rollD20.mockReturnValue(saveRoll);
 }
 
@@ -145,7 +145,7 @@ function setupWrathActivePath() {
         creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
     });
     getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
-    applyDamageToTarget.mockReturnValue({ finalDamage: 12, newHp: 0 });
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 12, newHp: 0 });
     rollD20.mockReturnValue(3);
 }
 
@@ -231,7 +231,7 @@ describe('wrathOfTheSeaHandler', () => {
             rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
             loadCombatSummary.mockResolvedValue(null);
             getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
-            applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 10 });
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 10 });
             rollD20.mockReturnValue(5);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
@@ -243,7 +243,7 @@ describe('wrathOfTheSeaHandler', () => {
 
         it('falls back to the rolled total when applyDamage returns no finalDamage', async () => {
             setupSavePath(1, 12, 0, 5, 0);
-            applyDamageToTarget.mockReturnValue({});
+            applyDamageToTarget.mockResolvedValue({});
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
@@ -542,7 +542,7 @@ describe('wrathOfTheSeaHandler', () => {
                 creatures: [{ name: playerName, targetName: 'Thug 1' }, { name: 'Thug 1', type: 'npc', saveBonuses: { con: 2 } }],
             });
             getTargetFromAttacker.mockReturnValue({ name: 'Thug 1', type: 'npc', saveBonuses: { con: 2 } });
-            applyDamageToTarget.mockReturnValue({ finalDamage: 12, newHp: 20 });
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 12, newHp: 20 });
         }
 
         it('refuses a same-round second attack with zero save, damage, push or spend', async () => {

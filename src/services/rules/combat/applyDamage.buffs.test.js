@@ -12,7 +12,7 @@
 // - elemental_absorption NPC fold + one-shot consume → applyDamage.elemental-absorption.test.js (MA-0681)
 // - epitome_resistance fold → applyDamage.epitome.test.js (CLA-113)
 // - FT-009 / CLA-110 chooser live folds → energy-resistance / elemental-affinity tests
-// - projectedWardDamage RECORD lane → applyDamage.test.js :494-544
+// - projectedWardDamage RECORD lane → applyDamage.test.js 'Projected Ward recent-damage writer' describe
 // - Projected Ward reaction CLICK producer (arms arcaneWardActive/arcaneWardHp) → arcaneWardHandler.test.js
 // - THP absorption arithmetic → tempHpService producers (#1137 precedent)
 // - Aura-granted resistances → applyDamage.auraWarding.test.js (#1185)
@@ -224,7 +224,7 @@ describe('applyDamageToTarget — Arcane Ward self-absorb consumer seam', () => 
 
     // Leg C — ally takes the hit while the warden's ward stands: NO auto-absorb
     // (absorption is reaction-click owned — arcaneWardHandler.test.js producer lane).
-    // The projectedWardDamage RECORD this write enables is owned by applyDamage.test.js :494.
+    // The projectedWardDamage RECORD this write enables is owned by applyDamage.test.js's 'Projected Ward recent-damage writer' describe.
     stubRuntime({
       'Mystra.arcaneWardActive': true,
       'Mystra.arcaneWardHp': 12,

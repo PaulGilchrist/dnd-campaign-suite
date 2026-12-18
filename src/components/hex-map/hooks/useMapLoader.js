@@ -338,7 +338,20 @@ function applyExistingMap(existing, mapName, characters, ctx) {
     // (stored view clamped — a byte-identity for a settled document).
     ctx.storedViewRef.current = settledView;
     ctx.hexMapDisplayNameRef.current = existing.displayName || mapName;
-    if (existing.weather) ctx.setWeather(existing.weather);
+    // Weather adopts UNCONDITIONALLY — the resolveLoadedCollections twin on
+    // this lane (#605 follow-on / triage #618 #8): a doc lacking the key
+    // drops the slot to the fresh null, never the previous map's live
+    // weather. The persistence effect reads the LIVE weather slot into every
+    // envelope while the baseline holds the STORED bytes, so the old
+    // conditional left an in-place A→B switch's A.weather riding B's
+    // settling PUT under B's URL — the same stale-byte class the
+    // renderFreshMap collection resets (fixpass#603 follow-on) kill on the
+    // fresh lane. `|| null` is the in-file weather idiom (adoptLoadedTrip
+    // below); null-vs-absent is no consumer distinction (every reader uses
+    // weather?.…), and weather: null IS the adoption default the settling
+    // write stamps on a keyless doc — the same one settling write a fresh
+    // mount of the same doc emits (baseline undefined ≠ envelope null).
+    ctx.setWeather(existing.weather || null);
 
     // Journey trail seed (map-campaign-weave §4): the file's travelState may
     // carry the persistent trail (visitedHexes/visitedPois) — normalize it
@@ -427,6 +440,22 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.setGridSize(DEFAULT_GRID_SIZE);
     ctx.setHexCols(newData.hexCols);
     ctx.setMiPerHex(newData.miPerHex);
+    // Fresh-map collection zero-state (fixpass#603 follow-on): the persistence
+    // effect reads the LIVE rivers/roads/pois/weather state slots into every
+    // envelope, while this function's buildEnvelope baseline hardcodes the
+    // fresh empties (rivers:[]/roads:[]/pois:[]/weather:null). Without these
+    // resets an in-place switch onto a miss/reject target renders the fresh
+    // board while the PREVIOUS map's collections ride the next envelope under
+    // the NEW map's URL — baseline ≠ envelope, so the settling PUT fires
+    // immediately carrying stale bytes. The adopt path's
+    // resolveLoadedCollections is the in-file canon (it sets all four from the
+    // doc); a fresh document owns none of them, so every slot drops to its
+    // fresh default and baseline == the persistence envelope (zero-edit B
+    // stays quiet, exactly as the trip-slot reset below guarantees).
+    ctx.setRivers([]);
+    ctx.setRoads([]);
+    ctx.setPois([]);
+    ctx.setWeather(null);
     ctx.setMarchingOrder(initialOrder);
     ctx.setPartyPosition(initialPartyPos);
     ctx.setZoom(MIN_ZOOM);
@@ -442,12 +471,21 @@ function renderFreshMap(mapName, characters, ctx) {
     ctx.hexMapDisplayNameRef.current = mapName;
     ctx.heldMapTypeRef.current = 'outdoor';
     ctx.resumedTripRef.current = false;
-    // A fresh board has no journey yet (map-campaign-weave §4): reset the
-    // trail render state + ref so the previous map's trail can never ride the
-    // settled envelope into the new URL (the same resurrection law the trip
-    // refs follow).
+    // Fresh-map trip zero-state (triage #21): an in-place switch onto a
+    // miss/reject target renders through here, so EVERY trip-shaped slot must
+    // drop the previous map's bytes — the adopt path's no-trip branch
+    // (adoptLoadedTrip) is the in-file canon. Trail render state + ref reset
+    // first (map-campaign-weave §4), then the save ref through the SAME
+    // syncTrailIntoTravelState seam the adopt path stamps with — over this
+    // empty trail it collapses to the pristine null shape — and travelInit
+    // rebuilt by the adopt path's own buildTravelInit (empty source, null
+    // weather: the zero shape). Skip the ref/init legs and the envelope
+    // builder below rides the previous map's travelState into the new map's
+    // first envelope.
     ctx.journeyTrailRef.current = emptyJourneyTrail();
     ctx.setJourneyTrail(ctx.journeyTrailRef.current);
+    ctx.travelStateRef.current = syncTrailIntoTravelState(null, ctx.journeyTrailRef.current);
+    ctx.setTravelInit(buildTravelInit({}, null));
     // A fresh/rejected document carries no generation stamp — never resurrect the
     // previous map's stamp into this session's saves. It is also UNSTAMPED for the
     // fit law (heldFitVersion null = stale-by-shape): a visible board mount fits it
