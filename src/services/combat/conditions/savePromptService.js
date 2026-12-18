@@ -57,16 +57,30 @@ export function clearSaveResult(campaignName, targetName, promptId) {
 // DELETE is chained AFTER the POST resolves on purpose (parallel could let
 // the null echo outrank the value echo and weaken cross-tab resolution); a
 // failed POST never DELETEs. Trailing null echoes are inert.
+// Returns a Promise<boolean> adjudication receipt (W4(a) owner ruling, #515
+// follow-on 2 — mirroring sendDeathSaveResult/sendConcentrationResult): the
+// server's first-write-wins claim 409s the second result POST for one
+// promptId — false tells the caller the adjudication already happened in
+// another tab (no second value echo is published, so redispatchSaveResult
+// fires exactly once table-wide). A refused write is NOT self-swept: there is
+// nothing stored under this receipt's claim to DELETE, and sweeping would
+// erase the WINNER's broadcast. Any other outcome (2xx, validator 4xx,
+// transport failure) resolves true — the transport-failure leg keeps the
+// pre-race local-adjudication behavior.
 export function sendSaveResult(campaignName, targetName, resultData) {
   const promptId = resultData?.promptId;
   const key = saveResultKey(targetName, promptId);
-  fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
+  return fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: resultData }),
   })
-    .then(() => { clearSaveResult(campaignName, targetName, promptId); })
-    .catch((e) => { console.error("[savePromptService] Error:", e); });
+    .then((res) => {
+      if (res.status === 409) return false;
+      if (res.ok) clearSaveResult(campaignName, targetName, promptId);
+      return true;
+    })
+    .catch((e) => { console.error("[savePromptService] Error:", e); return true; });
 }
 
 // Clear takes the change-data key IDENTIFIER the prompt arrived on —

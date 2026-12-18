@@ -131,7 +131,7 @@ beforeEach(() => {
 const LONG_NOTE = 'No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.';
 const ARM_NOTES = [
   'Uses available: 2 / 3 (Long Rest).',
-  'Cost: Expend a Pact Magic spell slot (level 2) to restore a use.',
+  'Cost: Expend a Pact Magic spell slot (level 2) to use Hurl Through Hell.',
   LONG_NOTE,
   'No uses remaining. Recharges on a Long Rest.',
 ];
@@ -151,7 +151,7 @@ describe('HurlThroughHellModal', () => {
     {
       case: 'no uses, Pact slot available',
       props: { currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: true },
-      note: 'Cost: Expend a Pact Magic spell slot (level 2) to restore a use.',
+      note: 'Cost: Expend a Pact Magic spell slot (level 2) to use Hurl Through Hell.',
       actionable: true,
     },
     {

@@ -1632,6 +1632,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "CON",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -3236,6 +3237,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "WIS",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -3553,6 +3555,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "STR",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -5662,7 +5665,7 @@
         "automation": {
             "type": "heroes_feast",
             "range": "Self",
-            "maxTargets": 12,
+            "maxTargets": 13,
             "hpMaxIncreaseExpression": "2d10",
             "slotLevel": 6
         }

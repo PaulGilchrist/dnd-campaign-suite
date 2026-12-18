@@ -596,7 +596,7 @@ describe('monsters.json legendary census — header pins + live press (fused)', 
     ['adult-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Thunderclap'],
     ['adult-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
     ['ancient-black-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
-    ['ancient-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, false, 'Pounce'],
+    ['ancient-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
     ['ancient-brass-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
     ['ancient-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Thunderclap'],
     ['ancient-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
@@ -730,11 +730,12 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
 
 // fixpass#506 (LIVE·Cat1): the spend log's lair advisory is DATA-DRIVEN.
 // monsters.json authors the lair economy ONLY as the header NAME's "(N in
-// Lair)" marker (census: 18 monsters carry it — the 16 with the "In its lair
-// the X has N uses" prose clause PLUS ancient-gold-dragon and beholder whose
-// prose lacks the clause; ZERO lair-less monsters carry it, and the marker
-// tracks lair_actions[] presence 1:1; no structured lair field exists — same
-// disk-canonical name-text precedent as MA-1883's cost-in-row-name). Pre-fix
+// Lair)" marker (census: every marker-carrying monster also carries the "In
+// its lair the X has N uses" prose clause — ancient-gold-dragon and beholder
+// lacked it until the SESSION 25 Wave 9 ruling (a) backfilled both; ZERO
+// lair-less monsters carry the marker, and the marker tracks lair_actions[]
+// presence 1:1; no structured lair field exists — same disk-canonical
+// name-text precedent as MA-1883's cost-in-row-name). Pre-fix
 // the tail "(regain …; 4 in lair advisory)" was hard-coded on EVERY monster's
 // spend log, misinforming the GM about a lair rule lair-less monsters
 // (androsphinx/gynosphinx/colossus/king-kong/blob) don't have. The aboleth

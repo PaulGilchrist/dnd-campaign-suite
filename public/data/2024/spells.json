@@ -677,6 +677,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "STR",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -1016,6 +1017,7 @@
         },
         "automation": {
             "type": "banishment",
+            "saveDc": "spell_save_dc",
             "range": "30 feet"
         },
         "upcast_at_slot_level": {
@@ -2194,6 +2196,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "CON",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -4710,6 +4713,7 @@
         "automation": {
             "type": "save_only",
             "saveType": "STR",
+            "saveDc": "spell_save_dc",
             "effects": {
                 "fail": [
                     {
@@ -7244,6 +7248,7 @@
         "automation": {
             "type": "hold_monster",
             "saveType": "WIS",
+            "saveDc": "spell_save_dc",
             "duration": "Concentration, up to 1 minute"
         },
         "upcast_at_slot_level": {
@@ -7295,6 +7300,7 @@
         "automation": {
             "type": "hold_monster",
             "saveType": "WIS",
+            "saveDc": "spell_save_dc",
             "duration": "Concentration, up to 1 minute"
         },
         "upcast_at_slot_level": {

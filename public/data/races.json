@@ -977,7 +977,7 @@
                 "racial_traits": [
                     {
                         "index": "scout-resilience",
-                        "name": "Scout Resilience",
+                        "name": "Stout Resilience",
                         "description": "You have advantage on saving throws against poison, and you have resistance against poison damage.",
                         "proficiencies": []
                     }

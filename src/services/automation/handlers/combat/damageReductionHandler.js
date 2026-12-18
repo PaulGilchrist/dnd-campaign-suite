@@ -10,6 +10,23 @@ import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/comb
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
+import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+
+// fixpass#709 (OWNER RULING — test-maintain-gated.md SESSION 25 WAVE 1,
+// Dampen Elements "resistance" disposition): "resistance" is the dataset's
+// ONLY damage-derived reductionExpression (5e Cleric/Nature Dampen Elements,
+// classes.json:3005 — "grant resistance to the creature against that instance
+// of the damage"). The ruling resolves the token to HALVING of the triggering
+// damage via the engine's canonical resistance math — Math.floor(totalDamage /
+// 2), the same sentinel computeDamageAfterResistances uses (applyDamage.js:55)
+// — NOT an invention: the earlier "inventing semantics is barred" blocker was
+// lifted by this ruling. This lane's model is retroactive (the damage has
+// already landed), so granting resistance against that instance = healing the
+// reduction amount back to the damaged creature. The feature text ("you or a
+// creature within 30 feet") scopes the reaction beyond the holder: the
+// in-range ally's damage instance passes the gate and the heal goes to THEM.
+const RESISTANCE_HALVING_SENTINEL = 'resistance';
+const RESISTANCE_ALLY_RANGE_FT = 30;
 
 function hasShield(playerStats) {
     const equipped = playerStats.inventory?.equipped || [];
@@ -54,6 +71,23 @@ function matchesTrigger(lastAttack, trigger) {
         );
     }
 
+    // fixpass#709 rider 3 (OWNER RULING SESSION 25 WAVE 1): the Dampen
+    // Elements trigger had NO case here — it fell through to the bare
+    // `return true` below, so ANY damage type satisfied it. The typed case
+    // now gates on the five elemental types, the same shape as the
+    // bludgeoning/piercing/slashing sibling above (CLA-315 Slow Fall family:
+    // every typed trigger gets its own case, never the fail-open default).
+    if (trigger === 'acid_cold_fire_lightning_thunder_damage') {
+        const types = lastAttack.damageTypes || [];
+        return types.some(t =>
+            t.toLowerCase() === 'acid' ||
+            t.toLowerCase() === 'cold' ||
+            t.toLowerCase() === 'fire' ||
+            t.toLowerCase() === 'lightning' ||
+            t.toLowerCase() === 'thunder'
+        );
+    }
+
     if (trigger === 'any_damage') {
         const types = lastAttack.damageTypes || [];
         return types.length > 0 || lastAttack.totalDamage > 0;
@@ -75,8 +109,23 @@ function matchesTrigger(lastAttack, trigger) {
     return true;
 }
 
-function rollReductionExpression(expression, playerStats) {
+// Returns the resolved reduction {total, rolls, display}, or null when the
+// expression cannot be resolved. fixpass#709 rider 2 (OWNER RULING SESSION 25
+// WAVE 1, fleet no-fallback law): the old silent {total: 0} fallback fabricated
+// a false-success "reduce damage by 0" row while full damage landed on an
+// already-consumed reaction — the caller now refuses loudly on null (console.error
+// + logFeatureRefusal + refusal popup, zero reduction, no ability_use/hp_change
+// writes). Rider 1: the 'resistance' halving sentinel never reaches the
+// expression evaluator — the playerStats-derived token vocabulary has no
+// damage-derived value, which was the live defect; it halves the triggering
+// damage with the canonical resistance math (applyDamage.js:55 parity).
+function rollReductionExpression(expression, playerStats, totalDamage) {
     if (!expression) return { total: 0, rolls: [], display: '0' };
+
+    if (expression === RESISTANCE_HALVING_SENTINEL) {
+        const halved = Math.floor(totalDamage / 2);
+        return { total: halved, rolls: [], display: `${expression} = ${halved}` };
+    }
 
     const evaluated = evaluateAutoExpression(expression, playerStats);
 
@@ -90,7 +139,7 @@ function rollReductionExpression(expression, playerStats) {
         return { total: roll.total, rolls: roll.rolls, display: `${expression} = ${roll.total}` };
     }
 
-    return { total: 0, rolls: [], display: '0' };
+    return null;
 }
 
 function triggerRefusal(auto, featureName, playerName, campaignName) {
@@ -183,12 +232,25 @@ function triggerNoticePopup(featureName, auto, description) {
 }
 
 // Last-attack trigger gates. Returns a refusal popup, or null when the trigger is valid.
-function attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaignName) {
+// fixpass#709 rider 4 (OWNER RULING SESSION 25 WAVE 1): the holder-only scope
+// gate was wrong for the resistance-halving row — its feature text scopes to
+// "you or a creature within 30 feet" (the owner explicitly confirmed the scope
+// expansion). The in-scope ally's damage instance passes (isWithinRange — the
+// fleet's single source of truth for range, gridless-lenient by contract);
+// every other row keeps the holder-only gate, because their feature texts are
+// holder-scoped ("when you are hit…").
+async function attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaignName) {
     if (!lastAttack.attackEvent) {
         return triggerNoticePopup(featureName, auto, `No recent attack found. ${featureName} can only be used after taking damage in combat.`);
     }
+    const isHalvingRow = auto.reductionExpression === RESISTANCE_HALVING_SENTINEL;
     if (lastAttack.targetName !== playerName) {
-        return triggerNoticePopup(featureName, auto, `The last attack did not target you. ${featureName} can only be used when you are the target.`);
+        const inAllyScope = isHalvingRow && await isWithinRange(playerName, lastAttack.targetName, RESISTANCE_ALLY_RANGE_FT);
+        if (!inAllyScope) {
+            return triggerNoticePopup(featureName, auto, isHalvingRow
+                ? `The last attack did not target you or a creature within 30 feet of you. ${featureName} can only be used when you or a creature within 30 feet of you takes the triggering damage.`
+                : `The last attack did not target you. ${featureName} can only be used when you are the target.`);
+        }
     }
     if (!matchesTrigger(lastAttack, auto.trigger)) {
         return triggerRefusal(auto, featureName, playerName, campaignName);
@@ -196,15 +258,18 @@ function attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaig
     return null;
 }
 
-// Heal the holder by the reduced amount and log the hp_change entry.
-async function applyDeflectHeal({ cs, actualHeal, playerName, campaignName, playerStats, featureName, reductionRoll, totalDamage }) {
+// Heal the DAMAGED creature by the reduced amount and log the hp_change entry.
+// fixpass#709 rider 4: the healed creature is the one the resistance applies
+// to — the holder on every holder-scoped row (the gate guarantees
+// targetName === playerName there), the in-scope ally on the halving row.
+async function applyDeflectHeal({ cs, actualHeal, targetName, campaignName, playerStats, featureName, reductionRoll, totalDamage }) {
     let healedAmount = 0;
     if (cs && actualHeal > 0) {
-        const healResult = await applyHealingToTarget(cs, playerName, actualHeal, campaignName);
+        const healResult = await applyHealingToTarget(cs, targetName, actualHeal, campaignName);
         healedAmount = healResult?.actualHeal ?? 0;
     }
     if (healedAmount > 0) {
-        await logDeflectHeal({ playerName, campaignName, playerStats, featureName, healedAmount, reductionRoll, totalDamage });
+        await logDeflectHeal({ targetName, campaignName, playerStats, cs, featureName, healedAmount, reductionRoll, totalDamage });
     }
     return healedAmount;
 }
@@ -223,7 +288,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const lastAttack = await findLastAttack(campaignName);
 
-    const triggerRefuse = attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaignName);
+    const triggerRefuse = await attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaignName);
     if (triggerRefuse) return triggerRefuse;
 
     // CLA-315: Reaction economy latch for the 'falling' trigger consumers
@@ -240,15 +305,42 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const primaryDamage = lastAttack.primaryDamage || 0;
     const secondaryDamage = lastAttack.secondaryDamage || 0;
 
-    const reductionRoll = rollReductionExpression(auto.reductionExpression, playerStats);
+    const reductionRoll = rollReductionExpression(auto.reductionExpression, playerStats, totalDamage);
+    // fixpass#709 rider 2 (OWNER RULING SESSION 25 WAVE 1): an unresolvable
+    // reduction expression REFUSES loudly — console.error + the fleet refusal
+    // row (token 'automation_unresolvable' REUSED byte-exact — the
+    // bonusAttacksHandler SESSION 10 ruling #7(A) unresolvable-automation
+    // twin) + the refusal popup, with ZERO reduction and no ability_use /
+    // hp_change writes. The retired silent {total: 0} fallback consumed the
+    // pressed reaction and logged a false-success "reduce damage by 0" row
+    // while full damage landed — the fleet no-fallback law bars it. The gate
+    // sits BEFORE every heal/write in handle() = Face-D (the reaction charge
+    // itself is consumed at the press, CharReactions.jsx — product behavior
+    // this lane does not own).
+    if (!reductionRoll) {
+        console.error(`[damageReduction] ${featureName}: reduction expression "${auto.reductionExpression}" could not be resolved — refusing with zero reduction (no silent zero).`);
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'automation_unresolvable',
+            why: `the reduction expression "${auto.reductionExpression}" could not be resolved — no damage reduction applies.`,
+        });
+        return triggerNoticePopup(featureName, auto, `${featureName}: The reduction expression could not be resolved — no damage reduction applies. Nothing spent.`);
+    }
     const reductionAmount = reductionRoll.total;
     const actualHeal = Math.min(reductionAmount, totalDamage);
     const damageAfterReduction = Math.max(0, totalDamage - reductionAmount);
 
-    const cs = combatContext;
-    const healedAmount = await applyDeflectHeal({ cs, actualHeal, playerName, campaignName, playerStats, featureName, reductionRoll, totalDamage });
+    // The damaged creature is the one the resistance applies to (rider 4):
+    // the holder on every holder-scoped row, the in-scope ally on the
+    // halving row. Rules-equivalent: granting resistance against that
+    // instance = healing the reduction amount back to the damaged creature.
+    const damagedTarget = lastAttack.targetName;
 
-    const attackDetailsHTML = buildAttackDetailsHTML({ lastAttack, playerName, totalDamage, primaryDamage, secondaryDamage, reductionRoll, healedAmount, damageAfterReduction });
+    const cs = combatContext;
+    const healedAmount = await applyDeflectHeal({ cs, actualHeal, targetName: damagedTarget, campaignName, playerStats, featureName, reductionRoll, totalDamage });
+
+    const attackDetailsHTML = buildAttackDetailsHTML({ lastAttack, targetName: damagedTarget, totalDamage, primaryDamage, secondaryDamage, reductionRoll, healedAmount, damageAfterReduction });
 
     if (damageAfterReduction === 0 && auto.redirect) {
         const popupResult = {
@@ -288,12 +380,24 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-async function logDeflectHeal({ playerName, campaignName, playerStats, featureName, healedAmount, reductionRoll, totalDamage }) {
-    const currentHp = getRuntimeValue(playerName, 'currentHitPoints', campaignName) ?? playerStats.computedStats?.currentHp ?? 0;
-    const maxHp = getRuntimeValue(playerName, 'hitPoints', campaignName) ?? playerStats.computedStats?.maxHp ?? 0;
+async function logDeflectHeal({ targetName, campaignName, playerStats, cs, featureName, healedAmount, reductionRoll, totalDamage }) {
+    // HP display truth, honest per frame: the healed creature's own runtime
+    // bucket first, else the holder's stats frame when the healed creature IS
+    // the holder (the pinned shape). A non-holder (the halving row's in-scope
+    // ally, rider 4) reads its OWN combat-summary row — NEVER the holder's
+    // playerStats frame (never-fabricate law: the ally's HP is not derivable
+    // from the holder).
+    const isHolder = targetName === playerStats.name;
+    const allyRow = isHolder ? null : cs?.creatures?.find(c => c.name === targetName);
+    const currentHp = getRuntimeValue(targetName, 'currentHitPoints', campaignName)
+        ?? (isHolder ? playerStats.computedStats?.currentHp : allyRow?.currentHp)
+        ?? 0;
+    const maxHp = getRuntimeValue(targetName, 'hitPoints', campaignName)
+        ?? (isHolder ? playerStats.computedStats?.maxHp : allyRow?.maxHp)
+        ?? 0;
     await addEntry(campaignName, {
         type: 'hp_change',
-        targetName: playerName,
+        targetName,
         delta: healedAmount,
         currentHp,
         maxHp,
@@ -303,11 +407,11 @@ async function logDeflectHeal({ playerName, campaignName, playerStats, featureNa
     }).catch((e) => { console.error("[damageReduction] Error logging heal:", e); });
 }
 
-function buildAttackDetailsHTML({ lastAttack, playerName, totalDamage, primaryDamage, secondaryDamage, reductionRoll, healedAmount, damageAfterReduction }) {
+function buildAttackDetailsHTML({ lastAttack, targetName, totalDamage, primaryDamage, secondaryDamage, reductionRoll, healedAmount, damageAfterReduction }) {
     const attackEvent = lastAttack.attackEvent;
     if (!attackEvent) return '';
     return `
-        <br/><br/><b>Last Attack:</b> ${attackEvent.attackerName || 'Unknown'} → ${playerName}<br/>
+        <br/><br/><b>Last Attack:</b> ${attackEvent.attackerName || 'Unknown'} → ${targetName}<br/>
         <b>Original damage:</b> ${totalDamage} (${primaryDamage} primary + ${secondaryDamage} secondary)<br/>
         <b>Damage types:</b> ${(lastAttack.damageTypes || []).join(', ') || 'None'}<br/>
         <b>Deflect roll:</b> ${reductionRoll.display}<br/>

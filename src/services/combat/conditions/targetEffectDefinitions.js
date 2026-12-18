@@ -1439,10 +1439,17 @@ const TARGET_EFFECT_DEFINITIONS = [
     // Rescue adjudication is GM-enforced: the engine carries no rescue/escape
     // consumer, so the DC 15 Strength-check release is a GM call (the te marks
     // the mud zone only) — the absence framing stays dev-side per the #616
-    // idiom (#633-f/u-1 adjudication).
+    // idiom (#633-f/u-1 adjudication). W8(b) ruling (2026-12-18 — gated
+    // addendum 16 + SESSION 25 wave 8): the initiative-20 event is the RAW
+    // HARDENING (the Strength DC to work free rises to 20), NOT a zone expiry;
+    // the zoneDurationClock guard REFUSES to cadence-clock mud-shaped durations
+    // ("bounded by re-cast"), and no producer lane arms this te (GM manual-add
+    // via EffectAdder) — so the copy restates the hardening + the re-cast-
+    // bounded duration and claims no cadence-clocked expiry (#640's engine-
+    // verified trace: the old cadence tail was vacuous).
     effect: 'lair_mud',
     label: 'Liquid Mud (Lair)',
-    description: 'In 3-foot-deep mud (10-foot square, modeled as radius, lair action): Dexterity save (DC indicated) when the mud appears; on a failed save the target is restrained until freed by a DC 15 Strength check action — GM-enforced. Moving 1 foot costs 2 feet of movement, and the mud hardens at initiative count 20 next round (Strength DC rises to 20) — movement-cost and hardening-state changes remain GM-enforced (the zone\'s initiative-20 expiry is cadence-clocked when enforcement: zones is on).',
+    description: 'In 3-foot-deep mud (10-foot square, modeled as radius, lair action): Dexterity save (DC indicated) when the mud appears; on a failed save the target is restrained until freed by a DC 15 Strength check action — GM-enforced. Moving 1 foot costs 2 feet of movement — GM-enforced. Lasts until the dragon uses this lair action again or the dragon dies; on initiative count 20 the next round the mud hardens and the Strength DC to work free rises to 20 — GM-enforced.',
     icon: 'fa-water',
     cls: 'effect-debuff',
     group: 'Lair',

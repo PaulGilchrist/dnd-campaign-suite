@@ -53,8 +53,8 @@ function extract5eRaceResistances(raceData, subraceName) {
         const desc = trait.description || '';
         const name = trait.name || '';
 
-          // Stout Halfling: Scout Resilience - poison damage resistance
-        if (name.includes('Scout Resilience') && desc.includes('resistance against poison damage')) {
+          // Stout Halfling: Stout Resilience - poison damage resistance
+        if (name.includes('Stout Resilience') && desc.includes('resistance against poison damage')) {
           resistances.add('Poison');
           }
           

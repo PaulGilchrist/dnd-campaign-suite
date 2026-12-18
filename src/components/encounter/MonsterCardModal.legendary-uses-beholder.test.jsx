@@ -27,11 +27,14 @@
 // arch-hag/androsphinx precedent). Live presses STRENGTHENED with exact
 // spend-log arithmetic (expends-a-legendary-use verb ×1; "2 of 3 left") —
 // double-spend guard.
-// DATA INCONSISTENCY (owner-ruling candidate, reported in SOURCE BUGS): the
-// header is NAMED "(4 in Lair)" but its description OMITS the "In its lair
-// the beholder has 4 uses." sentence every other 4-in-Lair header carries —
-// verified PRE-EXISTING (absent before hygiene merge 09b68d2e2). The pin
-// locks disk reality; do not "fix" the pin to the expected sentence.
+// DATA CONSISTENCY (SESSION 25 adjudication, Wave 9 ruling (a) — BACKFILL THE
+// PROSE, 2026-12-18): the header is NAMED "(4 in Lair)" and its description
+// formerly OMITTED the "In its lair the beholder has 4 uses." sentence every
+// other 4-in-Lair header carries — the omission was verified PRE-EXISTING
+// (absent before hygiene merge 09b68d2e2). Owner ruling: monsters.json now
+// carries the sibling-idiom sentence; the byte-exact pin below locks the
+// COMPLETE string (the old omission lock is retired — its premise, "disk
+// reality is the omission", is false as of the backfill).
 //
 // TRIM (this pass): the exhausted (3/3) refusal clone was REMOVED —
 // MonsterCardModal.legendary-uses.test.jsx's canonical MA-0070 lane (live +
@@ -137,11 +140,11 @@ const beholder = () => monstersData.find(m => m.name === 'Beholder');
 const row = (name) => beholder().legendary_actions.find(a => a.name === name);
 
 describe('MA-0375 monsters.json data: beholder legendary rows by-name locks', () => {
-  it('header authors uses:3 — legendaryHeaderAction resolves it (was prose-only null); byte-exact description (lair-sentence omission is disk reality, see header note)', () => {
+  it('header authors uses:3 — legendaryHeaderAction resolves it (was prose-only null); byte-exact description with the Wave 9 ruling lair sentence (see header note)', () => {
     const header = row('Legendary Action Uses: 3 (4 in Lair)');
     expect(header.uses).toBe(3);
     expect(legendaryHeaderAction(beholder())).toBe(header);
-    expect(header.description).toBe("Immediately after another creature's turn, the beholder can expend a use to take one of the following actions. The beholder regains all expended uses at the start of each of its turns.");
+    expect(header.description).toBe("Immediately after another creature's turn, the beholder can expend a use to take one of the following actions. The beholder regains all expended uses at the start of each of its turns. In its lair the beholder has 4 uses.");
   });
 
   it('Chomp delegates_to Bite, no own numeric mechanic; delegate resolves the real Bite row (MA-0022 seam)', () => {

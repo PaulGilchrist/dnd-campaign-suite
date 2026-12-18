@@ -197,7 +197,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     {
       label: 'Pact Magic slot cost',
       props: { currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: true },
-      note: 'Cost: Expend a Pact Magic spell slot (level 2) to restore a use.',
+      note: 'Cost: Expend a Pact Magic spell slot (level 2) to use Clairvoyant Combatant.',
     },
   ])('shows the exact $label note with an actionable roll + Cancel pair', (t) => {
     renderModal(t.props);

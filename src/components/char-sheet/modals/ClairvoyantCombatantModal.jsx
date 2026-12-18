@@ -322,7 +322,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                             </>
                         ) : needsPactSlot ? (
                             <>
-                                <p className="sp-note">Cost: Expend a Pact Magic spell slot (level {pactSlotLevel}) to restore a use.</p>
+                                <p className="sp-note">Cost: Expend a Pact Magic spell slot (level {pactSlotLevel}) to use {featureName}.</p>
                                 <div className="sp-actions">
                                     <button className="sp-roll-btn" onClick={handleConfirm} type="button">
                                         <i className="fa-solid fa-eye"></i> {featureName}

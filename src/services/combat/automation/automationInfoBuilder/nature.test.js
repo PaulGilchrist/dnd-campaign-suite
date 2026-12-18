@@ -1,10 +1,13 @@
 // @maintained-by-ai 2026-10-16
 // ── nature builder unit (automationInfoBuilder family #2110) ────────────────
 // Canonical home for the two Druid nature-lane builder envelopes, verbatim on
-// disk: nature_sanctuary + nature_sanctuary_move. Disks:
-// public/data/2024/classes.json Druid Circle of the Land lv14 (BOTH rows) and
-// public/data/classes.json Druid Land lv14 (activation row only — 5e disk
-// carries no move row).
+// disk: nature_sanctuary + nature_sanctuary_move. Disk:
+// public/data/2024/classes.json Druid Circle of the Land lv14 (BOTH rows).
+// The 5e public/data/classes.json Druid Land lv14 activation row was STRIPPED
+// of its automation per owner ruling W5(a) 2026-12-18 — its grafted 2024-style
+// active mechanics contradicted the row's own 2014 PASSIVE text; the row is
+// now name/level/prerequisites/description only, like its passive sibling
+// Land's Stride. The 5e disk carries no nature_sanctuary* row anymore.
 //
 // Both handlers are whitelist copiers: every auto.* field rides its own `||`
 // arm (NO ?? anywhere — falsy probes feed '' / 0 per the #2104 discriminator;
@@ -28,7 +31,8 @@
 //  • Executor lane (distinct module): wild_shape spend, already-active/
 //    no-uses refusals, 10-round expiry, move cap + delta logging —
 //    src/services/automation/handlers/class-ranger/naturesSanctuaryHandler
-//    .test.js (serves both the 5e Druid and 2024 Druid rows).
+//    .test.js (handler unchanged — its synthetic-row pins serve the surviving
+//    2024 Druid row; the 5e row no longer dispatches this type).
 import { describe, it, expect } from 'vitest'
 import { natureHandlers } from './nature.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
@@ -103,10 +107,13 @@ const DISK_ROWS = [
 
 describe('natureHandlers – verbatim disk drill', () => {
     it('every disk row drills through verbatim with a stable row-count ledger', () => {
-        // Ledger: 2 activation rows (5e Druid Land lv14 + 2024 Druid Circle of
-        // the Land lv14) and 1 move row (2024 only — 5e disk carries none).
-        // New disk rows must be pinned here, not silently absorbed.
-        expect(DISK_ROWS.filter(r => r.automation.type === 'nature_sanctuary')).toHaveLength(2)
+        // Ledger: 1 activation row and 1 move row — BOTH on the 2024 Druid
+        // Circle of the Land lv14. The 5e Druid Land lv14 activation row was
+        // stripped to passive text-only per owner ruling W5(a) 2026-12-18 (its
+        // grafted active automation contradicted the 2014 passive text), so
+        // the 5e disk carries no nature_sanctuary* row. New disk rows must be
+        // pinned here, not silently absorbed.
+        expect(DISK_ROWS.filter(r => r.automation.type === 'nature_sanctuary')).toHaveLength(1)
         expect(DISK_ROWS.filter(r => r.automation.type === 'nature_sanctuary_move')).toHaveLength(1)
 
         for (const row of DISK_ROWS) {

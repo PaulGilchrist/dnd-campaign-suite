@@ -86,14 +86,13 @@ const CLEARS = [
 
 /** Result self-sweep lanes: POST the result, then DELETE the same key ONLY
  * after the POST's ack — never in parallel (a parallel DELETE could let the
- * null echo outrank the value echo on any SSE socket). `receipt: true` lanes
- * return a Promise<boolean> adjudication ticket; the save lane is
- * fire-and-forget. The death-save key is target-wide: a promptId in the
- * payload must NOT leak into the key. */
+ * null echo outrank the value echo on any SSE socket). Every result lane
+ * returns a Promise<boolean> adjudication ticket; the death-save key is
+ * target-wide: a promptId in the payload must NOT leak into the key. */
 const RESULT_SELF_SWEEPS = [
-  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true }, key: 'saveResult-Goblin-prompt-abc', receipt: false },
+  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true }, key: 'saveResult-Goblin-prompt-abc', receipt: true },
   // promptId-less fallback (countercharm/staged results) — bare-target key.
-  { lane: 'save bare-target (promptId-less)', send: sendSaveResult, target: 'Goblin', result: { success: true }, key: 'saveResult-Goblin', receipt: false },
+  { lane: 'save bare-target (promptId-less)', send: sendSaveResult, target: 'Goblin', result: { success: true }, key: 'saveResult-Goblin', receipt: true },
   { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: false }, key: 'concentrationResult-Wizard-prompt-abc', receipt: true },
   // promptId-less fallback (staged results) — bare-target key.
   { lane: 'concentration bare-target (promptId-less)', send: sendConcentrationResult, target: 'Wizard', result: { success: true }, key: 'concentrationResult-Wizard', receipt: true },
@@ -113,14 +112,15 @@ const RESULT_EVENTS = [
  * later one; false tells the roller to void its roll locally — no log row, no
  * counter write, no result face (pinned in the modal tests). */
 const STALE_RECEIPTS = [
+  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true } },
   { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: true } },
   { lane: 'death save', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false } },
 ];
 
 /** Every exported entry point (17), for the never-throws sweep. Callers may
  * ignore the return value everywhere: classic senders stay undefined, the
- * two receipt-returning result lanes (concentration/death-save) resolve a
- * boolean adjudication ticket instead of rejecting — pinned per-lane above. */
+ * three receipt-returning result lanes (save/concentration/death-save) resolve
+ * a boolean adjudication ticket instead of rejecting — pinned per-lane above. */
 const ALL_SENDERS = [
   () => sendSavePrompt(CAMPAIGN, { targetName: 'Goblin', promptId: 'prompt-abc' }),
   () => sendSaveResult(CAMPAIGN, 'Goblin', { promptId: 'prompt-abc', success: true }),
@@ -235,7 +235,7 @@ describe('savePromptService', () => {
     // keeps its pre-race local-adjudication behavior); classic senders stay
     // undefined. Nothing rejects, nothing throws synchronously.
     const settled = await Promise.all(ALL_SENDERS.map((call) => Promise.resolve(call())));
-    expect(settled.filter((v) => v !== undefined)).toEqual([true, true]);
+    expect(settled.filter((v) => v !== undefined)).toEqual([true, true, true]);
 
     // One macrotask flush settles EVERY rejection reaction (the microtask
     // queue drains before the timer callback): exactly one fetch per sender

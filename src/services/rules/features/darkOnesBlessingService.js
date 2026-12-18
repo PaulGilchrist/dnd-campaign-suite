@@ -25,8 +25,9 @@ function resolveFiendBlessingFeature(computed) {
     // (public/data/2024/classes.json:12409). The old single literal 'Fiend Patron'
     // silently declined every 5e-shape sheet at this first guard — total feature loss
     // confirmed LIVE: checkDarkOnesBlessing is the ONLY consumer of this feature's
-    // kill-trigger (grep 'reduce_creature_to_0_hp' src/ = zero code readers; the disk
-    // trigger bytes are inert). The bonusActions-click fallback field read LANDED
+    // kill-trigger — CODE-implemented; the disk's former "reduce_creature_to_0_hp"
+    // trigger bytes (zero code readers) were DELETED per the Wave 7(a) ruling
+    // 2026-12-18 (data hygiene). The bonusActions-click fallback field read LANDED
     // 2026-12-15: tempHpBuffHandler's bare lane consumes buffExpression (the field
     // these 5e rows carry); residual gap — the 5e expression vocabulary
     // (cha_modifier) is unevaluatable by automationExpressions — reported, owner call.

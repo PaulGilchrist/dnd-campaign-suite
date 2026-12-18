@@ -342,6 +342,28 @@ describe('#674 model-absence siblings adjudicated', () => {
   });
 });
 
+// W8(b) ruling (2026-12-18 — gated addendum 16 + SESSION 25 wave 8): lair_mud's
+// sentence-2 cadence claim was VACUOUS per #640's engine-verified trace — no
+// producer lane arms the te (registry-only; GM manual-add via EffectAdder), the
+// zoneDurationClock guard REFUSES to cadence-clock mud-shaped durations
+// ("bounded by re-cast"), and RAW's initiative-20 event is the HARDENING
+// (Strength DC rises to 20), not a zone expiry. The copy restates the hardening
+// + the re-cast-bounded duration. Banned pin over the EXACT old clause core (the
+// #640 guard shape — deliberately NOT vocabulary-wide) kills the claim's return;
+// content pins kill clause deletion.
+describe('lair_mud W8(b) hardening restatement', () => {
+  it('the vacuous cadence-clocked-expiry claim stays out of the description', () => {
+    expect(getEffectDefinition('lair_mud').description)
+      .not.toContain('initiative-20 expiry is cadence-clocked');
+  });
+
+  it('the restated hardening + re-cast-bounded duration stay in force', () => {
+    const { description } = getEffectDefinition('lair_mud');
+    expect(description).toContain('Lasts until the dragon uses this lair action again or the dragon dies');
+    expect(description).toContain('the mud hardens and the Strength DC to work free rises to 20 — GM-enforced');
+  });
+});
+
 describe('getEffectDefinition', () => {
   it('returns undefined for unknown/empty keys — honest lookup, no throw', () => {
     expect(getEffectDefinition('nonexistent_effect')).toBeUndefined();

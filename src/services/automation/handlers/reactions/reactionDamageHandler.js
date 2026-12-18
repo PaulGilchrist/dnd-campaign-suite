@@ -464,11 +464,15 @@ async function consumeResourceCost(auto, playerStats, campaignName, actionName) 
         // `NaN <= 0` is FALSE — the gate below would PASS and the spend would
         // write NaN−1. The default leg is provably finite (focus_points || 0,
         // coerced), so non-finite can ONLY be a corrupt stored bucket. Refuse
-        // loudly naming the defect with the leg's own {ok:false} refusal, ZERO
-        // writes. Finiteness, not typeof.
+        // loudly naming the defect, ZERO writes. Finiteness, not typeof.
+        // PP143 ruling (2026-12-18): the {ok:false, corrupt:true} marker + a
+        // DEFECT-NAMING message (never the exhaustion copy) — a corrupt store
+        // is NOT an exhaustion face, so the caller must not write a
+        // resource_cost_unavailable / holderHitRefuse row (family law:
+        // refusalLog.js — data-hole guards stay console-only).
         if (!Number.isFinite(currentFocus)) {
             console.error('[reactionDamageHandler] Refusing Focus Point spend — stored focusPoints is not a finite number:', playerStats.name);
-            return { ok: false, message: 'No Focus Points remaining.' };
+            return { ok: false, corrupt: true, message: 'its stored focusPoints counter is invalid' };
         }
 
         if (currentFocus <= 0) {
@@ -491,11 +495,15 @@ async function consumeResourceCost(auto, playerStats, campaignName, actionName) 
         // expression evaluator (NOT provably finite — it can return ±Infinity),
         // so only a PRESENT non-finite stored bucket is refused here; an
         // evaluator-side non-finite default is a data defect for its own line.
-        // Refuse loudly naming the defect with the leg's own {ok:false} refusal,
-        // ZERO writes. Finiteness, not typeof.
+        // Refuse loudly naming the defect, ZERO writes. Finiteness, not typeof.
+        // PP143 ruling (2026-12-18): the {ok:false, corrupt:true} marker + a
+        // DEFECT-NAMING message (never the exhaustion copy) — a corrupt store
+        // is NOT an exhaustion face, so the caller must not write a
+        // resource_cost_unavailable / holderHitRefuse row (family law:
+        // refusalLog.js — data-hole guards stay console-only).
         if (storedUses != null && !Number.isFinite(currentUses)) {
             console.error('[reactionDamageHandler] Refusing uses spend — stored uses bucket is not a finite number:', playerStats.name, usesKey, storedUses);
-            return { ok: false, message: `${actionName} has no uses remaining.` };
+            return { ok: false, corrupt: true, message: 'its stored uses counter is invalid' };
         }
         if (currentUses <= 0) {
             return { ok: false, message: `${actionName} has no uses remaining.` };
@@ -537,6 +545,16 @@ async function resolveSaveBranchTarget({ action, auto, playerStats, campaignName
 
     const resourceResult = await consumeResourceCost(auto, playerStats, campaignName, action.name);
     if (!resourceResult.ok) {
+        // PP143 ruling (2026-12-18): a corrupt resource store is NOT an
+        // exhaustion face — family law (refusalLog.js: data-hole guards stay
+        // console-only; the #361 NaN-GATE guard family). consumeResourceCost
+        // already logged loudly naming the defect; the caller adds the
+        // defect-naming popup and ZERO campaign rows — no
+        // resource_cost_unavailable row, and no holderHitRefuse row (the
+        // holder-gate residue rides the same ruling).
+        if (resourceResult.corrupt) {
+            return { refusal: refusalPopup(action, auto, `${action.name} could not be used — ${resourceResult.message}. Nothing was spent.`) };
+        }
         // CLA-158: refusals log (CLA-337 storms_thunder_refused shape) — popup-only
         // refusals were the §7 gap. This lane's only resourceCost consumer is the
         // focus_point Hand of Harm row.

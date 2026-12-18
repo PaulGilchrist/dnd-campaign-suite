@@ -397,8 +397,8 @@ function carryCombatSummaryBoardVersion(campaign, key, storedValue) {
  * prompt entry silently, mirroring the stale-echo drop. The result key's
  * hygiene DELETE must NOT release the claim (the tombstone outlives the echo
  * cleanup), but re-ARMING the prompt (a POST to the matching
- * concentrationPrompt- / deathSavePrompt- key with the same promptId) does,
- * so a replay/QA re-arm stays
+ * concentrationPrompt- / deathSavePrompt- / savePrompt- key with the same
+ * promptId) does, so a replay/QA re-arm stays
  * answerable. FIFO cap mirrors the warnUnresolvedTeRow precedent; a server
  * restart clears claims while every racing client is long gone anyway.
  *
@@ -440,17 +440,18 @@ function dropAdjudicationClaim(campaign, claim) {
     if (claims.size === 0) adjudicatedSaveClaims.delete(campaign);
 }
 
-// The result payload's promptId is the discriminator: the concentration lanes
-// embed it in the key (concentrationResult-<Target>-<promptId>) and the
-// target-wide death-save key carries it in the body. A result POST with no
-// promptId is the legacy/staged target-wide lane — sequential by construction,
-// never gated.
-const SAVE_RESULT_KEY_PREFIXES = ['concentrationResult-', 'deathSaveResult-'];
+// The result payload's promptId is the discriminator: the concentration and
+// save lanes embed it in the key (concentrationResult-<Target>-<promptId>,
+// saveResult-<Target>-<promptId>) and the target-wide death-save key carries it
+// in the body. A result POST with no promptId is the legacy/staged target-wide
+// lane — sequential by construction, never gated.
+const SAVE_RESULT_KEY_PREFIXES = ['concentrationResult-', 'deathSaveResult-', 'saveResult-'];
 // Re-arm release pairs: prompt-key prefix -> the result-key prefix of its claim
 // (result keys mirror prompt keys byte-for-byte, savePromptService.js doctrine).
 const SAVE_PROMPT_RESULT_PAIRS = [
     ['concentrationPrompt-', 'concentrationResult-'],
     ['deathSavePrompt-', 'deathSaveResult-'],
+    ['savePrompt-', 'saveResult-'],
 ];
 
 function payloadPromptId(propertyValue) {

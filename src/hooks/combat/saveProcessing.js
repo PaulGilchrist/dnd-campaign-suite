@@ -866,7 +866,38 @@ async function grantExhaustionClause({ context, campaignName, attackerName, appl
         }).catch((e) => { console.error('[saveProcessing:exhaustion-immune]', e); });
         return;
     }
-    const current = Number(getRuntimeValue(applyTarget, 'exhaustionLevel', campaignName)) || 0;
+    // NaN-GATE W2(c) SPLIT ruling (2026-12-18, .opencode/plans/test-maintain-gated.md
+    // Wave 2): the old `Number(...) || 0` read was a WRONG-VALUE self-heal — a
+    // corrupt stored exhaustionLevel coerced to 0 and silently re-based the
+    // grant (the true level is unknowable from a corrupt bucket, so 0
+    // fabricates a lower state AND quietly repairs the corrupt face — the
+    // class the no-fallback doctrine bars). RULED LOUD REFUSAL: unset (null —
+    // useRuntimeState returns null for unset keys) stays the rules-defined
+    // baseline (no exhaustion levels yet); stored-but-non-finite = corrupt
+    // face → refuse with this lane's own advisory idiom (the immunity advisory
+    // above + the MA-1639 unresolvable-HP twin): loud console.error naming the
+    // defect + refusal advisory row + ZERO writes — the corrupt bucket is left
+    // untouched for GM repair, never silently rewritten. Finiteness, not
+    // typeof — a finite numeric-string face still stacks (no over-refusal).
+    const storedExhaustion = getRuntimeValue(applyTarget, 'exhaustionLevel', campaignName);
+    let current = 0;
+    if (storedExhaustion != null) {
+        const numeric = Number(storedExhaustion);
+        if (!Number.isFinite(numeric)) {
+            console.error('[saveProcessing:exhaustion-corrupt-stored] Refusing exhaustion grant — stored exhaustionLevel is not a finite number:', applyTarget, storedExhaustion);
+            await addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'exhaustion_grant_refused',
+                characterName: applyTarget,
+                sourceName: attackerName,
+                abilityName: actionName,
+                description: `${applyTarget}'s stored exhaustionLevel is not a finite number (${JSON.stringify(storedExhaustion)}) — ${attackerName}'s ${actionName} exhaustion grant refused: no level written, corrupt value left untouched for GM repair.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[saveProcessing:exhaustion-refused-log]', e); });
+            return;
+        }
+        current = numeric;
+    }
     const newLevel = Math.min(EXHAUSTION_LEVELS, current + levels);
     await setRuntimeValue(applyTarget, 'exhaustionLevel', newLevel, campaignName);
     stampExhaustionMeta({ campaignName, applyTarget, attackerName, newLevel });

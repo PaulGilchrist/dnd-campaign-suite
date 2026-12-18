@@ -3154,6 +3154,10 @@
       "quantity": 1,
       "unit": "gp"
     },
+    "damage": {
+      "damage_dice": "1d4",
+      "damage_type": "Piercing"
+    },
     "range": {
       "normal": 5,
       "long": 15

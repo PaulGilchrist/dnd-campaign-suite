@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-18
 // damageReductionHandler — NORMAL (flat/typed) reduction lane of the damageReduction quint.
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon) -> damageReductionHandler.test.js
@@ -7,6 +7,13 @@
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
 //   - THIS FILE: attackTriggerRefusal, matchesTrigger (non-falling — canonical home),
 //     rollReductionExpression, applyDeflectHeal + logDeflectHeal, ability_use logging, popup composition.
+//     fixpass#709 (OWNER RULING SESSION 25 WAVE 1 — Dampen Elements "resistance"
+//     disposition) adds to THIS FILE: the unresolvable-expression LOUD refusal
+//     (rider 2, the silent {total: 0} pin flipped), the 'resistance' halving
+//     sentinel + the 30-foot ally scope + the damaged-creature heal routing
+//     (riders 1/4, the sentinel describe block), and the
+//     acid_cold_fire_lightning_thunder_damage trigger rows (rider 3, the
+//     triggerTests table).
 // Turn-based only; no game timers.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -43,6 +50,14 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
   applyHealingToTarget: vi.fn(),
 }));
 
+// fixpass#709 rider 4: the halving row's 30-foot ally scope consults the
+// fleet range check. Default fail-closed (false) — the ally-in-scope tests
+// arm true explicitly; the holder path never consults it (targetName ===
+// playerName short-circuits the scope branch before isWithinRange).
+vi.mock('../../../rules/combat/rangeCheck.js', () => ({
+  isWithinRange: vi.fn(),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './damageReductionHandler.js';
@@ -52,6 +67,7 @@ import * as damageRollback from '../../common/damageRollback.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
+import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -86,6 +102,7 @@ function setupMocks() {
   });
   damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
   applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 5 });
+  rangeCheck.isWithinRange.mockResolvedValue(false);
 }
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -151,14 +168,38 @@ describe('damageReductionHandler - normal damage reduction', () => {
       expect(result.payload.description).toContain('2d6 = 7');
     });
 
-    it('falls back to zero when evaluateAutoExpression returns non-number and rollExpression fails', async () => {
+    // fixpass#709 rider 2 (OWNER RULING SESSION 25 WAVE 1): the silent
+    // {total: 0} fallback pin FLIPPED to the honest loud-refusal census —
+    // console.error + the W13=A refusal row (token 'automation_unresolvable'
+    // REUSED, bonusAttacksHandler twin) + the refusal popup, ZERO reduction,
+    // and NO false-success ability_use / hp_change rows. The old pin asserted
+    // the fabricated "Deflect roll: 0" success popup — the false-claim face
+    // the no-fallback law bars.
+    it('refuses loudly when the expression cannot be resolved — zero reduction, no false-success rows', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       automationService.evaluateAutoExpression.mockReturnValue(null);
       diceRoller.rollExpression.mockReturnValue(null);
 
       const result = await handle(makeAction({ reductionExpression: '2d6+1' }), makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Deflect roll:</b> 0');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toContain('could not be resolved');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('could not be resolved'));
+      // Zero reduction: no heal write, no success rows — the ONLY logged row
+      // is the fleet refusal row.
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'automation_unresolvable',
+        characterName: 'TestHero',
+      }));
+      const loggedTypes = logService.addEntry.mock.calls.map(c => c[1].type);
+      expect(loggedTypes).not.toContain('ability_use');
+      expect(loggedTypes).not.toContain('hp_change');
+      errorSpy.mockRestore();
     });
   });
 
@@ -298,6 +339,16 @@ describe('damageReductionHandler - normal damage reduction', () => {
       { name: 'any_damage without damage', damageTypes: [], totalDamage: 0, trigger: 'any_damage', expectMatch: false },
       { name: 'ranged weapon', damageTypes: ['Piercing'], trigger: 'ranged_weapon_attack_hit', weaponType: 'ranged', expectMatch: true },
       { name: 'melee weapon (no match)', damageTypes: ['Slashing'], trigger: 'ranged_weapon_attack_hit', weaponType: 'melee', expectMatch: false },
+      // fixpass#709 rider 3 (OWNER RULING SESSION 25 WAVE 1): the Dampen
+      // Elements trigger — previously NO case, so the bare `return true`
+      // fail-open let ANY damage type satisfy it. The five elemental types
+      // match; a non-elemental type now refuses (was: silently satisfied).
+      { name: 'acid vs elemental trigger', damageTypes: ['Acid'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
+      { name: 'cold vs elemental trigger', damageTypes: ['Cold'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
+      { name: 'fire vs elemental trigger', damageTypes: ['Fire'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
+      { name: 'lightning vs elemental trigger', damageTypes: ['Lightning'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
+      { name: 'thunder vs elemental trigger', damageTypes: ['Thunder'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
+      { name: 'slashing (no match) vs elemental trigger', damageTypes: ['Slashing'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: false },
     ];
 
     for (const tt of triggerTests) {
@@ -318,5 +369,154 @@ describe('damageReductionHandler - normal damage reduction', () => {
         }
       });
     }
+  });
+
+  // ── fixpass#709 (OWNER RULING SESSION 25 WAVE 1 — Dampen Elements
+  //    "resistance" disposition): the halving sentinel, the 30-foot ally
+  //    scope, and the damaged-creature heal routing. The disk row is
+  //    READ-ONLY (classes.json:3005) — the ruling is code-side. ──────────
+
+  describe('Dampen Elements resistance-halving sentinel', () => {
+    // The full disk row shape (5e Cleric/Nature, level 6).
+    function makeHalvingAction() {
+      return {
+        name: 'Dampen Elements',
+        automation: {
+          type: 'damage_reduction',
+          reductionExpression: 'resistance',
+          trigger: 'acid_cold_fire_lightning_thunder_damage',
+          reaction: true,
+          redirect: false,
+          casting_time: '1 reaction',
+        },
+      };
+    }
+
+    function armElementalHit(targetName = 'TestHero', totalDamage = 14) {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName, attackerName: 'Goblin' },
+        targetName,
+        totalDamage,
+        primaryDamage: totalDamage,
+        secondaryDamage: 0,
+        damageTypes: ['Fire'],
+        primaryDamageType: 'Fire',
+      });
+    }
+
+    it('halves the triggering damage via the canonical resistance math — never the expression evaluator (rider 1)', async () => {
+      armElementalHit('TestHero', 14);
+      applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 7 });
+
+      const result = await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('resistance = 7');
+      // The sentinel never reaches the token vocabulary — that was the live
+      // defect (evaluateAutoExpression('resistance') no-matched → the silent
+      // {total: 0} fallback).
+      expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      // Rules-equivalent retroactive resistance: the reduction (7 of 14) is
+      // healed back to the damaged creature.
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'TestHero', 7, campaignName);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        description: 'TestHero used Dampen Elements to reduce damage by resistance = 7 (healed for 7 HP).',
+      }));
+    });
+
+    it('rounds the halving DOWN — Math.floor(15/2) = 7, applyDamage.js:55 parity (rider 1)', async () => {
+      armElementalHit('TestHero', 15);
+      applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 7 });
+
+      await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'TestHero', 7, campaignName);
+    });
+
+    it('refuses a non-elemental damage type on the full disk row — the trigger case closes the fail-open (rider 3)', async () => {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName: 'TestHero', attackerName: 'Goblin' },
+        targetName: 'TestHero',
+        totalDamage: 14,
+        damageTypes: ['Slashing'],
+      });
+
+      const result = await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.payload.description).toContain('does not match the trigger condition');
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'damage_reduction_refused',
+      }));
+    });
+
+    it('passes an in-scope ally within 30 feet and heals the DAMAGED creature, not the holder (rider 4)', async () => {
+      armElementalHit('AllyPerson', 14);
+      rangeCheck.isWithinRange.mockResolvedValue(true);
+      applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 7 });
+
+      const result = await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith('TestHero', 'AllyPerson', 30);
+      expect(result.payload.description).toContain('resistance = 7');
+      expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'AllyPerson', 7, campaignName);
+      // The hp_change row names the healed ally — and the ally's HP echo is
+      // NEVER fabricated from the holder's frame (combat context carries no
+      // AllyPerson row here → honest 0/0).
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'hp_change',
+        targetName: 'AllyPerson',
+        delta: 7,
+        currentHp: 0,
+        maxHp: 0,
+      }));
+    });
+
+    it('heals an ally from the ally\'s own combat-summary row, never the holder frame (rider 4 honesty)', async () => {
+      armElementalHit('AllyPerson', 14);
+      rangeCheck.isWithinRange.mockResolvedValue(true);
+      applyHealing.applyHealingToTarget.mockResolvedValue({ actualHeal: 7 });
+      damageUtils.getCombatContext.mockResolvedValue({
+        creatures: [{ name: 'AllyPerson', type: 'player', currentHp: 20, maxHp: 30 }],
+      });
+
+      await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'hp_change',
+        targetName: 'AllyPerson',
+        currentHp: 20,
+        maxHp: 30,
+      }));
+    });
+
+    it('refuses an ally beyond 30 feet with the feature-text scope copy (rider 4)', async () => {
+      armElementalHit('AllyPerson', 14);
+      rangeCheck.isWithinRange.mockResolvedValue(false);
+
+      const result = await handle(makeHalvingAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('did not target you or a creature within 30 feet');
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+    });
+
+    it('never consults the range check for static-expression rows — the holder-only gate is unchanged (rider 4 boundary)', async () => {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName: 'AllyPerson' },
+        targetName: 'AllyPerson',
+        totalDamage: 14,
+        damageTypes: ['Fire'],
+      });
+
+      const result = await handle(makeAction({ reductionExpression: '2d6' }), makePlayerStats(), campaignName, null);
+
+      expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('The last attack did not target you');
+      expect(result.payload.description).not.toContain('within 30 feet');
+    });
   });
 });

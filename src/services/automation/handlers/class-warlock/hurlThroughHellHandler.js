@@ -127,7 +127,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         let refusalReason = 'no_uses_remaining';
         let refusalWhy = 'no uses remaining (recharges on a Long Rest).';
         if (auto.pactMagicRecharge) {
-            reason = `${featureName}: No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.`;
+            reason = `${featureName}: No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to use ${featureName}. No Pact Magic slots available.`;
             // W13=A (unlogged-refusal residue part iv-b): the uses-exhausted denial
             // was popup-only — the PP1/PP2 no_uses_remaining class. The pact-recharge
             // arm is the compound slot-restore shape: token 'no_uses_remaining_no_slots'
@@ -137,7 +137,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             // zealousPresenceHandler:53 compound-token precedent. Before the popup,
             // nothing spent (the decrement lives in HurlThroughHellModal).
             refusalReason = 'no_uses_remaining_no_slots';
-            refusalWhy = 'no uses remaining and no Pact Magic spell slot available to restore a use (recharges on a Long Rest).';
+            refusalWhy = `no uses remaining and no Pact Magic spell slot available to use ${featureName} (recharges on a Long Rest).`;
         }
         logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: refusalReason, why: refusalWhy });
         return {

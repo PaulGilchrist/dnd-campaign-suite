@@ -5399,17 +5399,7 @@
                 "name": "Nature's Sanctuary",
                 "level": 14,
                 "prerequisites": [],
-                "description": "Creatures of the natural world sense your connection to nature and become hesitant to attack you. When a beast or plant creature attacks you, that creature must make a Wisdom saving throw against your druid spell save DC. On a failed save, the creature must choose a different target, or the attack automatically misses. On a successful save, the creature is immune to this effect for 24 hours. The creature is aware of this effect before it makes its attack against you.",
-                "automation": {
-                  "type": "nature_sanctuary",
-                  "range": "120_ft",
-                  "cubeSize": 15,
-                  "duration": "1_minute",
-                  "moveRange": 60,
-                  "movesPerDuration": 1,
-                  "resourceCost": "wild_shape",
-                  "casting_time": "1 action"
-                }
+                "description": "Creatures of the natural world sense your connection to nature and become hesitant to attack you. When a beast or plant creature attacks you, that creature must make a Wisdom saving throw against your druid spell save DC. On a failed save, the creature must choose a different target, or the attack automatically misses. On a successful save, the creature is immune to this effect for 24 hours. The creature is aware of this effect before it makes its attack against you."
               }
             ]
           }
@@ -6604,8 +6594,6 @@
                 "resource": "ki_points",
                 "amount": 1
               },
-              "redirectDamage": "2 * martial_arts_die + DEX modifier",
-              "redirectSave": "DEX",
               "casting_time": "1 reaction"
             }
           },
@@ -12436,7 +12424,6 @@
                 "automation": {
                   "type": "temp_hp_buff",
                   "buffExpression": "CHA modifier + warlock level",
-                  "trigger": "reduce_creature_to_0_hp",
                   "casting_time": "1 bonus action"
                 }
               }

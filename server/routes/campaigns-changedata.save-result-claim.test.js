@@ -42,6 +42,10 @@ const dspUrl = (campaign, target) =>
     `/api/campaigns/${campaign}/deathSaveResult-${target}`;
 const dspArmUrl = (campaign, target) =>
     `/api/campaigns/${campaign}/deathSavePrompt-${target}`;
+const saveUrl = (campaign, target, promptId) =>
+    `/api/campaigns/${campaign}/saveResult-${target}-${promptId}`;
+const saveArmUrl = (campaign, target, promptId) =>
+    `/api/campaigns/${campaign}/savePrompt-${target}-${promptId}`;
 
 const cnpResult = (promptId, total) => ({
     promptId, success: total >= 40, roll: total - 5, total, saveBonus: 5, dc: 40, spellName: 'Hex',
@@ -158,6 +162,82 @@ describe('save-result first-write-wins claim (death-save lane)', () => {
     });
 });
 
+describe('save-result first-write-wins claim (save lane, W4(a) mirror)', () => {
+    it('claims the first result POST and refuses the racing duplicate with a distinguishable 409, leaving the winner stored and published exactly once', async () => {
+        const campaign = 'race-save';
+        const app = createTestApp();
+        const winner = { promptId: 'qa-save-1', targetName: 'Goblin', success: true, roll: 16, total: 16, saveBonus: 1, dc: 13 };
+        const loser = { ...winner, success: false, roll: 4, total: 4 };
+
+        const first = await request(app).post(saveUrl(campaign, 'Goblin', 'qa-save-1')).send({ value: winner });
+        expect(first.status).toBe(200);
+
+        const second = await request(app).post(saveUrl(campaign, 'Goblin', 'qa-save-1')).send({ value: loser });
+        expect(second.status).toBe(409);
+        expect(second.body.staleAdjudication).toBe(true);
+        expect(second.body.error).toMatch(/already adjudicated/);
+
+        // One save per promptId: the winner's bytes survive untouched, and the
+        // loser published no second value echo (only the winner's POST did) —
+        // App.jsx redispatchSaveResult fires exactly once table-wide.
+        expect(characterChangeData.get(campaign)['saveResult-Goblin-qa-save-1']).toEqual(winner);
+        expect(publish).toHaveBeenCalledTimes(1);
+        expect(publish).toHaveBeenCalledWith('change-race-save-saveResult-Goblin-qa-save-1', winner, campaign);
+        expect(markDirty).toHaveBeenCalledTimes(1);
+    });
+
+    it('distinct promptIds on the same target never collide (multi-hit save queue stays answerable)', async () => {
+        const campaign = 'race-save-multi';
+        const app = createTestApp();
+
+        const a = await request(app).post(saveUrl(campaign, 'Goblin', 'hit-1')).send({ value: { promptId: 'hit-1', success: true } });
+        const b = await request(app).post(saveUrl(campaign, 'Goblin', 'hit-2')).send({ value: { promptId: 'hit-2', success: false } });
+
+        expect(a.status).toBe(200);
+        expect(b.status).toBe(200);
+        expect(publish).toHaveBeenCalledTimes(2);
+    });
+
+    it('a promptId-less result (staged/admin lane) stays ungated — sequential writes pass through', async () => {
+        const campaign = 'race-save-legacy';
+        const app = createTestApp();
+        const url = `/api/campaigns/${campaign}/saveResult-Goblin`;
+
+        const first = await request(app).post(url).send({ value: { success: true, total: 20 } });
+        const second = await request(app).post(url).send({ value: { success: false, total: 3 } });
+
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(200);
+    });
+
+    it('re-ARMING the save prompt releases the claim so a replayed/QA re-run of the same promptId is answerable again', async () => {
+        const campaign = 'race-save-rearm';
+        const app = createTestApp();
+
+        expect((await request(app).post(saveUrl(campaign, 'Goblin', 'qa-1')).send({ value: { promptId: 'qa-1', success: true } })).status).toBe(200);
+        expect((await request(app).post(saveUrl(campaign, 'Goblin', 'qa-1')).send({ value: { promptId: 'qa-1', success: false } })).status).toBe(409);
+
+        // The save lane's re-arm leg: a POST to the matching savePrompt- key
+        // with the same promptId releases the tombstone (result keys mirror
+        // prompt keys byte-for-byte).
+        expect((await request(app).post(saveArmUrl(campaign, 'Goblin', 'qa-1')).send({ value: { promptId: 'qa-1', targetName: 'Goblin', dc: 13 } })).status).toBe(200);
+        const retry = await request(app).post(saveUrl(campaign, 'Goblin', 'qa-1')).send({ value: { promptId: 'qa-1', success: false } });
+        expect(retry.status).toBe(200);
+    });
+
+    it('a result-key hygiene DELETE does NOT release the save tombstone', async () => {
+        const campaign = 'race-save-delete';
+        const app = createTestApp();
+
+        expect((await request(app).post(saveUrl(campaign, 'Goblin', 'dl-1')).send({ value: { promptId: 'dl-1', success: true } })).status).toBe(200);
+
+        const cleanup = await request(app).delete(saveUrl(campaign, 'Goblin', 'dl-1'));
+        expect(cleanup.status).toBe(200);
+
+        expect((await request(app).post(saveUrl(campaign, 'Goblin', 'dl-1')).send({ value: { promptId: 'dl-1', success: false } })).status).toBe(409);
+    });
+});
+
 describe('unguarded lanes', () => {
     it('non-result keys never gain the claim — repeated writes keep last-write-wins pass-through', async () => {
         const campaign = 'race-other';
@@ -194,12 +274,14 @@ describe('release pair table (only the matched prompt-key re-arm releases)', () 
         expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'dl-1')).send({ value: cnpResult('dl-1', 8) })).status).toBe(409);
     });
 
-    it('an UNPAIRED savePrompt- twin POST does NOT release a concentration claim — only concentrationPrompt- does', async () => {
+    it('a savePrompt- twin (paired with saveResult-, NOT with the concentration family) does NOT release a concentration claim', async () => {
         const campaign = 'release-pair';
         const app = createTestApp();
 
         expect((await request(app).post(cnpUrl(campaign, 'HexWarlock', 'pr-1')).send({ value: cnpResult('pr-1', 16) })).status).toBe(200);
 
+        // The save lane's arm key shares nothing with the concentration claim:
+        // the pair table is per-family, so this POST releases no claim here.
         const twin = await request(app)
             .post(`/api/campaigns/${campaign}/savePrompt-HexWarlock-pr-1`)
             .send({ value: { promptId: 'pr-1', targetName: 'HexWarlock' } });

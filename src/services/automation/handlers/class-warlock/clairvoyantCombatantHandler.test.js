@@ -91,7 +91,7 @@ describe('clairvoyantCombatantHandler.handle', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.name).toBe('Clairvoyant Combatant');
       expect(result.payload.description).toBe(
-        'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
+        'Clairvoyant Combatant: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use Clairvoyant Combatant. No Pact Magic slots available.'
       );
     });
 

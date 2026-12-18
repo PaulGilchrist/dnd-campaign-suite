@@ -1430,20 +1430,22 @@ describe('reactionDamageHandler', () => {
         // NaN-GATE family PART 2(3) (fixpass⚠#361 remainder): consumeResourceCost's
         // focus_point arm. A non-numeric focusPoints bucket coerces to NaN, and
         // `NaN <= 0` is FALSE — pre-fix a corrupt bucket sailed the gate and the
-        // spend wrote NaN−1. The guard refuses loudly (console.error), ZERO writes
-        // (THE FIX). The default leg (focus_points || 0) is provably finite, so
-        // non-finite is a corrupt bucket only. Finiteness, not typeof.
-        // REMAINDER (caller-side, fence-excluded at resolveSaveBranchTarget
-        // :289-303): the non-holder resource lane logs resource_cost_unavailable
-        // on ANY !ok return, corrupt faces included — the NaN-write leak is
-        // closed but the caller's refusal row is pre-existing behavior outside the
-        // :209-211 scope (reported as a follow-up, pinned here honestly).
+        // spend wrote NaN−1. The guard refuses loudly (console.error), ZERO writes.
+        // The default leg (focus_points || 0) is provably finite, so non-finite is
+        // a corrupt bucket only. Finiteness, not typeof.
+        // PP143 ruling (2026-12-18, SESSION 25 Wave 2): the caller-side remainder
+        // the pre-ruling pins recorded as follow-up — the resource_cost_unavailable
+        // row on corrupt faces — is FIXED in the same change: family law wins (a
+        // corrupt store is NOT an exhaustion row; refusalLog.js — data-hole guards
+        // stay console-only). Honest census = the landed corrupt round-latch idiom:
+        // loud console.error + defect-naming popup, zero writes, NO campaign-log
+        // row (addEntry never called).
         it.each([
             ['a non-numeric string', 'abc'],
             ['an object', {}],
             ['a literal NaN', NaN],
             ['an infinite number', Infinity],
-        ])('NaN-GATE corrupt focusPoints (%s) refuses with zero writes', async (_label, stored) => {
+        ])('NaN-GATE corrupt focusPoints (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             const action = saveAction({ resourceCost: 'focus_point' });
             resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
             getRuntimeValue.mockImplementation((_name, key) =>
@@ -1456,7 +1458,7 @@ describe('reactionDamageHandler', () => {
                     payload: {
                         type: 'automation_info',
                         name: 'Reaction Strike',
-                        description: 'No Focus Points remaining.',
+                        description: 'Reaction Strike could not be used — its stored focusPoints counter is invalid. Nothing was spent.',
                         automation: { ...SAVE_AUTO, resourceCost: 'focus_point' },
                     },
                 });
@@ -1466,11 +1468,7 @@ describe('reactionDamageHandler', () => {
                 );
                 expect(createSaveListener).not.toHaveBeenCalled();
                 expect(setRuntimeValue.mock.calls).toEqual([]);
-                expect(addEntry).toHaveBeenCalledTimes(1);
-                expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                    automationType: 'reaction_strike_refused',
-                    reason: 'resource_cost_unavailable',
-                }));
+                expect(addEntry).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
             }
@@ -1547,14 +1545,15 @@ describe('reactionDamageHandler', () => {
         // TWO-operand guard — the default leg is evaluateAutoExpression (NOT
         // provably finite), so only a PRESENT non-finite stored bucket is
         // refused. A corrupt bucket coerces to NaN, `NaN <= 0` is FALSE, and the
-        // spend would write NaN−1. ZERO writes (THE FIX). Caller-side refusal-row
-        // remainder as the focus_point pin above. Finiteness, not typeof.
+        // spend would write NaN−1. ZERO writes. Caller-side honest census per the
+        // PP143 ruling (2026-12-18) as the focus_point pin above: defect-naming
+        // popup, NO campaign-log row. Finiteness, not typeof.
         it.each([
             ['a non-numeric string', 'abc'],
             ['an object', {}],
             ['a literal NaN', NaN],
             ['an infinite number', Infinity],
-        ])('NaN-GATE corrupt uses counter (%s) refuses with zero writes', async (_label, stored) => {
+        ])('NaN-GATE corrupt uses counter (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
             const action = saveAction({ uses_expression: '1d4' });
             resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
             getRuntimeValue.mockImplementation((_name, key) =>
@@ -1567,7 +1566,7 @@ describe('reactionDamageHandler', () => {
                     payload: {
                         type: 'automation_info',
                         name: 'Reaction Strike',
-                        description: 'Reaction Strike has no uses remaining.',
+                        description: 'Reaction Strike could not be used — its stored uses counter is invalid. Nothing was spent.',
                         automation: { ...SAVE_AUTO, uses_expression: '1d4' },
                     },
                 });
@@ -1579,11 +1578,7 @@ describe('reactionDamageHandler', () => {
                 );
                 expect(createSaveListener).not.toHaveBeenCalled();
                 expect(setRuntimeValue.mock.calls).toEqual([]);
-                expect(addEntry).toHaveBeenCalledTimes(1);
-                expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                    automationType: 'reaction_strike_refused',
-                    reason: 'resource_cost_unavailable',
-                }));
+                expect(addEntry).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
             }

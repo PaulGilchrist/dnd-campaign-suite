@@ -40,40 +40,50 @@ const CLOCKWORK_CHOICE_MODAL_KEYS = {
     repair: 'clockworkCavalcadeRepairModal',
 };
 
-const findCreatureMaxHp = (targetName, combatSummary, characters) => {
-    const creature = combatSummary?.creatures?.find(c => c.name === targetName);
-    if (creature?.maxHp) return creature.maxHp;
-    const char = characters?.find(c => c.name === targetName);
-    return char?.maxHp;
-};
-
-const findCreatureCurrentHp = (targetName, combatSummary) => {
-    const creature = combatSummary?.creatures?.find(c => c.name === targetName);
-    return creature?.currentHp;
-};
-
-const resolveHealingIllusionHp = (targetName, playerStats, campaignName, combatSummary, characters) => {
-    const maxHp = targetName === playerStats.name
-        ? playerStats.hitPoints
-        : (Number(getRuntimeValue(targetName, 'hitPoints', campaignName)) || findCreatureMaxHp(targetName, combatSummary, characters) || 0);
-    const currentHp = Number(getRuntimeValue(targetName, 'currentHitPoints', campaignName)) || findCreatureCurrentHp(targetName, combatSummary) || 0;
-    return { maxHp, currentHp };
-};
+// NaN-GATE W2(c) SPLIT ruling (2026-12-18, .opencode/plans/test-maintain-gated.md
+// Wave 2): the Healing Illusion HP `||` fold was a WRONG-VALUE fold — it
+// fabricated the target's HP from secondary legs (combat summary, then
+// hardcoded 0) whenever the runtime store was unresolved, and the resulting
+// Math.min(0, currentHp + heal) could write 0 (killing targets). RULED LOUD
+// REFUSAL — mirror the landed HealingIllusionModal parse-and-refuse law:
+// unresolved HP means the target state is unknown; parse to null and refuse,
+// never fabricate (no-fallbacks convention).
+function parseHp(value) {
+    if (value == null || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+}
 
 const getFlurryTarget = (flurry) => flurry?.targets[flurry.currentIndex] ?? {};
 
 const isMoonlightStepTeleport = (teleportModal) => teleportModal.action?.automation?.effect === 'moonlight_step_teleport';
 
-const handleHealingIllusionConfirm = async (targetName, { payload, characters, campaignName, combatSummary, onClose }) => {
+const handleHealingIllusionConfirm = async (targetName, { payload, campaignName, onClose }) => {
     const { action, playerStats } = payload;
     const casterName = playerStats.name;
+    // Validate-first (W2(c)): resolve the target's HP from the runtime store
+    // BEFORE any write — an unresolved face refuses loudly with ZERO writes
+    // (the buff stays, the modal stays open; the GM repairs the target HP and
+    // the caster re-confirms).
+    const storedCurrent = getRuntimeValue(targetName, 'currentHitPoints', campaignName);
+    const storedMax = targetName === playerStats.name
+        ? playerStats.hitPoints
+        : getRuntimeValue(targetName, 'hitPoints', campaignName);
+    const currentHp = parseHp(storedCurrent);
+    const maxHp = parseHp(storedMax);
+    if (currentHp == null || maxHp == null) {
+        console.error(
+            `[CharActionModals] Refusing Healing Illusion heal for ${targetName}: unresolved runtime HP values ` +
+            `(currentHitPoints=${JSON.stringify(storedCurrent)}, maxHp=${JSON.stringify(storedMax)}). No write performed.`
+        );
+        return;
+    }
     const stored = getRuntimeValue(casterName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];
     const newBuffs = activeBuffs.filter(b => b.name !== action.name);
     setRuntimeValue(casterName, 'activeBuffs', newBuffs, campaignName);
     setRuntimeValue(casterName, 'invokeDuplicityAdvantageTargets', [], campaignName);
     const healAmount = playerStats.level || 1;
-    const { maxHp, currentHp } = resolveHealingIllusionHp(targetName, playerStats, campaignName, combatSummary, characters);
     const newHp = Math.min(maxHp, currentHp + healAmount);
     await setRuntimeValue(targetName, 'currentHitPoints', newHp, campaignName);
     logHealingToSSE(campaignName, {

@@ -4401,7 +4401,7 @@
                 "type": "starry_form",
                 "effect": "starry_form",
                 "duration": "10_minutes",
-                "resourceKey": "starryFormUses",
+                "resourceKey": "wildShapeUses",
                 "casting_time": "1 bonus action"
               },
               {
@@ -6804,6 +6804,7 @@
               "damage": "3d[martial_arts_die]",
               "damageType": "",
               "saveType": "DEX",
+              "saveDc": "spell_save_dc",
               "shape": "sphere",
               "range": "120 ft",
               "dcSuccess": 0.5,

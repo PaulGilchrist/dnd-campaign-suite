@@ -152,7 +152,7 @@ describe('getResistanceLimits — 5e race extraction (canonical)', () => {
       expected: ['Poison'],
     },
     {
-      name: 'subrace racial_traits — Stout Halfling Scout Resilience disk verbatim',
+      name: 'subrace racial_traits — Stout Halfling Stout Resilience disk verbatim',
       race: { name: 'Halfling', subrace: { name: 'Stout Halfling' } },
       raceData: {
         name: 'Halfling',
@@ -160,7 +160,7 @@ describe('getResistanceLimits — 5e race extraction (canonical)', () => {
         subraces: [{
           name: 'Stout Halfling',
           description: "As a stout halfling, you're hardier than average and have some resistance to poison.",
-          racial_traits: [{ name: 'Scout Resilience', description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.' }],
+          racial_traits: [{ name: 'Stout Resilience', description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.' }],
         }],
       },
       expected: ['Poison'],

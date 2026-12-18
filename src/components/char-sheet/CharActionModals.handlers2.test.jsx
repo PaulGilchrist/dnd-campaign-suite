@@ -176,6 +176,11 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
   describe('handleHealingIllusionConfirm', () => {
     it('removes only the Healing Illusion buff, heals the ally by caster level, logs the heal, and closes the modal', async () => {
       seed('Caster', 'activeBuffs', [{ name: 'Bless' }, { name: 'Healing Illusion' }]);
+      // NaN-GATE W2(c): the heal resolves the target's HP from the runtime
+      // store — an EXPLICITLY stored 0 HP is honest (the retired `||` fold
+      // fabricated it from the characters/combat-summary legs, then 0).
+      seed('Target1', 'hitPoints', 100);
+      seed('Target1', 'currentHitPoints', 0);
       const setModalState = renderWithModalState(
         { healingIllusionModal: { action: { name: 'Healing Illusion' }, playerStats: { name: 'Caster', level: 5 } } },
         { playerStats: { name: 'Caster', level: 5 }, characters: [{ name: 'Target1', maxHp: 100 }] },
@@ -188,7 +193,7 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         expect(setRuntimeValue).toHaveBeenCalledWith('Caster', 'activeBuffs', [{ name: 'Bless' }], 'test-campaign');
         // Healing Illusion ends the duplicity advantage as well
         expect(setRuntimeValue).toHaveBeenCalledWith('Caster', 'invokeDuplicityAdvantageTargets', [], 'test-campaign');
-        // Target at 0 HP, no stored hitPoints: heals level (5), capped by character maxHp (100)
+        // Stored 0 HP + level 5 heal, capped by the stored maxHp (100)
         expect(setRuntimeValue).toHaveBeenCalledWith('Target1', 'currentHitPoints', 5, 'test-campaign');
         expect(logHealingToSSE).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
           targetName: 'Target1',
@@ -200,6 +205,35 @@ describe('CharActionModals — Invoke Duplicity and Healing Illusion handlers', 
         }));
         expect(setModalState).toHaveBeenCalledWith({ healingIllusionModal: null });
       });
+    });
+
+    it('refuses loudly with zero writes when the target runtime HP is unresolved (NaN-GATE W2(c))', async () => {
+      seed('Caster', 'activeBuffs', [{ name: 'Healing Illusion' }]);
+      // No hitPoints/currentHitPoints seeded for Target1 — the unresolved
+      // face the retired fold used to paper over with fabricated values.
+      const setModalState = renderWithModalState(
+        { healingIllusionModal: { action: { name: 'Healing Illusion' }, playerStats: { name: 'Caster', level: 5 } } },
+        { playerStats: { name: 'Caster', level: 5 }, characters: [{ name: 'Target1', maxHp: 100 }] },
+      );
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        fireEvent.click(screen.getByTestId('secondary-target-Target1'));
+
+        await waitFor(() => {
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('[CharActionModals] Refusing Healing Illusion heal for Target1'),
+          );
+        });
+        // Zero writes: no HP write, no buff removal, no close — the modal
+        // stays open for a re-confirm after GM repair of the target HP.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Target1', 'currentHitPoints', expect.anything(), 'test-campaign');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'activeBuffs', expect.anything(), 'test-campaign');
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Caster', 'invokeDuplicityAdvantageTargets', expect.anything(), 'test-campaign');
+        expect(logHealingToSSE).not.toHaveBeenCalled();
+        expect(setModalState).not.toHaveBeenCalledWith({ healingIllusionModal: null });
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('caps self-healing at playerStats.hitPoints when the caster is the only target', async () => {

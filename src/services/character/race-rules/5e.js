@@ -87,7 +87,7 @@ const raceRules = {
          } else if(playerSummary.race.name === "Halfling") {
             resistances.push("Frightened"); // Brave
             if(playerSummary.race.subrace && playerSummary.race.subrace.name === "Stout Halfling") {
-                resistances.push("Poison"); // Scout Resilience
+                resistances.push("Poison"); // Stout Resilience
            }
         } else if(playerSummary.race.name === "Tiefling") {
             resistances.push("Fire"); // Hellish Resistance

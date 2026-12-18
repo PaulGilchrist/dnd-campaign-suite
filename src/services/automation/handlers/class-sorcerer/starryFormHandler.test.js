@@ -3,7 +3,8 @@
 // Deterministic seam: handle() → wildShapeUses consumption gate (level 10+
 // with a constellation already active skips consume; otherwise the disk
 // economy runs — the 2024 row carries no `uses` byte and declares
-// resourceKey 'starryFormUses', which the handler leaves UNREAD: the
+// resourceKey 'wildShapeUses' (the SESSION 20 ruling fixed the dead
+// 'starryFormUses' byte); the handler never reads resourceKey: the
 // textbook says "expend a use of your Wild Shape feature", so the one
 // canonical spend key is 'wildShapeUses' in both branches) → constellation
 // modal; applyConstellationOption() → duration-clock gate (Q8, 2026-11-29:
@@ -245,17 +246,18 @@ describe('starryFormHandler', () => {
 
   describe('handle - the disk economy lane (no `uses` byte: reads wildShapeUses directly)', () => {
     // The 2024 disk row carries no `uses` and declares resourceKey
-    // 'starryFormUses'; the builder default envelope mirrors both (uses: 0).
+    // 'wildShapeUses' (the SESSION 20 ruling fixed the dead
+    // 'starryFormUses' byte); the builder envelope mirrors the row (uses: 0).
     // Textbook law: "expend a use of your Wild Shape feature" — so the
-    // handler leaves resourceKey UNREAD and spends 'wildShapeUses'. Pinned
-    // here on the production envelope shape (this replaces the old synthetic
-    // "custom resourceKey" test, whose law is branch-independent: handle()
-    // never reads auto.resourceKey in either branch).
-    it('decrements wildShapeUses on the production envelope (uses: 0 + resourceKey starryFormUses left unread)', async () => {
+    // canonical spend key is 'wildShapeUses' and handle() never reads
+    // auto.resourceKey. Pinned here on the production envelope shape (this
+    // replaces the old synthetic "custom resourceKey" test, whose law is
+    // branch-independent: handle() never reads auto.resourceKey).
+    it('decrements wildShapeUses on the production envelope (uses: 0 + resourceKey wildShapeUses)', async () => {
       mockRuntime({ uses: 3 });
 
       const result = await handle(
-        makeAction({ uses: 0, resourceKey: 'starryFormUses' }),
+        makeAction({ uses: 0, resourceKey: 'wildShapeUses' }),
         makePlayerStats(),
         campaignName,
       );

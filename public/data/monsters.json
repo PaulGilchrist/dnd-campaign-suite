@@ -1910,8 +1910,8 @@
       },
       {
         "name": "Spellcasting",
-        "description": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 17, +10 to hit with spell attacks):<br><strong>At Will:</strong> <em>Detect Magic</em>, <em>Guiding Bolt</em> (level 2 version), <em>Shapechange</em> (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no <strong>Concentration</strong> or <strong>Temporary Hit Points</strong> required to maintain the spell), <em>Speak with Animals</em>, <em>Thaumaturgy</em><br><strong>1/Day Each:</strong> <em>Detect Thoughts</em>, <em>Water Breathing</em>",
-        "save_dc": 17,
+        "description": "The dragon casts one of the following spells, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 18, +10 to hit with spell attacks):<br><strong>At Will:</strong> <em>Detect Magic</em>, <em>Guiding Bolt</em> (level 2 version), <em>Shapechange</em> (Beast or Humanoid form only, no Temporary Hit Points gained from the spell, and no <strong>Concentration</strong> or <strong>Temporary Hit Points</strong> required to maintain the spell), <em>Speak with Animals</em>, <em>Thaumaturgy</em><br><strong>1/Day Each:</strong> <em>Detect Thoughts</em>, <em>Water Breathing</em>",
+        "save_dc": 18,
         "save_type": "Charisma"
       }
     ],
@@ -4224,7 +4224,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns."
+        "description": "Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses."
       },
       {
         "name": "Banish",
@@ -9575,7 +9575,7 @@
       {
         "name": "Legendary Action Uses: 3 (4 in Lair)",
         "uses": 3,
-        "description": "Immediately after another creature's turn, the beholder can expend a use to take one of the following actions. The beholder regains all expended uses at the start of each of its turns."
+        "description": "Immediately after another creature's turn, the beholder can expend a use to take one of the following actions. The beholder regains all expended uses at the start of each of its turns. In its lair the beholder has 4 uses."
       },
       {
         "name": "Chomp",
@@ -25573,7 +25573,7 @@
           ],
           "count": "1d4+1",
           "range_ft": 300,
-          "advisory": "Combined average Hit Points of the conjured undead never exceed 500 (§70 GM-enforced cap). They obey Orcus until destroyed or dismissed as an action."
+          "advisory": "Combined average Hit Points of the conjured undead never exceed 500 (GM-enforced cap). They obey Orcus until destroyed or dismissed as an action."
         },
         "maxUses": 1,
         "usage": {
@@ -71780,7 +71780,7 @@
             }
           ],
           "range_ft": 10,
-          "advisory": "Must target a Humanoid corpse within 10 ft of the wraith that has been dead no longer than 1 minute; the spirit rises as a Specter under the wraith's control and the wraith can have no more than seven specters under its control at a time — corpse eligibility, the 1-minute corpse-age clock, and the seven-specter control cap are GM-adjudicated (§70); pressing this chip models the rise."
+          "advisory": "Must target a Humanoid corpse within 10 ft of the wraith that has been dead no longer than 1 minute; the spirit rises as a Specter under the wraith's control and the wraith can have no more than seven specters under its control at a time — corpse eligibility, the 1-minute corpse-age clock, and the seven-specter control cap are GM-adjudicated; pressing this chip models the rise."
         }
       }
     ],

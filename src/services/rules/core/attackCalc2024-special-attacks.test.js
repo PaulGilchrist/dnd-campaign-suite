@@ -170,10 +170,12 @@ describe('attackCalc2024 - Swift Quiver concentration gate & row bytes', () => {
 // ---------------------------------------------------------------------------
 // Finder match-set (fix#340): the five disk arrow/bolt weapons resolve with
 // their OWN disk bytes; out-of-scope ranged weapons fall back to the
-// resolver's bytes (1d8 / '80'). Net is not testable through this lane: its
-// disk row carries NO damage object, so an equipped Net throws at
-// buildWeaponAttack BEFORE the finder runs (pre-existing disk gap, reported;
-// public/data is read-only here).
+// resolver's bytes (1d8 / '80'). Net WAS this lane's untestable face — its
+// disk row carried NO damage object, so an equipped Net threw at
+// buildWeaponAttack BEFORE the finder ran. Owner ruling 2026-12-18
+// (test-maintain-gated.md:159, FAM-DATA data sanction) added the 1d4
+// Piercing damage object to the disk row; the equipped-Net no-throw proof
+// now lives directly below.
 // ---------------------------------------------------------------------------
 
 describe('attackCalc2024 - Swift Quiver finder match-set (fix#340)', () => {
@@ -227,6 +229,47 @@ describe('attackCalc2024 - Swift Quiver finder match-set (fix#340)', () => {
       expect(row.range).toBe('80');
       expect(row.damage).not.toBe(`${diskRow.damage.damage_dice}+3`);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Equipped-Net no-throw proof (owner ruling 2026-12-18, test-maintain-
+// gated.md:159 — data sanction): the disk row's damage object (1d4
+// Piercing) lets buildWeaponAttack build the Net row instead of throwing
+// on the missing `weapon.damage` deref (attackCalc.js damage_dice/
+// damage_type). Disk-adaptive: the bytes are threaded BY-name from the
+// disk row, never transcribed — if the disk row drifts, this test forces
+// a conscious update.
+// ---------------------------------------------------------------------------
+
+describe('attackCalc2024 - equipped Net builds (2026-12-18 damage sanction)', () => {
+  it('equipped Net produces exactly its Action row — no throw, disk 1d4 Piercing bytes threaded, rollable', () => {
+    const diskRow = diskWeapon('Net');
+    expect(diskRow, 'disk row "Net" must exist').toBeTruthy();
+    expect(diskRow.damage, 'disk Net row must carry the sanctioned damage object').toBeTruthy();
+
+    // Concentration stays OFF (afterEach default): the Swift Quiver lane is
+    // closed and the finder would miss the Net anyway (no Ammunition), so
+    // the result is exactly the Net's own row.
+    const result = getAttacks([diskRow], [], char({
+      level: 5,
+      abilities: [{ name: 'Strength', bonus: 0 }, { name: 'Dexterity', bonus: 3 }],
+      equipped: ['Net'],
+    }));
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      name: 'Net',
+      type: 'Action',
+      weaponType: 'ranged',
+      damage: `${diskRow.damage.damage_dice}+3`,
+      damageType: diskRow.damage.damage_type,
+      damageFormula: `Damage Formula = Weapon (${diskRow.damage.damage_dice}) + Dexterity Bonus (3)`,
+      range: diskRow.range.normal,
+      hitBonus: 6, // DEX 3 + PB 3 (lv5)
+    });
+    // The ruling's purpose: the damage string is a REAL rollable expression.
+    expect(canRollExpression(result[0].damage)).toBe(true);
   });
 });
 

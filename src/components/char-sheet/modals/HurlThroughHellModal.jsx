@@ -405,7 +405,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                             </>
                         ) : needsPactSlot ? (
                             <>
-                                <p className="sp-note">Cost: Expend a Pact Magic spell slot (level {pactSlotLevel}) to restore a use.</p>
+                                <p className="sp-note">Cost: Expend a Pact Magic spell slot (level {pactSlotLevel}) to use {featureName}.</p>
                                 <div className="sp-actions">
                                     <button className="sp-roll-btn" onClick={handleConfirm} type="button">
                                         <i className="fa-solid fa-dragon"></i> Hurl Through Hell

@@ -10,7 +10,10 @@
 // CharConditions / rest rules consume — no te, no boolean condition entry,
 // NO expiry clock: RAW persistence ends only at a rest), stamps source+level
 // into activeConditionMeta, and logs `condition applied`. Success grants
-// nothing; clauseless rows and exhaustion-immune victims stay inert.
+// nothing; clauseless rows and exhaustion-immune victims stay inert. A
+// corrupt (non-finite) stored exhaustionLevel refuses loudly with zero
+// writes — NaN-GATE W2(c) SPLIT ruling (2026-12-18): the old `|| 0` fold
+// was a wrong-value self-heal; unset stays the rules-defined baseline.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -182,5 +185,49 @@ describe('MA-0751 Fomorian Warping Hex exhaustion grant', () => {
         const advisory = addEntryLogs.find(e => e.automationType === 'exhaustion_immune_advisory');
         expect(advisory).toMatchObject({ characterName: TARGET });
         expect(advisory.description).toMatch(/immune to Exhaustion/i);
+    });
+
+    // ── Corrupt stored exhaustionLevel (validate-first, NaN-GATE W2(c) face) ───
+    // W2(c) SPLIT ruling (2026-12-18): the old `|| 0` fold was a wrong-value
+    // self-heal — a corrupt bucket silently re-based the grant to a fabricated
+    // lower level. RULED LOUD REFUSAL: loud console.error naming the defect +
+    // the lane's own refusal advisory (the MA-1639 unresolvable-HP twin) +
+    // ZERO writes — the corrupt bucket is left untouched for GM repair.
+    it.each([
+        ['a non-numeric string', 'corrupt'],
+        ['an object', { level: 3 }],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt stored exhaustionLevel (%s): loud refusal, zero writes, named advisory', async (_label, corrupt) => {
+        runtimeStore[`${TARGET}.exhaustionLevel`] = corrupt;
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await resolveSave({ d20: 3, bonus: -5 });
+
+            // The corrupt bucket is untouched — no self-heal write, no meta,
+            // no grant row; the refusal advisory names the defect.
+            expect(runtimeStore[`${TARGET}.exhaustionLevel`]).toBe(corrupt);
+            expect(runtimeStore[`${TARGET}.activeConditionMeta`]).toBeUndefined();
+            expect(grantLogs()).toHaveLength(0);
+            const refusal = addEntryLogs.find(e => e.automationType === 'exhaustion_grant_refused');
+            expect(refusal).toMatchObject({ characterName: TARGET, sourceName: FOMORIAN, abilityName: 'Warping Hex' });
+            expect(refusal.description).toMatch(/not a finite number/i);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[saveProcessing:exhaustion-corrupt-stored] Refusing exhaustion grant — stored exhaustionLevel is not a finite number:',
+                TARGET,
+                corrupt,
+            );
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('finite coercion face is untouched: a numeric-string stored level still stacks (no over-refusal)', async () => {
+        // The guard checks FINITENESS, not typeof — '3' coerces finite and
+        // must ride the historical stacking path exactly.
+        runtimeStore[`${TARGET}.exhaustionLevel`] = '3';
+        await resolveSave({ d20: 4, bonus: -5 });
+        expect(runtimeStore[`${TARGET}.exhaustionLevel`]).toBe(4);
+        expect(addEntryLogs.find(e => e.automationType === 'exhaustion_grant_refused')).toBeUndefined();
     });
 });

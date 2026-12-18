@@ -430,7 +430,7 @@ describe('HurlThroughHellModal — branch lane', () => {
       pactSlotsAvailable: true,
     })} />);
 
-    expect(screen.getByText('Cost: Expend a Pact Magic spell slot (level 2) to restore a use.')).toBeInTheDocument();
+    expect(screen.getByText('Cost: Expend a Pact Magic spell slot (level 2) to use Hurl Through Hell.')).toBeInTheDocument();
     const pid = await confirmModal();
 
     expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe(2); // number, not string

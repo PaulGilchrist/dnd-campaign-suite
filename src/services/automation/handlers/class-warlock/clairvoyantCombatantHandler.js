@@ -32,7 +32,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (!canUse) {
         let reason = `${featureName}: No uses remaining. Recharges on a Short or Long Rest.`;
         if (auto.pactMagicRecharge) {
-            reason = `${featureName}: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.`;
+            reason = `${featureName}: No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use ${featureName}. No Pact Magic slots available.`;
         }
         return infoPopup(featureName, reason, auto);
     }
