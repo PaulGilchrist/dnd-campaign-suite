@@ -132,7 +132,7 @@ function MarchingOrderPanel({ marchingOrder, setMarchingOrder, characters, onClo
                                             aria-label={`Insert before ${name}`}
                                             className={insertAt === i ? 'marching-order-insert-active' : undefined}
                                         >
-                                            <i className="fa-solid fa-arrow-down-to-line"></i>
+                                            <i className="fa-solid fa-arrows-down-to-line"></i>
                                         </button>
                                     )}
                                     <button onClick={() => moveUp(i)} disabled={i === 0} title="Move up" aria-label={`Move up ${name}`}>

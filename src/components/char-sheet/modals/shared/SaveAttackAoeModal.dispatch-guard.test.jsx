@@ -208,4 +208,66 @@ describe('SaveAttackAoeModal - picker dispatch guard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // fixpass#527 REJECT-WEDGE: handleCreatureSelectionConfirm committed the host
+  // latch (dispatchedRef + setDispatched) then bare-awaits
+  // resolveAllSavesAndDamage with NO catch — a handler REJECT left
+  // confirmDisabled={dispatched} true forever (confirm permanently disabled,
+  // selection dead-ended; the filed ⚠ line). The #510-#512 catch-release idiom
+  // applies: a REJECT committed nothing, so the host latch releases, the loud
+  // log + the picker's sp-note-danger confirm-error face ride (the host
+  // RE-THROWs into the picker's own committed-latch catch — the family error-
+  // face transport, and the raw-promise rejection the save-variant-clock lane
+  // pins stays honest), the retained selection retries, and a COMMITTED resolve
+  // keeps holding (the tests above pin the hold side).
+  it('a handler REJECT releases the host latch — confirm re-enables with the selection retained, the error face rides, and the retry dispatches exactly once', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // First dispatch: the prompt-arm seam throws inside resolvePcTarget →
+    // resolveAllSavesAndDamage REJECTS. Retry dispatch: the default mock.
+    savePromptService.sendSavePrompt.mockImplementationOnce(() => {
+      throw new Error('handler error');
+    });
+
+    render(<SaveAttackAoeModal {...baseProps} />);
+    fireEvent.click(checkboxFor('Player One'));
+    await act(async () => {
+      fireEvent.click(confirmButton());
+    });
+
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
+    // The catch released the host latch AND re-threw into the picker's
+    // committed-latch catch: its twin latch released, the committed note is
+    // gone, and the family error face (sp-note-danger, role=alert) rides the
+    // picker body behind the loud host log.
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[SaveAttackAoeModal] creature-selection confirm rejected:',
+      expect.objectContaining({ message: 'handler error' }),
+    );
+    const errorFace = screen.getByTestId('picker-confirm-error');
+    expect(errorFace).toHaveClass('sp-note', 'sp-note-danger');
+    expect(errorFace).toHaveAttribute('role', 'alert');
+    expect(errorFace.textContent).toContain('Confirm failed: handler error');
+    expect(screen.queryByTestId('picker-committed')).not.toBeInTheDocument();
+    // The selection is retained and the confirm control is RE-ENABLED — the
+    // wedge face (confirmDisabled={dispatched} stuck true) is gone.
+    expect(checkboxFor('Player One')).toBeChecked();
+    expect(confirmButton()).not.toBeDisabled();
+
+    // The retained selection retries: the second dispatch arms the prompt, the
+    // queue round-trips into Results, and the release happened exactly once —
+    // two attempts, two honest ability_use rows, no double-fire.
+    await act(async () => {
+      fireEvent.click(confirmButton());
+    });
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(2);
+    expect(abilityUseLogs()).toHaveLength(2);
+
+    const [, secondPayload] = savePromptService.sendSavePrompt.mock.calls[1];
+    await dispatchSaveResult(secondPayload.promptId, {
+      success: true, saveBonus: 4, rawDamage: 12, total: 19, roll: 19, saveType: 'DEX', dcSuccess: 'half',
+    });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument();
+    errorSpy.mockRestore();
+  });
 });

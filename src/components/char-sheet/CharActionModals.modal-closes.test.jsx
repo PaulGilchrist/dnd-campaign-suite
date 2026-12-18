@@ -27,6 +27,13 @@ vi.mock('./modals/shared/AttackRiderModal.jsx', () => ({
     );
   },
 }));
+// The mock records what the host's onConfirm prop RETURNS (fixpass#510): the
+// wrapper must pass the dispatch promise through so the modal's catch can
+// consume the host's reject — a discarded promise re-wedges the committed
+// face on the error path. The modal test's own onConfirm mock cannot catch a
+// wrapper regression, so this file pins the routing end.
+const { ohHostCapture } = vi.hoisted(() => ({ ohHostCapture: {} }));
+
 vi.mock('./modals/OpenHandTechniqueModal.jsx', () => ({
   default: function TestModal({ onClose, onConfirm, targetName, saveDc }) {
     return (
@@ -34,7 +41,7 @@ vi.mock('./modals/OpenHandTechniqueModal.jsx', () => ({
         <span data-testid="open-hand-target">{targetName}</span>
         <span data-testid="open-hand-save-dc">{saveDc}</span>
         <button data-testid="open-hand-close" onClick={onClose}>Close</button>
-        <button data-testid="open-hand-confirm" onClick={() => onConfirm('grappled')}>Grapple</button>
+        <button data-testid="open-hand-confirm" onClick={() => { ohHostCapture.confirmReturn = onConfirm('grappled'); }}>Grapple</button>
       </div>
     );
   },
@@ -85,7 +92,8 @@ describe('CharActionModals — modal close handlers', () => {
 
   it('openHandFromFlurry shows the current target; close skips, confirm confirms — both refresh effects and combat summary', () => {
     const handleSkip = vi.fn();
-    const handleConfirm = vi.fn();
+    const dispatchSentinel = Promise.resolve();
+    const handleConfirm = vi.fn(() => dispatchSentinel);
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
     render(
       <CharActionModals
@@ -114,6 +122,10 @@ describe('CharActionModals — modal close handlers', () => {
     // Confirm passes the chosen technique option through to the handler.
     fireEvent.click(screen.getByTestId('open-hand-confirm'));
     expect(handleConfirm).toHaveBeenCalledWith({ optionName: 'grappled' });
+    // The wrapper RETURNS the dispatch promise (fixpass#510): the modal's
+    // onConfirm leg awaits it and its catch consumes the host REJECT — a
+    // discarded promise re-wedges the committed face on the error path.
+    expect(ohHostCapture.confirmReturn).toBe(dispatchSentinel);
     expect(handleSkip).not.toHaveBeenCalled();
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'target-effects-updated' }));
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));

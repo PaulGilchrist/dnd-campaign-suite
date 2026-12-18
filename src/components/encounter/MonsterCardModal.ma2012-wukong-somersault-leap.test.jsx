@@ -197,7 +197,7 @@ describe('MA-2012 MonsterCardModal press: Somersault Leap spends 1 then lands th
     const spends = entries.filter(e => e.type === 'ability_use' && /expends a legendary use for Somersault Leap/.test(e.description));
     expect(spends).toHaveLength(1);
     expect(spends[0].characterName).toBe('Sun Wukong 1');
-    expect(spends[0].description).toBe("Sun Wukong 1 expends a legendary use for Somersault Leap after Bandit 1's turn — 2 of 3 left (regain at the start of Sun Wukong 1's turn; 4 in lair advisory).");
+    expect(spends[0].description).toBe("Sun Wukong 1 expends a legendary use for Somersault Leap after Bandit 1's turn — 2 of 3 left (regain at the start of Sun Wukong 1's turn).");
 
     // Advisory record log: exactly-once, byte-exact — the "/advisory record/"
     // fragment is gone from row copy (2026-12-11 strip); the surviving shape is

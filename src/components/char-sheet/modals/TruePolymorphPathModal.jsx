@@ -21,6 +21,26 @@ function TruePolymorphPathModal({ onConfirm, onCancel }) {
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     const [unpaidRefusal, setUnpaidRefusal] = React.useState(null);
+    // Committed latch (#481 family idiom, fixpass#520 M3 — MagicMissileTarget-
+    // Popup fixpass#518 is the shape twin: same SP-005 refusal-string transport
+    // documented at :5-9). The object_into_creature leg awaits prepareSpellCast
+    // with the pending STILL ARMED (the host-side double-pay window is a filed
+    // ⚠ line — useComplexSpellHandlers.js is off-limits for this pass), so a
+    // same-tick double-press on ANY path button must never dispatch a second
+    // path. State drives the buttons' disabled faces + the committed note; the
+    // ref guards same-tick re-entry. Two honest unlatches — the refusal-string
+    // transport (an unpaid refusal committed NOTHING: pending stays armed
+    // host-side, the retained path retries) and the dispatch catch (prepareSpell-
+    // Cast/applyTruePolymorph CAN throw — #510-#512 law: release, never wedge).
+    // A committed resolve (undefined — cfSetPending/cfClearPending advances the
+    // flow and unmounts this modal) HOLDS. Cancel/Escape stay live (the
+    // MM-popup transport twin's shape). LANE SCOPING (the #492 flurry law):
+    // per-instance latch — one mounted modal IS one lane; the host's path
+    // advance UNMOUNTS this instance (the flow guard flips), it never re-renders
+    // it in place.
+    const [dispatched, setDispatched] = React.useState(false);
+    const dispatchedRef = React.useRef(false);
+    const [confirmError, setConfirmError] = React.useState(null);
     useOverlayEntranceFocus(overlayRef);
     React.useEffect(() => {
         const handleKey = (e) => { if (e.key === 'Escape') onCancel() };
@@ -29,9 +49,30 @@ function TruePolymorphPathModal({ onConfirm, onCancel }) {
     }, [onCancel]);
 
     const handlePath = async (path) => {
+        if (dispatchedRef.current) return;
         setUnpaidRefusal(null);
-        const refusal = await onConfirm(path);
-        if (typeof refusal === 'string') setUnpaidRefusal(refusal);
+        setConfirmError(null);
+        dispatchedRef.current = true;
+        setDispatched(true);
+        try {
+            const refusal = await onConfirm(path);
+            if (typeof refusal === 'string') {
+                // Honest unlatch: the unpaid refusal committed nothing — re-arm
+                // the path buttons for the post-refill retry (the refusal face
+                // carries the copy).
+                dispatchedRef.current = false;
+                setDispatched(false);
+                setUnpaidRefusal(refusal);
+            }
+        } catch (e) {
+            // Catch release (#510-#512 law): the host's path select REJECTED —
+            // nothing committed on this leg; release and the path retries,
+            // never a wedged committed face.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('TruePolymorphPathModal: onConfirm rejected', e);
+            setConfirmError(`Failed to select path: ${e.message}`);
+        }
     };
 
     return (
@@ -41,9 +82,23 @@ function TruePolymorphPathModal({ onConfirm, onCancel }) {
                 <div className="sp-body">
                     <p>Choose the type of transformation:</p>
                     <UnpaidRefusalNote refusal={unpaidRefusal} />
+                    {/* Family committed/catch-release faces (fixpass#520 M3 —
+                        the #510–#512 latch family, MassHealModal fixpass#519
+                        generic committed copy). Plain-escape JSX text. */}
+                    {confirmError && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="tp-path-confirm-error">
+                            <i className="fa-solid fa-triangle-exclamation"></i> {confirmError}
+                        </p>
+                    )}
+                    {dispatched && !confirmError && (
+                        <p className="sp-note" data-testid="tp-path-committed">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                     <div className="tp-path-grid">
                         <button
                             className="tp-path-btn"
+                            disabled={dispatched}
                             onClick={() => handlePath('creature_to_creature')}
                         >
                             <div className="tp-path-icon"><i className="fa-solid fa-users"></i></div>
@@ -52,6 +107,7 @@ function TruePolymorphPathModal({ onConfirm, onCancel }) {
                         </button>
                         <button
                             className="tp-path-btn"
+                            disabled={dispatched}
                             onClick={() => handlePath('object_into_creature')}
                         >
                             <div className="tp-path-icon"><i className="fa-solid fa-cube"></i></div>
@@ -60,6 +116,7 @@ function TruePolymorphPathModal({ onConfirm, onCancel }) {
                         </button>
                         <button
                             className="tp-path-btn"
+                            disabled={dispatched}
                             onClick={() => handlePath('creature_to_object')}
                         >
                             <div className="tp-path-icon"><i className="fa-solid fa-gem"></i></div>

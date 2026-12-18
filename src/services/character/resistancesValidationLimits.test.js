@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-11-27
-// QUARTET lane (see resistancesValidation.test.js header seam map): race-side resistance extraction
-// (5e + 2024) via getResistanceLimits — the CANONICAL home for race extraction (Info lane cites
-// this file per #2049) — plus the race-switch subrace seam ({ name: '' } must never reach the
+// TRIO lane (see resistancesValidation.test.js header seam map): race-side resistance extraction
+// (5e + 2024) via getResistanceLimits — the CANONICAL home for race extraction — plus the
+// race-switch subrace seam ({ name: '' } must never reach the
 // extractors as an object; bug-wizard-race-switch-subracename-toLowerCase-crash). Class-side immunity extraction + level gates live in
 // resistancesValidationImmunities.test.js; message contract in resistancesValidation.test.js.
 // Liveness verdict (#2050, verified): getResistanceLimits has ZERO direct importers outside the

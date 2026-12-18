@@ -383,4 +383,38 @@ describe('AOEConditionModal save flow', () => {
         expect(summaryText()).toMatch(/0\s*targets saved,\s*3\s*targets failed/);
         expect(persistAndNotify).toHaveBeenCalled();
     });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single condition write, single log pair, single target result', async () => {
+        render(<AOEConditionModal {...makeProps()} />);
+        selectTarget('PlayerAlly');
+        await flush(clickApply);
+
+        const promptId = sendSavePrompt.mock.calls[0][1].promptId;
+        await flush(() => {
+            fireEvent(window, new CustomEvent('save-result', {
+                detail: { promptId, success: false, roll: 4, total: 5, saveBonus: 1 },
+            }));
+            // The second dispatch of the ONE flush shares the SAME stale
+            // pendingPrompts snapshot (React has not re-rendered) — without
+            // the claim guard it passes the same findIndex and double-resolves.
+            fireEvent(window, new CustomEvent('save-result', {
+                detail: { promptId, success: false, roll: 4, total: 5, saveBonus: 1 },
+            }));
+        });
+
+        // Resolved EXACTLY once: one condition write, one save_result row,
+        // one condition row, one target result (the pre-fix double stacked
+        // every one of them — getRuntimeValue's mocked [] defeats the
+        // condition-dedup, so the duplicate write is directly observable).
+        expect(conditionWritesFor('PlayerAlly')).toHaveLength(1);
+        expect(conditionWritesFor('PlayerAlly')[0][2]).toEqual(['blinded']);
+        expect(loggedEntries('save_result')).toHaveLength(1);
+        expect(loggedEntries('condition')).toHaveLength(1);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+        expect(targetResultFor('PlayerAlly')).toMatchObject({
+            saveResult: 'failure',
+            conditions: ['blinded'],
+        });
+        expect(summaryText()).toMatch(/0\s*targets saved,\s*1\s*target failed/);
+    });
 });

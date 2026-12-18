@@ -416,6 +416,18 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('No current target selected');
             expect(applyDamageToTarget).not.toHaveBeenCalled();
+            // W13=A fleet row (fixpass#501): the no-target refusal logs one
+            // row alongside the popup — fleet 'no_armed_target' token
+            // (the telekineticThrust/hurlThroughHell twin), nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'wrath_of_the_sea_refused',
+                reason: 'no_armed_target',
+                characterName: playerName,
+                abilityName: 'Wrath of the Sea',
+                description: 'Wrath of the Sea refused: No current target selected — set the Target dropdown on your initiative card first. Nothing spent.',
+            }));
         });
 
         it('falls back to WisMod of 1 and DC of 8 when Wisdom bonus and proficiency are missing', async () => {
@@ -540,8 +552,17 @@ describe('wrathOfTheSeaHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('already been used this round');
+            // W13=A fleet row (fixpass#501): refusal() now routes through
+            // logFeatureRefusal — machine token + characterName + abilityName +
+            // "Nothing spent." copy, exactly one row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
                 automationType: 'wrath_of_the_sea_refused',
+                reason: 'already_used_this_round',
+                characterName: playerName,
+                abilityName: 'Wrath of the Sea',
+                description: 'Wrath of the Sea refused: Once per turn — the Wrath of the Sea attack has already been used this round. Nothing spent.',
             }));
             expect(rollD20).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -593,8 +614,16 @@ describe('wrathOfTheSeaHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('AasimarTest');
+            // W13=A fleet row (fixpass#501): token 'not_your_turn' through the
+            // logFeatureRefusal idiom — exactly one row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
                 automationType: 'wrath_of_the_sea_refused',
+                reason: 'not_your_turn',
+                characterName: playerName,
+                abilityName: 'Wrath of the Sea',
+                description: "Wrath of the Sea refused: It is AasimarTest's turn — Wrath of the Sea is a Bonus Action on your own turn. Nothing spent.",
             }));
             expect(rollD20).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -610,8 +639,16 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('outside the 5-foot Emanation');
             expect(isWithinRange).toHaveBeenCalledWith(playerName, 'Thug 1', 5);
+            // W13=A fleet row (fixpass#501): fleet 'out_of_range' token (the
+            // psionicStrike/boonOfFate twin) through logFeatureRefusal.
+            expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
                 automationType: 'wrath_of_the_sea_refused',
+                reason: 'out_of_range',
+                characterName: playerName,
+                abilityName: 'Wrath of the Sea',
+                description: 'Wrath of the Sea refused: Thug 1 is outside the 5-foot Emanation. Nothing spent.',
             }));
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.any(Number), campaignName);

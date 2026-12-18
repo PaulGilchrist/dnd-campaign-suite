@@ -324,7 +324,7 @@ function ContextFeatureBadges({ ctx, playerName, campaignName, setPopupHtml }) {
         { show: flyBuffActive, icon: 'fa-feather', label: `${flyBuffName} Active`, cls: 'effect-buff', removable: isDraconicFlight || isDragonWings, onRemove: () => (isDragonWings ? endDragonWingsBuff(playerName, campaignName, 'retracted') : endDraconicFlightBuff(playerName, campaignName, 'retracted')) },
         { show: largeFormActive, icon: 'fa-expand', label: 'Large Form', cls: 'effect-buff' },
         { show: huntersMarkActive, icon: 'fa-crosshairs', label: "Hunter's Mark Active", cls: 'effect-neutral' },
-        { show: tremorsenseActive, icon: 'fa-ear', label: 'Tremorsense 60 ft.', cls: 'effect-buff' },
+        { show: tremorsenseActive, icon: 'fa-ear-listen', label: 'Tremorsense 60 ft.', cls: 'effect-buff' },
     ];
     // LANE WW2 W2 affordance (owner dispatch 2026-11-30): the same badge-press
     // family (CLA-096/099 retract precedent) drives the staged Wind Walk

@@ -11,8 +11,11 @@
 export const NARRATION_MODES = ['off', 'os', 'ai'];
 
 // Mirrors server/services/ai/promptBuilder.js (NARRATION_MAX_CHARS +
-// sanitizeNarrationLine) — the server cannot import from src/, so the two
-// copies are pinned to each other by tests on both sides.
+// sanitizeNarrationLine) — the server cannot import from src/, so both copies
+// are pinned to ONE shared assertion contract by tests on both sides
+// (narrationService.test.js + server/services/ai/promptBuilder.test.js).
+// The tests pin each copy to the contract; they do not diff the two files —
+// keeping the copies in sync stays manual.
 const NARRATION_MAX_CHARS = 220;
 // Emoji belt: pictograph ranges + the variation selector as a standalone
 // alternative (FE0F inside a character class trips no-misleading-character-class).
@@ -427,8 +430,8 @@ export function buildTemplateSentence(event) {
  * Clean a raw AI line into one speakable sentence, or null when unusable
  * (empty, fence-only, emoji-laden, or a ramble past the cap — the template
  * speaks instead). Mirror of sanitizeNarrationLine in
- * server/services/ai/promptBuilder.js — keep both copies in sync (tests pin
- * the shared cases on both sides).
+ * server/services/ai/promptBuilder.js — keep both copies in sync; the shared
+ * cases are pinned here and in server/services/ai/promptBuilder.test.js.
  */
 export function sanitizeAiLine(raw) {
     if (typeof raw !== 'string') return null;

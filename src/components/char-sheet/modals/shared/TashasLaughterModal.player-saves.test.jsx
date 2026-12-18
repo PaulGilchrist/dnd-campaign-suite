@@ -405,4 +405,51 @@ describe('TashasLaughterModal - Player Saves', () => {
             Math.random.mockRestore();
         }
     });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single condition write, single expiry, single tally popup, single close', async () => {
+        const onClose = vi.fn();
+        const setPopupHtml = vi.fn();
+        render(<TashasLaughterModal {...makeProps({ onClose, setPopupHtml })} />);
+        await selectPlayerAndConfirm();
+
+        const promptId = sendSavePrompt.mock.calls[0][1].promptId;
+        const detail = { promptId, success: false, roll: 7, total: 8, saveBonus: 1 };
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+
+        // Resolved EXACTLY once — the duplicate died at the claimed-promptId
+        // guard before the first await (the tail drain alone cannot stop a
+        // same-flush duplicate: both handlers share the stale pendingPrompts
+        // closure until React re-renders).
+        expect(conditionWritesFor('PlayerAlly')).toHaveLength(1);
+        expect(conditionWritesFor('PlayerAlly')[0][2]).toEqual(['prone', 'incapacitated']);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(saveResultsFor('PlayerAlly')).toHaveLength(1);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+        // The laughter te entry stacked exactly once (the pre-fix double
+        // appended an exact second entry — both calls read the mocked-empty
+        // store, so neither saw the other's write).
+        expect(targetEffectWrites().flat().filter(e => e.effect === 'tashas_hideous_laughter')).toHaveLength(1);
+
+        // ONE cross-target tally (a double-resolve stacked a second
+        // allResultsRef row → "2 creature(s) failed …: PlayerAlly, PlayerAlly")
+        // → one popup → one close.
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
+        expect(setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(setPopupHtml).toHaveBeenCalledWith({
+            type: 'automation_info',
+            name: "Tasha's Hideous Laughter",
+            description: '1 creature(s) failed their save and are Prone and Incapacitated: PlayerAlly. 0 creature(s) saved.',
+        });
+
+        // The tail ran: a late dispatch after the drain is inert.
+        const entriesAfter = addEntry.mock.calls.length;
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+        expect(addEntry.mock.calls).toHaveLength(entriesAfter);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+    });
 });

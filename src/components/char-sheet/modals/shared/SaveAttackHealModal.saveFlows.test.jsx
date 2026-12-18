@@ -361,4 +361,38 @@ describe('SaveAttackHealModal — save flows', () => {
     expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), 'test-campaign');
     applySpy.mockRestore();
   });
+
+  it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single damage roll+apply, single save row, single persist', async () => {
+    const applySpy = spyOnDamageSink();
+
+    const { getByRole } = render(<SaveAttackHealModal {...makeProps()} />);
+    await applySaves(getByRole, ['Player One']);
+    const promptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
+    vi.clearAllMocks();
+
+    const detail = { promptId, success: false, total: 8, roll: 5, saveBonus: 3 };
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', { detail }));
+      // The second dispatch of the ONE flush shares the SAME stale
+      // ctx.pendingPrompts snapshot (React has not re-rendered) — without the
+      // claim guard it passes the same findIndex and double-resolves: a
+      // SECOND damage roll, apply, save row and lastAttack persist.
+      window.dispatchEvent(new CustomEvent('save-result', { detail }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('All targets resolved.')).toBeInTheDocument();
+    });
+    // One resolved row (getByText throws on a stacked duplicate too).
+    getResultRow('Player One', 'Failed — takes 10 Radiant damage (rolled 10)');
+
+    // Resolved EXACTLY once: one damage roll+apply, one save row, one damage
+    // ledger row, one persist.
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry.mock.calls.filter(c => c[1].rollType === 'save')).toHaveLength(1);
+    expect(logService.addEntry.mock.calls.filter(c => c[1].rollType === 'save-damage')).toHaveLength(1);
+    expect(combatData.setCombatSummaryCache).toHaveBeenCalledTimes(1);
+
+    applySpy.mockRestore();
+  });
 });

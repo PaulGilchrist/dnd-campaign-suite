@@ -443,4 +443,37 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         }));
         expect(row).not.toHaveProperty('formula');
     });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): the duplicate dies at the claim guard before any write', () => {
+        const effect = BLENDED;
+        const saveResultFn = mountWithEffectSelected(effect);
+        const { ctx, state } = makeCtx();
+
+        const event = saveResultEvent({
+            promptId: 'test-guid-123',
+            success: false,
+            roll: 3,
+            total: 4,
+            saveBonus: 1,
+        });
+
+        act(() => {
+            saveResultFn(event, ctx);
+            // The second dispatch of the ONE flush shares the SAME stale ctx
+            // snapshot (React has not re-rendered) — without the claim guard
+            // it passes the same findIndex and double-resolves. This is the
+            // exact production same-flush shape (fixpass#507 idiom).
+            saveResultFn(event, ctx);
+        });
+
+        // Resolved EXACTLY once: one apply, one expiration clock, one log
+        // pair, one result row, one drain.
+        expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
+        expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef).toBe(effect);
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry.mock.calls.filter(c => c[1]?.type === 'condition')).toHaveLength(1);
+        expect(logService.addEntry.mock.calls.filter(c => c[1]?.type === 'roll')).toHaveLength(1);
+        expect(state.results).toHaveLength(1);
+        expect(state.pendingPrompts).toHaveLength(0);
+    });
 });

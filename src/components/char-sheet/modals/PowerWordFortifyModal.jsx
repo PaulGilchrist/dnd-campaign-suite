@@ -12,6 +12,22 @@ export default function PowerWordFortifyModal({
     const [selected, setSelected] = useState([]);
     const [allocations, setAllocations] = useState({});
     const [cappedName, setCappedName] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#511 consistency family; fixpass#519 A5 distribution-modal
+    // member): the confirm dispatches onConfirm, whose host
+    // (handlePowerWordFortifyConfirm) awaits confirmPowerWordFortify BEHIND
+    // the prop and THEN unmounts this modal — the await window leaves the
+    // modal mounted and unlatched, so a same-tick double-press would
+    // double-dispatch (a second hp_change log row for the same grant). State
+    // drives the footer's disabled faces; the ref guards same-tick re-entry.
+    // The latch HOLDS: fire-and-forget dispatch, the host unmounts on settle,
+    // and the host await cannot reject (sync setTempHp + .catch'd addEntry
+    // legs only) — no settle this modal could observe to release against. No
+    // host-advance reset: the host unmounts this modal, never re-renders it
+    // in place (contrast the flurry queue's latchTargetRef, OpenHandTechniqueModal
+    // fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
     const totalAllocated = selected.reduce((sum, name) => sum + (Number(allocations[name]) || 0), 0);
     const remaining = Math.max(0, totalTempHp - totalAllocated);
@@ -53,6 +69,7 @@ export default function PowerWordFortifyModal({
     }, [totalTempHp, allocatedToOthers, allocations]);
 
     const handleConfirm = useCallback(() => {
+        if (dispatchedRef.current) return;
         const distribution = {};
         let hasAllocation = false;
         for (const name of selected) {
@@ -65,6 +82,8 @@ export default function PowerWordFortifyModal({
         if (!hasAllocation) return;
         const sum = Object.values(distribution).reduce((s, v) => s + v, 0);
         if (sum > totalTempHp) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(distribution);
     }, [selected, allocations, totalTempHp, onConfirm]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
@@ -159,17 +178,26 @@ export default function PowerWordFortifyModal({
                             {remaining} HP unallocated — you may leave HP unused.
                         </div>
                     )}
+                    {/* Family committed-note (AttackRiderModal :349-355 generic
+                        face — this modal has no paid cost, so the non-CS copy
+                        rides): the committed confirm dispatch is why both
+                        footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={selected.length === 0 || totalAllocated > totalTempHp}
+                        disabled={selected.length === 0 || totalAllocated > totalTempHp || dispatched}
                         type="button"
                     >
                         <i className="fa-solid fa-shield"></i> Fortify ({selected.length})
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onSkip} type="button">
+                    <button className="sp-dismiss-btn" onClick={onSkip} disabled={dispatched} type="button">
                         Skip
                     </button>
                 </div>

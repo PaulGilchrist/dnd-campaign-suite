@@ -103,14 +103,27 @@ describe('CampaignBuilder drafts-lane action-failure copy', () => {
     vi.restoreAllMocks();
   });
 
+  // Verbatim pin (2026-12-02 quote-convention law, commit 2b555efc4 idiom):
+  // the remap wraps ENTITY NAMES in curly quotes — the loose toContain(name)
+  // assertions here are why a straight-quote drift went uncaught until the
+  // wave-4 triage; full equality over the rendered sentence fails on ANY
+  // quote or wording drift.
   it.each([
-    { label: 'reject lane, NPC noun', name: 'QA Race NPC', action: 'reject', serverCopy: 'NPC not found' },
-    { label: 'approve lane, Faction noun', name: 'QA Race Faction', action: 'approve', serverCopy: 'Faction not found' },
-  ])('race-loser 404 remap ($label): names the draft, states the list refreshed, raw copy never surfaces', async ({ name, action, serverCopy }) => {
+    {
+      label: 'reject lane, NPC noun', name: 'QA Race NPC', action: 'reject', serverCopy: 'NPC not found',
+      expected: 'Draft “QA Race NPC” was approved or removed in another tab ' +
+        'or session since you loaded it — the drafts list has already refreshed — ' +
+        'nothing to do here.',
+    },
+    {
+      label: 'approve lane, Faction noun', name: 'QA Race Faction', action: 'approve', serverCopy: 'Faction not found',
+      expected: 'Draft “QA Race Faction” was approved or removed in another tab ' +
+        'or session since you loaded it — the drafts list has already refreshed — ' +
+        'nothing to do here.',
+    },
+  ])('race-loser 404 remap ($label): names the draft, states the list refreshed, raw copy never surfaces', async ({ name, action, serverCopy, expected }) => {
     const alert = await raceLoserBanner(await renderBuilder(), { name, action, serverCopy });
-    expect(alert.textContent).toContain(name);
-    expect(alert.textContent).toMatch(/in another tab or session/);
-    expect(alert.textContent).toMatch(/list has already refreshed/);
+    expect(alert.textContent).toBe(expected);
     expect(alert.textContent).not.toContain(serverCopy);
     // The remap must not swallow the raw server error — it still reaches
     // console.error for the audit trail (label string not pinned).

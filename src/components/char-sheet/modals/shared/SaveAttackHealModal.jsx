@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt, sendSaveResult } from '../../../../services/combat/conditions/savePromptService.js';
 import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
@@ -192,12 +192,27 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
         ctx.setPendingPrompts(prompts);
     }, [campaignName, attackerName, saveDc, saveType, featureName, resolveAllSavesAndDamage]);
 
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). The base forwards the render-snapshot ctx, so two save-results for
+    // one promptId inside ONE flush would both pass the findIndex below and
+    // double-resolve — this handler rolls AND applies damage before its first
+    // await, so the duplicate would double-dip the HP ledger.
+    const claimedPromptIdsRef = useRef(new Set());
+
     const handleSaveResultOverride = useCallback(async (event, ctx) => {
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
 
         const pendingIndex = ctx.pendingPrompts.findIndex(p => p.promptId === detail.promptId);
         if (pendingIndex === -1) return;
+
+        // Claim SYNCHRONOUSLY before the first await — the same-flush duplicate
+        // dies here, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop it: both handlers share the stale pendingPrompts closure
+        // until React re-renders). No release path: this handler has no
+        // abort-and-keep-pending branch — every outcome drains the prompt.
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
         const targetName = ctx.pendingPrompts[pendingIndex].targetName;
         const success = detail.success;

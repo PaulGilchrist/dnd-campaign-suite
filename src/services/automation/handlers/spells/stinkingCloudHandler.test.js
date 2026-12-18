@@ -24,6 +24,22 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn(),
 }));
 
+// Bucket-write spy — exists SOLELY for the await-seam regression row in
+// 'commit censuses' (fixpass#494): the real writeTargetEffectsBucket is
+// synchronous (returns undefined), so the await at applyCloudPoisonedTarget
+// is only observable when the write resolves late. The factory keeps every
+// other export real, and beforeEach reinstalls the real implementation after
+// resetAllMocks — all existing censuses keep seeing the real normalized
+// 4-arg/5-arg writes through the mocked runtime store.
+const bucketSpy = vi.hoisted(() => ({ real: null, fn: null }));
+
+vi.mock('../../../combat/conditions/targetEffectsBucket.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  bucketSpy.real = actual.writeTargetEffectsBucket;
+  bucketSpy.fn = vi.fn();
+  return { ...actual, writeTargetEffectsBucket: bucketSpy.fn };
+});
+
 vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
@@ -209,6 +225,10 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
     getCombatSummary.mockReturnValue(null);
     addEntry.mockResolvedValue(undefined);
     getRuntimeValue.mockReturnValue(undefined);
+    // resetAllMocks drops the bucket spy's implementation too — reinstall the
+    // real drain-to-evict writer so the census rows see the real normalized
+    // te writes (the spy only exists to gate the await-seam regression row).
+    bucketSpy.fn.mockImplementation(bucketSpy.real);
     promptSeq = 0;
     // Distinct promptId per arming (constant-promptId stray-drain detector).
     createSaveListener.mockImplementation(() => ({
@@ -383,6 +403,49 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
           results: [{ targetName: 'EnemyGoblin', success: false, roll: 0, total: 0, saveBonus: 0, conditionApplied: true }],
         },
       });
+    });
+
+    it('failed save: the poison leg AWAITS its own bucket write before the block-te registration write', async () => {
+      getRuntimeValue.mockImplementation((key, field) => {
+        if (key === 'campaign' && field === 'targetEffects') return [];
+        return undefined;
+      });
+      createSaveListener.mockReturnValue({
+        promptId: 'goblin-prompt',
+        promise: Promise.resolve({ success: false }),
+      });
+
+      // fixpass#494 regression (defect class of #493's :245 fix): gate the
+      // lane's OWN 4-arg marker write (applyCloudPoisonedTarget :556) on a
+      // deferred. Both canonical twins (:62 turn-end, :245 save-success) await
+      // the bucket write; WITHOUT the await at :556 the lane runs straight
+      // through to registerTargetEffect and BOTH bucket writes land before
+      // the gate releases. The real helper is synchronous, so the gate is the
+      // only honest way to observe the seam.
+      let releaseMarkerWrite;
+      const markerWriteGate = new Promise((resolve) => { releaseMarkerWrite = resolve; });
+      const bucketCalls = [];
+      bucketSpy.fn.mockImplementation((rows, writeCampaign, skipSync) => {
+        bucketCalls.push(skipSync);
+        return skipSync === undefined ? markerWriteGate : undefined;
+      });
+
+      const handlePromise = handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // Bounded microtask flush until the lane reaches its marker write (the
+      // combat-context/save/rollback awaits above resolve in single ticks).
+      for (let i = 0; i < 50 && bucketCalls.length === 0; i++) {
+        await Promise.resolve();
+      }
+      // Lane is SUSPENDED at the awaited bucket write — the block-te
+      // registration (5-arg skipSync write) must not have landed yet.
+      expect(bucketCalls).toEqual([undefined]);
+
+      releaseMarkerWrite();
+      await handlePromise;
+
+      // Gate released: the real registerTargetEffect write follows.
+      expect(bucketCalls).toEqual([undefined, true]);
     });
 
     it('re-poisoning a target rewrites activeConditions poisoned-last without duplicating it', async () => {

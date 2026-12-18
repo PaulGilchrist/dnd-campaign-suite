@@ -352,4 +352,76 @@ describe('ShortRestModal - Celestial Resilience', () => {
     const shortRestCall = vi.mocked(addEntry).mock.calls.find((c) => c[1]?.type === 'short_rest');
     expect(shortRestCall[1].message).toContain('Arcane Recovery: recovered 1x level 1, 1x level 2 (3/3 levels)');
   });
+
+  // ── Re-entry-while-in-flight pin (fixpass#520 M4 — the partial latch made
+  // whole): the confirm handler IS the picker settle that releases the rest
+  // latch, and this lane is sync-shaped — a same-tick re-entry (raw
+  // double-dispatch, the #511 mutant shape: the second call runs before React
+  // flushes the picker unmount) arrives AFTER the first call released the
+  // latch. The released-latch check stands the stale entry down: exactly one
+  // grant + one audit row + one completion. Mutant-discriminating: without the
+  // guard the second entry re-runs the temp-HP loop and the log (times(2)
+  // legs). The picker stub here calls onConfirm directly — the real picker's
+  // central latch (CreatureSelectionModal fixpass#520 M1) guards the production
+  // lane; this pin proves the HOST-side guard independently.
+  it('a same-tick re-entry of the confirm handler is inert — the released rest latch is the stale-entry signal', async () => {
+    const { onComplete } = renderModal();
+    const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
+
+    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
+    const confirmBtn = screen.getByRole('button', { name: /Grant Resilience/ });
+    await act(async () => {
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(setTempHpMock).toHaveBeenCalledTimes(1);
+    expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.type === 'ability_use')).toHaveLength(1);
+  });
+
+  // ── Same-tick double-skip regression pin (fixpass#526 — the skip twin of the
+  // #520 M4(b) pin above): the skip handler IS the picker settle that releases
+  // the rest latch, and this lane is sync-shaped — a same-tick stale re-entry
+  // (raw double-dispatch, the #511 mutant shape) arrives AFTER the first call
+  // released the latch. The released-latch check stands it down: exactly ONE
+  // "skipped" audit row + one completion. Mutant-discriminating: without the
+  // guard the second entry re-logs the "skipped" row and re-fires the
+  // completion (the length legs fail). The settle-rearm leg stays un-wedged:
+  // the released latch re-arms on the next Complete, and a fresh picker's skip
+  // runs again.
+  it('a same-tick double-skip is inert — one "skipped" audit row, one completion, and the settle re-arm stays un-wedged', async () => {
+    const { onComplete } = renderModal();
+    const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
+
+    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
+
+    const skipBtn = screen.getByRole('button', { name: 'Skip' });
+    await act(async () => {
+      skipBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      skipBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Exactly ONE "skipped" audit row + one completion (the mutant duplicates
+    // both legs).
+    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.description?.includes('skipped'))).toHaveLength(1);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+
+    // Settle-rearm leg (never wedged): the settle released the latch, so a
+    // fresh Complete re-arms the flow — the fresh picker opens and its skip
+    // runs (guard passes while the rest is in flight): one more "skipped" row,
+    // two completions.
+    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await flush();
+
+    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.description?.includes('skipped'))).toHaveLength(2);
+    expect(onComplete).toHaveBeenCalledTimes(2);
+  });
 });

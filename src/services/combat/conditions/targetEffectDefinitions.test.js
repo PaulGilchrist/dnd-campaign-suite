@@ -162,7 +162,7 @@ const CENSUS = [
   ['lair_darkness', 'Magical Darkness (Lair)', 'fa-moon', 'effect-debuff', 'Lair', ['source']],
   ['lair_insect_cloud', 'Insect Cloud (Lair)', 'fa-bug', 'effect-debuff', 'Lair', ['source', 'dc']],
   ['lair_sand_cloud', 'Sand Cloud (Lair)', 'fa-smog', 'effect-debuff', 'Lair', ['source', 'dc']],
-  ['lair_fog_cloud', 'Fog Cloud (Lair)', 'fa-cloud-fog', 'effect-debuff', 'Lair', ['source']],
+  ['lair_fog_cloud', 'Fog Cloud (Lair)', 'fa-smog', 'effect-debuff', 'Lair', ['source']],
   ['lair_spike_growth', 'Stone Spikes (Lair)', 'fa-mountain', 'effect-debuff', 'Lair', ['source']],
   ['lair_slimy_ground', 'Slimy Ground (Lair)', 'fa-hand-dots', 'effect-debuff', 'Lair', ['source']],
   ['lair_spectral_eyes', 'Spectral Eyes and Tentacles (Lair)', 'fa-eye', 'effect-debuff', 'Lair', ['source']],

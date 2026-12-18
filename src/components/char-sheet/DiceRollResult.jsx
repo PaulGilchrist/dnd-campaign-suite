@@ -571,7 +571,7 @@ function HealOutcomeNotice({ props, state }) {
             )}
             {bonusHeal > 0 && (
               <div className="dice-roll-heal-bonus">
-                <i className="fa-solid fa-sparkles"></i> Bonus: +{bonusHeal} ({bonusHealDetail})
+                <i className="fa-solid fa-wand-magic-sparkles"></i> Bonus: +{bonusHeal} ({bonusHealDetail})
               </div>
             )}
         </div>

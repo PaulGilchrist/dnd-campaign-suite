@@ -234,14 +234,26 @@ export async function confirmClockworkCavalcadeHeal(action, playerStats, campaig
     const { featureName } = getFeatureInfo(action);
     const totalPool = Number(maxHeal) || 100;
 
-    const consumed = await consumeUse(action, playerStats, campaignName);
-    if (!consumed.ok) return notConsumedPopup(action, consumed.reason);
+    const distributionEntries = Object.entries(distribution || {});
+
+    // FT-046 slice-then-gate idiom (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the use spend gates on
+    // a NON-EMPTY distribution slice — an empty confirm consumes no use and
+    // restores no Sorcery Point (pre-fix it spent a use and healed nothing).
+    // The ability_use row + popup stay unconditional (#466
+    // honest-event-record).
+    let spentSP = 0;
+    if (distributionEntries.length > 0) {
+        const consumed = await consumeUse(action, playerStats, campaignName);
+        if (!consumed.ok) return notConsumedPopup(action, consumed.reason);
+        spentSP = consumed.spentSP;
+    }
 
     const combatSummary = await getCombatContext(campaignName);
     const results = [];
     let remainingPool = totalPool;
 
-    for (const [targetName, userAmount] of Object.entries(distribution || {})) {
+    for (const [targetName, userAmount] of distributionEntries) {
         const healed = await healCubeTarget({ combatSummary, campaignName, featureName, playerName, targetName, userAmount, remainingPool });
         if (!healed) continue;
         remainingPool = healed.remainingPool;
@@ -257,7 +269,7 @@ export async function confirmClockworkCavalcadeHeal(action, playerStats, campaig
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} (Heal), restoring ${totalHealed} HP across ${results.length} creature(s): ${targetList}${consumed.spentSP > 0 ? ` (${consumed.spentSP} SP spent to restore the use)` : ''}.`,
+        description: `${playerName} used ${featureName} (Heal), restoring ${totalHealed} HP across ${results.length} creature(s): ${targetList}${spentSP > 0 ? ` (${spentSP} SP spent to restore the use)` : ''}.`,
     }).catch((e) => { console.error("[clockworkCavalcade] Error:", e); });
 
     return {
@@ -276,10 +288,20 @@ export async function confirmClockworkCavalcadeDispel(action, playerStats, campa
     const playerName = playerStats.name;
     const { featureName } = getFeatureInfo(action);
 
-    const consumed = await consumeUse(action, playerStats, campaignName);
-    if (!consumed.ok) return notConsumedPopup(action, consumed.reason);
-
+    // FT-046 slice-then-gate idiom (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the use spend gates on
+    // a NON-EMPTY target slice — a zero-target confirm consumes no use and
+    // restores no Sorcery Point (pre-fix the spend ran BEFORE the target list
+    // was read, so an empty selection burned the use for nothing). The
+    // ability_use row + popup stay unconditional (#466 honest-event-record).
     const targets = Array.isArray(selectedTargets) ? selectedTargets : [];
+    let spentSP = 0;
+    if (targets.length > 0) {
+        const consumed = await consumeUse(action, playerStats, campaignName);
+        if (!consumed.ok) return notConsumedPopup(action, consumed.reason);
+        spentSP = consumed.spentSP;
+    }
+
     const allRemoved = [];
 
     for (const targetName of targets) {
@@ -316,7 +338,7 @@ export async function confirmClockworkCavalcadeDispel(action, playerStats, campa
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} (Dispel) on ${targets.length} creature(s), ending ${effectCount} spell effect(s) of level 6 or lower.${consumed.spentSP > 0 ? ` (${consumed.spentSP} SP spent to restore the use)` : ''}`,
+        description: `${playerName} used ${featureName} (Dispel) on ${targets.length} creature(s), ending ${effectCount} spell effect(s) of level 6 or lower.${spentSP > 0 ? ` (${spentSP} SP spent to restore the use)` : ''}`,
     }).catch((e) => { console.error("[clockworkCavalcade] Error:", e); });
 
     return {

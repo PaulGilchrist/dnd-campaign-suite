@@ -231,6 +231,10 @@ describe('OpenHandTechniqueModal', () => {
   // disabled faces, the ref guards same-tick re-entry. The null contract-breach
   // face is the one honest unlatch (its own recovery test above — the handler
   // returns null BEFORE any write/log, so nothing was committed).
+  // fixpass#488R Face 1: the SAME idiom now covers the onConfirm host path
+  // (open-hand-from-flurry), scoped per target by a render-phase reset — the
+  // host re-renders this instance in place as the queue advances, and a latch
+  // for target N must not freeze target N+1 (#481's report).
   describe('Committed latch during the pending save wait', () => {
     // Deferred applyOpenHandTechnique: models the real pending window — the
     // save listener is armed and the await has NOT resolved.
@@ -280,6 +284,147 @@ describe('OpenHandTechniqueModal', () => {
       });
       await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
       expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+    });
+
+    // fixpass#488R Face 1 — the onConfirm host path (open-hand-from-flurry)
+    // previously returned BEFORE the latch: the host enforced one-dispatch but
+    // the modal showed an ACTIVE Apply over its indefinite save-listener wait.
+    // The same #481 idiom now covers this leg, scoped per target by the
+    // render-phase reset — the host re-renders this instance in place as the
+    // queue advances, and a latch for target N must not freeze target N+1
+    // (#481's report; the reason the HOST latch exists at all).
+    it('onConfirm path: the committed face covers the host-side await — one dispatch per press cycle', async () => {
+      const onConfirm = vi.fn();
+      renderModal({ onConfirm });
+      fireEvent.click(screen.getByRole('radio', { name: /Knock Down/ }));
+
+      // Same-tick double-press — the ref-guard window, identical mechanics to
+      // the self-dispatch latch test above.
+      await act(async () => {
+        const applyBtn = screen.getByRole('button', APPLY_BUTTON);
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith('Knock Down');
+      expect(openHandHandler.applyOpenHandTechnique).not.toHaveBeenCalled();
+
+      // The visual truth during the host's wait: committed note + both footer
+      // faces inert (exact title bytes are the shared footer's — pinned in
+      // ChooserModalFooter.labels.test.jsx, cite-don't-restate).
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
+
+    it('onConfirm path: the host advancing to the next target unlatches the chooser (#481 freeze guard)', async () => {
+      const onConfirm = vi.fn();
+      const { rerender } = renderModal({ onConfirm, targetName: 'Goblin' });
+      fireEvent.click(screen.getByRole('radio', { name: /Knock Down/ }));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeDisabled();
+
+      // The host wrote the advanced lane: the SAME instance re-renders with
+      // the next target's props (no key — React reuses the component).
+      rerender(<OpenHandTechniqueModal {...makeProps({ onConfirm, targetName: 'Orc' })} />);
+
+      // The latch was scoped to Goblin — Orc gets a fresh, ACTIVE chooser and
+      // the retained selection re-arms (a frozen target-2 Apply was #481's report).
+      const instruction = screen.getByText(/Choose an effect against/);
+      expect(instruction).toHaveTextContent('Orc');
+      expect(instruction).not.toHaveTextContent('Goblin');
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /Knock Down/ })).toBeChecked();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(onConfirm).toHaveBeenLastCalledWith('Knock Down');
+    });
+
+    // ── fixpass#510 REJECT-WEDGE: the committed-before-dispatch latch had NO
+    // release signal on the error path. The host handler propagates an
+    // applyOpenHandTechnique REJECT (useModalHandlers try/finally releases the
+    // HOST latch and lets the reject ride — pinned in
+    // useModalHandlers-flurry.test.js), and the CharActionModals wrapper now
+    // returns that promise instead of discarding it — these tests pin the far
+    // end: the modal's catch (ShieldBashChoiceModal :66-73 idiom) releases the
+    // VISUAL latch, the chooser re-arms on the same target (the host's honest
+    // unlatch doctrine), never a dead-end committed face with both buttons
+    // disabled. The standalone leg had the identical pre-existing no-catch
+    // behavior — same wedge class, same file, both covered below.
+    it('onConfirm path: a host-side REJECT releases the committed face — the chooser re-arms on the same target', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let rejectHostDispatch;
+      const onConfirm = vi.fn(() => new Promise((resolve, reject) => { rejectHostDispatch = reject; }));
+      renderModal({ onConfirm });
+      fireEvent.click(screen.getByRole('radio', { name: /Knock Down/ }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      // The host dispatch is still in flight: the committed face HOLDS (the
+      // #488R Face 1 pin — the reject has not landed yet, and the release must
+      // not fire early).
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // The host-side REJECT lands: the catch releases the latch — both footer
+      // faces return to actionable state, the selection is retained, and the
+      // failure is honest (loud log + inline error face, family shape).
+      await act(async () => {
+        rejectHostDispatch(new Error('handler error'));
+      });
+
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.getByRole('radio', { name: /Knock Down/ })).toBeChecked();
+      expect(errorSpy).toHaveBeenCalledWith('Open Hand Technique failed', expect.any(Error));
+      expect(screen.getByText(/Failed to apply Open Hand Technique: handler error/)).toBeInTheDocument();
+
+      // The same target stays retryable: a re-click re-dispatches with the
+      // retained selection (the host latch released in its finally — one
+      // dispatch per confirm cycle, no double-fire).
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', APPLY_BUTTON));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(onConfirm).toHaveBeenLastCalledWith('Knock Down');
+      errorSpy.mockRestore();
+    });
+
+    it('standalone leg: a handler REJECT releases the committed face — the chooser re-arms with the selection retained', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      openHandHandler.applyOpenHandTechnique.mockRejectedValueOnce(new Error('handler error'));
+
+      renderModal();
+      await applyOption('Knock Down');
+
+      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', APPLY_BUTTON)).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.getByRole('radio', { name: /Knock Down/ })).toBeChecked();
+      expect(errorSpy).toHaveBeenCalledWith('Open Hand Technique failed', expect.any(Error));
+      expect(screen.getByText(/Failed to apply Open Hand Technique: handler error/)).toBeInTheDocument();
+
+      // The retained selection retries: the second dispatch resolves into the
+      // result face — the release happened exactly once (no double-fire).
+      openHandHandler.applyOpenHandTechnique.mockResolvedValueOnce({ payload: { description: 'Goblin failed the save. Knock Down applied.' } });
+      await applyOption('Knock Down');
+      expect(openHandHandler.applyOpenHandTechnique).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      errorSpy.mockRestore();
     });
   });
 

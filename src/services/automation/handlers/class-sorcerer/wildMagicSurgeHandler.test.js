@@ -522,7 +522,10 @@ describe('wildMagicSurgeHandler', () => {
     });
 
     describe('handleFeatsOfChaos', () => {
-        it('should return the exhausted info popup and write nothing when uses are exhausted', async () => {
+        // W13=A (fixpass#501): the zero-uses popup now writes the fleet refusal
+        // row — pin flipped from addEntry-not-called to the file's exact
+        // log-row census idiom (sibling: handleTamedSurge's exhausted test).
+        it('should return the exhausted info popup and write exactly one refusal row when uses are exhausted', async () => {
             seedRuntime({ featsOfChaosUses: 0 });
 
             const result = await handleFeatsOfChaos(makeFoCAction(), makePlayerStats(), 'campaign', 'map');
@@ -537,7 +540,15 @@ describe('wildMagicSurgeHandler', () => {
                 },
             });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(logService.addEntry.mock.calls).toEqual([['campaign', {
+                type: 'automation',
+                automationType: 'feats_of_chaos_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'TestSorcerer',
+                abilityName: 'Feats of Chaos',
+                description: 'Feats of Chaos refused: no uses remaining (recharges by casting a Sorcerer spell with a spell slot or finishing a Long Rest). Nothing spent.',
+                timestamp: NOW,
+            }]]);
         });
 
         it('should decrement a recorded use and arm the feature, defaulting to one use when none is recorded', async () => {

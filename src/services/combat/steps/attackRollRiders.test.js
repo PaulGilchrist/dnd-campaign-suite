@@ -348,14 +348,19 @@ describe('buildChargerStep (FT-022/023)', () => {
   it.each([
     ['used stamp, object form', '_Charge_Attack_usedRound', { round: 1, activeCreature: HOLDER }],
     ['skipped stamp, object form', '_Charge_Attack_skippedRound', { round: 1, activeCreature: HOLDER }],
-  ])('%s in current round suppresses the chooser — holder-scoped, campaign-keyed key bytes', async (_label, key, stamp) => {
+  ])('%s in current round suppresses the chooser — holder-scoped latch reads', async (_label, key, stamp) => {
     runtimeValues({ lastAttack: { hit: true, attackerName: HOLDER }, [key]: stamp });
     const ctx = chargerCtx();
     const result = await chargerStep.handler(ctx);
     expect(result).toEqual({ data: {} });
     expect(ctx.setAttackRiderModal).not.toHaveBeenCalled();
-    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_usedRound', CAMPAIGN);
-    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_skippedRound', CAMPAIGN);
+    // 2-arg exact shape: getRuntimeValue(characterKey, propertyName) is the
+    // full signature (useRuntimeState.js) — the read is a holder-keyed store
+    // lookup with no campaign parameter. The former 3rd-arg pin recorded a
+    // dead argument oncePerTurn.js stopped forwarding (fixpass#493); the
+    // helper-internal owner pins (oncePerTurn.test.js) are 2-arg/shape-agnostic.
+    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_usedRound');
+    expect(getRuntimeValue).toHaveBeenCalledWith(HOLDER, '_Charge_Attack_skippedRound');
   });
 
   it('re-arms in round 2 — latch round read from combat context, not getCurrentCombatRound', async () => {

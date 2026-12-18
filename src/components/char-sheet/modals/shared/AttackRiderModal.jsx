@@ -118,11 +118,21 @@ function VersatileTricksterFlow({ targets, vtApplied, vtResult, targetName, play
     const primarySave = getRuntimeValue(playerStats.name, 'versatileTricksterPrimarySave', campaignName);
 
     const handleVtTargetSelected = async (selectedTargetName) => {
-        const { applyVersatileTrickster } = await import('../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js');
-        const vtAction = getRuntimeValue(playerStats.name, 'versatileTricksterAction', campaignName);
-        const res = await applyVersatileTrickster(vtAction, playerStats, campaignName, selectedTargetName);
-        setVtResult(res);
-        setVtApplied(true);
+        try {
+            const { applyVersatileTrickster } = await import('../../../../services/automation/handlers/class-fighter-rogue/versatileTricksterHandler.js');
+            const vtAction = getRuntimeValue(playerStats.name, 'versatileTricksterAction', campaignName);
+            const res = await applyVersatileTrickster(vtAction, playerStats, campaignName, selectedTargetName);
+            setVtResult(res);
+            setVtApplied(true);
+        } catch (e) {
+            // Catch hygiene (ShieldBashChoiceModal :66-73 family idiom,
+            // fixpass#510): SecondaryTargetModal fire-and-forgets this handler,
+            // so an uncaught REJECT here escapes as an UNHANDLED rejection.
+            // Caught and logged instead — this milder face has no committed
+            // latch (nothing to release): the picker stays open with its
+            // selection retained and retryable.
+            console.error(`Versatile Trickster failed for "${selectedTargetName}"`, e);
+        }
     };
 
     if (vtApplied && vtResult) {
@@ -205,6 +215,7 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
     const [selectedMulti, setSelectedMulti] = useState([]);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    const [error, setError] = useState(null);
     const [versatileTricksterTargets, setVersatileTricksterTargets] = useState(null);
     const [vtApplied, setVtApplied] = useState(false);
     const [vtResult, setVtResult] = useState(null);
@@ -266,13 +277,25 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
         if (chosenNames.length === 0 || dispatchedRef.current) return;
         dispatchedRef.current = true;
         setDispatched(true);
-        const res = await applyRiderOption(action, playerStats, campaignName, targetName, chosenNames);
-        setResult(res);
-        // CLA-376: Trip save legs return null — open the VT picker off the
-        // freshly-written (entry-cleared) persisted keys, not result truthiness.
-        const vtTargets = getRuntimeValue(playerStats.name, 'versatileTricksterSecondaryTargets', campaignName);
-        if (vtTargets && vtTargets.length > 0) setVersatileTricksterTargets(vtTargets);
-        setApplied(true);
+        try {
+            const res = await applyRiderOption(action, playerStats, campaignName, targetName, chosenNames);
+            setResult(res);
+            // CLA-376: Trip save legs return null — open the VT picker off the
+            // freshly-written (entry-cleared) persisted keys, not result truthiness.
+            const vtTargets = getRuntimeValue(playerStats.name, 'versatileTricksterSecondaryTargets', campaignName);
+            if (vtTargets && vtTargets.length > 0) setVersatileTricksterTargets(vtTargets);
+            setApplied(true);
+        } catch (e) {
+            // Catch release (ShieldBashChoiceModal :66-73 family idiom,
+            // fixpass#510): a REJECT committed nothing — release the latch and
+            // the retained selection retries (a reject leaves this same target
+            // retryable), never a dead-end committed face. Self-dispatch only
+            // (no host leg), so there is no latchTargetRef to clear here.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error(`${action.name} failed`, e);
+            setError(`Failed to apply ${action.name}: ${e.message}`);
+        }
     };
 
     const toggleMultiSelect = (optName) => {
@@ -310,6 +333,11 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
                     <i className="fa-solid fa-bolt"></i> {action.name}
                 </div>
                 <div className="sp-body">
+                    {/* Catch-release error face (ShieldBashChoiceModal :112 family
+                        shape, fixpass#510): a REJECT committed nothing, so the
+                        chooser re-armed — this plain-text paragraph (React-escaped;
+                        no sanitize sink needed) is the honest explanation. */}
+                    {error && <p>{error}</p>}
                     {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery):
                         buildRiderLabelText (:55-59) is an intentional-markup template
                         wrapping the GM-authored targetName in <b> — the allowlist

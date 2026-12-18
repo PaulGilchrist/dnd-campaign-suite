@@ -1,11 +1,12 @@
 // @maintained-by-ai 2026-10-16
-// QUARTET SEAM MAP (resistancesValidation family — don't duplicate across these lanes):
+// TRIO SEAM MAP (resistancesValidation family — don't duplicate across these lanes):
 //   resistancesValidation.test.js           → THIS FILE: validateResistances message contract (ungranted /
 //                                             duplicates / unselected-grants / empty-selection info) + the
 //                                             getPreSelectedResistances wrapper shape (strips limits.details).
 //   resistancesValidationLimits.test.js     → getResistanceLimits race-side resistance extraction (5e + 2024).
 //   resistancesValidationImmunities.test.js → getResistanceLimits class-side immunity extraction + level gates.
-//   resistancesValidationInfo.test.js       → getResistanceInfo granted/source API.
+// (The former QUARTET's resistancesValidationInfo.test.js lane RETIRED 2026-12-17 with the
+// getResistanceInfo dead-export removal — zero consumers outside its own module, #1916.)
 // Consumers: src/hooks/wizard/useWizardResistances.js (validateFn + preSelect slots).
 // Disk anchors: Tiefling 'Hellish Resistance' / "You have resistance to fire damage." is verbatim from
 // public/data/races.json; 2024 trait strings verified against public/data/2024/races.json (Limits lane).

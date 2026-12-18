@@ -153,6 +153,21 @@ describe('conditionHandler.handle', () => {
 
       expect(result.payload.saveDc).toBe(16);
     });
+
+    // ?? not || contract face (buildSaveDc savePrompt.js pins "numeric saveDc
+    // returns as-is, including 0 — never a truthiness demotion"): an authored
+    // saveDc: 0 must NOT be collapsed to the 'ability' default. Latent only —
+    // no saveDc: 0 row exists in public/data/** today.
+    it('honors an authored numeric saveDc: 0 — rides through to buildSaveDc as 0, never demoted to an ability DC', async () => {
+      const ps = makePlayerStats(); // an ability recompute would yield 8 + WIS + prof — 0 is unmistakable
+      getAbilityModifier.mockReturnValue(4);
+
+      const result = await handle(makeAction({ saveDc: 0 }), ps, CAMPAIGN_NAME, null);
+
+      expect(result.payload.saveDc).toBe(0);
+      // The demotion path would have recomputed the WIS ability DC — it must not run.
+      expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
+    });
   });
 
   describe('Channel Divinity charge gate', () => {

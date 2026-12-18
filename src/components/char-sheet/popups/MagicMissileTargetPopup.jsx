@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import './MagicMissileTargetPopup.css';
 // Shared blocked-copy vocabulary (.resource-pool-blocked) — the same content
 // CSS the ResourcePoolModal family re-uses (MoonlightStepResourceModal and
@@ -51,6 +51,32 @@ function UnpaidRefusalNote({ refusal }) {
   );
 }
 
+// Committed-latch note (fixpass#518, the #510–#512 latch family — ShieldBash-
+// ChoiceModal :140-144 committed-note shape): the confirm dispatch is in
+// flight (the host awaits prepareSpellCast) and the CTA is inert — this note
+// is the honest reason. A module component (not an inline &&) keeps the
+// picker under the complexity cap.
+function CommittedVolleyNote({ dispatched }) {
+  if (!dispatched) return null;
+  return (
+    <p className="sp-note" data-testid="mm-committed">
+      Casting — this volley is already committed.
+    </p>
+  );
+}
+
+// Catch-release error face (fixpass#518, ShieldBashChoiceModal :112 /
+// AttackRiderModal :336-340 family shape): the host's confirm REJECTED —
+// nothing committed on this leg, the latch released, the face retries.
+function ConfirmErrorNote({ error }) {
+  if (!error) return null;
+  return (
+    <p className="sp-note sp-note-danger" role="alert" data-testid="mm-confirm-error">
+      <i className="fa-solid fa-triangle-exclamation"></i> {error}
+    </p>
+  );
+}
+
 // Spell brief (name fallback + plural copy) lifted to a module component so
 // the picker body stays under the complexity cap.
 function MissileBlurb({ spell, totalMissiles, missileDamage }) {
@@ -99,6 +125,24 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
 
   // Refusal copy returned by the unpaid-gated confirm lane (see UnpaidRefusalNote).
   const [unpaidRefusal, setUnpaidRefusal] = useState(null);
+
+  // Committed latch (fixpass#518, the #510–#512 catch-release + latch family —
+  // ShieldBashChoiceModal :27-28 / AttackRiderModal :275-299 idiom): the
+  // confirm dispatch awaits the host's prepareSpellCast (slot payment + cast
+  // prep) with pending still armed, so a double-click inside that window must
+  // never dispatch a second volley. State drives the CTA's disabled face and
+  // the committed note; the ref guards same-tick re-entry (the raw-dispatch
+  // window before React can re-render). Two honest unlatches: the refusal-
+  // string transport (an unpaid refusal committed NOTHING — pending stays
+  // armed host-side, the popup stays open, the retained distribution retries)
+  // and the dispatch catch (a host REJECT likewise committed nothing —
+  // release, never wedge). A committed resolve (undefined — the host cleared
+  // pending and unmounted this popup in production) HOLDS the latch through
+  // the flush window; the host's identity-keyed claim
+  // (useComplexSpellHandlers magicMissileClaimRef) is the non-UI backstop.
+  const [dispatched, setDispatched] = useState(false);
+  const dispatchedRef = useRef(false);
+  const [confirmError, setConfirmError] = useState(null);
   useEffect(() => {
     if (!armedIsCandidate || !casterName || !spell?.name) {
       setBlockReason(null);
@@ -136,12 +180,34 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
   }, [totalMissiles]);
 
   const handleConfirm = useCallback(async () => {
-    if (needsTargets) return;
-    // A refused (unpaid) confirm keeps the popup open and returns its honest
-    // refusal copy; a committed one clears pending and unmounts this host.
+    if (needsTargets || dispatchedRef.current) return;
+    // Commit the latch BEFORE the host await. A refused (unpaid) confirm keeps
+    // the popup open and returns its honest refusal copy; a committed one
+    // clears pending and unmounts this host.
+    dispatchedRef.current = true;
+    setDispatched(true);
     setUnpaidRefusal(null);
-    const refusal = await onConfirm({ distribution });
-    if (typeof refusal === 'string') setUnpaidRefusal(refusal);
+    setConfirmError(null);
+    try {
+      const refusal = await onConfirm({ distribution });
+      if (typeof refusal === 'string') {
+        // Honest unlatch: the unpaid refusal committed nothing — re-arm the
+        // CTA for the post-refill retry (the mm-unpaid-refusal face carries
+        // the copy).
+        dispatchedRef.current = false;
+        setDispatched(false);
+        setUnpaidRefusal(refusal);
+      }
+    } catch (e) {
+      // Catch release (ShieldBashChoiceModal :66-73 idiom, fixpass#510): the
+      // host's confirm REJECTED — nothing committed on this leg; release the
+      // latch and the retained distribution retries, never a wedged committed
+      // face.
+      dispatchedRef.current = false;
+      setDispatched(false);
+      console.error('Magic Missile confirm failed', e);
+      setConfirmError(`Failed to cast Magic Missile: ${e.message}`);
+    }
   }, [distribution, needsTargets, onConfirm]);
 
   useEffect(() => {
@@ -166,6 +232,8 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
             </p>
           )}
           <UnpaidRefusalNote refusal={unpaidRefusal} />
+          <ConfirmErrorNote error={confirmError} />
+          <CommittedVolleyNote dispatched={dispatched} />
           <div className="magic-missile-distribution">
             {creatureTargets.map(name => {
               const count = distribution[name] || 0;
@@ -197,7 +265,7 @@ export default function MagicMissileTargetPopup({ spell, playerStats, campaignNa
             <button
               className="btn"
               onClick={handleConfirm}
-              disabled={needsTargets || slotsDepleted}
+              disabled={needsTargets || slotsDepleted || dispatched}
             >
               <i className="fa-solid fa-bolt"></i> Cast All Missiles
             </button>

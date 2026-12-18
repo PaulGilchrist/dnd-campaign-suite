@@ -9,11 +9,11 @@
 // invisibilityHandler.test.js (canonical home) and are NOT repeated here —
 // the only shared branch pinned here is the targetNames null-guard, which
 // the sibling header delegates to this lane.
-// NOTE: the shared log text ("Spell ends if target makes an attack roll...")
-// is correct ONLY for regular Invisibility — Greater Invisibility does not
-// end on attack (spells.json descriptions, both rulesets); invisibilityShared
-// .js must parameterise that phrasing before reuse. These tests deliberately
-// do not pin that clause.
+// NOTE (fixpass#504 Face A — RESOLVED): the attack-end log clause ("Spell
+// ends if target makes an attack roll...") is regular-Invisibility-ONLY —
+// Greater Invisibility does not end on attack (spells.json descriptions, both
+// rulesets); invisibilityShared.js gates the clause on the passed spell
+// identity and the apply pin below asserts its ABSENCE by exact string.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -217,10 +217,12 @@ describe('greaterInvisibilityHandler.applyGreaterInvisibility', () => {
             until: 'combat',
         });
 
-        // Log names the greater spell and the target
+        // Log names the greater spell and the target — exact-string pin of
+        // the full description: NO attack-end clause (Greater Invisibility
+        // does not end on attack; ends on spell cast / concentration loss)
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             abilityName: 'Greater Invisibility',
-            description: expect.stringContaining('Ally1'),
+            description: 'TestWizard cast Greater Invisibility on Ally1. Target gains the Invisible condition.',
         }));
     });
 

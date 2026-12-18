@@ -4,7 +4,7 @@
 // and cancel via Skip. Handler internals (pairing, persistence, log entries) are
 // owned by warBondHandler.test.jsx; chooser registration by useCharActionsAutomation tests.
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import WarBondChooserModal from './WarBondChooserModal.jsx';
 
 function renderModal(overrides = {}) {
@@ -143,5 +143,101 @@ describe('WarBondChooserModal (CLA-379)', () => {
         const body = document.querySelector('.sp-body');
         expect(body.innerHTML).toContain('&lt;');
         expect(body.querySelector('b, i, img, script')).toBeNull();
+    });
+
+    // ── Committed latch (fixpass#520 M2 — #481 family idiom): the chooser
+    // (bond row + summon modal hosts) awaited onConfirm with zero guard — a
+    // same-tick double-press inside the service await double-bonded /
+    // double-summoned (double warBondWeapons write + double log rows). The
+    // pins are the #511/#519 mutant-discriminating shape: a
+    // disabled-attribute-only fix fails the raw-dispatchEvent leg (the second
+    // click re-dispatches before React can re-render).
+    it('same-tick double-press on confirm dispatches once, commits the CTA inert, and the result face replaces the chooser', async () => {
+        let resolveConfirm;
+        const { onConfirm } = renderModal({
+            options: ['Scimitar', 'Longsword'],
+            maxChoices: 1,
+            confirmLabel: 'Summon',
+            onConfirm: vi.fn(() => new Promise((resolve) => { resolveConfirm = resolve; })),
+        });
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Scimitar' }));
+        await act(async () => {
+            const btn = screen.getByRole('button', { name: /Summon/ });
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        expect(onConfirm).toHaveBeenCalledWith(['Scimitar']);
+        // Committed face during the host's wait: the CTA is inert + the family
+        // committed-note. Skip stays live (the chooser's only dismiss lane —
+        // the MM-popup transport twin's shape).
+        expect(screen.getByRole('button', { name: /Summon/ })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Skip' })).not.toBeDisabled();
+        expect(screen.getByTestId('warbond-committed')).toBeInTheDocument();
+
+        // The truthy resolve lands: the result face replaces the chooser.
+        await act(async () => {
+            resolveConfirm({ type: 'popup', payload: { type: 'automation_info', name: 'War Bond', description: 'Summoned Scimitar.' } });
+        });
+        expect(screen.getByText('Summoned Scimitar.')).toBeInTheDocument();
+        expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    });
+
+    it('a host REJECT releases the latch — loud log, honest error face, the selection retries', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        let rejectConfirm;
+        const { onConfirm } = renderModal({
+            onConfirm: vi.fn(() => new Promise((resolve, reject) => { rejectConfirm = reject; })),
+        });
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Scimitar' }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Summon/ }));
+        });
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+
+        // The host's setRuntimeValue fetch REJECTED — nothing committed on this
+        // leg (#510-#512 law): the latch releases, the error face is honest,
+        // and the CTA re-arms on the retained selection.
+        await act(async () => {
+            rejectConfirm(new Error('network'));
+        });
+        expect(errorSpy).toHaveBeenCalledWith('War Bond confirm failed', expect.any(Error));
+        expect(screen.queryByTestId('warbond-committed')).not.toBeInTheDocument();
+        expect(screen.getByTestId('warbond-confirm-error')).toHaveTextContent('Failed to confirm War Bond: network');
+        expect(screen.getByRole('button', { name: /Summon/ })).not.toBeDisabled();
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Summon/ }));
+        });
+        expect(onConfirm).toHaveBeenCalledTimes(2);
+        expect(screen.queryByTestId('warbond-confirm-error')).not.toBeInTheDocument();
+        errorSpy.mockRestore();
+    });
+
+    it('a falsy resolve is a contract breach — the latch releases with a loud log, the chooser stays retryable', async () => {
+        // warBondHandler's handleBond/handleSummon ALWAYS resolve a popup
+        // object — a falsy one committed nothing (the OpenHandTechniqueModal
+        // null-breach idiom): release + loud log, never a dead-end chooser.
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { onConfirm } = renderModal({ onConfirm: vi.fn(async () => undefined) });
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Scimitar' }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Summon/ }));
+        });
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalledWith('WarBondChooserModal: onConfirm resolved without a result payload');
+        expect(screen.queryByTestId('warbond-committed')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Summon/ })).not.toBeDisabled();
+
+        // The retained selection retries.
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Summon/ }));
+        });
+        expect(onConfirm).toHaveBeenCalledTimes(2);
+        errorSpy.mockRestore();
     });
 });

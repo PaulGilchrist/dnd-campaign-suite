@@ -21,25 +21,27 @@
  * save-result dispatch on this seam.
  *
  * FLAG (pins actual behavior, not intent — never invent the catch here):
- * - EyebiteEffectModal.jsx:212-213 — isNpc is `!targetCreature || type === 'npc'`: ONLY the
+ * - EyebiteEffectModal.jsx:320-321 — isNpc is `!targetCreature || type === 'npc'`: ONLY the
  *   exact string 'npc' auto-rolls. A 'monster'-typed creature (and, by the same expression,
  *   a type-less one) routes into the PLAYER prompt branch. The routing pin below captures the
  *   actual routing; product fix: treat unknown types as NPC (or normalise type at intake).
- * - EyebiteEffectModal.jsx:230-246 — the immunity gate copy-pastes resolveSave's
- *   storeSpellLastAttack + ability_use preamble (:62-79) instead of delegating. At runtime
+ * - EyebiteEffectModal.jsx:338-354 — the immunity gate copy-pastes resolveSave's
+ *   storeSpellLastAttack + ability_use preamble (:165-182) instead of delegating. At runtime
  *   each fires ONCE (the gate returns before resolveSave), but the byte-identical copies can
  *   drift. The gate's shared rows are byte-pinned in .player-save.test.jsx; the aura-logging
- *   arm (:227-229) is pinned here — the only place it is covered.
- * - EyebiteEffectModal.jsx:452-453 — the save-result listener NEVER registers on this lane
+ *   arm (:335-337) is pinned here — the only place it is covered.
+ * - EyebiteEffectModal.jsx:508-509 — the save-result listener NEVER registers on this lane
  *   (pendingPrompts stays empty): dispatching even with the matching promptId is a dead branch.
  *   Pinned as a no-op by the inertness test.
- * - The 'save_result' rows carry NO `timestamp` while 'ability_use' and 'condition' rows do
- *   (pinned byte-exact below; product fix: add timestamp to save_result rows).
- * - EyebiteEffectModal.jsx:104-113 — campaign targetEffects APPENDS unconditionally: re-casting
+ * - The ANSWERED 'save_result' rows carry NO `timestamp` while 'ability_use' and 'condition'
+ *   rows do (pinned byte-exact below; product fix: add timestamp to save_result rows). The
+ *   cast-time PENDING row is the exception since fixpass#507 face 3 — success: null +
+ *   timestamp, shape byte-owned by .player-save.test.jsx (the routing test below pins it).
+ * - EyebiteEffectModal.jsx:207-216 — campaign targetEffects APPENDS unconditionally: re-casting
  *   stacks duplicate eyebrow entries (pinned by the seeded-append test). Player-fail aura
- *   suppression (handleSaveResult :311-338) is unreachable from this lane; the player-save
- *   lane owns that arm. The unguarded `await getAuraConditionImmunities` (:219) is inert here
- *   only because characters=[] — a guard belongs to an error-handling pass.
+ *   suppression (resolveFailedPlayerSave :59-82) is unreachable from this lane; the player-save
+ *   lane owns that arm. The unguarded `await getAuraConditionImmunities` (:327, the cast gate)
+ *   is inert here only because characters=[] — a guard belongs to an error-handling pass.
  *
  * Anti-vacuity: live runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); live rollback mutators that move lastAttack/results which the tests
@@ -197,7 +199,8 @@ function makeProps(overrides = {}) {
     };
 }
 
-// ── Byte-exact row builders (frozen ts; save_result rows carry NO timestamp — see FLAG) ──
+// ── Byte-exact row builders (frozen ts; ANSWERED save_result rows carry NO timestamp —
+//    see FLAG; the pending row's shape lives in .player-save.test.jsx) ──
 
 const attackFor = (dc = SAVE_DC) => ({
     casterName: CASTER,
@@ -533,8 +536,11 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
                 targetName: NPC,
                 saveDc: SAVE_DC,
                 saveType: 'WIS',
-                success: false,
+                // fixpass#507 face 3: PENDING is distinguishable — success: null
+                // (never the answered-fail's false) + timestamp.
+                success: null,
                 description: `${NPC} must make a WIS save (DC ${SAVE_DC}) against Eyebite (Asleep)...`,
+                timestamp: FROZEN_TS,
             }],
         ]);
         expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();

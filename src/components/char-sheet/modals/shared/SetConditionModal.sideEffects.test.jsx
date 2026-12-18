@@ -6,7 +6,7 @@
 // SetConditionModal.save-log-honesty.test.jsx; sendSavePrompt/sendSaveResult payloads
 // and base NPC/prompt flows by SetConditionModal.test.jsx; TU contract by
 // SetConditionModal.turnUndead.test.jsx; dismiss seam by SetConditionModal.save-dismissed.test.jsx.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SetConditionModal from './SetConditionModal.jsx';
 
@@ -266,5 +266,34 @@ describe('SetConditionModal - Side Effects', () => {
       rounds: 10,
       until: 'combat',
     });
+  });
+
+  it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single apply, single ledger, single result row', async () => {
+    render(<SetConditionModal {...makeProps()} />);
+    selectAndConfirm(2); // Player Ally — prompt lane
+    const promptId = savePromptService.sendSavePrompt.mock.calls[0][1].promptId;
+    const detail = { promptId, targetName: 'Player Ally', success: false, total: 10, roll: 8, saveBonus: 2 };
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', { detail }));
+      // The second dispatch of the ONE flush shares the SAME stale
+      // ctx.pendingPrompts snapshot (React has not re-rendered) — without the
+      // claim guard it passes the same findIndex and double-resolves.
+      window.dispatchEvent(new CustomEvent('save-result', { detail }));
+    });
+
+    // Resolved EXACTLY once: one apply, one expiration clock, one condition
+    // row, ONE result row in the DOM (a double-resolve stacked a second).
+    expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(entriesOf('condition')).toHaveLength(1);
+    expect(screen.getAllByText(/Failed — Frightened!/)).toHaveLength(1);
+
+    // The tail ran: a late dispatch after the drain is inert.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', { detail }));
+    });
+    expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
+    expect(entriesOf('condition')).toHaveLength(1);
   });
 });

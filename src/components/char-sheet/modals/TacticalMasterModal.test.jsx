@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-18
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import TacticalMasterModal from './TacticalMasterModal.jsx';
 
@@ -192,6 +192,81 @@ describe('TacticalMasterModal - close behavior', () => {
     renderModal({ onClose });
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── Committed latch during the pending apply (fixpass#511 consistency family,
+// the ShieldBashChoiceModal fixpass#481 idiom): Apply awaits the host's
+// onConfirm (mastery write + pipeline resume) with this chooser still open —
+// the shorter double-click exposure ShieldBash carried pre-#481. State drives
+// the footer's disabled faces; the ref guards same-tick re-entry. A resolved
+// dispatch holds (the modal flips to the applied face); a REJECTED dispatch
+// releases (ShieldBash's catch-release: retryable). NO null-release: this
+// host returns null on the Topple SUCCESS leg — null is a committed outcome.
+describe('TacticalMasterModal - committed latch during dispatch', () => {
+  // Deferred onConfirm: models the real pending window — the host's mastery
+  // write + pipeline resume have dispatched and the await has NOT resolved.
+  function deferred() {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('pins times(1)-during-pending: same-tick double-press never double-dispatches, and the applied flip settles it', async () => {
+    const { promise, resolve } = deferred();
+    const onConfirm = vi.fn().mockReturnValue(promise);
+    renderModal({ onConfirm });
+
+    // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+    // the committed state — the ref latch is the only guard in this window.
+    // Mutant-discriminating against a disabled-attribute-only fix: without
+    // the ref guard the second click re-dispatches (times(2)).
+    await act(async () => {
+      const applyBtn = screen.getByRole('button', { name: /Apply/ });
+      applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      applyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith('Vex');
+
+    // Committed face: both footer faces inert + the family committed-note.
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Apply/ }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    // The wait ends on the host result: the chooser flips to the applied
+    // face — still exactly one dispatch for the whole cycle.
+    await act(async () => {
+      resolve(undefined);
+    });
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the latch when the dispatch rejects — the retained selection retries, not wedged', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    const err = new Error('network error');
+    const onConfirm = vi.fn().mockRejectedValue(err);
+    renderModal({ onConfirm });
+
+    fireEvent.click(screen.getByRole('button', { name: /Apply/ }));
+    await vi.waitFor(() => {
+      expect(consoleSpy).toHaveBeenCalledWith('[TacticalMasterModal] Apply failed', err);
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    // The failed dispatch releases the latch — both faces live again and the
+    // committed-note is gone; the selection is retained for a retry.
+    expect(screen.getByRole('button', { name: /Apply/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled();
+    expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Advantage on Next Attack/, checked: true })).toBeInTheDocument();
+    consoleSpy.mockRestore();
   });
 });
 

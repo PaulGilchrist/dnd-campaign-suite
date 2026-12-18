@@ -35,7 +35,7 @@
 // exact full-line strings over fixture-echo regexes; role-scoped queries; findBy flush
 // after the async use-confirm seam; no setTimeout; no style-attribute selectors.
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import CombatSuperiorityModal from './CombatSuperiorityModal.jsx';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -188,7 +188,7 @@ describe('CombatSuperiorityModal - selection behavior and invokers', () => {
     expect(screen.getByRole('checkbox', { name: 'Evasive Footwork' })).toBeEnabled();
   });
 
-  it('confirm submits the selection tuple in click order, clear re-emits it empty', () => {
+  it('confirm submits the selection tuple in click order', () => {
     const onConfirm = vi.fn();
     renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
     const evasive = screen.getByRole('checkbox', { name: 'Evasive Footwork' });
@@ -198,10 +198,18 @@ describe('CombatSuperiorityModal - selection behavior and invokers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith(['Ki-Fueled Attack', 'Evasive Footwork'], null);
+  });
 
+  // Flipped by the fixpass#511 committed latch: the old pin pressed Confirm
+  // then Clear on ONE instance and expected two dispatches — the unlatched
+  // shape. Clear re-emits empty on a FRESH instance; on a committed instance
+  // the latch keeps it inert (pinned in the latch lane below).
+  it('clear re-emits the selection empty on a fresh instance', () => {
+    const onConfirm = vi.fn();
+    renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
     fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
-    expect(onConfirm).toHaveBeenCalledTimes(2);
-    expect(onConfirm).toHaveBeenLastCalledWith([], null);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith([], null);
   });
 
   it('Cancel is the only dismissal control in the Select view and fires onClose exactly once', () => {
@@ -255,5 +263,93 @@ describe('CombatSuperiorityModal - use mode', () => {
     // the awaited seam with no Done button.
     await screen.findByRole('radio', { name: /Ki-Fueled Attack/ });
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+  });
+});
+
+// ── Committed latch during dispatch (fixpass#511 consistency family, the
+// ShieldBashChoiceModal fixpass#481 idiom): every onConfirm leg dispatches to
+// the host (handleCombatSuperiorityConfirm), which writes and closes the lane
+// — no indefinite save-listener wait behind the prop, so the exposure is the
+// same-tick double-press window ShieldBash carried pre-#481. ONE latch guards
+// all dispatch legs: state drives the views' disabled faces, the ref guards
+// same-tick re-entry. Resolved legs HOLD (the host's resolve value is not a
+// contract — undefined on every real success path); the use leg releases on
+// reject (that half is owned by .triggers.test.jsx).
+describe('CombatSuperiorityModal - committed latch during dispatch', () => {
+  // Deferred onConfirm: models the real pending window — the host's execute +
+  // log writes have dispatched and the await has NOT resolved.
+  function deferred() {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    return { promise, resolve };
+  }
+
+  it('selection leg: same-tick double-press dispatches once and keeps every face inert after commit', async () => {
+    const onConfirm = vi.fn();
+    renderModal({ selectionMode: true, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Evasive Footwork' }));
+
+    // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+    // the committed state — the ref latch is the only guard in this window.
+    // Mutant-discriminating against a disabled-attribute-only fix: without
+    // the ref guard the second click re-dispatches (times(2)).
+    await act(async () => {
+      const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith(['Ki-Fueled Attack', 'Evasive Footwork'], null);
+
+    // Committed face: every footer face inert + the family committed-note.
+    expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // The flipped unlatched pin's evidence: Clear on the committed instance
+    // stays inert — one dispatch for the whole cycle.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('use leg: pins times(1)-during-pending and holds the latch through an undefined resolve', async () => {
+    const { promise, resolve } = deferred();
+    const onConfirm = vi.fn().mockReturnValue(promise);
+    renderModal({ selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] }, { onConfirm });
+    fireEvent.click(screen.getByRole('radio', { name: /Ki-Fueled Attack/ }));
+
+    await act(async () => {
+      const useBtn = screen.getByRole('button', { name: 'Use Maneuver' });
+      useBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      useBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm).toHaveBeenCalledWith(null, 'Ki-Fueled Attack');
+
+    // Committed face: every footer face inert + the family committed-note.
+    expect(screen.getByRole('button', { name: 'Use Maneuver' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Manage Maneuvers' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+    // User-face re-click during the pending window — still no second dispatch.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use Maneuver' }));
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    // The real host resolves undefined on success paths — the latch HOLDS (a
+    // resolved dispatch is committed, never an honest unlatch); the UseView
+    // survives the flush (null-resolve law, mn003 lane) with faces inert.
+    await act(async () => {
+      resolve(undefined);
+    });
+    expect(await screen.findByRole('radio', { name: /Ki-Fueled Attack/ })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Use Maneuver' })).toBeDisabled();
   });
 });

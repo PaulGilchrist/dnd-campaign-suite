@@ -1,6 +1,6 @@
 // L5 Phase 3 — prompt builder + answer parsing tests.
 import { describe, it, expect, vi } from 'vitest';
-import { buildRefereeMessages, buildDirectorMessages, buildWorldMessages, buildRecapMessages, parseRecapAnswer, compactContext, compactActorStats, parseRulingAnswer } from './promptBuilder.js';
+import { buildRefereeMessages, buildDirectorMessages, buildWorldMessages, buildRecapMessages, parseRecapAnswer, compactContext, compactActorStats, parseRulingAnswer, sanitizeNarrationLine } from './promptBuilder.js';
 
 // Drift pin: REFEREE_SYSTEM must enumerate the REAL registry keys. The
 // registry imports client runtime hooks — stub that boundary so the server
@@ -224,5 +224,67 @@ describe('parseRulingAnswer', () => {
         expect(parseRulingAnswer(`${answer}\nI hope that helps the referee!`)).toMatchObject({ ok: true, ruling: { type: 'dice' } });
         // last object invalid but first valid — fallback picks it up
         expect(parseRulingAnswer('{"type":"narrative","text":"ok"} trailing {"broken').ok).toBe(true);
+    });
+});
+
+// Spoken narration lane (combat Phase 1 + travel, owner decision 2026-12-07):
+// sanitizeNarrationLine is the server half of the two-sided sanitizer law —
+// behavioral twin of sanitizeAiLine in src/services/ui/narrationService.js
+// (the server cannot import from src/). The client copy is pinned in
+// narrationService.test.js; this block pins the SAME contract here so a
+// divergence between the two copies fails a suite. Sanitization is the
+// owner-ratified safety mechanism of the ephemeral AI-words lane — these
+// pins guard the design; the behavior itself is not up for change here.
+describe('sanitizeNarrationLine — server half of the two-sided sanitizer law', () => {
+    it('keeps a clean sentence verbatim', () => {
+        expect(sanitizeNarrationLine('The goblin shrieks as your shield drinks the blow.')).toBe('The goblin shrieks as your shield drinks the blow.');
+    });
+
+    it('strips markdown, fences, wrapping quotes, narrator preambles, emoji, and ragged whitespace', () => {
+        expect(sanitizeNarrationLine('```\n**Narrator:** "The goblin 🐲 falls!"\n```')).toBe('The goblin falls!');
+        expect(sanitizeNarrationLine('  Round   3\n begins. ')).toBe('Round 3 begins.');
+    });
+
+    it('empty / non-string / fence-only ⇒ null (the template speaks)', () => {
+        expect(sanitizeNarrationLine('')).toBeNull();
+        expect(sanitizeNarrationLine('   ')).toBeNull();
+        expect(sanitizeNarrationLine('```')).toBeNull();
+        expect(sanitizeNarrationLine(null)).toBeNull();
+        expect(sanitizeNarrationLine(42)).toBeNull();
+        expect(sanitizeNarrationLine(undefined)).toBeNull();
+        expect(sanitizeNarrationLine({})).toBeNull();
+    });
+
+    it('a ramble past the 220-char cap fails closed (never a truncated line)', () => {
+        expect(sanitizeNarrationLine('word '.repeat(60))).toBeNull();
+        expect(sanitizeNarrationLine('a'.repeat(220))).toBe('a'.repeat(220));
+        expect(sanitizeNarrationLine('a'.repeat(221))).toBeNull();
+    });
+
+    it('the cap is measured AFTER sanitizing — a bloated raw that shrinks under 220 survives', () => {
+        expect(sanitizeNarrationLine(`Narrator: ${'a'.repeat(215)}`)).toBe('a'.repeat(215));
+    });
+
+    it('fenced answers keep their inner prose (fence markers only are stripped)', () => {
+        expect(sanitizeNarrationLine('```json\nThe goblin falls.\n```')).toBe('The goblin falls.');
+    });
+
+    it('the narrator preamble needs its colon — a sentence starting with the word survives', () => {
+        expect(sanitizeNarrationLine("Narrator's tale begins.")).toBe("Narrator's tale begins.");
+        expect(sanitizeNarrationLine('NARRATOR:  The goblin falls.')).toBe('The goblin falls.');
+    });
+
+    it('only WRAPPING quote runs are stripped — interior quotes stay', () => {
+        expect(sanitizeNarrationLine('The "goblin" fell.')).toBe('The "goblin" fell.');
+        expect(sanitizeNarrationLine('"The goblin fell."')).toBe('The goblin fell.');
+        expect(sanitizeNarrationLine('“The goblin fell.”')).toBe('The goblin fell.');
+    });
+
+    it('the emoji belt strips pictographs and the standalone variation selector', () => {
+        expect(sanitizeNarrationLine('The goblin ⚔️ charges!')).toBe('The goblin charges!');
+    });
+
+    it('markdown emphasis/heading/quote markers collapse to spaces', () => {
+        expect(sanitizeNarrationLine('# **Bold** _and_ `quoted` > said')).toBe('Bold and quoted said');
     });
 });

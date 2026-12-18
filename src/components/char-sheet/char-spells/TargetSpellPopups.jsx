@@ -201,7 +201,7 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             onSkip={p.handleLongstriderSkip}
             description="You touch a creature. The target's Speed increases by 10 feet until the spell ends."
             confirmLabel="Cast Longstrider"
-            confirmIcon="fa-boot"
+            confirmIcon="fa-shoe-prints"
         />
     ),
     (p) => p.pendingTrueSeeing && (
@@ -308,13 +308,19 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             confirmIcon="fa-eye-slash"
         />
     ),
+    // DATA-AUTHORITY gate (fixpass#508, selection-modal sibling of the #504
+    // invisibilityShared clause gate): the attack-end clause is a
+    // regular-Invisibility rule fact ONLY — both disk rows for Greater
+    // Invisibility (public/data/spells.json, public/data/2024/spells.json)
+    // end it on spell cast / concentration loss, NO attack-end clause.
+    // Never copy the Invisibility copy above into this lane.
     (p) => p.pendingGreaterInvisibility && (
         <SecondaryTargetModal
             title="Greater Invisibility"
             targets={p.pendingGreaterInvisibility.creatureTargets.map(name => ({ name, type: 'creature' }))}
             onTargetSelected={(targetName) => p.handleGreaterInvisibilityConfirm([targetName])}
             onSkip={p.handleGreaterInvisibilitySkip}
-            description="Choose a creature within range. Target becomes invisible. Spell ends if target makes an attack roll, deals damage, casts a spell, or rolls initiative."
+            description="Choose a creature within range. Target becomes invisible. Concentration, up to 1 minute."
             confirmLabel="Cast Greater Invisibility"
             confirmIcon="fa-eye-slash"
         />

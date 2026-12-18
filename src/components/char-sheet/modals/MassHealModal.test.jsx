@@ -277,4 +277,46 @@ describe('MassHealModal', () => {
     expect(numberInputs()[0].value).toBe('0');
     expect(screen.getByText(/Allocated: 0 \/ 20/)).toBeInTheDocument();
   });
+
+  // ── Committed latch during dispatch (fixpass#519 A5 distribution-modal
+  // family, the ShieldBashChoiceModal fixpass#481 / #511 idiom): the confirm
+  // dispatches onConfirm, whose host (handleMassHealConfirm) awaits
+  // confirmMassHeal BEHIND the prop THEN unmounts this modal — the await
+  // window is the double-press exposure (double pool drain + double hp_change
+  // rows). The latch HOLDS: fire-and-forget dispatch, the host await cannot
+  // reject (lenient getCombatContext + .catch'd addEntry legs), so there is
+  // no settle this modal could observe to release against.
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on confirm dispatches once, commits both faces inert, and holds', async () => {
+      render(<MassHealModal {...makeProps({ pool: 20 })} />);
+      await selectTarget(0);
+      await setAllocation(0, 5);
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      await act(async () => {
+        const confirmBtn = screen.getByRole('button', { name: /Heal \(1\)/ });
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 5 });
+
+      // Committed face: both footer faces inert + the family committed-note.
+      expect(screen.getByRole('button', { name: /Heal \(1\)/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the await window — still no second dispatch,
+      // and the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Heal \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
+  });
 });

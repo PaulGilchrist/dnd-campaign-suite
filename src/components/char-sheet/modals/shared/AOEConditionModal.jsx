@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
@@ -235,12 +235,22 @@ async function resolveNpcTarget({ campaignName, casterName, targetName, target, 
 // override clone had silently dropped the awaits. Log-completes-before-persist-
 // and-broadcast honors the every-automation-must-log rule; the re-sync is
 // microtask-ordering only (final state byte-identical), flushed by every lane.
-async function handleSaveResultCore({ event, pendingPrompts, campaignName, casterName, saveType, saveDc, conditionLabel, effects, applyConditionsToTarget, registerConditionExpiry, setResults, setPendingPrompts, onAllPromptsResolved }) {
+async function handleSaveResultCore({ event, pendingPrompts, claimedPromptIds, campaignName, casterName, saveType, saveDc, conditionLabel, effects, applyConditionsToTarget, registerConditionExpiry, setResults, setPendingPrompts, onAllPromptsResolved }) {
     const detail = event.detail;
     if (!detail || !detail.promptId) return;
 
     const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
     if (pendingIndex === -1) return;
+
+    // fixpass#515 FACE-1: claim the prompt BEFORE any await (fixpass#507
+    // EyebiteEffectModal idiom) — both lanes feed this core from the SAME
+    // component-level Set, so a second save-result for this promptId inside
+    // ONE flush dies here and resolution happens exactly ONCE (the tail drain
+    // alone cannot stop a same-flush duplicate: both handlers share the stale
+    // pendingPrompts closure until React re-renders). No release path: this
+    // core has no abort-and-keep-pending branch — every outcome drains.
+    if (claimedPromptIds.has(detail.promptId)) return;
+    claimedPromptIds.add(detail.promptId);
 
     const targetName = pendingPrompts[pendingIndex].targetName;
     const success = detail.success;
@@ -346,6 +356,12 @@ function AOEConditionModal({
     const [resultsState, setResults] = useState([]);
     const [pendingPrompts, setPendingPrompts] = useState([]);
     const [showResults, setShowResults] = useState(false);
+
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom), shared by BOTH save-result lanes (selection-lane listener + overlay-
+    // lane base ctx) — one Set per component instance, so a same-flush duplicate
+    // promptId dies at handleSaveResultCore's claim guard in either lane.
+    const claimedPromptIdsRef = useRef(new Set());
 
     // fix#227 clone-debt (a): was TWO byte-identical unmount-reset useEffects plus a
     // no-op shell. fix#229's dead-cleanup-noop lane adjudicated the survivor: local
@@ -459,6 +475,7 @@ function AOEConditionModal({
     const handleSaveResult = useCallback((event) => handleSaveResultCore({
         event,
         pendingPrompts,
+        claimedPromptIds: claimedPromptIdsRef.current,
         campaignName,
         casterName: playerStats.name,
         saveType,
@@ -635,6 +652,7 @@ function AOEConditionModal({
     const handleSaveResultOverride = useCallback((event, ctx) => handleSaveResultCore({
         event,
         pendingPrompts: ctx.pendingPrompts,
+        claimedPromptIds: claimedPromptIdsRef.current,
         campaignName,
         casterName: playerStats.name,
         saveType,

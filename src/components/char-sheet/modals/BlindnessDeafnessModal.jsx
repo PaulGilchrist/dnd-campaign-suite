@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import './BlindnessDeafnessModal.css';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { rollD20 } from '../../../services/dice/diceRoller.js';
@@ -145,12 +145,26 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
         ctx.setPendingPrompts(playerPrompts);
     }, [campaignName, attackerName, saveDc, featureName, addConditionToCreature]);
 
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). The base forwards the render-snapshot ctx, so two save-results for
+    // one promptId inside ONE flush would both pass the findIndex below and
+    // double-resolve (duplicate result rows + double condition application).
+    const claimedPromptIdsRef = useRef(new Set());
+
     const handleSaveResultOverride = useCallback((event, ctx) => {
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
 
         const pendingIndex = ctx.pendingPrompts.findIndex(p => p.promptId === detail.promptId);
         if (pendingIndex === -1) return;
+
+        // Claim SYNCHRONOUSLY before any side effect — the same-flush duplicate
+        // dies here, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop it: both handlers share the stale pendingPrompts closure
+        // until React re-renders). No release path: this handler has no
+        // abort-and-keep-pending branch — every outcome drains the prompt.
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
         const pendingTarget = ctx.pendingPrompts[pendingIndex];
         const targetName = pendingTarget.targetName;

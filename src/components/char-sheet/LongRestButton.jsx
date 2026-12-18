@@ -19,6 +19,15 @@ function LongRestButton({ playerStats, campaignName, onLongRest }) {
 
   const handleCelestialResilienceConfirm = async (selectedAllies) => {
     if (!celestialResilienceModal) return;
+    // Real re-entry guard (fixpass#520 M4 — the partial latch made whole): this
+    // confirm IS the picker settle that releases the rest latch, so a same-tick
+    // re-entry (sync-shaped lane: the second call runs before React flushes the
+    // picker unmount — a raw double-dispatch, the #511 mutant shape) arrives
+    // AFTER the first call released the latch. The released latch is the
+    // stale-entry signal: stand down. A legitimate first confirm always runs
+    // while the rest is in flight — handleLongRest arms the latch before the
+    // picker opens and holds it across the dwell ("the picker owns the settle").
+    if (!restInFlightRef.current) return;
     const { allyTempHp, creatureTargets } = celestialResilienceModal;
     for (const allyName of selectedAllies) {
       const ally = creatureTargets.find(a => a.name === allyName);
@@ -38,6 +47,15 @@ function LongRestButton({ playerStats, campaignName, onLongRest }) {
   };
 
   const handleCelestialResilienceSkip = () => {
+    // Skip-lane re-entry guard (fixpass#526 — the skip twin of the #520 M4(b)
+    // guard on the confirm handler above): this skip IS the picker settle that
+    // releases the rest latch, so a same-tick stale re-entry (raw double-
+    // dispatch, the #511 mutant shape) arrives AFTER the first call released
+    // the latch. The released latch is the stale-entry signal: stand down (the
+    // double-skip mutant duplicated this "skipped" audit row). A legitimate
+    // first skip always runs while the rest is in flight — handleLongRest arms
+    // the latch before the picker opens and holds it across the dwell.
+    if (!restInFlightRef.current) return;
     addEntry(campaignName, {
       type: 'ability_use',
       characterName: playerStats.name,

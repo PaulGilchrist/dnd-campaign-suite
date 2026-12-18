@@ -56,6 +56,13 @@ function HypnoticPatternModal({
     // re-run the save lane (sp-roll-btn stayed clickable while PC prompts pended).
     const confirmStartedRef = useRef(false);
 
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). This listener closes over the render-snapshot pendingPrompts, so
+    // two save-results for one promptId inside ONE flush would both pass the
+    // findIndex below and double-resolve (duplicate condition application +
+    // duplicate target results + duplicate log pairs).
+    const claimedPromptIdsRef = useRef(new Set());
+
     const [heightenTarget, setHeightenTarget] = useState(null);
 
     const { isCarefulSpell, isCarefulAlly } = useCarefulSpellSelection(metamagicCareful, playerStats.name);
@@ -157,6 +164,14 @@ function HypnoticPatternModal({
 
         const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
         if (pendingIndex === -1) return;
+
+        // Claim SYNCHRONOUSLY before the first await — the same-flush duplicate
+        // dies here, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop it: both handlers share the stale pendingPrompts closure
+        // until React re-renders). No release path: this handler has no
+        // abort-and-keep-pending branch — every outcome drains the prompt.
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
         const targetName = pendingPrompts[pendingIndex].targetName;
         const success = detail.success;

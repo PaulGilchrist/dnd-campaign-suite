@@ -119,6 +119,6 @@ describe('MA-1936 costs-2 advisory press rides the shared gate — spends exactl
     expect(store['King Kong 1.monsterLegendaryUses']).toEqual({ max: 3, used: 2 });
     expect(logs).toHaveLength(1);
     expect(logs[0].type).toBe('ability_use');
-    expect(logs[0].description).toBe("King Kong 1 spends 2 legendary uses for Climbing Dash (Costs 2 Actions) after Bandit 1's turn — 1 of 3 left (regain at the start of King Kong 1's turn; 4 in lair advisory).");
+    expect(logs[0].description).toBe("King Kong 1 spends 2 legendary uses for Climbing Dash (Costs 2 Actions) after Bandit 1's turn — 1 of 3 left (regain at the start of King Kong 1's turn).");
   });
 });

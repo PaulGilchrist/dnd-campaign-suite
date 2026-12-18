@@ -6,8 +6,8 @@ import BastionOfLawSpendModal from './BastionOfLawSpendModal.jsx';
 // ── Ownership ──
 // This file owns the SPEND-dice modal UI in isolation: ward dice count and
 // damage-info rendering (with clamping), the Roll & Reduce seam emitting
-// exactly (1, same-object roll result) without closing, Done-close, and
-// overlay inertness.
+// exactly (1, same-object roll result) without closing, Done-close, overlay
+// inertness, and the committed latch + scoped settle release (fixpass#517).
 // Deferred to owners:
 // - CharReactions.jsx render site / CharReactions.edgeCases.test.jsx — the
 //   onConfirm → executeHandler({ automation: 'bastion_of_law_spend', numDice,
@@ -58,15 +58,17 @@ function renderModal(overrides) {
 const rollBtn = () => screen.getByRole('button', { name: 'Roll & Reduce Damage' });
 const doneBtn = () => screen.getByRole('button', { name: 'Done' });
 
-// NOTE — flagged product defects (parity audit vs the create-ward sibling),
-// not fixed here:
-// 1. handleSpendDice awaits onConfirm with no try/catch — a rejected confirm
-//    leaks an unhandled rejection AND skips the 3-second roll-result clear,
-//    leaving stale feedback on screen forever.
-// 2. Dead code: disabled={wardDice.length === 0} sits inside a block that
-//    only renders when wardDice.length > 0, so the button can never disable.
-// The sibling's zero-pool `Number(spPool) || spMax` lie and debug
-// console.error leftovers are NOT shared here: no SP-pool read, no logging.
+// NOTE — the parity audit's two flagged defects LANDED with fixpass#517's
+// committed latch (pinned in "Committed latch during dispatch" below):
+// 1. handleSpendDice now wraps the onConfirm await in try/catch — a rejected
+//    confirm logs loudly and the 3-second roll-result clear runs on BOTH legs
+//    (no unhandled rejection, no stale feedback forever).
+// 2. The dead disabled={wardDice.length === 0} disjunct is gone — the roll
+//    button's disabled face is the latch (the block still renders only when
+//    wardDice.length > 0).
+// The sibling's zero-pool `Number(spPool) || spMax` lie and success-path debug
+// console.error leftovers are NOT shared here: no SP-pool read, no success-path
+// debug logging (the latch's catch leg logs rejects — family idiom).
 
 // ── Tests ──
 
@@ -193,6 +195,127 @@ describe('BastionOfLawSpendModal', () => {
       expect(screen.queryByText('Remaining: 2d8')).not.toBeInTheDocument();
       expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
       expect(doneBtn()).toBeInTheDocument();
+    });
+  });
+
+  // ── Committed latch during dispatch (fixpass#517 A3, ShieldBashChoiceModal
+  // fixpass#481 family idiom + the #492 scoping law): Roll & Reduce awaits the
+  // host's onConfirm (executeHandler's full ward spend) with the chooser still
+  // open, and the host NEVER unmounts on success (CharReactions.jsx:259-274 —
+  // the popup leg only setPopupHtml) — so the latch is scoped to ONE dispatch
+  // cycle: the settle releases it (both legs) and re-arms the chooser for the
+  // next die. Both #492 directions pinned: a held latch would freeze the
+  // legitimately re-armed chooser; an over-eager reset would drop the latch
+  // mid-dispatch (double ward-die spend).
+  describe('Committed latch during dispatch', () => {
+    // Deferred onConfirm: models the real dispatch window — the host's
+    // executeHandler has NOT resolved yet.
+    function deferred() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('same-tick double-press on Roll & Reduce dispatches once, commits both faces inert, and the settle re-arms', async () => {
+      const { promise, resolve } = deferred();
+      const onConfirm = vi.fn(() => promise);
+      renderModal({ onConfirm });
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2) = DOUBLE
+      // ward-die spend).
+      await act(async () => {
+        const btn = rollBtn();
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith(1, rollFixture);
+
+      // Committed face: both buttons inert + the family committed-note.
+      expect(rollBtn()).toBeDisabled();
+      expect(doneBtn()).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the dispatch window — still no second dispatch.
+      await act(async () => {
+        fireEvent.click(rollBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      // The dispatch settles: the scoped latch releases — the chooser re-arms
+      // for the next die (the host never unmounts on success).
+      await act(async () => {
+        resolve(undefined);
+      });
+      expect(rollBtn()).toBeEnabled();
+      expect(doneBtn()).toBeEnabled();
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+    });
+
+    it('the in-place payload re-injection re-arms the chooser — and unrelated mid-dispatch re-renders do not (#492 scoping law)', async () => {
+      const { promise, resolve } = deferred();
+      const onConfirm = vi.fn(() => promise);
+      const { rerender } = renderModal({ onConfirm });
+
+      await act(async () => {
+        fireEvent.click(rollBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(rollBtn()).toBeDisabled();
+
+      // An unrelated host re-render mid-dispatch (fresh inline closures, same
+      // payload values — any CharReactions re-render) must NOT release the
+      // latch: the dispatch is still in flight.
+      rerender(<BastionOfLawSpendModal {...makeProps({ onConfirm })} />);
+      expect(rollBtn()).toBeDisabled();
+      expect(doneBtn()).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // The spend settles and the host re-injects a fresh payload object into
+      // the SAME modal slot (CharReactions.jsx:270-272) — React reuses this
+      // instance (no key); the settle release is what re-arms it.
+      await act(async () => {
+        resolve(undefined);
+        rerender(<BastionOfLawSpendModal {...makeProps({ onConfirm })} />);
+      });
+      expect(rollBtn()).toBeEnabled();
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+
+      // The re-armed chooser dispatches a fresh cycle for the new payload.
+      await act(async () => {
+        fireEvent.click(rollBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(diceRoller.rollExpression).toHaveBeenCalledTimes(2);
+    });
+
+    it('a REJECTED dispatch releases the latch and the roll feedback still auto-clears (#510 + flagged defect #1)', async () => {
+      vi.useFakeTimers();
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const onConfirm = vi.fn().mockRejectedValueOnce(new Error('ward spend failed'));
+      renderModal({ onConfirm });
+
+      await act(async () => {
+        fireEvent.click(rollBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      // Rejected = nothing committed: faces live again, loud log, and the roll
+      // feedback is now scheduled to clear (the pre-#517 reject leg skipped the
+      // 3-second clear forever AND leaked an unhandled rejection).
+      expect(rollBtn()).toBeEnabled();
+      expect(doneBtn()).toBeEnabled();
+      expect(screen.getByText('Remaining: 2d8')).toBeInTheDocument();
+      expect(errorSpy).toHaveBeenCalledWith('Bastion of Law ward spend failed', expect.any(Error));
+
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(screen.queryByText('Remaining: 2d8')).not.toBeInTheDocument();
+      errorSpy.mockRestore();
     });
   });
 

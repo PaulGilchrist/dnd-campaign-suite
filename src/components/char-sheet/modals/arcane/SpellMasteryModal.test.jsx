@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellMasteryModal from './SpellMasteryModal.jsx';
 
@@ -95,13 +95,20 @@ describe('SpellMasteryModal', () => {
     fireEvent.change(selects[0], { target: { value: row.first } });
 
     const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-    fireEvent.click(confirmBtn);
+    // FIXPASS#521: gating is the PRE-CLICK state — the latch commits the button
+    // on dispatch, so the enabled/disabled face is asserted before the click
+    // (the old click-then-assert-enabled order pinned the unlatched shape,
+    // where a click never disabled the face).
     if (row.enabled) {
       expect(confirmBtn).toBeEnabled();
+    } else {
+      expect(confirmBtn).toBeDisabled();
+    }
+    fireEvent.click(confirmBtn);
+    if (row.enabled) {
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
       expect(props.onConfirm).toHaveBeenCalledWith(row.first, row.second);
     } else {
-      expect(confirmBtn).toBeDisabled();
       expect(props.onConfirm).not.toHaveBeenCalled();
     }
     expect(props.onClose).not.toHaveBeenCalled();
@@ -205,18 +212,89 @@ describe('SpellMasteryModal', () => {
 
   // ── Clear Selection — fire-and-forget null,null ──
 
-  it('Clear Selection emits null,null once without closing or resetting local state', () => {
+  // FIXPASS#521 flip: this pin formerly asserted the UNLATCHED shape — that
+  // after Clear, Confirm stayed enabled and re-dispatched a second pair
+  // (toHaveBeenNthCalledWith(2, ...)). That second dispatch was the double-
+  // commit exposure: Clear already latched the choice, so a re-press of Confirm
+  // must be inert, never a second onSpellMasterySelected write. Now pins the
+  // latched shape: Clear dispatches once, both faces go inert, Confirm re-press
+  // is a no-op.
+  it('Clear Selection emits null,null once, commits the latch, and Confirm re-press stays inert', () => {
     const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
     render(<SpellMasteryModal {...props} />);
     fireEvent.click(screen.getByRole('button', { name: 'Clear Selection' }));
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     expect(props.onConfirm).toHaveBeenCalledWith(null, null);
     expect(props.onClose).not.toHaveBeenCalled();
-    // uncontrolled: local state keeps the pair until the caller remounts the modal
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-    expect(confirmBtn).toBeEnabled();
-    fireEvent.click(confirmBtn);
-    expect(props.onConfirm).toHaveBeenNthCalledWith(2, 'Fireball', 'Misty Step');
+    // latch commits: both faces inert + the family committed-note
+    expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    // Confirm re-press is inert — no second dispatch behind the latch
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#521 A7 arcane wizard-spell
+  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): Confirm
+  // Selection dispatches onConfirm, whose host (CharSpecialActions
+  // useWizardSpellConfirms → handleSpellMasteryConfirm) awaits
+  // onSpellMasterySelected BEHIND the prop THEN unmounts this modal — the
+  // await window is the double-press exposure (double selection write). The
+  // latch HOLDS: fire-and-forget dispatch, the host await cannot reject
+  // (setRuntimeValue's every network leg is .catch'd), so there is no settle
+  // this modal could observe to release against.
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on Confirm Selection dispatches once, commits both faces inert, and holds', () => {
+      const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
+      render(<SpellMasteryModal {...props} />);
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      act(() => {
+        const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith('Fireball', 'Misty Step');
+
+      // Committed face: both footer faces inert + the family committed-note.
+      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the await window — still no second dispatch,
+      // and the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
+
+    it('same-tick double-press on Clear Selection dispatches null,null once, commits both faces inert, and holds', () => {
+      const props = makeProps({ payload: { currentLevel1: 'Fireball', currentLevel2: 'Misty Step' } });
+      render(<SpellMasteryModal {...props} />);
+
+      act(() => {
+        const clearBtn = screen.getByRole('button', { name: 'Clear Selection' });
+        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith(null, null);
+
+      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // Cross-path re-press (the OTHER dispatch path) is also inert once latched.
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
   });
 
   // ── Overlay / close lane ──

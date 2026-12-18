@@ -207,43 +207,54 @@ export async function activateNaturesSanctuary(action, playerStats, campaignName
     const auto = action.automation;
     const playerName = playerStats.name;
 
-    // Expend 1 Wild Shape use
-    const maxWS = resolveWildShapeMax(playerStats);
-    const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
-    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): this
-    // is the modal-confirm WRITE-LANE choke point — every activation confirm
-    // routes through here and re-reads the store fresh. A non-numeric
-    // wildShapeUses bucket coerces to NaN through Number(), and there is NO gate
-    // on this write, so NaN−1 would land in the store. The default leg is
-    // provably finite (wild_shape || 0, coerced), so non-finite can ONLY be a
-    // corrupt stored bucket. Refuse loudly, ZERO writes, NO refusal-log row (a
-    // corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
-    if (!Number.isFinite(currentWS)) {
-        console.error('[naturesSanctuaryHandler] Refusing activation spend — stored wildShapeUses is not a finite number:', playerName);
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                automationType: auto.type,
-                description: `${action.name}: No Wild Shape uses remaining.`,
-                automation: auto,
-            },
-        };
-    }
-    await setRuntimeValue(playerName, 'wildShapeUses', currentWS - 1, campaignName);
-
-    // Activate the sanctuary and store creature list
+    // FT-046 slice-then-gate idiom (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the spend AND the
+    // activation commit gate on a NON-EMPTY target slice — a zero-target
+    // confirm spends no Wild Shape use and activates no empty sanctuary
+    // (pre-fix the spend ran BEFORE the target list was read, so an empty
+    // selection burned the use and the log printed "covering 0 creature(s):
+    // none"). The ability_use row + popup stay unconditional (#466
+    // honest-event-record).
     const finalTargets = targetNames || [];
-    await setRuntimeValue(playerName, SANCTUARY_KEY, true, campaignName);
-    await setRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, finalTargets, campaignName);
 
-    // Initialize cube position to player's current map position if on a map
-    const rangeFt = rangeToFeet(auto.range || '120_ft') || 120;
-    await setRuntimeValue(playerName, SANCTUARY_RANGE_KEY, rangeFt, campaignName);
+    if (finalTargets.length > 0) {
+        // Expend 1 Wild Shape use
+        const maxWS = resolveWildShapeMax(playerStats);
+        const currentWS = Number(getRuntimeValue(playerName, 'wildShapeUses', campaignName) ?? maxWS);
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom): this
+        // is the modal-confirm WRITE-LANE choke point — every activation confirm
+        // routes through here and re-reads the store fresh. A non-numeric
+        // wildShapeUses bucket coerces to NaN through Number(), and there is NO gate
+        // on this write, so NaN−1 would land in the store. The default leg is
+        // provably finite (wild_shape || 0, coerced), so non-finite can ONLY be a
+        // corrupt stored bucket. Refuse loudly, ZERO writes, NO refusal-log row (a
+        // corrupt store is NOT a uses-exhausted row). Finiteness, not typeof.
+        if (!Number.isFinite(currentWS)) {
+            console.error('[naturesSanctuaryHandler] Refusing activation spend — stored wildShapeUses is not a finite number:', playerName);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name}: No Wild Shape uses remaining.`,
+                    automation: auto,
+                },
+            };
+        }
+        await setRuntimeValue(playerName, 'wildShapeUses', currentWS - 1, campaignName);
 
-    // Reset the move counter for this duration (cleared on expiry via remove_natures_sanctuary)
-    await setRuntimeValue(playerName, SANCTUARY_MOVES_KEY, 0, campaignName);
+        // Activate the sanctuary and store creature list
+        await setRuntimeValue(playerName, SANCTUARY_KEY, true, campaignName);
+        await setRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, finalTargets, campaignName);
+
+        // Initialize cube position to player's current map position if on a map
+        const rangeFt = rangeToFeet(auto.range || '120_ft') || 120;
+        await setRuntimeValue(playerName, SANCTUARY_RANGE_KEY, rangeFt, campaignName);
+
+        // Reset the move counter for this duration (cleared on expiry via remove_natures_sanctuary)
+        await setRuntimeValue(playerName, SANCTUARY_MOVES_KEY, 0, campaignName);
+    }
 
     // Log the ability use
     await addEntry(campaignName, {
@@ -293,29 +304,60 @@ export async function moveNaturesSanctuary(action, playerStats, campaignName, ta
     }
 
     const finalTargets = targetNames || [];
-    const existingCreatures = getRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, campaignName) || [];
 
-    // Compute delta
-    const added = finalTargets.filter(name => !existingCreatures.includes(name));
-    const removed = existingCreatures.filter(name => !finalTargets.includes(name));
+    // FT-046 slice-then-gate idiom (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the creature-list write
+    // AND the move-counter spend gate on a NON-EMPTY target slice — a
+    // zero-target confirm consumes no move and leaves the covered list
+    // untouched. The ability_use row + popup stay unconditional (#466
+    // honest-event-record); the zero face gets its own honest copy — the delta
+    // copy would claim removals that never happened.
+    if (finalTargets.length > 0) {
+        const existingCreatures = getRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, campaignName) || [];
 
-    // Update creature list and consume one move
-    await setRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, finalTargets, campaignName);
-    await setRuntimeValue(playerName, SANCTUARY_MOVES_KEY, movesUsed + 1, campaignName);
+        // Compute delta
+        const added = finalTargets.filter(name => !existingCreatures.includes(name));
+        const removed = existingCreatures.filter(name => !finalTargets.includes(name));
 
-    // Log the move with delta detail
-    const moveRange = auto.moveRange || 60;
+        // Update creature list and consume one move
+        await setRuntimeValue(playerName, SANCTUARY_CREATURES_KEY, finalTargets, campaignName);
+        await setRuntimeValue(playerName, SANCTUARY_MOVES_KEY, movesUsed + 1, campaignName);
 
-    let logDescription = `${playerName} moved Nature's Sanctuary up to ${moveRange} feet.`;
-    if (added.length > 0) logDescription += ` Added: ${added.join(', ')}.`;
-    if (removed.length > 0) logDescription += ` Removed: ${removed.join(', ')}.`;
-    if (added.length === 0 && removed.length === 0) logDescription += ' No creatures added or removed.';
+        // Log the move with delta detail
+        const moveRange = auto.moveRange || 60;
 
+        let logDescription = `${playerName} moved Nature's Sanctuary up to ${moveRange} feet.`;
+        if (added.length > 0) logDescription += ` Added: ${added.join(', ')}.`;
+        if (removed.length > 0) logDescription += ` Removed: ${removed.join(', ')}.`;
+        if (added.length === 0 && removed.length === 0) logDescription += ' No creatures added or removed.';
+
+        await addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: action.name,
+            description: logDescription,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[naturesSanctuaryMove] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name} moved the sanctuary up to ${moveRange} feet. ${finalTargets.length} creature(s) covered.`,
+                automation: auto,
+            },
+        };
+    }
+
+    // Zero-target face: the honest event record — the confirm is logged and
+    // answered, but nothing moved and no move was consumed.
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: action.name,
-        description: logDescription,
+        description: `${playerName} tried to move Nature's Sanctuary with no targets selected — nothing moved and no move was consumed.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[naturesSanctuaryMove] Error:", e); });
 
@@ -325,7 +367,7 @@ export async function moveNaturesSanctuary(action, playerStats, campaignName, ta
             type: 'automation_info',
             name: action.name,
             automationType: auto.type,
-            description: `${action.name} moved the sanctuary up to ${moveRange} feet. ${finalTargets.length} creature(s) covered.`,
+            description: 'No targets selected — the sanctuary did not move and no move was consumed.',
             automation: auto,
         },
     };

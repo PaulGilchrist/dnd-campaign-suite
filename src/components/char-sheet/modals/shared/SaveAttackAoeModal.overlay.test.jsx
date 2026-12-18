@@ -12,6 +12,11 @@
 //      the results face commits atomically with exactly one honest row (#226).
 //   2. either operand falsy → fallback to the CreatureSelectionModal picker
 //      (branch-matrix pin: picker chrome present, base chrome absent).
+//   3. fixpass#525: the PC save-prompt half on this lane — handleApply arms
+//      prompts into the BASE ctx state (the component-local pendingPrompts
+//      stays empty here), so handleSaveResult's lookup must read the ctx
+//      queue; a local-only read always missed and stranded the lane on
+//      "Waiting for save roll..." forever.
 // NOT re-litigated here: the `rolled R + B = T vs DC D` equation copy (owned by
 // results-face-equation.test.jsx), picker description copy (creature-selection /
 // damage-resolution), NPC auto-resolve details (lastAttack stamp, CLA-109
@@ -206,6 +211,55 @@ describe('SaveAttackAoeModal - overlay targeting path', () => {
     expect(document.querySelector('.abjure-result-pending')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('overlay lane: a PC save prompt armed via the ctx lane RESOLVES through handleSaveResult (fixpass#525)', async () => {
+    render(<SaveAttackAoeModal {...overlayProps({ characters: [{ name: 'Player One' }] })} />);
+
+    fireEvent.click(baseLaneCheckbox('Player One'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Fireball \(1 target\)/ }));
+    });
+
+    // The prompt arms through the BASE ctx lane: handleApply writes the
+    // prompts with ctx.setPendingPrompts (the component-local pendingPrompts
+    // stays empty on this lane) and the base shows the waiting row.
+    expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      targetName: 'Player One',
+      saveType: 'DEX',
+      saveDc: 15,
+      sourceName: 'Cleric1',
+      rawDamage: 12,
+      dcSuccess: 'half',
+    }));
+    expect(document.querySelector('.abjure-result-pending')).not.toBeNull();
+    expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+
+    // The player's save-result lands on the base's window listener and is
+    // forwarded with the base ctx — the lookup MUST find the ctx-armed prompt
+    // (fixpass#525: a local-only read always missed → no damage, no drain,
+    // allResolved never flips, the lane stranded on the waiting row forever).
+    const prompt = savePromptService.sendSavePrompt.mock.calls[0][1];
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: prompt.promptId, success: false, saveBonus: 4, rawDamage: 12, total: 5, roll: 1, saveType: 'DEX', dcSuccess: 'half' } }));
+    });
+
+    // Failed save pays the FULL 12 — resolved EXACTLY once.
+    const targetCalls = applyDamage.applyDamageToTarget.mock.calls.filter(c => c[1] === 'Player One');
+    expect(targetCalls).toHaveLength(1);
+    expect(targetCalls[0][2]).toBe(12);
+    expect(targetCalls[0][3]).toEqual(['Fire']);
+    const playerDamageLogs = logService.addEntry.mock.calls
+      .map(c => c[1])
+      .filter(e => e && e.rollType === 'save-damage' && e.targetName === 'Player One');
+    expect(playerDamageLogs).toHaveLength(1);
+    expect(damageRollback.addTargetResult.mock.calls.map(c => c[1]).find(r => r && r.targetName === 'Player One'))
+      .toMatchObject({ saveResult: 'failure', roll: 1, total: 5, appliedDamage: 12 });
+
+    // The ctx-armed prompt drained and the results face committed.
+    await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
+    expect(document.querySelector('.abjure-result-pending')).toBeNull();
+    expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
   });
 
   it('falls back to the CreatureSelectionModal picker lane when either overlay operand is falsy', () => {

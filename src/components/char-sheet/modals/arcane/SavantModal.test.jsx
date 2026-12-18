@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SavantModal from './SavantModal.jsx';
 
@@ -146,13 +146,20 @@ describe('SavantModal', () => {
     fireEvent.change(selects[1], { target: { value: second } });
 
     const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
-    fireEvent.click(confirmBtn);
+    // FIXPASS#521: gating is the PRE-CLICK state — the latch commits the button
+    // on dispatch, so the enabled/disabled face is asserted before the click
+    // (the old click-then-assert-enabled order pinned the unlatched shape,
+    // where a click never disabled the face).
     if (enabled) {
       expect(confirmBtn).toBeEnabled();
+    } else {
+      expect(confirmBtn).toBeDisabled();
+    }
+    fireEvent.click(confirmBtn);
+    if (enabled) {
       expect(props.onConfirm).toHaveBeenCalledTimes(1);
       expect(props.onConfirm).toHaveBeenCalledWith(first, second);
     } else {
-      expect(confirmBtn).toBeDisabled();
       expect(props.onConfirm).not.toHaveBeenCalled();
     }
     expect(props.onClose).not.toHaveBeenCalled();
@@ -188,6 +195,74 @@ describe('SavantModal', () => {
     expect(props.onConfirm).toHaveBeenCalledTimes(1);
     expect(props.onConfirm).toHaveBeenCalledWith(null, null);
     expect(props.onClose).not.toHaveBeenCalled();
+    // FIXPASS#521: the clear IS a dispatch — the latch commits, both faces go
+    // inert, and a Confirm re-press never re-dispatches behind it.
+    expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+    expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Committed latch during dispatch (fixpass#521 A7 arcane wizard-spell
+  // trio, the ShieldBashChoiceModal fixpass#481 / #511 / #519 idiom): Confirm
+  // Selection dispatches onConfirm, whose host (CharSpecialActions
+  // useWizardSpellConfirms → handleSavantConfirm) awaits onSavantSelected
+  // BEHIND the prop THEN unmounts this modal — the await window is the
+  // double-press exposure (double spellbook-add write). The latch HOLDS:
+  // fire-and-forget dispatch, the host await cannot reject (setRuntimeValue's
+  // every network leg is .catch'd), so there is no settle this modal could
+  // observe to release against.
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on Confirm Selection dispatches once, commits both faces inert, and holds', () => {
+      const props = makeProps({ payload: { ...basePayload, selectedSpells: ['Sleep', 'Web'] } });
+      render(<SavantModal {...props} />);
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      act(() => {
+        const confirmBtn = screen.getByRole('button', { name: 'Confirm Selection' });
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith('Sleep', 'Web');
+
+      // Committed face: both footer faces inert + the family committed-note.
+      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the await window — still no second dispatch,
+      // and the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
+
+    it('same-tick double-press on Clear Selection dispatches null,null once, commits both faces inert, and holds', () => {
+      const props = makeProps({ payload: { ...basePayload, selectedSpells: ['Sleep', 'Web'] } });
+      render(<SavantModal {...props} />);
+
+      act(() => {
+        const clearBtn = screen.getByRole('button', { name: 'Clear Selection' });
+        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        clearBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith(null, null);
+
+      expect(screen.getByRole('button', { name: 'Confirm Selection' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Clear Selection' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // Cross-path re-press (the OTHER dispatch path) is also inert once latched.
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm Selection' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
   });
 
   // ── Close / dismiss behavior ──

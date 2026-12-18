@@ -150,11 +150,13 @@ vi.mock('../modals/PolymorphSelectionModal.jsx', () => ({ default: () => null })
 // --- Faithful minimal stubs of the modals under test ---
 
 // Mirrors SecondaryTargetModal's user contract: radio rows select, Confirm
-// dispatches onTargetSelected(selected), Skip closes.
+// dispatches onTargetSelected(selected), Skip closes. The confirm button
+// renders the `fa-solid ${confirmIcon}` glyph (mirrors the real modal's
+// ChooserModalFooter idiom) so confirmIcon pins are observable.
 vi.mock('../modals/shared/SecondaryTargetModal.jsx', async () => {
   const { useState } = await import('react');
   return {
-    default: function SecondaryTargetModalStub({ title, targets = [], onTargetSelected, onSkip, description, confirmLabel }) {
+    default: function SecondaryTargetModalStub({ title, targets = [], onTargetSelected, onSkip, description, confirmLabel, confirmIcon }) {
       const [selected, setSelected] = useState(null);
       return (
         <div role="dialog" aria-label={title}>
@@ -171,7 +173,7 @@ vi.mock('../modals/shared/SecondaryTargetModal.jsx', async () => {
             </label>
           ))}
           <button type="button" onClick={() => onTargetSelected?.(selected)}>
-            {confirmLabel || 'Attack'}
+            {confirmIcon ? <i className={`fa-solid ${confirmIcon}`}></i> : null} {confirmLabel || 'Attack'}
           </button>
           <button type="button" onClick={() => onSkip?.()}>Skip</button>
         </div>
@@ -451,6 +453,47 @@ describe('CharSpells - Target selection modals', () => {
       });
 
       expect(screen.getByRole('dialog', { name: 'Remove Curse' })).toHaveTextContent(/within 90 feet/i);
+    });
+
+    // fixpass#508 regression (selection-modal sibling of the #504
+    // invisibilityShared clause gate): the attack-end clause ("Spell ends if
+    // target makes an attack roll...") is a regular-Invisibility rule fact
+    // ONLY — both disk rows for Greater Invisibility (public/data/spells.json,
+    // public/data/2024/spells.json) end it on spell cast / concentration
+    // loss, with NO attack-end clause. Exact-string pin per variant: the
+    // regular copy KEEPS the clause, the Greater copy carries its
+    // Greater-correct duration text and never the clause.
+    it.each([
+      {
+        pending: 'pendingInvisibility',
+        description: 'Choose a creature within range. Target becomes invisible. Spell ends if target makes an attack roll, deals damage, casts a spell, or rolls initiative.',
+      },
+      {
+        pending: 'pendingGreaterInvisibility',
+        description: 'Choose a creature within range. Target becomes invisible. Concentration, up to 1 minute.',
+      },
+    ])('pins the $pending pre-cast description exactly', ({ pending, description }) => {
+      const entry = SECONDARY_SPELLS.find((s) => s.pending === pending);
+      castPending(entry);
+
+      const dialog = screen.getByRole('dialog', { name: entry.title });
+      expect(dialog.querySelector('p').textContent).toBe(description);
+    });
+
+    // fixpass#514 regression (dead-glyph family completion): the Longstrider
+    // confirmIcon was fa-boot — a Pro-only glyph absent from FA Free 7.3.1
+    // (metadata/icons.yml + css/all.css dual-verified) → blank glyph at
+    // confirm. Swapped to fa-shoe-prints (valid in both; footwear/movement
+    // idiom for a +10-foot Speed buff). Pin: the exact class reaches the
+    // confirm button through the real TargetSpellPopups code, and the dead
+    // fa-boot literal is gone (absence guard, shield-hart precedent).
+    it('carries the Longstrider shoe-prints confirm icon to the confirm button', () => {
+      castPending(SECONDARY_SPELLS.find((s) => s.pending === 'pendingLongstrider'));
+
+      const dialog = screen.getByRole('dialog', { name: 'Longstrider' });
+      const confirm = within(dialog).getByRole('button', { name: 'Cast Longstrider' });
+      expect(confirm.querySelector('i.fa-solid.fa-shoe-prints')).toBeInTheDocument();
+      expect(dialog.querySelector('.fa-boot')).toBeNull();
     });
   });
 

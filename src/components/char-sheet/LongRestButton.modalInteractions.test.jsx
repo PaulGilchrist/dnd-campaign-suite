@@ -20,7 +20,7 @@
  * close-on-overlay-click in the real modal, so that path is neither stubbed nor
  * asserted here.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import LongRestButton from './LongRestButton.jsx';
 
@@ -206,3 +206,83 @@ describe.each(DECISIONS)(
     });
   }
 );
+
+// ── Re-entry-while-in-flight pin (fixpass#520 M4 — the partial latch made
+// whole): the confirm handler IS the picker settle that releases the rest
+// latch, and this lane is sync-shaped — a same-tick re-entry (raw
+// double-dispatch, the #511 mutant shape: the second call runs before React
+// flushes the picker unmount) arrives AFTER the first call released the latch.
+// The released-latch check stands the stale entry down: exactly one grant +
+// one audit row + one completion. Mutant-discriminating: without the guard the
+// second entry re-runs the temp-HP loop and the log (times(2) legs).
+describe('LongRestButton - Celestial Resilience confirm re-entry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    restRules.applyLongRest.mockResolvedValue({ celestialResilienceAllies: celestialData });
+  });
+
+  it('a same-tick re-entry of the confirm handler is inert — the released rest latch is the stale-entry signal', async () => {
+    const onLongRest = vi.fn();
+    await renderAndOpenModal(onLongRest);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
+    const confirmBtn = screen.getByRole('button', { name: /Grant Resilience/ });
+    await act(async () => {
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(tempHpService.setTempHp.mock.calls).toEqual([['Ally1', 10, mockCampaignName]]);
+    expect(onLongRest.mock.calls).toEqual([[]]);
+    expect(logService.addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(1);
+  });
+});
+
+// ── Same-tick double-skip regression pin (fixpass#526 — the skip twin of the
+// #520 M4(b) pin above): the skip handler IS the picker settle that releases
+// the rest latch, and this lane is sync-shaped — a same-tick stale re-entry
+// (raw double-dispatch, the #511 mutant shape) arrives AFTER the first call
+// released the latch. The released-latch check stands it down: exactly ONE
+// "skipped" audit row + one completion. Mutant-discriminating: without the
+// guard the second entry re-logs the "skipped" row and re-fires the completion
+// (the length legs fail). The settle-rearm leg stays un-wedged: the released
+// latch re-arms on the next rest, and a fresh picker's skip runs again.
+describe('LongRestButton - Celestial Resilience skip re-entry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    restRules.applyLongRest.mockResolvedValue({ celestialResilienceAllies: celestialData });
+  });
+
+  it('a same-tick double-skip is inert — one "skipped" audit row, one completion, and the settle re-arm stays un-wedged', async () => {
+    const onLongRest = vi.fn();
+    await renderAndOpenModal(onLongRest);
+
+    const skipBtn = screen.getByRole('button', { name: 'Skip' });
+    await act(async () => {
+      skipBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      skipBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    // Exactly ONE "skipped" audit row + one completion (the mutant duplicates
+    // both legs).
+    expect(logService.addEntry.mock.calls.filter(c => c[1]?.description?.includes('skipped'))).toHaveLength(1);
+    expect(onLongRest.mock.calls).toEqual([[]]);
+    expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+
+    // Settle-rearm leg (never wedged): the settle released the latch, so a
+    // fresh click re-arms the flow — the fresh picker opens and its skip runs
+    // (guard passes while the rest is in flight): one more "skipped" row, two
+    // completions.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Long Rest/ }));
+    });
+    await screen.findByTestId('creature-selection-modal');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+    });
+
+    expect(logService.addEntry.mock.calls.filter(c => c[1]?.description?.includes('skipped'))).toHaveLength(2);
+    expect(onLongRest.mock.calls).toEqual([[], []]);
+  });
+});

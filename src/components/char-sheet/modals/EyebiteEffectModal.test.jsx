@@ -24,7 +24,7 @@
  * save lanes.
  *
  * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:528 — the stage-two description hard-codes the literal 'Eyebite'
+ * - EyebiteEffectModal.jsx:593 — the stage-two description hard-codes the literal 'Eyebite'
  *   even when featureName differs (full-line pin below rides the copy as shipped; the log
  *   half of this FLAG is pinned in .player-save.test.jsx). Product fix: interpolate featureName.
  *

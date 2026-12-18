@@ -6,7 +6,7 @@
 //   · applyObjectTransform — FULL canonical authority for the OBJECT side:
 //     no_target zero-write guard, object-form stamp with UNTOUCHED combat
 //     stats (objects borrow no form stats — the creature-side swap is #1983's),
-//     forward incapacitated append + its case-sensitivity quirk, three-key te
+//     forward incapacitated append (case-insensitive, fixpass#503), three-key te
 //     cleanup (superset of #1983's two-key stampTruePolymorphEffect),
 //     concentration delegation, cs persist by identity, full-string log +
 //     addEntry rejection-resilience, icon table.
@@ -30,21 +30,20 @@
 //   · confirm log entry → #1983 'logs the transformation with the exact
 //     composed save_result entry...'.
 //
-// FLAGS (production NOT touched; pinned honest):
-//   1. ICON DRIFT (source bug, report-only): the service table writes
+// FLAGS:
+//   1. ICON DRIFT (FIXED fixpass#503): the service table used to write
 //      bronze_statue → 'fa-statue' — NOT in FA Free (icons.yml has no
-//      `statue:` key; all sibling icons present). CreatureCard.jsx renders
-//      the STORED icon (creature.polymorphObject.icon) → glyph-missing avatar
-//      in prod. The modal's own selection chip was fixed to 'fa-monument'
-//      (valid), but the SERVICE table never followed. Pinned as shipped.
+//      `statue:` key) → glyph-missing avatar in prod (CreatureCard.jsx
+//      renders the STORED icon). Now 'fa-monument' (valid FA-Free, matching
+//      the modal's chip at ObjectTransformModal.jsx:12); siblings all valid.
 //   2. INPUT DRIFT: ObjectTransformModal rewrites 'other' →
 //      customType.trim() || 'Stone Block' BEFORE calling, so the service's
 //      `other: 'fa-circle'` key is direct-call-only; arbitrary custom strings
 //      are PROD-REACHABLE unknowns that hit the `|| 'fa-circle'` fallback.
-//   3. CASE-SENSITIVITY SPLIT: the forward incap check is case-SENSITIVE
-//      includes('incapacitated') while #1985's object revert strips
-//      case-INSENSITIVELY — a stored 'Incapacitated' suppresses nothing
-//      forward and yields a duplicate append. Pinned honest.
+//   3. CASE-SPLIT (FIXED fixpass#503): the forward incap check was
+//      case-SENSITIVE includes('incapacitated') while #1985's object revert
+//      strips case-INSENSITIVELY. Both legs now normalize identically — a
+//      stored 'Incapacitated' (any casing) suppresses forward, no duplicate.
 //
 // LIVENESS: applyObjectTransform + confirmTruePolymorphTransform LIVE via the
 // CharSheet.jsx transform confirm handlers (object side defaults target to
@@ -335,7 +334,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     expect(deleteRuntimeKey).not.toHaveBeenCalled();
   });
 
-  it('PIN: incapacitated suppression is CASE-SENSITIVE — lowercase present → zero writes; stored "Incapacitated" does NOT suppress, duplicate appended (case-split flag)', async () => {
+  it('PIN: incapacitated suppression is CASE-INSENSITIVE (fixpass#503) — lowercase OR mixed-case stored → zero writes, no duplicate append (matches #1985 revert-leg normalization)', async () => {
     // Phase A: exact lowercase hit → no condition write at all.
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'activeConditions') return ['incapacitated'];
@@ -344,19 +343,16 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     await applyObjectTransform(objectArgs());
     expect(callsFor('activeConditions')).toHaveLength(0);
 
-    // Phase B: revert strips case-INSENSITIVELY (#1985) but the forward
-    // includes() is case-sensitive — mixed-case store yields a duplicate append.
+    // Phase B (face-2 regression): the revert leg strips case-INSENSITIVELY
+    // (#1985), so the forward check normalizes identically — a stored
+    // mixed-case 'Incapacitated' suppresses with ZERO writes (never the old
+    // duplicate append ['Incapacitated', 'incapacitated']).
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'activeConditions') return ['Incapacitated'];
       return undefined;
     });
     await applyObjectTransform(objectArgs());
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      targetName,
-      'activeConditions',
-      ['Incapacitated', 'incapacitated'],
-      campaignName,
-    );
+    expect(callsFor('activeConditions')).toHaveLength(0);
   });
 
   it('te strict table: object-side cleanup removes ALL THREE polymorph keys (array-target matched by first element), unrelated kept, new object_transform row last, skipSync=true', async () => {
@@ -429,11 +425,11 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     errorSpy.mockRestore();
   });
 
-  it('icon table strict: all 7 UI enums byte-exact (bronze_statue "fa-statue" glyph-missing pinned as shipped) + direct-call-only "other" + PROD-REACHABLE modal unknown defaults to fa-circle', async () => {
-    // CreatureCard.jsx renders the STORED icon (creature.polymorphObject.icon);
-    // the modal's own selection chip uses 'fa-monument' for bronze_statue, but
-    // the SERVICE table still writes 'fa-statue' — NOT in FA Free (flag 1,
-    // glyph-missing avatar in prod, pinned as shipped).
+  it('icon table strict: all 7 UI enums byte-exact — every glyph valid FA-Free (bronze_statue "fa-monument", fixpass#503) + direct-call-only "other" + PROD-REACHABLE modal unknown defaults to fa-circle', async () => {
+    // CreatureCard.jsx renders the STORED icon (creature.polymorphObject.icon):
+    // every glyph must exist in FA Free. bronze_statue is 'fa-monument' —
+    // matching the modal's chip (ObjectTransformModal.jsx:12); the old
+    // 'fa-statue' had NO `statue:` key in FA Free's icons.yml (flag 1, fixed).
     const TABLE = [
       ['stone_block', 'fa-cube'],
       ['iron_chain', 'fa-link'],
@@ -441,7 +437,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
       ['iron_bars', 'fa-grip-lines'],
       ['glass_vial', 'fa-flask'],
       ['leather_book', 'fa-book'],
-      ['bronze_statue', 'fa-statue'],
+      ['bronze_statue', 'fa-monument'],
       ['other', 'fa-circle'], // direct-call only: the modal rewrites 'other' before the call
     ];
     for (const [objectType, icon] of TABLE) {

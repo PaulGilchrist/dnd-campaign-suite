@@ -250,6 +250,41 @@ describe('AttackRiderModal', () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
+    // fixpass#512 REJECT-WEDGE: handleApply committed the family's origin latch
+    // then bare-awaits applyRiderOption with NO catch — a handler REJECT wedged
+    // the committed face permanently (committed={dispatched} disables BOTH
+    // footer buttons = dead-end UI). The ShieldBashChoiceModal :66-73 /
+    // fixpass#510 catch-release idiom applies directly (self-dispatch only, no
+    // host leg): a REJECT committed nothing, so the latch releases, the
+    // selection is retained, and the same target retries.
+    it('a handler REJECT releases the committed face — the chooser re-arms with the selection retained and retries', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      applyRiderOption.mockRejectedValueOnce(new Error('handler error'));
+
+      render(<AttackRiderModal {...makeProps()} />);
+      chooseRadio('Burning Hands Goblin A');
+      await act(async () => { clickApplySingle(); });
+
+      expect(applyRiderOption).toHaveBeenCalledTimes(1);
+      // The catch released the latch: both footer faces return to actionable
+      // state, the committed note is gone, the selection is retained, and the
+      // failure is honest (loud log + inline error face, family shape).
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Apply Effect' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+      expect(screen.getByRole('radio', { name: 'Burning Hands Goblin A' })).toBeChecked();
+      expect(errorSpy).toHaveBeenCalledWith('Divine Smite failed', expect.any(Error));
+      expect(screen.getByText(/Failed to apply Divine Smite: handler error/)).toBeInTheDocument();
+
+      // The retained selection retries: the second dispatch resolves into the
+      // result face — the release happened exactly once (no double-fire).
+      applyRiderOption.mockResolvedValueOnce(defaultResult);
+      await act(async () => { clickApplySingle(); });
+      expect(applyRiderOption).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      errorSpy.mockRestore();
+    });
+
     it('pre-apply Cancel on the multi-select chooser stays enabled and spends nothing (unpaid exit unchanged)', () => {
       const onClose = vi.fn();
       render(<AttackRiderModal {...makeProps({ action: cunningStrikeAction, onClose })} />);

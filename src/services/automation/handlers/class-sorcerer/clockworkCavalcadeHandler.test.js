@@ -302,6 +302,34 @@ describe('clockworkCavalcadeHandler', () => {
             expect(enemyLog).toEqual(expect.objectContaining({ delta: 10, currentHp: 40, maxHp: 40, isHealing: true }));
         });
 
+        // FT-046 slice-then-gate (owner ruling 2026-12-17; siblings
+        // confirmEncouragingSong / confirmPsychicWhispers): the use spend gates
+        // on a NON-EMPTY distribution slice — pre-fix consumeUse ran BEFORE the
+        // distribution was read, so an empty confirm spent a use (or restored
+        // it with Sorcery Points) and healed nothing. The honest ability_use
+        // row + popup stay unconditional (#466 honest-event-record).
+        it.each([
+            ['an empty distribution', {}],
+            ['a missing distribution', undefined],
+        ])('%s consumes no use — the heal lane is free on an empty confirm', async (_label, distribution) => {
+            useRuntimeState.getRuntimeValue.mockReturnValue('1');
+
+            const result = await confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, distribution, 100);
+
+            expect(getUsesCalls()).toEqual([]);
+            expect(spendSorceryPoints).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(abilityUseLog()).toEqual(expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'TestSorcerer',
+                abilityName: 'Clockwork Cavalcade',
+                description: 'TestSorcerer used Clockwork Cavalcade (Heal), restoring 0 HP across 0 creature(s): none.',
+            }));
+            expect(result.payload.description).toBe(
+                'Clockwork Cavalcade (Heal) restored 0 HP across 0 creature(s) in the Cube: none.'
+            );
+        });
+
         // No-fallback law (fixpass#473 census — the player-leg max face; the #361
         // PART 2(3) remainder): resolveCubeTargetMaxHp returns RAW Number(storedMax)
         // for PLAYER targets — a corrupt bucket yields NaN, and while `NaN > 0` skips
@@ -572,6 +600,32 @@ describe('clockworkCavalcadeHandler', () => {
             expect(dispelSpellsOnTarget).toHaveBeenCalledWith('Enemy', CAMPAIGN);
             expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 0, CAMPAIGN]]);
             expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe(
+                'Clockwork Cavalcade (Dispel): No spells of level 6 or lower were found on the selected creature(s).'
+            );
+        });
+
+        // FT-046 slice-then-gate (owner ruling 2026-12-17): the use spend gates
+        // on a NON-EMPTY target slice — pre-fix consumeUse ran BEFORE the target
+        // list was read, so a zero-target confirm burned the use for nothing.
+        // The honest ability_use row + popup stay unconditional.
+        it.each([
+            ['an empty selection', []],
+            ['a missing selection', undefined],
+        ])('%s consumes no use — the dispel lane is free on a zero-target confirm', async (_label, selectedTargets) => {
+            useRuntimeState.getRuntimeValue.mockReturnValue('1');
+
+            const result = await confirmClockworkCavalcadeDispel(makeAction(), makePlayerStats(), CAMPAIGN, selectedTargets);
+
+            expect(getUsesCalls()).toEqual([]);
+            expect(spendSorceryPoints).not.toHaveBeenCalled();
+            expect(dispelSpellsOnTarget).not.toHaveBeenCalled();
+            expect(abilityUseLog()).toEqual(expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'TestSorcerer',
+                abilityName: 'Clockwork Cavalcade',
+                description: 'TestSorcerer used Clockwork Cavalcade (Dispel) on 0 creature(s), ending 0 spell effect(s) of level 6 or lower.',
+            }));
             expect(result.payload.description).toBe(
                 'Clockwork Cavalcade (Dispel): No spells of level 6 or lower were found on the selected creature(s).'
             );

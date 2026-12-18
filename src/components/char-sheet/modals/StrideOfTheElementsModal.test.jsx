@@ -12,7 +12,7 @@
  * is the sole drift pin for STRIDE_OPTIONS content (per the handler test's delegation),
  * so confirm expectations are verbatim literals, never derived from the import.
  */
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import StrideOfTheElementsModal from './StrideOfTheElementsModal.jsx';
 import { STRIDE_OPTIONS } from '../../../services/automation/handlers/combat/strideOfTheElementsHandler.js';
@@ -150,6 +150,48 @@ describe('StrideOfTheElementsModal', () => {
         expect(props.onClose).not.toHaveBeenCalled();
         expect(checkedRadios()).toEqual([radioFor(STRIDE_OPTIONS[0])]);
         expect(chooseButton()).not.toBeDisabled();
+    });
+
+    // ── Committed latch during dispatch (fixpass#511 consistency family, the
+    // ShieldBashChoiceModal fixpass#481 idiom): Choose dispatches onConfirm —
+    // the host (handleStrideConfirm) writes the buff + log and closes the lane
+    // on the same beat, so there is no indefinite save-listener wait behind the
+    // prop and the exposure is the same-tick double-press window ShieldBash
+    // carried pre-#481. State drives the footer's disabled faces; the ref
+    // guards same-tick re-entry. The latch HOLDS: fire-and-forget dispatch, no
+    // null/error settle this modal could observe to release against.
+    describe('Committed latch during dispatch', () => {
+        it('same-tick double-press on Choose dispatches once, commits both faces inert, and holds', async () => {
+            const props = makeProps();
+            render(<StrideOfTheElementsModal {...props} />);
+            fireEvent.click(radioFor(STRIDE_OPTIONS[1]));
+
+            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+            // the committed state — the ref latch is the only guard in this window.
+            // Mutant-discriminating against a disabled-attribute-only fix: without
+            // the ref guard the second click re-dispatches (times(2)).
+            await act(async () => {
+                const chooseBtn = chooseButton();
+                chooseBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                chooseBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(props.onConfirm).toHaveBeenCalledWith(...CONFIRM_PINS[1]);
+
+            // Committed face: both footer faces inert + the family committed-note.
+            expect(chooseButton()).toBeDisabled();
+            expect(cancelButton()).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the window — still no second dispatch, and
+            // the held latch survives the settle flush (no host unmount in this
+            // island): the committed face is the terminal truth.
+            await act(async () => {
+                fireEvent.click(chooseButton());
+            });
+            expect(props.onConfirm).toHaveBeenCalledTimes(1);
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+        });
     });
 
     // ── Header title ──

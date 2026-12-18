@@ -106,6 +106,12 @@ function TashasLaughterModal({
     usePendingPromptsCleanup(setPendingPrompts);
     const [heightenTarget, setHeightenTarget] = useState(null);
     const allResultsRef = useRef([]);
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). This listener closes over the render-snapshot pendingPrompts, so
+    // two save-results for one promptId inside ONE flush would both pass the
+    // findIndex below and double-resolve — allResultsRef would stack a duplicate
+    // tally row and the conditions/target result/log pair would double-land.
+    const claimedPromptIdsRef = useRef(new Set());
 
     // NaN-guard at the seam (fix#39 strict-presence + fix#121 never-null-interpolate):
     // spellSlotLevel scales the target cap (2024 spells.json "one additional creature for
@@ -272,6 +278,14 @@ function TashasLaughterModal({
 
         const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
         if (pendingIndex === -1) return;
+
+        // Claim SYNCHRONOUSLY before the first await — the same-flush duplicate
+        // dies here, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop it: both handlers share the stale pendingPrompts closure
+        // until React re-renders). No release path: this handler has no
+        // abort-and-keep-pending branch — every outcome drains the prompt.
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
         const targetName = pendingPrompts[pendingIndex].targetName;
         const success = detail.success;

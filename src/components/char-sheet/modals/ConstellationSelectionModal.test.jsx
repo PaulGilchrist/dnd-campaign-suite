@@ -4,7 +4,10 @@
 // (the live CharSpecialActionsModals wiring shape), the autoApply={false}
 // confirm-only branch (the live CharActionModals.SecondaryModals wiring shape),
 // runtime restoration of the active constellation from activeBuffs, and the
-// Cancel/Done onClose wiring.
+// Cancel/Done onClose wiring. The committed-latch lane on BOTH dispatch paths
+// (fixpass#524 A8): same-tick double-press applies/confirms exactly once,
+// both footer faces go inert with the family committed-note, and the held
+// latch survives the settle flush.
 //
 // Ownership note: the CLA-368 host lane (../CharSpecialActions.twinklingConstellations.test.jsx)
 // pins the grid→modal wiring from outside — Choose disabled until selection
@@ -18,7 +21,7 @@
 // Selection state is expressed only through those inline styles, so selection
 // is pinned behaviorally (Choose enabled state + applier args), never through
 // style-attribute selectors.
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ConstellationSelectionModal from './ConstellationSelectionModal.jsx';
 
@@ -170,6 +173,96 @@ describe('ConstellationSelectionModal', () => {
       expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
       expect(props.onClose).not.toHaveBeenCalled();
       expect(screen.getByText('Choose a constellation:')).toBeInTheDocument();
+    });
+  });
+
+  // ── Committed latch during dispatch (fixpass#524 A8, the ShieldBashChoiceModal
+  // fixpass#481 / #511 / #519 / #521 idiom): BOTH dispatch paths commit behind
+  // this chooser — the autoApply self-apply path awaits applyOption INLINE
+  // (host CharSpecialActionsModals), the !autoApply path fire-and-forgets
+  // onConfirm into useModalHandlers handleConstellationSelect, which awaits the
+  // apply BEHIND the prop THEN unmounts. Either await window is a same-tick
+  // double-press exposure (double apply / double confirm). The latch HOLDS:
+  // neither dispatch can reject (both constellation handlers await only
+  // setRuntimeValue — every network leg .catch'd), so there is no settle this
+  // modal could observe to release against.
+  describe('Committed latch during dispatch', () => {
+    // Deferred applyOption: models the real pending window — the apply has
+    // dispatched and the await has NOT resolved.
+    function deferredApply() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('autoApply self-apply: same-tick double-press on Choose applies once, commits both footer faces inert, and holds through the settle', async () => {
+      const { promise, resolve } = deferredApply();
+      const applyOption = vi.fn().mockReturnValue(promise);
+      const props = makeProps({ applyOption });
+      render(<ConstellationSelectionModal {...props} />);
+      fireEvent.click(optionButton('Archer'));
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      act(() => {
+        const choose = screen.getByRole('button', { name: 'Choose' });
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(applyOption).toHaveBeenCalledTimes(1);
+
+      // Committed face: both footer faces inert for the whole pending window
+      // plus the family committed-note.
+      expect(screen.getByRole('button', { name: 'Choose' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the pending window — still no second dispatch.
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+      expect(applyOption).toHaveBeenCalledTimes(1);
+
+      // The wait ends on the apply result: the modal swaps to the result view —
+      // still exactly one apply for the whole cycle.
+      await act(async () => {
+        resolve({
+          type: 'popup',
+          payload: { type: 'automation_info', name: 'Starry Form', description: chosenText('Archer') },
+        });
+      });
+      expect(await screen.findByText(chosenText('Archer'))).toBeInTheDocument();
+      expect(applyOption).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('autoApply={false}: same-tick double-press on Choose confirms once, commits both footer faces inert, and holds', () => {
+      const applyOption = vi.fn();
+      const props = makeProps({ autoApply: false, applyOption });
+      render(<ConstellationSelectionModal {...props} />);
+      fireEvent.click(optionButton('Dragon'));
+
+      act(() => {
+        const choose = screen.getByRole('button', { name: 'Choose' });
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        choose.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(props.onConfirm).toHaveBeenCalledWith('Dragon');
+
+      // Committed face: both footer faces inert plus the family committed-note;
+      // the selection view stays (the host owns the apply + the unmount).
+      expect(screen.getByRole('button', { name: 'Choose' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+      expect(screen.getByText('Choose a constellation:')).toBeInTheDocument();
+
+      // User-face re-click — still no second confirm; the held latch survives
+      // the flush (the host unmount is outside this island).
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+      expect(props.onConfirm).toHaveBeenCalledTimes(1);
+      expect(applyOption).not.toHaveBeenCalled();
+      expect(starryFormHandler.applyConstellationOption).not.toHaveBeenCalled();
     });
   });
 

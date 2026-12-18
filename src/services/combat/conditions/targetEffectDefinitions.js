@@ -1348,7 +1348,7 @@ const TARGET_EFFECT_DEFINITIONS = [
     effect: 'lair_fog_cloud',
     label: 'Fog Cloud (Lair)',
     description: 'Inside a magical fog cloud (20-foot radius, lair action): lightly obscured. No saving throw (canonical fog cloud lair action). Lasts until initiative count 20 on the next round — cadence engine-clocked at the initiative-20 round wrap when zones enforcement is on (enforcement: zones); advisory while enforcement is off.',
-    icon: 'fa-cloud-fog',
+    icon: 'fa-smog',
     cls: 'effect-debuff',
     group: 'Lair',
     fields: ['source'],

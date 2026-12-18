@@ -15,7 +15,7 @@ const CURRENCIES = [
   { key: 'pp', label: 'Platinum', icon: 'fa-solid fa-coins' },
   { key: 'gp', label: 'Gold', icon: 'fa-solid fa-circle-dollar-to-slot' },
   { key: 'sp', label: 'Silver', icon: 'fa-solid fa-medal' },
-  { key: 'cp', label: 'Copper', icon: 'fa-solid fa-penny' },
+  { key: 'cp', label: 'Copper', icon: 'fa-solid fa-hand-holding-dollar' },
 ];
 
 const AMOUNT_CHIPS = [1, 10, 100];

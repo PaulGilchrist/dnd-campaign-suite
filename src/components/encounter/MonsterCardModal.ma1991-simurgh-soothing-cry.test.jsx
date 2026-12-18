@@ -208,7 +208,7 @@ describe('MA-1991 MonsterCardModal press: Soothing Cry spends 2 then lands the a
     const spends = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Soothing Cry (Costs 2 Actions)' && /spends 2 legendary uses/.test(e.description));
     expect(spends).toHaveLength(1);
     expect(spends[0].characterName).toBe('Simurgh 1');
-    expect(spends[0].description).toBe('Simurgh 1 spends 2 legendary uses for Soothing Cry (Costs 2 Actions) after Bandit 1\'s turn — 1 of 3 left (regain at the start of Simurgh 1\'s turn; 4 in lair advisory).');
+    expect(spends[0].description).toBe('Simurgh 1 spends 2 legendary uses for Soothing Cry (Costs 2 Actions) after Bandit 1\'s turn — 1 of 3 left (regain at the start of Simurgh 1\'s turn).');
     // Drift re-pin 2026-12-11: the old /advisory record/ lookup keyed on the
     // stripped engine vocabulary; the record is now pinned byte-exact off the
     // surviving GM-enforced copy (exactly once, record-only).

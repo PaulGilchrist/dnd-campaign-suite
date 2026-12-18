@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-10-18
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import MagicMissileTargetPopup from './MagicMissileTargetPopup.jsx';
 
 describe('MagicMissileTargetPopup', () => {
@@ -150,5 +150,93 @@ describe('MagicMissileTargetPopup', () => {
     expect(screen.queryAllByRole('spinbutton')).toHaveLength(0);
     expect(getSummaryText()).toBe('Assigned: 0 / 3');
     expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
+  });
+
+  // ── Committed latch during the confirm dispatch (fixpass#518, the #510–#512
+  // catch-release + latch family — CombatSuperiorityModal.test.jsx :278-316
+  // same-tick raw-dispatch shape): the confirm awaits the host's
+  // prepareSpellCast with pending still armed, so the CTA commits a latch
+  // BEFORE the dispatch and a same-tick re-press is the ref's alone to block.
+  // Two honest unlatches: the refusal-string transport and the host REJECT
+  // (catch-release); a committed resolve HOLDS (the host clears pending and
+  // unmounts this popup in production).
+  describe('committed latch (fixpass#518)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('same-tick double-press dispatches once: the ref latch is the only guard in the pre-render window', async () => {
+      let release;
+      const onConfirm = vi.fn(() => new Promise((resolve) => { release = resolve; }));
+      render(popup({ currentTargetName: 'Goblin', onConfirm }));
+
+      await act(async () => {
+        // Both clicks dispatch BEFORE React can re-render the committed state
+        // (the disabled attribute alone cannot guard this window) — the ref
+        // latch is the only guard. Mutant-discriminating: without it the
+        // second click re-dispatches (times(2)).
+        const cast = screen.getByRole('button', { name: 'Cast All Missiles' });
+        cast.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        cast.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      // Committed face while the host await is in flight.
+      expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
+      expect(screen.getByTestId('mm-committed')).toBeInTheDocument();
+
+      // A committed resolve (undefined — the host cleared pending and unmounted
+      // this popup in production): the latch HOLDS, no honest-unlatch signal.
+      await act(async () => { release(undefined); });
+      expect(screen.getByRole('button', { name: 'Cast All Missiles' })).toBeDisabled();
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('the unpaid refusal releases the latch: the note renders, the CTA re-arms, and a re-press re-dispatches', async () => {
+      const refusal = 'No spell slot available at level 1 — Magic Missile refused.';
+      const onConfirm = vi.fn().mockResolvedValue(refusal);
+      render(popup({ currentTargetName: 'Goblin', onConfirm }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Cast All Missiles' }));
+      });
+
+      expect(screen.getByTestId('mm-unpaid-refusal')).toHaveTextContent(refusal);
+      const cast = screen.getByRole('button', { name: 'Cast All Missiles' });
+      // Re-armed — the refusal is NOT a wedge (the #510–#512 law).
+      expect(cast).not.toBeDisabled();
+      expect(screen.queryByTestId('mm-committed')).not.toBeInTheDocument();
+
+      // The retained distribution retries (the post-refill face).
+      await act(async () => {
+        fireEvent.click(cast);
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+    });
+
+    it('a host REJECT catch-releases the latch: error face + re-armed CTA + retry, with the loud console.error', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const onConfirm = vi.fn()
+        .mockRejectedValueOnce(new Error('store down'))
+        .mockResolvedValueOnce(undefined);
+      render(popup({ currentTargetName: 'Goblin', onConfirm }));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Cast All Missiles' }));
+      });
+
+      expect(consoleError).toHaveBeenCalledWith('Magic Missile confirm failed', expect.any(Error));
+      expect(screen.getByTestId('mm-confirm-error')).toBeInTheDocument();
+      const cast = screen.getByRole('button', { name: 'Cast All Missiles' });
+      // Re-armed — the failed dispatch committed nothing on this leg.
+      expect(cast).not.toBeDisabled();
+
+      // The retry leg clears the error face and dispatches again.
+      await act(async () => {
+        fireEvent.click(cast);
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('mm-confirm-error')).not.toBeInTheDocument();
+    });
   });
 });

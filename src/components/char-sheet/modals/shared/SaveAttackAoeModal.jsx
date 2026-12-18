@@ -578,6 +578,17 @@ function saveResultLabel(isSoulstitchProtected, success) {
     return success ? 'success' : 'failure';
 }
 
+// fixpass#525: ONE canonical ctx-aware pending-queue read shared by the
+// save-result and save-dismissed handlers. The overlay lane's handleApply
+// arms prompts into the BASE ctx state (ctx.setPendingPrompts), leaving the
+// component-local array empty there, while the picker lane keeps them local
+// (ctx==null → local closure). Hoisted out of handleSaveResult to stay under
+// the complexity ceiling (the #515 claim-fold precedent) instead of inlining
+// the same ternary in both handlers.
+function pendingQueueFor(ctx, localPendingPrompts) {
+    return ctx ? ctx.pendingPrompts : localPendingPrompts;
+}
+
 function appendPromptTargetResult(setResultsFn, setPendingPromptsFn, targetResult, promptId) {
     setResultsFn(prev => {
         if (prev.some(r => r.targetName === targetResult.targetName)) return prev;
@@ -1744,6 +1755,12 @@ function SaveAttackAoeModal({
     // button's disabled attribute for the rest of the queue.
     const [dispatched, setDispatched] = useState(false);
     const dispatchedRef = useRef(false);
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). The picker-lane listener closes over the render-snapshot
+    // pendingPrompts, so two save-results for one promptId inside ONE flush
+    // would both pass the findIndex in handleSaveResult and double-resolve
+    // (double damage application + duplicate target results + duplicate log rows).
+    const claimedPromptIdsRef = useRef(new Set());
 
     const isCarefulSpell = metamagicCareful || false;
     const allyList = isCarefulSpell ? getAllyList(playerStats.name) : null;
@@ -1945,10 +1962,25 @@ function SaveAttackAoeModal({
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
 
-        const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
+        // fixpass#525: ctx-aware queue read — see pendingQueueFor. The overlay
+        // lane arms prompts into the BASE ctx state, so a local-only findIndex
+        // made this lane's save-result lookup always miss (prompt never
+        // drained, allResolved never flipped, lane stranded on the waiting row).
+        const pendingList = pendingQueueFor(ctx, pendingPrompts);
+        // fixpass#515 FACE-1 (fixpass#507 EyebiteEffectModal idiom): claim the
+        // prompt SYNCHRONOUSLY before the first await — a claimed promptId no
+        // longer matches the lookup, so a second save-result for the same
+        // promptId inside ONE flush finds nothing and dies at the guard below:
+        // resolution happens exactly ONCE (the tail drain alone cannot stop a
+        // same-flush duplicate: both handlers share the stale pendingPrompts
+        // closure until React re-renders). The claim folds into the findIndex
+        // predicate because this handler sits at the complexity ceiling. No
+        // release path: no abort-and-keep-pending branch — every outcome drains.
+        const pendingIndex = pendingList.findIndex(p => p.promptId === detail.promptId && !claimedPromptIdsRef.current.has(p.promptId));
         if (pendingIndex === -1) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
-        const targetName = pendingPrompts[pendingIndex].targetName;
+        const targetName = pendingList[pendingIndex].targetName;
         // CLA-321: soulstitch-chosen target auto-succeeds the prompt's save, takes no damage.
         const isSoulstitchProtected = hasSoulstitchProtection(targetName, playerStats.name, campaignName);
         const { success, rawDamage, saveBonus } = resolveSoulstitchOutcome(detail, isSoulstitchProtected);
@@ -1979,7 +2011,7 @@ function SaveAttackAoeModal({
 
         // MA-0563: secondary pool pays its own adjudicated leg (soulstitch
         // protection zeroes it); null when no secondary rides the prompt.
-        const secondary = await resolvePromptSecondaryOutcome({ campaignName, combatSummary, playerStats, actionName: action.name, targetName, saveType: detail.saveType, saveDc, dcSuccess, success, saveBonus, saveRoll, isSoulstitchProtected, secondary: pendingPrompts[pendingIndex].secondary, evasion, characters });
+        const secondary = await resolvePromptSecondaryOutcome({ campaignName, combatSummary, playerStats, actionName: action.name, targetName, saveType: detail.saveType, saveDc, dcSuccess, success, saveBonus, saveRoll, isSoulstitchProtected, secondary: pendingList[pendingIndex].secondary, evasion, characters });
 
         if (!success && pullMarkerEffect) {
             // CLA-384: feature-flagged save-fail marker (e.g. Warping Implosion pull).
@@ -2028,7 +2060,7 @@ function SaveAttackAoeModal({
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
 
-        const pendingList = ctx ? ctx.pendingPrompts : pendingPrompts;
+        const pendingList = pendingQueueFor(ctx, pendingPrompts);
         const pending = pendingList.find(p => p.promptId === detail.promptId);
         if (!pending) return;
 
@@ -2162,13 +2194,31 @@ function SaveAttackAoeModal({
         const combatSummary = getCombatSummary(campaignName);
         if (!combatSummary) return;
 
-        const { results, prompts } = await resolveAllSavesAndDamage(selectedNames);
+        try {
+            const { results, prompts } = await resolveAllSavesAndDamage(selectedNames);
 
-        setResults(results);
-        setPendingPrompts(prompts);
+            setResults(results);
+            setPendingPrompts(prompts);
 
-        if (prompts.length === 0 && results.length > 0) {
-            setSummary({ results, selected: new Set(selectedNames) });
+            if (prompts.length === 0 && results.length > 0) {
+                setSummary({ results, selected: new Set(selectedNames) });
+            }
+        } catch (e) {
+            // Catch release (#510-#512 law, fixpass#527): the resolve leg
+            // REJECTED — nothing committed on this lane. Release the host latch
+            // (the confirmDisabled={dispatched} face would otherwise wedge the
+            // confirm disabled forever) and RE-THROW: the picker's own
+            // committed-latch catch (CreatureSelectionModal handleConfirm) is
+            // this lane's family error-face transport — it releases its twin
+            // latch, logs loud, and rides the sp-note-danger confirm-error
+            // face over the retained selection for the retry. A COMMITTED
+            // resolve keeps HOLDING: armed prompts keep the latch committed
+            // with this picker mounted-but-inert behind the save-prompt stack
+            // (dispatch-guard lane) — only a REJECT releases.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('[SaveAttackAoeModal] creature-selection confirm rejected:', e);
+            throw e;
         }
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, zoneOnly, zoneTe, resolveAllSavesAndDamage]);
 

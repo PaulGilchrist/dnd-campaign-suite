@@ -415,13 +415,21 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
         );
     });
 
+    // FT-046 slice-then-gate (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the activation flag
+    // stamp AND the per-target grants gate on a NON-EMPTY slice. Pre-fix a
+    // zero-target confirm stamped zealousPresenceActive with its
+    // clear-expiration trapped inside the per-target loop — the flag stuck
+    // TRUE forever and the handle() already-active gate blocked every future
+    // use (the worst variant of the family). The honest event record (log row
+    // + popup) stays unconditional.
     it.each([
         ['empty array', []],
         ['undefined', undefined],
-    ])('a commit with %s selected targets still activates the marker and grants nothing', async (_label, selected) => {
+    ])('a commit with %s selected targets stamps no flag and grants nothing — zero-write census', async (_label, selected) => {
         const result = await confirmZealousPresence(makeAction(), makePlayerStats(), campaignName, selected);
 
-        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([ACTIVE_WRITE]);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(toggleBuff).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -430,6 +438,27 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
         expect(result.payload.description).toBe(
             'Zealous Presence activated! Granting Advantage on attack rolls and saving throws to 0 target(s) (none).',
         );
+    });
+
+    it('FT-046 regression: a zero-target confirm never latches the flag — a following handle() is NOT blocked by the already-active gate', async () => {
+        // Stateful store end-to-end: pre-fix the zero-target confirm left
+        // zealousPresenceActive STUCK TRUE (clear-expiration trapped in the
+        // per-target loop), bricking every future use.
+        const store = {};
+        useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => store[key]);
+        useRuntimeState.setRuntimeValue.mockImplementation(async (_name, key, value) => { store[key] = value; });
+        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy1' }] });
+        isWithinRange.mockImplementation(async () => true);
+        try {
+            await confirmZealousPresence(makeAction(), makePlayerStats(), campaignName, []);
+            expect(store.zealousPresenceActive).toBeUndefined();
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+            expect(result.type).toBe('modal');
+        } finally {
+            useRuntimeState.getRuntimeValue.mockImplementation(() => undefined);
+            useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
+        }
     });
 
     it.each([

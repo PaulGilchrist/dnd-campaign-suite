@@ -18,6 +18,23 @@ export default function InspiringSmiteModal({
 }) {
     const [selected, setSelected] = useState([]);
     const [allocations, setAllocations] = useState({});
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#511 consistency family; fixpass#519 A5 distribution-modal
+    // member): the confirm dispatches onConfirm, whose host
+    // (handleInspiringSmiteConfirm) awaits the CLA-200 token stamp BEHIND the
+    // prop and THEN unmounts this modal — the await window leaves the modal
+    // mounted and unlatched, so a same-tick double-press would double-dispatch
+    // (a second ability_use log row; the temp-HP writes are max-idempotent but
+    // the log is not). State drives the footer's disabled faces; the ref
+    // guards same-tick re-entry. The latch HOLDS: fire-and-forget dispatch,
+    // the host unmounts on settle, and the host await cannot reject
+    // (setRuntimeValue's fetch legs are .catch'd; its valuesEqual path
+    // resolves undefined) — no settle this modal could observe to release
+    // against. No host-advance reset: the host unmounts this modal, never
+    // re-renders it in place (contrast the flurry queue's latchTargetRef,
+    // OpenHandTechniqueModal fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
     const totalAllocated = Object.values(allocations).reduce((sum, v) => sum + (Number(v) || 0), 0);
     const remaining = Math.max(0, tempHp - totalAllocated);
@@ -62,6 +79,7 @@ export default function InspiringSmiteModal({
     };
 
     const handleConfirm = useCallback(() => {
+        if (dispatchedRef.current) return;
         const distribution = {};
         let hasAllocation = false;
         let distributed = 0;
@@ -84,6 +102,8 @@ export default function InspiringSmiteModal({
             );
             return;
         }
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(distribution);
     }, [selected, allocations, tempHp, onConfirm]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
@@ -170,17 +190,26 @@ export default function InspiringSmiteModal({
                             {remaining} HP unallocated — you may leave HP unused.
                         </div>
                     )}
+                    {/* Family committed-note (AttackRiderModal :349-355 generic
+                        face — the channel-charge spend is paid host-side inside
+                        the dispatch, so the non-CS copy rides): the committed
+                        confirm dispatch is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={selected.length === 0}
+                        disabled={selected.length === 0 || dispatched}
                         type="button"
                     >
                         <i className="fa-solid fa-hand-holding-heart"></i> Inspire ({selected.length})
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onSkip} type="button">
+                    <button className="sp-dismiss-btn" onClick={onSkip} disabled={dispatched} type="button">
                         Skip
                     </button>
                 </div>

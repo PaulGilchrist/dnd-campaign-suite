@@ -8,10 +8,11 @@
 // pronoun, multi-target formatting) — the greater lane delegates them here
 // via its own header. The greater lane pins only greater-specific constants
 // plus the shared targetNames null-guard, so that guard is not repeated here.
-// NOTE: the shared log text ("Spell ends if target attacks...") is correct
-// ONLY for regular Invisibility — Greater Invisibility does not end on
-// attack; that phrasing lives in invisibilityShared.js and must stay
-// parameterised before the greater lane reuses it.
+// NOTE (fixpass#504 Face A — RESOLVED): the attack-end log clause ("Spell
+// ends if target attacks...") is regular-Invisibility-ONLY — Greater
+// Invisibility does not end on attack; invisibilityShared.js now gates the
+// clause on the passed spell identity, pinned here (exact string, presence)
+// and in the greater lane (exact string, absence).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -232,12 +233,13 @@ describe('invisibilityHandler.applyInvisibility', () => {
             until: 'rest',
         });
 
-        // Log entry — regular Invisibility DOES end on attack
+        // Log entry — regular Invisibility DOES end on attack: exact-string
+        // pin of the full description (identity-gated clause)
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: 'TestWizard',
             abilityName: 'Invisibility',
-            description: expect.stringContaining('ends if target makes an attack roll'),
+            description: 'TestWizard cast Invisibility on Ally1. Target gains the Invisible condition. Spell ends if target makes an attack roll, deals damage, casts a spell, or rolls initiative.',
         }));
     });
 
@@ -253,10 +255,26 @@ describe('invisibilityHandler.applyInvisibility', () => {
         );
 
         expect(result).not.toBeNull();
-        expect(result.payload.description).toContain('TestWizard');
+        // Self-cast popup: the beneficiary IS the caster (target === caster)
+        expect(result.payload.description).toBe('TestWizard gained Invisibility from Invisibility.');
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             description: expect.stringContaining('themself'),
         }));
+    });
+
+    it('single-target popup names the true beneficiary: the ally target, not the caster', async () => {
+        emptyStores();
+
+        const result = await applyInvisibility(
+            makeAction(),
+            makePlayerStats(),
+            campaignName,
+            null,
+            ['Ally1'],
+        );
+
+        expect(result).not.toBeNull();
+        expect(result.payload.description).toBe('Ally1 gained Invisibility from Invisibility.');
     });
 
     it('skips duplicate buff/condition writes but still stamps tracking key, targetEffect, expiration and log', async () => {

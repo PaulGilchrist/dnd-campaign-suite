@@ -21,6 +21,28 @@ import { confirmOceanicGift } from '../../services/automation/handlers/class-dru
 import { applyBardicInspiration } from '../../services/automation/handlers/class-bard/bardicInspirationHandler.js'
 import { applyInspiringMovement } from '../../services/automation/handlers/reactions/reactionBonusHandler.js'
 
+// Host-lane in-flight latches (fixpass#520 M5 — the openHandFromFlurryInFlight
+// carrier idiom, useModalHandlers.js:11-33: this hook is invoked as a PLAIN
+// function in its test files (useRef throws outside a render), so the carrier
+// cannot be a ref; the lane's state object IS the per-lane-instance key — a
+// re-render during the await still reads the SAME object, advancing builds a
+// fresh one, free by construction. Entries are deleted on settle (each
+// handler's finally), so the sets never accumulate and a throw leaves the lane
+// retryable, never wedged (#510-#512 honest-unlatch law). Both lanes dispatch
+// from OUTSIDE the central picker's guard:
+//  - Repair: InlineChoiceModals.jsx:223 (off-limits domain) mounts a plain
+//    inline confirm whose Repair button calls this handler directly — a same-
+//    tick double-press re-entered confirmClockworkCavalcadeRepair's consumeUse,
+//    whose uses<=0 branch restores the use by spending Sorcery Points (a real
+//    double-pay window, the A4 MagicMissile class #518 fixed host-side).
+//  - Skip: the picker's Skip/Escape lane is intentionally NOT picker-latched
+//    (the zero-write-dismiss law, CreatureSelectionModal) — and this is the
+//    family's ONLY logging skip handler (every sibling picker skip is a pure
+//    unmount), so a same-tick double-skip duplicated the "skipped granting"
+//    audit row.
+const clockworkRepairInFlight = new WeakSet()
+const celestialSkipInFlight = new WeakSet()
+
 export default function useCharActionsModalHandlers({
     setPopupHtml,
     setModalState,
@@ -184,12 +206,27 @@ export default function useCharActionsModalHandlers({
 
     async function handleClockworkCavalcadeRepairConfirm() {
         if (!mergedModalState.clockworkCavalcadeRepairModal) return;
-        const { action, playerStats, campaignName } = mergedModalState.clockworkCavalcadeRepairModal;
-        const result = await confirmClockworkCavalcadeRepair(action, playerStats, campaignName);
-        if (result?.payload) {
-            setPopupHtml(result.payload);
+        const lane = mergedModalState.clockworkCavalcadeRepairModal;
+        // Host-lane in-flight latch (fixpass#520 M5 — the carrier idiom is
+        // documented at the module WeakSets above): the inline Repair button
+        // dispatches this handler directly (InlineChoiceModals.jsx:223, off-
+        // limits domain — no modal-side latch possible there), and a same-tick
+        // double-press re-entered consumeUse's SP-restore branch (double pay).
+        // Identity-keyed on the lane state object: the next modal open builds a
+        // fresh object, so a held claim never blocks a new repair; the finally
+        // releases on settle OR throw (#510-#512 law).
+        if (clockworkRepairInFlight.has(lane)) return;
+        clockworkRepairInFlight.add(lane);
+        try {
+            const { action, playerStats, campaignName } = lane;
+            const result = await confirmClockworkCavalcadeRepair(action, playerStats, campaignName);
+            if (result?.payload) {
+                setPopupHtml(result.payload);
+            }
+            setModalState({ clockworkCavalcadeRepairModal: null });
+        } finally {
+            clockworkRepairInFlight.delete(lane);
         }
-        setModalState({ clockworkCavalcadeRepairModal: null });
     }
 
     async function handleMassCureWoundsConfirm(targetNames) {
@@ -327,15 +364,24 @@ export default function useCharActionsModalHandlers({
 
     async function handleCelestialResilienceSkip() {
         if (!modalState.celestialResilienceModal) return;
-        const result = await skipCelestialResilience(
-            modalState.celestialResilienceModal.action,
-            modalState.celestialResilienceModal.playerStats,
-            modalState.celestialResilienceModal.campaignName
-        );
-        if (result?.payload) {
-            setPopupHtml(result.payload);
+        const lane = modalState.celestialResilienceModal;
+        // Host-lane in-flight latch (fixpass#520 M5 — carrier documented at the
+        // module WeakSets above): the picker's Skip/Escape lane is intentionally
+        // NOT picker-latched (the zero-write-dismiss law), and this is the
+        // family's ONLY logging skip handler — a same-tick double-skip
+        // duplicated the "skipped granting" audit row. Identity-keyed on the
+        // lane state object; the finally releases on settle OR throw.
+        if (celestialSkipInFlight.has(lane)) return;
+        celestialSkipInFlight.add(lane);
+        try {
+            const result = await skipCelestialResilience(lane.action, lane.playerStats, lane.campaignName);
+            if (result?.payload) {
+                setPopupHtml(result.payload);
+            }
+            setModalState({ celestialResilienceModal: null });
+        } finally {
+            celestialSkipInFlight.delete(lane);
         }
-        setModalState({ celestialResilienceModal: null });
     }
 
     async function handleInspiringSmiteConfirm(distribution) {

@@ -53,7 +53,7 @@ async function applyCompulsionSaveSuccess({ campaignName, casterName, actionName
         saveDc: dc,
         saveType: 'WIS',
         success: true,
-        description: `${targetName} succeeded on WIS save against Compulsion.`,
+        description: `${targetName} succeeded on WIS save against ${actionName}.`,
     }).catch((e) => { console.error("[compulsion] Error:", e); });
 
     return {
@@ -61,7 +61,7 @@ async function applyCompulsionSaveSuccess({ campaignName, casterName, actionName
         payload: {
             type: 'automation_info',
             name: actionName,
-            description: `${targetName} succeeded on WIS save against Compulsion.`,
+            description: `${targetName} succeeded on WIS save against ${actionName}.`,
         },
     };
 }
@@ -90,7 +90,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: 'No target selected. Compulsion has no effect.',
+                description: `No target selected. ${action.name} has no effect.`,
             },
         };
     }
@@ -119,7 +119,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: casterName,
         abilityName: action.name,
-        description: `${casterName} casts Compulsion on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
+        description: `${casterName} casts ${action.name} on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error("[compulsion] Error:", e); });
 
@@ -162,7 +162,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         saveDc: dc,
         saveType: 'WIS',
         success: false,
-        description: `${targetName} failed WIS save against Compulsion and is Charmed.`,
+        description: `${targetName} failed WIS save against ${action.name} and is Charmed.`,
     }).catch((e) => { console.error("[compulsion] Error:", e); });
 
     return {
@@ -170,7 +170,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         payload: {
             type: 'automation_info',
             name: action.name,
-            description: `${targetName} failed WIS save and is Charmed by Compulsion. As a bonus action on each of its turns, ${targetName} must use its movement to travel to the nearest space that is furthest away from ${casterName}.`,
+            description: `${targetName} failed WIS save and is Charmed by ${action.name}. As a bonus action on each of its turns, ${targetName} must use its movement to travel to the nearest space that is furthest away from ${casterName}.`,
         },
     };
 }

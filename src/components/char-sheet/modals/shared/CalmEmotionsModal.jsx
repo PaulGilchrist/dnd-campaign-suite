@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
@@ -177,12 +177,27 @@ function CalmEmotionsModal({
         return { prompts };
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, targetChoices, combatSummary, gate]);
 
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). This listener closes over the render-snapshot pendingPrompts, so
+    // two save-results for one promptId inside ONE flush would both pass the
+    // findIndex below and double-resolve (duplicate immunity rows + duplicate
+    // target results + duplicate log pairs).
+    const claimedPromptIdsRef = useRef(new Set());
+
     const handleSaveResult = useCallback(async (event) => {
         const detail = event.detail;
         if (!detail || !detail.promptId) return;
 
         const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
         if (pendingIndex === -1) return;
+
+        // Claim SYNCHRONOUSLY before the first await — the same-flush duplicate
+        // dies here, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop it: both handlers share the stale pendingPrompts closure
+        // until React re-renders). No release path: this handler has no
+        // abort-and-keep-pending branch — every outcome drains the prompt.
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
 
         const { targetName, choice } = pendingPrompts[pendingIndex];
         const success = detail.success;
@@ -251,11 +266,59 @@ function CalmEmotionsModal({
     useSaveResultListener(pendingPrompts, handleSaveResult);
     useSaveDismissedListener(pendingPrompts, handleSaveDismissed);
 
-    const handleCreatureSelectionConfirm = useCallback(async (selectedNames) => {
-        await logAbilityUseSelection(campaignName, { casterName: playerStats.name, abilityName: action.name, targetCount: selectedNames.length, saveDc, saveType, logPrefix: '[calmEmotions]' });
+    // fixpass#522 CLASS-A A1 dispatch latch (#481 modal latch idiom —
+    // OpenHandTechniqueModal/BastionOfLawSpendModal family): Cast dispatches
+    // the whole cast — the ability_use log plus resolveAllSaves (eligibility
+    // log, duration clock, per-NPC saves) — with this modal still mounted,
+    // then parks on the player save prompts, which resolve INDEFINITELY
+    // (adjudication law). Without the latch Cast stayed clickable through that
+    // window and a re-click double-dispatched (double duration clock + double
+    // eligibility log + double NPC saves/prompts). State drives the disabled
+    // faces; the ref guards same-tick re-entry. COEXISTS with the face-1
+    // claim seam above — different guards, different jobs (this one guards
+    // the DISPATCH; the claim ledger guards the save-result ECHOES).
+    // SCOPED-RESET VERDICT (#492 assessment, SecondaryModals host shape —
+    // the #517-style verdict): the host mounts this modal ONCE per cast with
+    // a fixed payload ({...mergedModalState.calmEmotionsModal}, no onConfirm
+    // prop) and the full-screen .sp-overlay makes payload re-injection while
+    // mounted unreachable, so there is no prop a latchTargetRef-style reset
+    // could key on — the payload props are value-stable for this mount
+    // (contrast OpenHandTechniqueModal, where targetName IS the advancing
+    // key, and BastionOfLawSpendModal's no-key note). The only in-place
+    // re-render is this modal's OWN phase transition (setPendingPrompts): a
+    // legitimate continuation of the SAME dispatch, which the latch HOLDS
+    // through. A committed RESOLVE also HOLDS (Stride's terminal truth, not
+    // Bastion's settle re-arm): the resolve means the spell is committed
+    // (clock registered, eligibility logged, NPC saves resolved) and the wait
+    // ahead is the indefinite player-save window — re-arming would
+    // re-dispatch an already-committed cast. The only exits are onClose (the
+    // host unmounts: drain-to-close after the last prompt, or Skip before
+    // dispatch). A REJECT releases (ShieldBash/OpenHand catch-release,
+    // #510): the failed dispatch is retryable, never a dead-end committed
+    // face.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
-        const { prompts } = await resolveAllSaves(selectedNames);
-        setPendingPrompts(prompts);
+    const handleCreatureSelectionConfirm = useCallback(async (selectedNames) => {
+        // Commit the latch BEFORE the first await — a same-tick second click
+        // dies here; the disabled faces take over once React re-renders.
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+
+        try {
+            await logAbilityUseSelection(campaignName, { casterName: playerStats.name, abilityName: action.name, targetCount: selectedNames.length, saveDc, saveType, logPrefix: '[calmEmotions]' });
+
+            const { prompts } = await resolveAllSaves(selectedNames);
+            setPendingPrompts(prompts);
+        } catch (e) {
+            // Catch release (#510 idiom): the failed dispatch commits nothing
+            // of value to the player — release the latch and the retained
+            // selection retries, never a dead-end committed face.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('Calm Emotions cast failed', e);
+        }
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, resolveAllSaves]);
 
     const handleToggleTarget = useCallback((targetName) => {
@@ -368,17 +431,25 @@ function CalmEmotionsModal({
                             <p className="sp-note">No Humanoid targets available in the sphere.</p>
                         )}
                     </div>
+                    {/* Family committed-note (OpenHandTechniqueModal/BastionOfLawSpendModal
+                        generic face): the pending dispatch + the indefinite player-save
+                        wait behind it are why both action faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
                     <button
                         className="sp-roll-btn"
                         onClick={() => handleCreatureSelectionConfirm(includedTargets.map(c => c.name))}
-                        disabled={includedTargets.length === 0}
+                        disabled={includedTargets.length === 0 || dispatched}
                         type="button"
                     >
                         <i className="fa-solid fa-hand-holding-heart"></i> Cast Calm Emotions ({includedTargets.length})
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose} type="button">
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched} type="button">
                         Skip
                     </button>
                 </div>

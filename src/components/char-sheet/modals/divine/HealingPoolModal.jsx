@@ -229,7 +229,7 @@ function HealingDiceSection({ resolvedTargetName, targetCurrentHp, targetMaxHp, 
             <h4>Roll Dice — {resolvedTargetName} ({targetCurrentHp} / {targetMaxHp} HP){effectiveMaxDicePerUse < Infinity && <span className="bloodied-badge"> (Max {effectiveMaxDicePerUse} dice)</span>}</h4>
             <div className="short-rest-dice-row">
                 <button className="char-btn ct-btn ct-btn-primary" onClick={applyDiceHeal} disabled={safePool <= 0 || (effectiveMaxDicePerUse < Infinity && rolledFaces.length >= effectiveMaxDicePerUse) || noHealCapacity}>
-                    <i className="fas fa-dice-d12"></i> Roll a d{dieType}
+                    <i className="fas fa-dice"></i> Roll a d{dieType}
                 </button>
             </div>
             {noHealCapacity && (

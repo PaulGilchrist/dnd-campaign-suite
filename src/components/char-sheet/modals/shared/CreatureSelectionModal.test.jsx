@@ -6,7 +6,7 @@
 // SaveAttackAoeModal is owned by SaveAttackAoeModal.overlay-auto-select.test.jsx;
 // distanceBadgeText copy is owned by services/maps/spellOverlayService.test.js,
 // so badges are pinned by status class + shape, not exact wording.
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -435,6 +435,143 @@ describe('CreatureSelectionModal', () => {
       expect(mockGetCurrentOverlayTarget).not.toHaveBeenCalled();
       expect(mockGetTargetMapStatuses).not.toHaveBeenCalled();
       expect(document.querySelector('.secondary-target-dist')).toBeNull();
+    });
+  });
+
+  // ── Central committed latch (fixpass#520 M1 — the A6 central picker behind
+  // ~20 hosts; #481/#511 held-latch family, the MagicMissileTargetPopup
+  // fixpass#518 shape twin: same SP-005 refusal-string transport). handleConfirm
+  // awaited onConfirm with ZERO internal guard — a same-tick double-press
+  // double-dispatched every picker-hosted lane. The pins are the #511/#519
+  // mutant-discriminating shape: a disabled-attribute-only fix fails the
+  // raw-dispatchEvent leg (the second click re-dispatches before React can
+  // re-render), and the lane-scoping leg fails a module-global latch.
+  describe('central committed latch', () => {
+    it('same-tick double-press on confirm dispatches once, commits the CTA inert, and holds', async () => {
+      render(<CreatureSelectionModal {...makeProps()} />);
+      await act(async () => selectTarget(0));
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      await act(async () => {
+        const confirmBtn = screen.getByRole('button', { name: /Confirm \(1\)/ });
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(mockOnConfirm).toHaveBeenCalledWith(['Goblin A']);
+
+      // Committed face: the CTA is inert + the family committed-note. The
+      // Skip lane STAYS LIVE by the picker's zero-write-dismiss law (the
+      // Escape === Skip window lane) — the MM-popup transport twin's shape.
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Skip' })).not.toBeDisabled();
+      expect(screen.getByTestId('picker-committed')).toBeInTheDocument();
+
+      // Post-settle re-click (mockOnConfirm resolves undefined — committed,
+      // the latch HOLDS; the host unmount is outside this island): still one
+      // dispatch — the committed face is the terminal truth.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('picker-committed')).toBeInTheDocument();
+    });
+
+    it('a refusal-string confirm re-arms the CTA — the unpaid refusal committed nothing', async () => {
+      mockOnConfirm.mockResolvedValueOnce('No spell slot available at level 1 — Bless refused.');
+      render(<CreatureSelectionModal {...makeProps()} />);
+      await act(async () => selectTarget(0));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('picker-unpaid-refusal')).toBeInTheDocument();
+
+      // Honest unlatch: the committed note is gone and the CTA is live again.
+      expect(screen.queryByTestId('picker-committed')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+
+      // The retained selection retries.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('picker-unpaid-refusal')).not.toBeInTheDocument();
+    });
+
+    it('a host REJECT releases the latch — loud log, honest error face, the selection retries', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockOnConfirm.mockRejectedValueOnce(new Error('boom'));
+      render(<CreatureSelectionModal {...makeProps()} />);
+      await act(async () => selectTarget(0));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledWith('CreatureSelectionModal: onConfirm rejected', expect.any(Error));
+
+      // Catch release (#510-#512 law): the committed face is gone, the error
+      // face is honest, and the CTA re-arms on the retained selection.
+      expect(screen.queryByTestId('picker-committed')).not.toBeInTheDocument();
+      expect(screen.getByTestId('picker-confirm-error')).toHaveTextContent('Confirm failed: boom');
+      expect(screen.getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('picker-confirm-error')).not.toBeInTheDocument();
+      errorSpy.mockRestore();
+    });
+
+    // Lane scoping — the #492 flurry law (triage anomaly 6): the central latch
+    // is PER-INSTANCE, so no latch can ever cross lanes. The flurry/open-hand
+    // in-place multi-target lane itself is a DIFFERENT picker
+    // (OpenHandTechniqueModal) — its scoping pins live in
+    // OpenHandTechniqueModal.test.jsx + useModalHandlers-flurry.test.js (the
+    // guardians, untouched by this latch). These pins mutant-discriminate a
+    // module-global "central" latch: it would freeze the second instance (the
+    // #481 target-2 freeze class restated at the central picker) and never
+    // re-arm a fresh mount.
+    it('a second picker instance is never frozen by the first lane\'s held latch (target-2 re-arm)', async () => {
+      // Lane A: commit + HOLD (committed resolve — the host unmounts the
+      // picker in production; the latch is the visual truth until then).
+      const a = render(<CreatureSelectionModal {...makeProps({ title: 'Lane A', targets: ['Alpha'] })} />);
+      await act(async () => {
+        fireEvent.click(within(a.container).getByRole('checkbox', { name: /Alpha/ }));
+      });
+      await act(async () => {
+        fireEvent.click(within(a.container).getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(within(a.container).getByRole('button', { name: /Confirm \(1\)/ })).toBeDisabled();
+      expect(screen.getByTestId('picker-committed')).toBeInTheDocument();
+
+      // Lane B mounts fresh (the "target 2" lane — a new cast, the next host
+      // advance): its CTA is live and its own confirm dispatches freely.
+      const b = render(<CreatureSelectionModal {...makeProps({ title: 'Lane B', targets: ['Bravo'] })} />);
+      await act(async () => {
+        fireEvent.click(within(b.container).getByRole('checkbox', { name: /Bravo/ }));
+      });
+      expect(within(b.container).getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
+      await act(async () => {
+        fireEvent.click(within(b.container).getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(2); // A's commit + B's confirm
+      expect(mockOnConfirm).toHaveBeenLastCalledWith(['Bravo']);
+      // Lane B's own commit holds too; lane A is untouched by it.
+      expect(within(a.container).getByRole('button', { name: /Confirm \(1\)/ })).toBeDisabled();
+
+      // Remount re-arm: after a lane unmounts (the production settle), a fresh
+      // mount of the same lane is never blocked by the retired instance.
+      a.unmount();
+      const c = render(<CreatureSelectionModal {...makeProps({ title: 'Lane A', targets: ['Alpha'] })} />);
+      await act(async () => {
+        fireEvent.click(within(c.container).getByRole('checkbox', { name: /Alpha/ }));
+      });
+      expect(within(c.container).getByRole('button', { name: /Confirm \(1\)/ })).not.toBeDisabled();
     });
   });
 

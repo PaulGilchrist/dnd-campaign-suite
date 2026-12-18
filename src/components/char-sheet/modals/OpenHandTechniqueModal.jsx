@@ -10,6 +10,7 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
     const [selected, setSelected] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    const [error, setError] = useState(null);
     // Committed latch (AttackRiderModal :214-225 family idiom): pressing Apply
     // Effect dispatches applyOpenHandTechnique, which arms the save listener and
     // awaits it INDEFINITELY (adjudication law — no timers, no auto-resolve), so
@@ -17,11 +18,34 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
     // stayed clickable through that window and a re-click double-dispatched
     // (double save-prompt + double log — backlog fixpass#481 / run2#1983).
     // State drives the footer's disabled faces; the ref guards same-tick
-    // re-entry so a double-click can never arm a second listener. The null
-    // contract breach is the one honest unlatch: the handler returns null
-    // BEFORE any write/log, so nothing was committed and the player re-picks.
+    // re-entry so a double-click can never arm a second listener. Two honest
+    // unlatches: the null contract breach (the handler returns null BEFORE any
+    // write/log, so nothing was committed and the player re-picks) and the
+    // dispatch catch (ShieldBashChoiceModal :66-73 idiom, fixpass#510 — a
+    // REJECT committed nothing either, so the chooser re-arms with the retained
+    // selection instead of wedging behind the committed face).
+    // BOTH dispatch legs share this one latch — the self-dispatch below and
+    // the onConfirm prop (the open-hand-from-flurry host lane; fixpass#488R
+    // Face 1: it previously returned BEFORE the latch, leaving a visually
+    // ACTIVE Apply over the host's indefinite save-listener wait — the host
+    // latch in useModalHandlers (openHandFromFlurryInFlight) enforces
+    // one-dispatch, this modal latch is the visual truth). latchTargetRef
+    // scopes the latch to the target it was committed against — see the
+    // host-advance reset below.
     const [dispatched, setDispatched] = useState(false);
     const dispatchedRef = useRef(false);
+    const latchTargetRef = useRef(null);
+    // Host-advance reset (render phase — React re-renders before commit, so
+    // no stale committed face ever paints): the flurry host re-renders THIS
+    // instance in place with the next target's props as the queue advances,
+    // and a latch for target N must not freeze target N+1 (#481's report).
+    // Unrelated re-renders during the SAME target's wait keep the latch
+    // (targetName unchanged); a NEW targetName is the host's advance.
+    if (dispatched && latchTargetRef.current !== targetName) {
+        dispatchedRef.current = false;
+        latchTargetRef.current = null;
+        setDispatched(false);
+    }
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -31,24 +55,53 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
     const handleApply = async () => {
         if (!selected || dispatchedRef.current) return;
 
-        if (onConfirm) {
-            onConfirm(selected);
-            return;
-        }
-
+        // Commit the latch BEFORE either dispatch leg — both are one-shot for
+        // this target. The onConfirm leg hands the dispatch to the flurry host,
+        // whose own latch enforces one-dispatch while the save-listener wait
+        // runs INDEFINITELY behind this still-open chooser; the modal owes the
+        // visual truth for that window (fixpass#488R Face 1). The latch stays
+        // committed until the host advances the queue (reset above) or closes
+        // the lane — progression is the host's on this leg.
         dispatchedRef.current = true;
+        latchTargetRef.current = targetName;
         setDispatched(true);
-        const res = await applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName: selected, saveDc });
-        // Null means the selected option vanished from the handler's list between
-        // render and click — a contract breach, never a silent re-render (fix# ledger :174).
-        if (!res) {
+
+        try {
+            if (onConfirm) {
+                // The host wrapper returns the dispatch promise (fixpass#510):
+                // awaiting it here is the visual latch's ONLY release signal —
+                // a host-side applyOpenHandTechnique REJECT (which
+                // useModalHandlers propagates after its own finally releases
+                // the HOST latch) lands in the catch below instead of wedging
+                // the committed face with both buttons disabled.
+                await onConfirm(selected);
+                return;
+            }
+
+            const res = await applyOpenHandTechnique({ action, playerStats, campaignName, targetName, selectedOptionName: selected, saveDc });
+            // Null means the selected option vanished from the handler's list between
+            // render and click — a contract breach, never a silent re-render (fix# ledger :174).
+            if (!res) {
+                dispatchedRef.current = false;
+                latchTargetRef.current = null;
+                setDispatched(false);
+                console.error(`OpenHandTechniqueModal: applyOpenHandTechnique returned no result for option "${selected}" — staying in selection mode`);
+                return;
+            }
+            setResult(res);
+            setApplied(true);
+        } catch (e) {
+            // Catch release (ShieldBashChoiceModal :66-73 family idiom,
+            // fixpass#510): the failed dispatch committed nothing — release the
+            // latch and the retained selection retries (the host's honest
+            // unlatch doctrine: a reject leaves this same target retryable),
+            // never a dead-end committed footer.
             dispatchedRef.current = false;
+            latchTargetRef.current = null;
             setDispatched(false);
-            console.error(`OpenHandTechniqueModal: applyOpenHandTechnique returned no result for option "${selected}" — staying in selection mode`);
-            return;
+            console.error('Open Hand Technique failed', e);
+            setError(`Failed to apply Open Hand Technique: ${e.message}`);
         }
-        setResult(res);
-        setApplied(true);
     };
 
     if (applied && result) {
@@ -85,6 +138,11 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                     <i className="fa-solid fa-hand-rock"></i> {action.name}
                 </div>
                 <div className="sp-body">
+                    {/* Catch-release error face (ShieldBashChoiceModal :112 family
+                        shape, fixpass#510): a REJECT committed nothing, so the
+                        chooser re-armed — this plain-text paragraph (React-escaped;
+                        no sanitize sink needed) is the honest explanation. */}
+                    {error && <p>{error}</p>}
                     {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery):
                         labelText (:55-57) is an intentional-markup template wrapping the
                         GM-authored targetName in <b> — the allowlist (sanitize.js:19)

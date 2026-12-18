@@ -32,15 +32,15 @@ function wrathRounds(auto) {
     return minutes * WRATH_ROUNDS_PER_MINUTE;
 }
 
-function refusal(action, playerName, campaignName, reason) {
-    addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: 'wrath_of_the_sea_refused',
-        name: action.name,
-        description: `${action.name}: ${reason}`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error('[wrathOfTheSeaHandler:refusal-log-error]', e); });
+// W13=A fleet idiom (fixpass#501): refusal rows route through
+// logFeatureRefusal — machine reason token + characterName + abilityName +
+// "Nothing spent." copy, byte-identical to this file's no-Wild-Shape refusal
+// row. `why` is the human clause naming the blocker and doubles as the
+// popup's detail copy; the popup shape is unchanged. (The helper previously
+// wrote its own divergent row shape — no machine token, `name` instead of
+// `abilityName`, no "Nothing spent." — contract drift vs the sibling row.)
+function refusal(action, playerName, campaignName, reasonToken, why) {
+    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: reasonToken, why });
 
     return {
         type: 'popup',
@@ -48,7 +48,7 @@ function refusal(action, playerName, campaignName, reason) {
             type: 'automation_info',
             name: action.name,
             automationType: action.automation?.type,
-            description: `${action.name} — ${reason}`,
+            description: `${action.name} — ${why}`,
             automation: action.automation,
         },
     };
@@ -262,12 +262,12 @@ function checkWrathTurnGates(action, csFresh, currentRound, playerName, campaign
         };
     }
     if (usedRound === currentRound) {
-        return refusal(action, playerName, campaignName, 'Once per turn — the Wrath of the Sea attack has already been used this round.');
+        return refusal(action, playerName, campaignName, 'already_used_this_round', 'Once per turn — the Wrath of the Sea attack has already been used this round.');
     }
 
     const activeName = csFresh?.activeCreatureName;
     if (activeName && activeName !== playerName) {
-        return refusal(action, playerName, campaignName, `It is ${activeName}'s turn — Wrath of the Sea is a Bonus Action on your own turn.`);
+        return refusal(action, playerName, campaignName, 'not_your_turn', `It is ${activeName}'s turn — Wrath of the Sea is a Bonus Action on your own turn.`);
     }
 
     return null;
@@ -288,7 +288,7 @@ async function resolveEmanationContainment(action, auto, playerName, target, cam
     const emanationRangeFt = rangeToFeet(auto?.range) ?? DEFAULT_EMANATION_RANGE_FT;
     const inRange = await isWithinRange(playerName, target.name, emanationRangeFt);
     if (!inRange) {
-        return refusal(action, playerName, campaignName, `${target.name} is outside the ${emanationRangeFt}-foot Emanation.`);
+        return refusal(action, playerName, campaignName, 'out_of_range', `${target.name} is outside the ${emanationRangeFt}-foot Emanation.`);
     }
     return null;
 }
@@ -332,7 +332,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const target = getTargetFromAttacker(combatSummary, playerName);
 
     if (!target) {
-        return refusal(action, playerName, campaignName, 'No current target selected — set the Target dropdown on your initiative card first.');
+        return refusal(action, playerName, campaignName, 'no_armed_target', 'No current target selected — set the Target dropdown on your initiative card first.');
     }
 
     const containmentRefusal = await resolveEmanationContainment(action, auto, playerName, target, campaignName);

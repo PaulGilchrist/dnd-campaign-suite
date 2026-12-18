@@ -416,12 +416,16 @@ vi.mock('./popups/FlurryOfBlowsTargetPopup.jsx', () => ({
     );
   },
 }));
+// CLA-113 twin (epitome): ElementalEpitomeModal SELF-APPLIES applyResistanceChoice and
+// passes the RESULT PAYLOAD to onConfirm — the mock mirrors that verified contract
+// (previously it passed a raw type string, pinning the phantom shape that made the
+// host-1 confirm handler double-apply and swallow the popup).
 vi.mock('./modals/ElementalEpitomeModal.jsx', () => ({
   default: function TestModal({ onClose, onConfirm }) {
     return (
       <div data-testid="elemental-epitome-modal">
         <button data-testid="epitome-close" onClick={onClose}>Close</button>
-        <button data-testid="epitome-confirm" onClick={() => onConfirm('fire')}>Confirm</button>
+        <button data-testid="epitome-confirm" onClick={() => onConfirm({ type: 'automation_info', name: 'Elemental Epitome', description: 'Damage Resistance set to fire.' })}>Confirm</button>
       </div>
     );
   },
@@ -571,17 +575,20 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
 
   // ── handleEpitomeConfirm ──
 
-  describe('handleEpitomeConfirm', () => {
-    it('closes the modal, applies the chosen resistance, and shows the returned payload', async () => {
+  // CLA-113 twin (epitome): the modal SELF-APPLIES applyResistanceChoice and passes the
+  // RESULT PAYLOAD to onConfirm. The host must NOT re-call applyResistanceChoice
+  // (double-apply with the payload as chosenType → null at the invalid-type guard → the
+  // confirm popup was swallowed). It mounts the payload straight onto the host slot — the
+  // CharSpecialActions (host 2) popup-only twin.
+  describe('handleEpitomeConfirm (CLA-113 result-payload contract)', () => {
+    it('closes the modal and mounts the self-applied payload — no double applyResistanceChoice call', async () => {
       const setPopupHtml = vi.fn();
       const setModalState = vi.fn();
       const { applyResistanceChoice } = await import('../../services/automation/handlers/combat/elementalEpitomeHandler.js');
-      applyResistanceChoice.mockResolvedValue({ payload: 'Resistance applied' });
 
-      const epitomePayload = { action: {}, playerStats: {}, campaignName: 'test-campaign', currentResistance: 'cold' };
       render(<CharActionModals
         {...createBaseProps({ setPopupHtml })}
-        modalState={{ epitomeModal: epitomePayload }}
+        modalState={{ epitomeModal: { action: {}, playerStats: {}, campaignName: 'test-campaign', currentResistance: 'cold' } }}
         setModalState={setModalState}
       />);
 
@@ -589,34 +596,13 @@ describe('CharActionModals — async confirm handlers with setPopupHtml', () => 
 
       await waitFor(() => {
         expect(setModalState).toHaveBeenCalledWith({ epitomeModal: null });
-        // Modal emits 'fire'; host forwards action + component playerStats/campaignName
-        expect(applyResistanceChoice).toHaveBeenCalledWith(
-          epitomePayload.action,
-          { name: 'Test Character' },
-          'test-campaign',
-          'fire',
-        );
-        expect(setPopupHtml).toHaveBeenCalledWith('Resistance applied');
+        expect(setPopupHtml).toHaveBeenCalledWith({
+          type: 'automation_info',
+          name: 'Elemental Epitome',
+          description: 'Damage Resistance set to fire.',
+        });
       });
-    });
-
-    it('shows no popup when applying the resistance returns no payload', async () => {
-      const setPopupHtml = vi.fn();
-      const { applyResistanceChoice } = await import('../../services/automation/handlers/combat/elementalEpitomeHandler.js');
-      applyResistanceChoice.mockResolvedValue({ success: true });
-
-      render(<CharActionModals
-        {...createBaseProps({ setPopupHtml })}
-        modalState={{ epitomeModal: { action: {}, playerStats: {}, campaignName: 'test-campaign', currentResistance: 'cold' } }}
-        setModalState={vi.fn()}
-      />);
-
-      fireEvent.click(screen.getByTestId('epitome-confirm'));
-
-      await waitFor(() => {
-        expect(applyResistanceChoice).toHaveBeenCalled();
-        expect(setPopupHtml).not.toHaveBeenCalled();
-      });
+      expect(applyResistanceChoice).not.toHaveBeenCalled();
     });
 
   });

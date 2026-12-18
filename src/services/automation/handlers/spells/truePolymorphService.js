@@ -213,7 +213,7 @@ export async function applyObjectTransform({ targetName, objectType, casterName,
         iron_bars: 'fa-grip-lines',
         glass_vial: 'fa-flask',
         leather_book: 'fa-book',
-        bronze_statue: 'fa-statue',
+        bronze_statue: 'fa-monument',
         other: 'fa-circle',
     };
 
@@ -242,7 +242,10 @@ export async function applyObjectTransform({ targetName, objectType, casterName,
     creatureObj.objectType = objectType;
 
     const activeConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
-    const hasIncapacitated = activeConditions.includes('incapacitated');
+    // Case-insensitive forward suppression (fixpass#503) — mirrors the
+    // object-revert leg's String(c).toLowerCase() normalization so a stored
+    // 'Incapacitated' in ANY casing suppresses, never a duplicate append.
+    const hasIncapacitated = activeConditions.some(c => String(c).toLowerCase() === 'incapacitated');
     if (!hasIncapacitated) {
         setRuntimeValue(targetName, 'activeConditions', [...activeConditions, 'incapacitated'], campaignName);
     }

@@ -727,3 +727,39 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
     expect(hasLegendaryCooldownClause(row)).toBe(cooldown);
   });
 });
+
+// fixpass#506 (LIVE·Cat1): the spend log's lair advisory is DATA-DRIVEN.
+// monsters.json authors the lair economy ONLY as the header NAME's "(N in
+// Lair)" marker (census: 18 monsters carry it — the 16 with the "In its lair
+// the X has N uses" prose clause PLUS ancient-gold-dragon and beholder whose
+// prose lacks the clause; ZERO lair-less monsters carry it, and the marker
+// tracks lair_actions[] presence 1:1; no structured lair field exists — same
+// disk-canonical name-text precedent as MA-1883's cost-in-row-name). Pre-fix
+// the tail "(regain …; 4 in lair advisory)" was hard-coded on EVERY monster's
+// spend log, misinforming the GM about a lair rule lair-less monsters
+// (androsphinx/gynosphinx/colossus/king-kong/blob) don't have. The aboleth
+// :159 pin stays green — its fixture header name is byte-identical to disk.
+// Presence/absence CONTRACT pinned here; the four lair-less lane pins
+// (king-kong@ma1936, simurgh@ma1990/ma1991, wukong@ma2012) flipped to the
+// tail-less shape in the same change. No non-4 economy exists on disk (every
+// disk marker is 4), so the non-4 tail rides a synthetic marker row — the
+// parse→tail contract, never cemented wrong copy.
+describe('fixpass#506 lair advisory rides the header-name "(N in Lair)" marker', () => {
+  it('lair-less monster (King Kong, real disk row): spend log carries NO lair advisory', async () => {
+    const kong = monstersData.find(m => m.name === 'King Kong');
+    expect(legendaryHeaderAction(kong).name).toBe('Legendary Action Uses: 3');
+    const r = await expendLegendaryUse({ monsterName: 'King Kong 1', monster: kong, actionName: 'Slam', campaignName: 'test-campaign', deps });
+    expect(r).toEqual({ spent: true, remaining: 2, max: 3 });
+    const spend = logs.find(e => e.type === 'ability_use');
+    expect(spend.description).toBe("King Kong 1 expends a legendary use for Slam after Thug 1's turn — 2 of 3 left (regain at the start of King Kong 1's turn).");
+    expect(spend.description).not.toMatch(/lair/i);
+  });
+
+  it('non-4 lair economy (synthetic "(5 in Lair)" marker): the accurate "5 in lair advisory" tail', async () => {
+    const monster = { legendary_actions: [{ name: 'Legendary Action Uses: 3 (5 in Lair)', uses: 3 }, { name: 'Slash' }] };
+    const r = await expendLegendaryUse({ monsterName: 'Five-Lair 1', monster, actionName: 'Slash', campaignName: 'test-campaign', deps });
+    expect(r).toEqual({ spent: true, remaining: 2, max: 3 });
+    const spend = logs.find(e => e.type === 'ability_use');
+    expect(spend.description).toBe("Five-Lair 1 expends a legendary use for Slash after Thug 1's turn — 2 of 3 left (regain at the start of Five-Lair 1's turn; 5 in lair advisory).");
+  });
+});

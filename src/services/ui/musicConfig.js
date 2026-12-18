@@ -95,7 +95,7 @@ export const DEFAULT_CUSTOM_ICON = 'fa-music';
 export const CATEGORY_ICONS = Object.freeze([
   'fa-music',
   'fa-skull',
-  'fa-fort', // FA7 renamed the castle glyph (fa-castle does not exist in free 7.x)
+  'fa-chess-rook', // closest FA-Free castle glyph — fa-castle/fa-fort are both absent from FA Free 7.3.1 (icons.yml + all.css verified)
   'fa-fire',
   'fa-water',
   'fa-moon',

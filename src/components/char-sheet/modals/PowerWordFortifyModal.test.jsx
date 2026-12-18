@@ -1,5 +1,5 @@
 // @maintained-by-ai 2026-10-17
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PowerWordFortifyModal from './PowerWordFortifyModal.jsx';
 
@@ -207,5 +207,47 @@ describe('PowerWordFortifyModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     expect(mockOnSkip).toHaveBeenCalledTimes(1);
     expect(mockOnConfirm).not.toHaveBeenCalled();
+  });
+
+  // ── Committed latch during dispatch (fixpass#519 A5 distribution-modal
+  // family, the ShieldBashChoiceModal fixpass#481 / #511 idiom): the confirm
+  // dispatches onConfirm, whose host (handlePowerWordFortifyConfirm) awaits
+  // confirmPowerWordFortify BEHIND the prop THEN unmounts this modal — the
+  // await window is the double-press exposure (a second hp_change log row for
+  // the same grant). The latch HOLDS: fire-and-forget dispatch, the host
+  // await cannot reject (sync setTempHp + .catch'd addEntry legs), so there
+  // is no settle this modal could observe to release against.
+  describe('Committed latch during dispatch', () => {
+    it('same-tick double-press on Fortify dispatches once, commits both faces inert, and holds', async () => {
+      render(<PowerWordFortifyModal {...makeProps()} />);
+      selectTarget('Ally1');
+      setInput(0, 4);
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2)).
+      await act(async () => {
+        const fortifyBtn = screen.getByRole('button', { name: /Fortify \(1\)/ });
+        fortifyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        fortifyBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 4 });
+
+      // Committed face: both footer faces inert + the family committed-note.
+      expect(screen.getByRole('button', { name: /Fortify \(1\)/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the await window — still no second dispatch,
+      // and the held latch survives the settle flush (the host unmount is
+      // outside this island): the committed face is the terminal truth.
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Fortify \(1\)/ }));
+      });
+      expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
   });
 });

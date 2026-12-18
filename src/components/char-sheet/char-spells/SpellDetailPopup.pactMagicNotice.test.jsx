@@ -115,7 +115,7 @@ describe('SpellDetailPopup — Pact Magic effective-cast notice', () => {
     expect(screen.queryByText('Pact Magic —', { exact: false })).not.toBeInTheDocument();
   });
 
-  it('non-ladder spell paid from a higher slot stays silent (base-level resolution)', () => {
+  it('base-level-only ladder (single slot-level entry) is NOT upcastable — the notice stays silent via the !isUpcastable gate before any slot payment', () => {
     const flat = { ...AGATHYS, damage: { damage_type: 'Force', damage_at_slot_level: { '1': '3d4+1' } } };
     renderPopup(flat, WARLOCK_LV5, []);
 

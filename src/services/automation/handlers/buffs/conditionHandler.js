@@ -14,7 +14,11 @@ function buildConditionAutoDefaults(auto) {
     const gatedByChannelDivinityCharges = isChannelDivinity || auto.type === 'channel_divinity';
     const autoWithDefaults = {
         ...auto,
-        saveDc: auto.saveDc || 'ability',
+        // ?? not ||: an authored numeric saveDc: 0 must ride through to
+        // buildSaveDc as 0 (savePrompt.js contract — numeric saveDc returns
+        // as-is, never a truthiness demotion); only null/undefined take the
+        // declared 'ability' default.
+        saveDc: auto.saveDc ?? 'ability',
         saveAbility: auto.saveAbility || (isChannelDivinity ? 'CHA' : 'WIS'),
     };
     return { gatedByChannelDivinityCharges, autoWithDefaults };

@@ -529,6 +529,45 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(results.textContent).toBe('Player1: Failed (d20 5+3 = 8). 1d10 fire: 1d10 [8] = 8 → 8 fire damage');
         });
 
+        it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single damage apply, single log row, HP moved exactly once', async () => {
+            const p1 = makePlayer('Player1', 20, 3);
+            const summary = seedPlayers(p1);
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            await clickElementAndWaitForPrompt('Fire');
+
+            const detail = { promptId: PROMPT_ID_1, targetName: 'Player1', success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 8 };
+            await act(async () => {
+                window.dispatchEvent(new CustomEvent('save-result', { detail }));
+                // The second dispatch of the ONE flush shares the SAME stale
+                // pendingPrompts snapshot (React has not re-rendered) — without
+                // the claim guard it passes the same findIndex and double-
+                // resolves: a SECOND damage apply, log row and result row.
+                window.dispatchEvent(new CustomEvent('save-result', { detail }));
+            });
+
+            // Resolved EXACTLY once: one log row, one apply leg, HP moved once.
+            expect(logService.addEntry.mock.calls).toHaveLength(1);
+            expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+                type: 'roll',
+                rollType: 'save-damage',
+                targetName: 'Player1',
+                saveResult: 'failure',
+                finalDamage: 8,
+            });
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 8, ['fire'], expect.anything());
+            expect(p1.currentHp).toBe(12); // 20 − 8, full on a failed save — EXACTLY once
+
+            // The tail ran: one summary line, and a post-flush dispatch is inert.
+            await screen.findByRole('button', { name: /Close/ });
+            const results = document.querySelector('.aoe-results');
+            expect(results.children).toHaveLength(1);
+            await dispatchSaveResult(detail);
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(p1.currentHp).toBe(12);
+        });
+
         it('FIXED (leg b): a save-result with NO rawDamage echo REFUSES loudly — refusal row, ZERO fabricated damage, prompt drained', async () => {
             // (run2#1977 leg b — was: 'FLAG pinned: resolves to ZERO damage despite the 1d10
             // the prompt promised') The old `detail.rawDamage ?? 0` silently zeroed the commit.

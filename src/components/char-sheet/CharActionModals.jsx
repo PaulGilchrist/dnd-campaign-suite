@@ -22,7 +22,6 @@ import TeleportModal from './modals/TeleportModal.jsx'
 import RevelationInFleshModal from './modals/RevelationInFleshModal.jsx'
 import MoonlightStepResourceModal from './modals/MoonlightStepResourceModal.jsx'
 import { handleApply } from '../../services/automation/handlers/class-cleric-paladin/bastionOfLawHandler.js'
-import { applyResistanceChoice } from '../../services/automation/handlers/combat/elementalEpitomeHandler.js'
 import { applyTargetChoice, skipTargetChoice } from '../../services/automation/handlers/combat/destructiveStrideHandler.js'
 import { applyStarryChaliceHeal } from '../../services/rules/spells/postCastHealService.js'
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js'
@@ -215,7 +214,18 @@ function UnarmedTechniqueHostModals({ mergedModalState, setModalState, flurryTar
                     targetName={flurryTarget.targetName}
                     saveDc={mergedModalState.openHandFromFlurry.saveDc}
                     onClose={() => { handleOpenHandFromFlurrySkip(); window.dispatchEvent(new CustomEvent('target-effects-updated')); window.dispatchEvent(new CustomEvent('combat-summary-updated')); }}
-                    onConfirm={(optionName) => { handleOpenHandFromFlurryConfirm({ optionName }); window.dispatchEvent(new CustomEvent('target-effects-updated')); window.dispatchEvent(new CustomEvent('combat-summary-updated')); }}
+                    onConfirm={(optionName) => {
+                        // Return the dispatch promise (fixpass#510): the modal's
+                        // onConfirm leg awaits it and its catch consumes a host
+                        // REJECT — the visual latch's only release signal on the
+                        // error path. Discarding it here re-wedges the committed
+                        // face (dead-end) when applyOpenHandTechnique rejects.
+                        // The refresh events stay synchronous, as before.
+                        const pending = handleOpenHandFromFlurryConfirm({ optionName });
+                        window.dispatchEvent(new CustomEvent('target-effects-updated'));
+                        window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+                        return pending;
+                    }}
                 />
             )}
         </>
@@ -341,11 +351,15 @@ function CharActionModals({
         }
     };
 
-    const handleEpitomeConfirm = async (chosenType) => {
+    // CLA-113 twin (epitome): ElementalEpitomeModal SELF-APPLIES applyResistanceChoice
+    // and passes the RESULT PAYLOAD to onConfirm — re-calling applyResistanceChoice here
+    // double-applied with the payload as chosenType (→ null at the handler's invalid-type
+    // guard), so the confirm popup never mounted. Mount the payload the modal already
+    // applied — the CharSpecialActions (host 2) twin: popup-only, no re-apply.
+    const handleEpitomeConfirm = async (payload) => {
         setModalState({ epitomeModal: null });
-        const result = await applyResistanceChoice(mergedModalState.epitomeModal?.action, playerStats, campaignName, chosenType);
-        if (result?.payload) {
-            setPopupHtml(result.payload);
+        if (payload) {
+            setPopupHtml(payload);
         }
     };
 

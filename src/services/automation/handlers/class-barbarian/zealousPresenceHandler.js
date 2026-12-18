@@ -117,29 +117,39 @@ export async function confirmZealousPresence(action, playerStats, campaignName, 
     const auto = action.automation;
     const finalTargets = (targetNames || []).slice(0, auto.targets || 10);
 
-    // Activate the Zealous Presence marker
-    await setRuntimeValue(playerName, ZEALOUS_PRESENCE_KEY, true, campaignName);
+    // FT-046 slice-then-gate idiom (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the ENTIRE mutation
+    // commit gates on a NON-EMPTY target slice — the activation flag stamp AND
+    // the per-target buff/expiration grants. A zero-target confirm stamps no
+    // flag: pre-fix the flag latched with its clear-expiration trapped inside
+    // the per-target loop, so an empty selection left zealousPresenceActive
+    // STUCK TRUE forever and the handle() already-active gate blocked every
+    // future use. Only the honest ability_use row + popup commit on empty.
+    if (finalTargets.length > 0) {
+        // Activate the Zealous Presence marker
+        await setRuntimeValue(playerName, ZEALOUS_PRESENCE_KEY, true, campaignName);
 
-    // Apply buff to each selected creature. CLA-394: toggleBuff signature is
-    // (source, name, auto, campaign, target) — pass the barbarian as source so
-    // buff attribution reads sourceCharacter=DraconicDragon, not the target.
-    for (const targetName of finalTargets) {
-        toggleBuff(
-            playerName,
-            'Zealous Presence',
-            {
-                effect: 'advantage_attacks_and_saves',
-                duration: auto.duration || 'until_start_of_next_turn',
-            },
-            campaignName,
-            targetName
-        );
+        // Apply buff to each selected creature. CLA-394: toggleBuff signature is
+        // (source, name, auto, campaign, target) — pass the barbarian as source so
+        // buff attribution reads sourceCharacter=DraconicDragon, not the target.
+        for (const targetName of finalTargets) {
+            toggleBuff(
+                playerName,
+                'Zealous Presence',
+                {
+                    effect: 'advantage_attacks_and_saves',
+                    duration: auto.duration || 'until_start_of_next_turn',
+                },
+                campaignName,
+                targetName
+            );
 
-        // Register expiration for start of barbarian's next turn
-        addExpiration({ attackerName: playerName, targetName, effects: [
-            { type: 'remove_active_buff', buffName: 'Zealous Presence' },
-            { type: 'clear_runtime_value', creatureName: playerName, key: ZEALOUS_PRESENCE_KEY }
-        ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+            // Register expiration for start of barbarian's next turn
+            addExpiration({ attackerName: playerName, targetName, effects: [
+                { type: 'remove_active_buff', buffName: 'Zealous Presence' },
+                { type: 'clear_runtime_value', creatureName: playerName, key: ZEALOUS_PRESENCE_KEY }
+            ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+        }
     }
 
     // Log the ability use

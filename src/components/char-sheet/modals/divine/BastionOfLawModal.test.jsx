@@ -5,8 +5,9 @@ import BastionOfLawModal from './BastionOfLawModal.jsx';
 
 // ── Ownership ──
 // This file owns the CREATE-ward modal UI in isolation: target radio selection,
-// SP input bounds/clamping, Create-Ward gating, and the confirm seam emitting
-// exactly (spAmount, selectedTargetName) before onClose.
+// SP input bounds/clamping, Create-Ward gating, the confirm seam emitting
+// exactly (spAmount, selectedTargetName) before onClose, and the committed
+// latch during the host apply (fixpass#517).
 // Deferred to owners:
 // - CharActionModals.inline-modals.test.jsx — onConfirm → handleApply payload
 //   → setPopupHtml flow (CharActionModals.jsx wires the wrapper at its
@@ -101,8 +102,10 @@ describe('BastionOfLawModal', () => {
     it('reads the sorcery point pool from the runtime store once with exact arguments', () => {
       renderModal();
       expect(runtimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
+      // Two-arg call — the pre-#517 third campaignName arg was silently
+      // ignored (getRuntimeValue takes no campaign arg; fixpass⚠#404 Face C).
       expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(
-        'Sorcerer1', 'sorceryPoints', 'test-campaign'
+        'Sorcerer1', 'sorceryPoints'
       );
     });
   });
@@ -234,6 +237,100 @@ describe('BastionOfLawModal', () => {
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
       expect(targetRadio('AllyWarrior')).toBeChecked();
+    });
+  });
+
+  // ── Committed latch during dispatch (fixpass#517 A2, ShieldBashChoiceModal
+  // fixpass#481 family idiom): Create Ward awaits the host's onConfirm — the
+  // full bastionOfLawHandler apply (SP deduction + ward writes + log) — with
+  // the chooser still open; the host (CharActionModals.jsx:568-575) unmounts
+  // LAST, so a double-click inside the apply window double-dispatched (DOUBLE
+  // SP spend). The ref guards same-tick re-entry; the state drives the disabled
+  // faces. The latch HOLDS on resolve (the host unmounts this modal on resolve
+  // — the committed face is the terminal truth in this island); a REJECT
+  // releases it (ShieldBash's catch-release, #510): selection retained,
+  // retryable.
+  describe('Committed latch during dispatch', () => {
+    // Deferred onConfirm: models the real apply window — the host's handleApply
+    // has NOT resolved yet.
+    function deferred() {
+      let resolve;
+      const promise = new Promise(r => { resolve = r; });
+      return { promise, resolve };
+    }
+
+    it('same-tick double-press on Create Ward dispatches once, commits both faces inert, and holds through the settle', async () => {
+      const { promise, resolve } = deferred();
+      const onConfirm = vi.fn(() => promise);
+      const onClose = vi.fn();
+      renderModal({ onConfirm, onClose });
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+      // the committed state — the ref latch is the only guard in this window.
+      // Mutant-discriminating against a disabled-attribute-only fix: without
+      // the ref guard the second click re-dispatches (times(2) = DOUBLE SP spend).
+      await act(async () => {
+        const btn = createBtn();
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(onConfirm).toHaveBeenCalledWith(1, 'AllyWarrior');
+
+      // Committed face: both footer faces inert + the family committed-note.
+      expect(createBtn()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+      // User-face re-click during the apply window — still no second dispatch.
+      await act(async () => {
+        fireEvent.click(createBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      // The apply resolves: onClose fires exactly once, and the HELD latch
+      // survives the settle flush (the host unmounts this modal on resolve —
+      // no host unmount in this island): the committed face is the terminal
+      // truth.
+      await act(async () => {
+        resolve(undefined);
+      });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(createBtn()).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+    });
+
+    it('a REJECTED dispatch releases the latch — the retained selection retries (#510 catch-release)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const onConfirm = vi.fn().mockRejectedValueOnce(new Error('spend failed'));
+      const onClose = vi.fn();
+      renderModal({ onConfirm, onClose });
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      await act(async () => {
+        fireEvent.click(createBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      // Rejected = nothing committed: latch released, selection retained, no
+      // close, loud log (family shape).
+      expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+      expect(createBtn()).toBeEnabled();
+      expect(targetRadio('AllyWarrior')).toBeChecked();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith('Bastion of Law ward creation failed', expect.any(Error));
+
+      // The same selection stays retryable: a re-click re-dispatches and the
+      // resolve closes exactly once.
+      onConfirm.mockResolvedValueOnce(undefined);
+      await act(async () => {
+        fireEvent.click(createBtn());
+      });
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      errorSpy.mockRestore();
     });
   });
 

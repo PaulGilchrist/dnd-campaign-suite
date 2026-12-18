@@ -5,12 +5,27 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 
 function StrideOfTheElementsModal({ action, _playerStats, _campaignName, onConfirm, onClose }) {
     const [selected, setSelected] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom — the
+    // shorter double-click exposure ShieldBash carried pre-#481; fixpass#511
+    // consistency family): Choose dispatches onConfirm, whose host
+    // (handleStrideConfirm) writes the buff + ability_use log and closes the
+    // lane — no indefinite save-listener wait behind the prop (contrast Open
+    // Hand), so the exposure is the same-tick double-press window itself.
+    // State drives the footer's disabled faces; the ref guards same-tick
+    // re-entry so a double-click can never dispatch a second buff row. The
+    // latch HOLDS: the dispatch is fire-and-forget from here (the host closes
+    // the modal on the same beat), so there is no null/error settle this modal
+    // could observe to release against. No host-advance reset: the host
+    // unmounts this modal, never re-renders it in place (contrast the flurry
+    // queue's latchTargetRef, OpenHandTechniqueModal fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
     const handleApply = () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
         const strideOption = STRIDE_OPTIONS.find(o => o.name === selected);
         if (!strideOption) return;
 
@@ -19,6 +34,8 @@ function StrideOfTheElementsModal({ action, _playerStats, _campaignName, onConfi
         if (strideOption.teleportDistance) buffEntry.teleportDistance = strideOption.teleportDistance;
         if (strideOption.flySpeed) buffEntry.flySpeed = strideOption.flySpeed;
 
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(strideOption.label, buffEntry);
     };
 
@@ -47,12 +64,21 @@ function StrideOfTheElementsModal({ action, _playerStats, _campaignName, onConfi
                             );
                         })}
                     </div>
+                    {/* Family committed-note (AttackRiderModal :349-355 generic
+                        face — this modal has no paid cost, so the non-CS copy
+                        rides): the committed dispatch is why both footer faces
+                        are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected}>
+                    <button className="sp-roll-btn" onClick={handleApply} disabled={!selected || dispatched}>
                         <i className="fa-solid fa-person-walking"></i> Choose
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

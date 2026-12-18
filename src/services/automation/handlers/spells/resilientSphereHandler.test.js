@@ -17,9 +17,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //    useLoggedDiceRollEventHandlers.js, contextBuilder-sync.js) — covered by
 //    automationPassives.test.js. d20RollComputation.js receives the check as
 //    an injected parameter (computeD20Roll), not an import.
-// 2. Benign arity: getRuntimeValue is 2-arg (characterKey, propertyName) but
-//    the handler passes a 3rd campaignName arg. Silently ignored (the store
-//    is characterKey-scoped), so behavior is correct today.
+// 2. Arity: getRuntimeValue is 2-arg (characterKey, propertyName) — the
+//    handler's reads pass exactly 2 args (the dead 3rd campaignName arg was
+//    pruned 2026-12-17; reads are characterKey-scoped regardless).
 // 3. Name identity split: 5e data names the spell "Resilient Sphere", 2024
 //    data "Otiluke's Resilient Sphere". The buff toggle keys on action.name;
 //    the condition log hardcodes 'Resilient Sphere'.

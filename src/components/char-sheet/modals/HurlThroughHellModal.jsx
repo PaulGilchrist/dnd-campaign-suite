@@ -326,7 +326,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             untrack('save-result', handleSaveResult);
             untrack('save-dismissed', handleSaveDismissed);
-            setResult({ saveSuccess, actualDamage: 0 });
+            setResult({ saveSuccess });
         };
 
         // Dismiss hygiene (save-dismissed sweep family, 2026-11-05): the GM's
@@ -342,7 +342,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
             untrack('save-result', handleSaveResult);
             untrack('save-dismissed', handleSaveDismissed);
             logSaveDismissed(campaignName, { casterName: playerName, abilityName: featureName, targetName, saveDc, saveType, logPrefix: '[hurlThroughHell]' });
-            setResult({ saveSuccess: true, dismissed: true, actualDamage: 0 });
+            setResult({ saveSuccess: true, dismissed: true });
         };
 
         listenerLedgerRef.current.push(

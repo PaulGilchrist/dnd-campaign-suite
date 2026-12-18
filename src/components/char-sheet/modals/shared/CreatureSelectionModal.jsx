@@ -27,6 +27,30 @@ function UnpaidRefusalNote({ refusal }) {
     );
 }
 
+// Committed-latch + catch-release note (fixpass#520 A6 central, the #510–#512
+// latch family — MassHealModal fixpass#519 generic face, MagicMissileTargetPopup
+// fixpass#518 CommittedVolleyNote/ConfirmErrorNote transport twin): the confirm
+// dispatch is in flight (or committed against this lane) and the CTA is inert —
+// these notes are the honest reason / the honest failure. Mutually exclusive
+// faces (the catch releases the latch before the error rides). A module
+// component (UnpaidRefusalNote idiom) keeps the picker under the complexity
+// cap.
+function CommittedDispatchNote({ dispatched, error }) {
+    if (error) {
+        return (
+            <p className="sp-note sp-note-danger" role="alert" data-testid="picker-confirm-error">
+                <i className="fa-solid fa-triangle-exclamation"></i> {error}
+            </p>
+        );
+    }
+    if (!dispatched) return null;
+    return (
+        <p className="sp-note" data-testid="picker-committed">
+            Effects are being applied — this choice is already committed.
+        </p>
+    );
+}
+
 // Un-armed area-helper explainer (backlog 2026-12-09 run CJ): when a spell
 // authors the cube helper (areaCubeFt) but it cannot arm — no active INDOOR
 // map, or no candidate holds a token on it — the picker would otherwise
@@ -388,6 +412,35 @@ export default function CreatureSelectionModal({
     const [mapStatuses, setMapStatuses] = useState(null);
     // Refusal copy returned by an unpaid-gated confirm lane (see UnpaidRefusalNote).
     const [unpaidRefusal, setUnpaidRefusal] = useState(null);
+    // Committed latch (#481/#511 held-latch family — fixpass#520 A6 CENTRAL:
+    // this is the shared refusal-transport picker behind ~20 hosts, and
+    // handleConfirm awaited onConfirm with ZERO internal guard, so a same-tick
+    // double-press double-dispatched every picker-hosted lane. MagicMissile-
+    // TargetPopup fixpass#518 is the shape twin: same SP-005 refusal-string
+    // transport, same host-await-behind-prop window). State drives the CTA's
+    // disabled face + the committed note; the ref guards same-tick re-entry.
+    // Two honest unlatches — the refusal-string transport (an unpaid refusal
+    // committed NOTHING: pending stays armed host-side, the retained selection
+    // retries) and the dispatch catch (a host REJECT likewise committed
+    // nothing — release, never wedge; #510-#512 law; the createConfirmHandler
+    // applyFn throw rides, so this lane CAN reject). A committed resolve
+    // (undefined) HOLDS: the host unmounts this picker on settle (await-then-
+    // unmount family law), and the save-prompt-stack lane keeps it mounted but
+    // inert behind the queue (the confirmDisabled prop twin, SaveAttackAoe).
+    // LANE SCOPING (the #492 flurry law, useModalHandlers.js:11-33): the latch
+    // is per-instance — every mounted picker IS one lane, so no latch can ever
+    // cross lanes (a module-global flag is the mutant this shape kills); the
+    // flurry/open-hand in-place multi-target lane is a DIFFERENT picker
+    // (OpenHandTechniqueModal) whose #492 latchTargetRef + render-phase reset
+    // stays untouched, and every CreatureSelectionModal host mounts/unmounts
+    // this instance on its lane flag — no in-place re-render exists to defer
+    // to (the MassHealModal fixpass#519 "no host-advance reset" shape). The
+    // Skip/Escape faces stay live by this file's own zero-write-dismiss law
+    // (the Escape === Skip window lane below) — the latch covers the dispatch
+    // CTA only, the MM-popup transport twin's shape.
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+    const [confirmError, setConfirmError] = useState(null);
     // Area-helper state: empty centers = helper unavailable (no active indoor
     // map or no candidate holds a token → today's free pick renders
     // untouched); '' center = armed but no cube placed yet (free pick until
@@ -533,13 +586,34 @@ export default function CreatureSelectionModal({
     };
 
     const handleConfirm = async () => {
-        if (selected.length === 0 || confirmDisabled) return;
-        // A refused (unpaid) confirm keeps the picker open (pending stays armed)
+        if (selected.length === 0 || confirmDisabled || dispatchedRef.current) return;
+        // Commit the latch BEFORE the host await (MM-popup :184-190 shape). A
+        // refused (unpaid) confirm keeps the picker open (pending stays armed)
         // and returns its honest refusal copy; a committed one clears pending and
         // unmounts this host — the transport is refusal-only (MM-popup law).
         setUnpaidRefusal(null);
-        const refusal = await onConfirm(selected);
-        if (typeof refusal === 'string') setUnpaidRefusal(refusal);
+        setConfirmError(null);
+        dispatchedRef.current = true;
+        setDispatched(true);
+        try {
+            const refusal = await onConfirm(selected);
+            if (typeof refusal === 'string') {
+                // Honest unlatch: the unpaid refusal committed nothing — re-arm
+                // the CTA for the post-refill retry (the refusal face carries
+                // the copy).
+                dispatchedRef.current = false;
+                setDispatched(false);
+                setUnpaidRefusal(refusal);
+            }
+        } catch (e) {
+            // Catch release (#510-#512 law): the host's confirm REJECTED —
+            // nothing committed on this leg; release the latch and the retained
+            // selection retries, never a wedged committed face.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('CreatureSelectionModal: onConfirm rejected', e);
+            setConfirmError(`Confirm failed: ${e.message}`);
+        }
     };
 
     const iconClass = confirmIcon || 'fa-crosshairs';
@@ -576,6 +650,7 @@ export default function CreatureSelectionModal({
                     {!description && targets.length > 0 && <p>{description || `Choose ${maxTargets ? `up to ${maxTargets}` : 'multiple'} targets:`}</p>}
                     {note && <p className="sp-note" dangerouslySetInnerHTML={{ __html: sanitizeHtml(note) }} />}
                     <UnpaidRefusalNote refusal={unpaidRefusal} />
+                    <CommittedDispatchNote dispatched={dispatched} error={confirmError} />
                     {areaCenters.length > 0 && (
                         <div className="secondary-target-note">
                             <label>
@@ -630,7 +705,7 @@ export default function CreatureSelectionModal({
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={selected.length === 0 || confirmDisabled}
+                        disabled={selected.length === 0 || confirmDisabled || dispatched}
                         type="button"
                     >
                         <i className={`fa-solid ${iconClass}`}></i> {label} ({selected.length})

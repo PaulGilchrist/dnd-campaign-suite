@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import SecondaryTargetModal from './shared/SecondaryTargetModal.jsx';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
@@ -37,10 +37,113 @@ function buildConditionExpiration({ attackerName, targetName, condition, campaig
     return expiration;
 }
 
+// fixpass#507 face 2 (ShieldBashChoiceModal catch-release idiom): the failed-
+// save arm extracted whole (ESLint complexity cap) around the GUARDED aura
+// lookup — a rejection used to escape handleSaveResult unhandled at the
+// fire-and-forget listener call site AND strand the resolution mid-branch.
+// Returns false ONLY on aura-lookup rejection: the one honest unlatch — the
+// caller releases the claim, the prompt stays pending, a re-dispatch is
+// retryable, never wedged (#488R reject law). Never fail-open: applying the
+// condition on a lookup that could not complete would fabricate the immunity
+// answer the aura channel exists to give.
+async function resolveFailedPlayerSave({ campaignName, attackerName, featureName, saveDc, durationRounds, expirationUntil, targetName, effect, conditionLabel, detail, characters, setPopup }) {
+    // CLA-019: aura-covered conditions are suppressed on a failed save
+    // (save still fails, condition never lands; suppression is logged).
+    let auraImmunities;
+    try {
+        auraImmunities = await getAuraConditionImmunities({ targetName, characters });
+    } catch (e) {
+        console.error('[EyebiteEffectModal] Aura immunity lookup failed — resolution aborted; the prompt stays pending for re-dispatch:', e);
+        return false;
+    }
+    const auraCovered = auraCoversCondition(auraImmunities, effect.condition);
+    if (auraCovered) {
+        logAuraConditionImmunity({ campaignName, targetName, conditionKey: effect.condition, auraImmunities, sourceAbility: featureName });
+    } else {
+        const conditions = getRuntimeValue(targetName, 'activeConditions') || [];
+        const filtered = conditions.filter(c => String(c).toLowerCase() !== effect.condition);
+        setRuntimeValue(targetName, 'activeConditions', [...filtered, effect.condition], campaignName);
+
+        // OWNER DURATION LAW: same threaded clock bytes as the instant-
+        // resolve NPC lane — FINITE authored count + until:'combat'
+        // marker; never the RETIRED rounds-less Infinity sentinel.
+        addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
+
+        const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+        const effectKey = `eyebite_${effect.key}`;
+        const newTargetEffects = [...targetEffects, {
+            target: targetName,
+            effect: effectKey,
+            source: attackerName,
+            condition: effect.condition,
+            duration: 'concentration',
+        }];
+        writeTargetEffectsBucket(newTargetEffects, campaignName);
+    }
+
+    addTargetResult(campaignName, {
+        targetName,
+        saveResult: 'failure',
+        roll: detail.roll ?? 0,
+        total: detail.total ?? 0,
+        conditions: auraCovered ? [] : [effect.condition],
+        appliedDamage: 0,
+    });
+
+    await addEntry(campaignName, {
+        type: 'save_result',
+        characterName: attackerName,
+        rollType: 'save-eyebite',
+        targetName,
+        saveDc,
+        saveType: 'WIS',
+        success: false,
+        description: `${targetName} failed WIS save against Eyebite (${effect.label}).`,
+    }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
+
+    if (!auraCovered) {
+        await addEntry(campaignName, {
+            type: 'condition',
+            action: 'applied',
+            characterName: targetName,
+            condition: conditionLabel,
+            reason: 'Eyebite spell',
+            note: `${targetName} gains the ${conditionLabel} condition from Eyebite.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
+    }
+
+    setPopup({
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: auraCovered
+                ? `${targetName} failed on WIS save against ${featureName}. Immune to ${conditionLabel} (aura) — unaffected.`
+                : `${targetName} failed on WIS save against ${featureName}. ${targetName} gains the ${conditionLabel} condition.`,
+        },
+    });
+    return true;
+}
+
 function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName, onClose, characters, featureName = 'Eyebite', rangeFeet = 60, durationRounds, expirationUntil = null }) {
     const [selectedEffect, setSelectedEffect] = useState(null);
     const [pendingPrompts, setPendingPrompts] = useState([]);
     const [popup, setPopup] = useState(null);
+
+    // fixpass#507 face 1 (fleet claim idiom — ConcentrationPromptModal's
+    // rollingPromptIdsRef in-flight Set, committed synchronously BEFORE the
+    // first await): a claimed promptId is RESOLVING or RESOLVED. The pending
+    // prompt used to leave the queue only at the async tail, so two
+    // save-results for one promptId inside a single flush BOTH passed the
+    // stale pendingPrompts closure check and double-resolved (duplicated
+    // rows/target-results; targetEffects stacked an exact duplicate). The
+    // claim is released ONLY on the fail-arm aura-lookup rejection — the one
+    // honest unlatch: the prompt stays pending and a re-dispatch is retryable,
+    // never wedged (#488R/#492 reject law). A hung lookup keeps the claim:
+    // at most ONE in-flight resolution per prompt, adjudication waits
+    // indefinitely (no timers).
+    const claimedPromptIdsRef = useRef(new Set());
 
     // fix#229 sweep: removed no-op unmount effect (local useState reset after
     // unmount is a React no-op; no subscription inside).
@@ -192,6 +295,10 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
 
             setPendingPrompts(prev => [...prev, { promptId, targetName, effect }]);
 
+            // fixpass#507 face 3: PENDING is not FAILED — success: null (never
+            // the answered-fail's false) + the timestamp make this cast-time row
+            // distinguishable in the log from the save_result row resolution
+            // appends when the player answers.
             await addEntry(campaignName, {
                 type: 'save_result',
                 characterName: attackerName,
@@ -199,8 +306,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 targetName,
                 saveDc,
                 saveType: 'WIS',
-                success: false,
+                success: null,
                 description: `${targetName} must make a WIS save (DC ${saveDc}) against Eyebite (${effectLabel})...`,
+                timestamp: Date.now(),
             }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
         }
     }, [attackerName, campaignName, saveDc, featureName, durationRounds, expirationUntil]);
@@ -298,6 +406,14 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         const effect = pendingTarget.effect;
         const success = detail.success;
 
+        // fixpass#507 face 1: claim the prompt BEFORE any await — a second
+        // save-result for this promptId inside the same flush hits this guard
+        // and dies, so resolution happens exactly ONCE (the tail drain alone
+        // cannot stop a same-flush duplicate: both handlers share the stale
+        // pendingPrompts closure until React re-renders).
+        if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+        claimedPromptIdsRef.current.add(detail.promptId);
+
         storeSpellLastAttack(campaignName, {
             casterName: attackerName,
             spellName: featureName,
@@ -309,76 +425,16 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         const conditionLabel = effect.condition.charAt(0).toUpperCase() + effect.condition.slice(1);
 
         if (!success) {
-            // CLA-019: aura-covered conditions are suppressed on a failed save
-            // (save still fails, condition never lands; suppression is logged).
-            const auraImmunities = await getAuraConditionImmunities({ targetName, characters });
-            const auraCovered = auraCoversCondition(auraImmunities, effect.condition);
-            if (auraCovered) {
-                logAuraConditionImmunity({ campaignName, targetName, conditionKey: effect.condition, auraImmunities, sourceAbility: featureName });
-            } else {
-                const conditions = getRuntimeValue(targetName, 'activeConditions') || [];
-                const filtered = conditions.filter(c => String(c).toLowerCase() !== effect.condition);
-                setRuntimeValue(targetName, 'activeConditions', [...filtered, effect.condition], campaignName);
-
-                // OWNER DURATION LAW: same threaded clock bytes as the instant-
-                // resolve NPC lane — FINITE authored count + until:'combat'
-                // marker; never the RETIRED rounds-less Infinity sentinel.
-                addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
-
-                const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-                const effectKey = `eyebite_${effect.key}`;
-                const newTargetEffects = [...targetEffects, {
-                    target: targetName,
-                    effect: effectKey,
-                    source: attackerName,
-                    condition: effect.condition,
-                    duration: 'concentration',
-                }];
-                writeTargetEffectsBucket(newTargetEffects, campaignName);
+            // fixpass#507 face 2: the failed-save arm lives in
+            // resolveFailedPlayerSave (module-level, ShieldBashChoiceModal
+            // catch-release idiom) — the guarded aura lookup fails LOUD there
+            // and the claim is released HERE: the prompt stays pending, a
+            // re-dispatch is retryable, never wedged (#488R reject law).
+            const resolved = await resolveFailedPlayerSave({ campaignName, attackerName, featureName, saveDc, durationRounds, expirationUntil, targetName, effect, conditionLabel, detail, characters, setPopup });
+            if (!resolved) {
+                claimedPromptIdsRef.current.delete(detail.promptId);
+                return;
             }
-
-            addTargetResult(campaignName, {
-                targetName,
-                saveResult: 'failure',
-                roll: detail.roll ?? 0,
-                total: detail.total ?? 0,
-                conditions: auraCovered ? [] : [effect.condition],
-                appliedDamage: 0,
-            });
-
-            await addEntry(campaignName, {
-                type: 'save_result',
-                characterName: attackerName,
-                rollType: 'save-eyebite',
-                targetName,
-                saveDc,
-                saveType: 'WIS',
-                success: false,
-                description: `${targetName} failed WIS save against Eyebite (${effect.label}).`,
-            }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
-
-            if (!auraCovered) {
-                await addEntry(campaignName, {
-                    type: 'condition',
-                    action: 'applied',
-                    characterName: targetName,
-                    condition: conditionLabel,
-                    reason: 'Eyebite spell',
-                    note: `${targetName} gains the ${conditionLabel} condition from Eyebite.`,
-                    timestamp: Date.now(),
-                }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
-            }
-
-            setPopup({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: featureName,
-                    description: auraCovered
-                        ? `${targetName} failed on WIS save against ${featureName}. Immune to ${conditionLabel} (aura) — unaffected.`
-                        : `${targetName} failed on WIS save against ${featureName}. ${targetName} gains the ${conditionLabel} condition.`,
-                },
-            });
         } else {
             addTargetResult(campaignName, {
                 targetName,

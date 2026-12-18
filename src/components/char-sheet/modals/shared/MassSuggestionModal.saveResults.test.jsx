@@ -251,4 +251,40 @@ describe('MassSuggestionModal - save-result event resolution', () => {
         expect(charmedConditionWrites('ClericAlly')).toHaveLength(1);
         expect(charmedConditionWrites('ClericAlly')[0][2]).toEqual(['charmed']);
     });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single charmed write, single expiry clock, single target result', async () => {
+        const onClose = vi.fn();
+        const promptIds = await selectAndConfirmPlayerTargets(['PlayerAlly'], { onClose });
+        const detail = { promptId: promptIds[0], success: false, roll: 4, total: 6, saveBonus: 2 };
+
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+
+        // Resolved EXACTLY once — the duplicate died at the claimed-promptId
+        // guard before the first await (the tail drain alone cannot stop a
+        // same-flush duplicate: both handlers share the stale pendingPrompts
+        // closure until React re-renders).
+        expect(charmedConditionWrites('PlayerAlly')).toHaveLength(1);
+        expect(charmedConditionWrites('PlayerAlly')[0][2]).toEqual(['charmed']);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(loggedSaveResultRows()).toHaveLength(1);
+        expect(targetResultCalls('failure')).toHaveLength(1);
+        // Confirm-time persist PLUS the resolution's own persist — a duplicate
+        // would have stacked a third.
+        expect(persistAndNotify).toHaveBeenCalledTimes(2);
+
+        // Drain ran once → one deferred close (the pre-fix double drained
+        // twice → two scheduled onClose calls).
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
+
+        // The tail ran: a late dispatch after the drain is inert.
+        const rowsAfter = addEntry.mock.calls.length;
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+        expect(addEntry.mock.calls).toHaveLength(rowsAfter);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+    });
 });

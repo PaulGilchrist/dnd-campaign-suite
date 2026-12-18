@@ -253,6 +253,9 @@ export async function handleFeatsOfChaos(action, playerStats, campaignName, _map
     const currentUses = getRuntimeValue(playerName, usesKey);
     const normalizedUses = currentUses === null || currentUses === undefined ? 1 : Number(currentUses);
     if (normalizedUses <= 0) {
+        // W13=A refusal row (fixpass#501): mirror handleTamedSurge's zero-uses
+        // promotion above — log before the popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges by casting a Sorcerer spell with a spell slot or finishing a Long Rest).' });
         return {
             type: 'popup',
             payload: {

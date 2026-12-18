@@ -5,6 +5,25 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 function WarBondChooserModal({ title, icon, options, maxChoices, existing, confirmLabel, onConfirm, onClose }) {
     const [selected, setSelected] = useState(maxChoices > 1 && Array.isArray(existing) ? [...existing] : []);
     const [result, setResult] = useState(null);
+    // Committed latch (#481 family idiom, fixpass#520 M2 — the chooser behind
+    // the bond row (CharBonusActions handleBond) and the summon modal
+    // (SecondaryModals handleSummon) awaited onConfirm with zero guard: a
+    // same-tick double-press inside the service await double-bonded /
+    // double-summoned (double warBondWeapons write + double log rows). State
+    // drives the CTA's disabled face + the committed note; the ref guards
+    // same-tick re-entry. The latch HOLDS on a truthy resolve — the result
+    // face replaces the chooser, so the committed footer is moot (host
+    // onClose unmounts). Two honest unlatches: the falsy resolve (a contract
+    // breach — warBondHandler's handleBond/handleSummon ALWAYS resolve a popup
+    // object, so a falsy one committed nothing; release + loud log, the
+    // OpenHandTechniqueModal null-breach idiom) and the dispatch catch (the
+    // host await is a setRuntimeValue fetch that CAN reject — #510-#512 law:
+    // release, never wedge, honest error face). Skip stays live (the chooser's
+    // only dismiss lane — closing mid-write leaves the bond landing host-side;
+    // the MagicMissileTargetPopup fixpass#518 transport twin's shape).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
+    const [confirmError, setConfirmError] = useState(null);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -19,9 +38,30 @@ function WarBondChooserModal({ title, icon, options, maxChoices, existing, confi
     };
 
     const handleConfirm = async () => {
-        if (selected.length === 0) return;
-        const res = await onConfirm(selected);
-        if (res) setResult(res);
+        if (selected.length === 0 || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
+        setConfirmError(null);
+        try {
+            const res = await onConfirm(selected);
+            if (res) {
+                setResult(res);
+                return; // result face replaces the chooser — latch moot (HOLD)
+            }
+            // Contract breach: a falsy resolve committed nothing — release the
+            // latch so the retained selection retries, never a dead-end chooser.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('WarBondChooserModal: onConfirm resolved without a result payload');
+        } catch (e) {
+            // Catch release (#510-#512 law): the host's confirm REJECTED —
+            // nothing committed on this leg; release and the retained selection
+            // retries, never a wedged committed face.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('War Bond confirm failed', e);
+            setConfirmError(`Failed to confirm War Bond: ${e.message}`);
+        }
     };
 
     if (result) {
@@ -72,9 +112,24 @@ function WarBondChooserModal({ title, icon, options, maxChoices, existing, confi
                         })}
                     </div>
                     <p className="war-bond-chooser-count">Selected: {selected.length}/{maxChoices}</p>
+                    {/* Family committed/catch-release faces (fixpass#520 M2 —
+                        the #510–#512 latch family, MassHealModal fixpass#519
+                        generic committed copy). PLAIN-ESCAPE shape (Wave D1
+                        #28): e.message is React-escaped JSX text, never a
+                        dangerouslySetInnerHTML sink. */}
+                    {confirmError && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="warbond-confirm-error">
+                            <i className="fa-solid fa-triangle-exclamation"></i> {confirmError}
+                        </p>
+                    )}
+                    {dispatched && !confirmError && (
+                        <p className="sp-note" data-testid="warbond-committed">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={selected.length === 0}>
+                    <button className="sp-roll-btn" onClick={handleConfirm} disabled={selected.length === 0 || dispatched}>
                         <i className="fa-solid fa-check"></i> {confirmLabel}
                     </button>
                     <button className="sp-dismiss-btn" onClick={onClose}>Skip</button>

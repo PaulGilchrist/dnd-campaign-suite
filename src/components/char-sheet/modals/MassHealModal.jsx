@@ -18,6 +18,22 @@ export default function MassHealModal({
 }) {
     const [selected, setSelected] = useState([]);
     const [allocations, setAllocations] = useState({});
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#511 consistency family; fixpass#519 A5 distribution-modal
+    // member): the confirm dispatches onConfirm, whose host
+    // (handleMassHealConfirm) awaits confirmMassHeal BEHIND the prop and THEN
+    // unmounts this modal — the await window leaves the modal mounted and
+    // unlatched, so a same-tick double-press would double-dispatch the heal
+    // (double pool drain + double hp_change rows). State drives the footer's
+    // disabled faces; the ref guards same-tick re-entry. The latch HOLDS:
+    // fire-and-forget dispatch, the host unmounts on settle, and the host
+    // await cannot reject (lenient getCombatContext + .catch'd addEntry legs
+    // only) — no settle this modal could observe to release against. No
+    // host-advance reset: the host unmounts this modal, never re-renders it
+    // in place (contrast the flurry queue's latchTargetRef, OpenHandTechniqueModal
+    // fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
     // display-truth law: handleConfirm sends SELECTED targets only, so the
     // header and remaining pool must count SELECTED allocations only. A
@@ -66,6 +82,7 @@ export default function MassHealModal({
     }, [combatSummary, campaignName]);
 
     const handleConfirm = useCallback(() => {
+        if (dispatchedRef.current) return;
         const distribution = {};
         let hasAllocation = false;
         for (const name of selected) {
@@ -76,6 +93,8 @@ export default function MassHealModal({
             }
         }
         if (!hasAllocation) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(distribution);
     }, [selected, allocations, onConfirm]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
@@ -207,18 +226,27 @@ export default function MassHealModal({
                             {remaining} HP unallocated — you may leave HP unused.
                         </p>
                     )}
+                    {/* Family committed-note (AttackRiderModal :349-355 generic
+                        face — this modal has no paid cost, so the non-CS copy
+                        rides): the committed confirm dispatch is why both
+                        footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
                     <button
                         className="sp-roll-btn"
                         onClick={handleConfirm}
-                        disabled={selected.length === 0}
+                        disabled={selected.length === 0 || dispatched}
                         type="button"
                         style={{ opacity: selected.length === 0 ? 0.5 : 1 }}
                     >
                         <i className={`fa-solid ${confirmIcon}`}></i> {confirmLabel} ({selected.length})
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onSkip} type="button">
+                    <button className="sp-dismiss-btn" onClick={onSkip} disabled={dispatched} type="button">
                         Skip
                     </button>
                 </div>

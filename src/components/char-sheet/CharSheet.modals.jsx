@@ -219,7 +219,7 @@ const HealMultiPopup = ({ popupHtml, setPopupHtml }) => {
                 </div>
                 {popupHtml.bonusHeal > 0 && (
                     <div className="dice-roll-heal-bonus">
-                        <i className="fa-solid fa-sparkles"></i> Bonus: +{popupHtml.bonusHeal} ({popupHtml.bonusHealDetail})
+                        <i className="fa-solid fa-wand-magic-sparkles"></i> Bonus: +{popupHtml.bonusHeal} ({popupHtml.bonusHealDetail})
                     </div>
                 )}
                 {healResults.length > 0 && (

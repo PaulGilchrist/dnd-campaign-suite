@@ -7,7 +7,7 @@
 // Unlike the base file's parity VT mock, the dynamic import here IS reached —
 // the full-flow test drives applyVersatileTrickster through the real
 // component path and pins its forwarding.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AttackRiderModal from './AttackRiderModal.jsx';
 
@@ -127,6 +127,46 @@ describe('AttackRiderModal - Versatile Trickster', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // fixpass#512 REJECT-WEDGE (milder variant): handleVtTargetSelected bare-
+  // awaits applyVersatileTrickster — SecondaryTargetModal fire-and-forgets the
+  // handler, so a REJECT escaped as an UNHANDLED rejection (this face has no
+  // committed latch to wedge). The family catch hygiene (ShieldBashChoiceModal
+  // :66-73 / fixpass#510): caught + loud-logged, the picker stays open with
+  // its selection retained and retries.
+  it('a VT apply REJECT is caught — loud log, picker stays open with the selection retained, retry resolves', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    applyVersatileTrickster.mockRejectedValueOnce(new Error('vt handler error'));
+    mockFreshTripScan([{ name: 'Orc A', size: 'Medium' }]);
+
+    render(<AttackRiderModal {...makeProps()} />);
+    await openChooser();
+
+    selectRadioTarget('Orc A');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Trip Secondary Target' }));
+    });
+
+    expect(applyVersatileTrickster).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith('Versatile Trickster failed for "Orc A"', expect.any(Error));
+    // The reject committed nothing: the picker REMAINS open (radio retained,
+    // confirm still actionable), no result overlay — nothing to unlatch.
+    expect(screen.getByRole('radio', { name: 'Select Orc A' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Trip Secondary Target' })).toBeEnabled();
+    expect(screen.queryByText('Secondary target tripped.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+
+    // The retained selection retries: the second dispatch resolves into the
+    // result overlay — the catch happened exactly once (no double-fire).
+    applyVersatileTrickster.mockResolvedValueOnce(vtTripResult);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Trip Secondary Target' }));
+    });
+    expect(applyVersatileTrickster).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+    expect(screen.getByText('Secondary target tripped.')).toBeInTheDocument();
+    errorSpy.mockRestore();
   });
 
   it('CLA-376: Trip save legs return null from applyRiderOption — chooser still opens off the freshly persisted keys', async () => {

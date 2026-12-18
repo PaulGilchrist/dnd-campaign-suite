@@ -289,4 +289,40 @@ describe('HypnoticPatternModal - Player Saves', () => {
             }));
         });
     });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single condition write, single expiry clock, single target result', async () => {
+        const onClose = vi.fn();
+        const promptId = await dispatchPlayerPrompt({ onClose });
+        const detail = { promptId, success: false, roll: 7, total: 8, saveBonus: 1 };
+
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+
+        // Resolved EXACTLY once — the duplicate died at the claimed-promptId
+        // guard before the first await (the tail drain alone cannot stop a
+        // same-flush duplicate: both handlers share the stale pendingPrompts
+        // closure until React re-renders).
+        expect(conditionWritesFor('PlayerAlly')).toHaveLength(1);
+        expect(conditionWritesFor('PlayerAlly')[0][2]).toEqual(['charmed', 'incapacitated', 'speed_zero']);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(saveResultLogs('PlayerAlly', false)).toHaveLength(1);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+        // Confirm-time persist PLUS the resolution's own persist — a duplicate
+        // would have stacked a third.
+        expect(persistAndNotify).toHaveBeenCalledTimes(2);
+
+        // Drain ran once → one deferred close (the pre-fix double drained
+        // twice → two scheduled onClose calls).
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 1500 });
+
+        // The tail ran: a late dispatch after the drain is inert.
+        const logsAfter = addEntry.mock.calls.length;
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+        expect(addEntry.mock.calls).toHaveLength(logsAfter);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+    });
 });

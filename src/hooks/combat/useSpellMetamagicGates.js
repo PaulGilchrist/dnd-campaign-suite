@@ -70,7 +70,7 @@ async function openPowerWordTargetModal({ spell, metaCtx, creatureTargets, multi
     title: 'Words of Creation — Choose Second Target',
     targets: creatureTargets.map(name => ({ name, type: 'creature' })),
     confirmLabel: 'Cast Spell',
-    confirmIcon: 'fa-solid fa-sparkles',
+    confirmIcon: 'fa-solid fa-wand-magic-sparkles',
     featureDescription: `When you cast ${spell.name}, you can target a second creature within ${multiTargetSpread.range || '10 ft'} of the first target.`,
     description: 'Select a second creature to also be affected by the spell.',
     onTargetSelected: async (secondTargetName) => {

@@ -245,7 +245,7 @@ function ManeuverRadioItem({ maneuver, isSelected, onSelect }) {
     );
 }
 
-function SelectionView({ isPrompt, knownManeuvers, maxOptions, selectedForSelection, groupedManeuvers, toggleSelection, handleConfirmSelection, handleClearSelection, onClose }) {
+function SelectionView({ isPrompt, knownManeuvers, maxOptions, selectedForSelection, groupedManeuvers, toggleSelection, handleConfirmSelection, handleClearSelection, dispatched, onClose }) {
     const isKnown = knownManeuvers.length > 0;
     return (
         <SpOverlay wide>
@@ -278,27 +278,36 @@ function SelectionView({ isPrompt, knownManeuvers, maxOptions, selectedForSelect
                         ))}
                     </div>
                 ))}
+                {/* Family committed-note (AttackRiderModal :349-355 generic
+                    face — this modal has no paid cost, so the non-CS copy
+                    rides): the committed dispatch is why every footer face is
+                    inert. */}
+                {dispatched && (
+                    <p className="sp-note">
+                        Effects are being applied — this choice is already committed.
+                    </p>
+                )}
             </div>
             <div className="sp-actions">
                 <button
                     className="sp-roll-btn"
                     onClick={handleConfirmSelection}
-                    disabled={selectedForSelection.length === 0}
+                    disabled={selectedForSelection.length === 0 || dispatched}
                 >
                     <i className="fa-solid fa-check"></i> Confirm Selection
                 </button>
                 {isKnown && (
-                    <button className="sp-dismiss-btn" onClick={handleClearSelection}>
+                    <button className="sp-dismiss-btn" onClick={handleClearSelection} disabled={dispatched}>
                         Clear Selection
                     </button>
                 )}
-                <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
             </div>
         </SpOverlay>
     );
 }
 
-function UseView({ isPrompt, groupedManeuvers, knownManeuvers, selectedForUse, setSelectedForUse, handleUseManeuver, handleReopenSelection, onClose }) {
+function UseView({ isPrompt, groupedManeuvers, knownManeuvers, selectedForUse, setSelectedForUse, handleUseManeuver, handleReopenSelection, dispatched, onClose }) {
     return (
         <SpOverlay>
             <div className="sp-header">
@@ -321,15 +330,24 @@ function UseView({ isPrompt, groupedManeuvers, knownManeuvers, selectedForUse, s
                         ))}
                     </div>
                 ))}
+                {/* Family committed-note (AttackRiderModal :349-355 generic
+                    face — this modal has no paid cost, so the non-CS copy
+                    rides): the committed dispatch is why every footer face is
+                    inert. */}
+                {dispatched && (
+                    <p className="sp-note">
+                        Effects are being applied — this choice is already committed.
+                    </p>
+                )}
             </div>
             <div className="sp-actions">
-                <button className="sp-roll-btn" onClick={handleUseManeuver} disabled={!selectedForUse}>
+                <button className="sp-roll-btn" onClick={handleUseManeuver} disabled={!selectedForUse || dispatched}>
                     <i className="fa-solid fa-bolt"></i> Use Maneuver
                 </button>
-                <button className="sp-dismiss-btn" onClick={handleReopenSelection}>
+                <button className="sp-dismiss-btn" onClick={handleReopenSelection} disabled={dispatched}>
                     <i className="fa-solid fa-gear"></i> Manage Maneuvers
                 </button>
-                <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
             </div>
         </SpOverlay>
     );
@@ -352,6 +370,25 @@ function CombatSuperiorityModal({ payload, onConfirm, onReopenSelection, onClose
     const [selectedForUse, setSelectedForUse] = useState(null);
     const [applied, setApplied] = useState(false);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom — the
+    // shorter double-click exposure ShieldBash carried pre-#481; fixpass#511
+    // consistency family): every onConfirm leg here (use / confirm-selection /
+    // clear-selection / reopen-fallback) dispatches to the host
+    // (handleCombatSuperiorityConfirm), which writes and closes the lane — no
+    // indefinite save-listener wait behind the prop (contrast Open Hand), so
+    // the exposure is the same-tick double-press window itself. ONE latch
+    // guards all dispatch legs: state drives the views' disabled faces, the
+    // ref guards same-tick re-entry. The use leg releases on a REJECTED
+    // dispatch (ShieldBash's catch-release: retryable, selection retained).
+    // Every RESOLVED leg HOLDS — the host's resolve value is not a contract
+    // (it resolves undefined on every real success path, and null is a success
+    // signal elsewhere in the family), so a resolved dispatch is committed,
+    // never an honest unlatch (contrast ShieldBash's skip-leg null). No
+    // host-advance reset: the host unmounts on dispatch; its reopen lane
+    // replaces the payload in place only from an UNCOMMITTED state (contrast
+    // the flurry queue's latchTargetRef, OpenHandTechniqueModal fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
 
     if (!payload) return null;
 
@@ -371,11 +408,16 @@ function CombatSuperiorityModal({ payload, onConfirm, onReopenSelection, onClose
     };
 
     const handleConfirmSelection = () => {
-        if (selectedForSelection.length === 0) return;
+        if (selectedForSelection.length === 0 || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm(selectedForSelection, null);
     };
 
     const handleClearSelection = () => {
+        if (dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         onConfirm([], null);
     };
 
@@ -383,17 +425,27 @@ function CombatSuperiorityModal({ payload, onConfirm, onReopenSelection, onClose
         if (onReopenSelection) {
             onReopenSelection().catch(e => console.error('[CombatSuperiorityModal] Reopen selection failed:', e));
         } else {
+            // Reopen-fallback leg: the same onConfirm dispatch lane — latched.
+            if (dispatchedRef.current) return;
+            dispatchedRef.current = true;
+            setDispatched(true);
             onConfirm(selectedForSelection, null);
         }
     };
 
     const handleUseManeuver = async () => {
-        if (!selectedForUse) return;
+        if (!selectedForUse || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         try {
             const res = await onConfirm(null, selectedForUse);
             setResult(res);
             setApplied(true);
         } catch (e) {
+            // Failed dispatch releases the latch: the retained selection retries
+            // instead of sitting wedged behind a committed face.
+            dispatchedRef.current = false;
+            setDispatched(false);
             console.error('[CombatSuperiorityModal] Use maneuver failed:', e);
         }
     };
@@ -423,6 +475,7 @@ function CombatSuperiorityModal({ payload, onConfirm, onReopenSelection, onClose
                 toggleSelection={toggleSelection}
                 handleConfirmSelection={handleConfirmSelection}
                 handleClearSelection={handleClearSelection}
+                dispatched={dispatched}
                 onClose={onClose}
             />
         );
@@ -441,6 +494,7 @@ function CombatSuperiorityModal({ payload, onConfirm, onReopenSelection, onClose
             setSelectedForUse={setSelectedForUse}
             handleUseManeuver={handleUseManeuver}
             handleReopenSelection={handleReopenSelection}
+            dispatched={dispatched}
             onClose={onClose}
         />
     );

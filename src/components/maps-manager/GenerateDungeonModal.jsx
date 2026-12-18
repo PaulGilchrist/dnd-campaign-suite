@@ -9,7 +9,7 @@ import './gen-modal-shared.css';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 
 const MODE_OPTIONS = [
-    { value: 'bsp', label: 'BSP Dungeon', icon: 'fa-solid fa-grid-2' },
+    { value: 'bsp', label: 'BSP Dungeon', icon: 'fa-solid fa-table-cells-large' },
     { value: 'adjacent', label: 'Room Adjacent', icon: 'fa-solid fa-layer-group' },
 ];
 

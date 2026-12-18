@@ -24,11 +24,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
+// fixpass#500 dual-read-removal pin: when armed, campaign.lastAttack READS
+// carry an injected finalDamage — the stale ATTACK-lane lastAttack shape
+// (attack chips stamp finalDamage) that MA-1877's comments warn about should
+// the save-descriptor stamp ever stop replacing it. Reset in beforeEach.
+const lastAttackReadPoison = { value: null };
 const addEntryLogs = [];
 const logEntryLogs = [];
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
+    getRuntimeValue: (name, key) => {
+        const value = runtimeStore[`${name}.${key}`];
+        if (lastAttackReadPoison.value && name === 'campaign' && key === 'lastAttack') {
+            return { ...(value || {}), ...lastAttackReadPoison.value };
+        }
+        return value;
+    },
     setRuntimeValue: (name, key, value) => { runtimeStore[`${name}.${key}`] = value; return Promise.resolve(); },
 }));
 
@@ -152,6 +163,7 @@ function hpMaxReduceLogs() {
 beforeEach(() => {
     vi.clearAllMocks();
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
+    lastAttackReadPoison.value = null;
     addEntryLogs.length = 0;
     logEntryLogs.length = 0;
     bandit.currentHp = 999; bandit.maxHp = 999;
@@ -214,10 +226,32 @@ describe('MA-1877 save-FAIL face: rider pays', () => {
     });
 
     it('zero/no same-action hit: honest "No change" record, never a fabricated reduction', async () => {
+        // fixpass#500 pin flipped null → 0: the producer
+        // (saveRiderAttackDamageSnapshot) stamps an HONEST 0 on a miss /
+        // unpressed attack / identity mismatch — a nullish stamp is not a
+        // shape the producer ever emits at this seam.
+        await resolveSave(tentacleContext({ saveRiderAttackDamage: 0 }), { d20: 4, bonus: 0 });
+
+        expect(registerTargetEffect).not.toHaveBeenCalled();
+        expect(bandit.maxHp).toBe(999);
+        const zero = hpMaxReduceLogs().find(e => /No change/i.test(e.description || ''));
+        expect(zero).toBeTruthy();
+        expect(zero.description).toMatch(/reduced by 0/i);
+    });
+
+    it('fixpass#500 dual-read removal: a poisoned campaign.lastAttack.finalDamage at read time NEVER feeds the rider — the stamped snapshot is the sole source', async () => {
+        // The nullish stamp is unreachable from the producer (it stamps a
+        // NUMBER on every row that reaches this seam) — it is the ONLY input
+        // on which the removed `?? lastAttack.finalDamage` dual-read would
+        // have fired, so this pin arms it against a poisoned read and demands
+        // the honest zero. Re-introduce the fallback and this test goes red
+        // (a fabricated 50-reduction instead of "No change").
+        lastAttackReadPoison.value = { finalDamage: 50 };
         await resolveSave(tentacleContext({ saveRiderAttackDamage: null }), { d20: 4, bonus: 0 });
 
         expect(registerTargetEffect).not.toHaveBeenCalled();
         expect(bandit.maxHp).toBe(999);
+        expect(bandit.currentHp).toBe(999);
         const zero = hpMaxReduceLogs().find(e => /No change/i.test(e.description || ''));
         expect(zero).toBeTruthy();
         expect(zero.description).toMatch(/reduced by 0/i);

@@ -38,6 +38,11 @@ export async function handle(action, playerStats, campaignName) {
     const saveFresh = isPlayerRoll && lastAttack?.rollType === 'save';
 
     if (!abilityFresh && !saveFresh) {
+        // W13=A refusal row (fixpass#501): the recency guard is a player-facing
+        // refusal (prerequisite missing) — it logs alongside its popup with the
+        // same row shape as the uses-zero arm above. Nothing spent: the spend
+        // below never runs.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_check_or_save', why: 'no recent ability check or saving throw found. This feature can only be used shortly after an ability check or saving throw.' });
         return infoPopup(action.name, `No recent ability check or saving throw found for ${playerName}. This feature can only be used shortly after an ability check or saving throw.`, auto);
     }
 

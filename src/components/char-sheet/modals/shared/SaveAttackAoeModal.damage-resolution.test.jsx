@@ -352,4 +352,31 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
       expect(aspOrb.save_dc).toBe(15);
     });
   });
+
+  it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single damage apply, single ledger row, single rollback row', async () => {
+    render(<SaveAttackAoeModal {...makeProps({ characters: [{ name: 'Player One' }] })} />);
+    await pick('Player One');
+
+    const p1 = savePromptService.sendSavePrompt.mock.calls[0][1];
+    const detail = { success: false, saveBonus: 4, rawDamage: 12, total: 5, roll: 1, saveType: 'DEX', dcSuccess: 'half' };
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: p1.promptId, ...detail } }));
+      // The second dispatch of the ONE flush shares the SAME stale
+      // pendingPrompts snapshot (React has not re-rendered) — without the
+      // claim guard it passes the same findIndex and double-resolves: a
+      // SECOND damage roll+apply, ledger row and rollback row.
+      window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: p1.promptId, ...detail } }));
+    });
+
+    // Resolved EXACTLY once: one apply leg, one save-damage ledger row, one
+    // rollback row, ONE results row (getByText throws on a stacked duplicate).
+    const targetCalls = applyDamage.applyDamageToTarget.mock.calls.filter(c => c[1] === 'Player One');
+    expect(targetCalls).toHaveLength(1);
+    expect(targetCalls[0][2]).toBe(12);
+    expect(saveDamageLogs('Player One')).toHaveLength(1);
+    expect(rollbackRow('Player One')).toMatchObject({ saveResult: 'failure', appliedDamage: 12 });
+
+    await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
+    expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
+  });
 });

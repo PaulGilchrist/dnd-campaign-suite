@@ -145,6 +145,15 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(result.payload.description).toContain('No recent ability check');
         // No side effects on rejection
         expect(store.get('darkOnesLuckUses')).toBe(1);
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=A (fixpass#501): the recency refusal logs exactly one fleet-
+        // shaped row (pin flipped from addEntry-not-called); player state
+        // still unmutated.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dark_ones_own_luck_refused',
+            reason: 'no_recent_check_or_save',
+            characterName: playerName,
+        }));
     });
 });

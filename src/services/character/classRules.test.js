@@ -1,4 +1,5 @@
-// @maintained-by-ai 2026-12-13 — Trim pass: consolidated near-identical
+// @maintained-by-ai 2026-12-13
+// Trim pass: consolidated near-identical
 // fallback/merge tests, pruned redundant disk pins, swapped the Moon L9 pin
 // for L7 (only floor(7/3)≠ceil(7/3) detects a ceil mutation), and added the
 // missing real-coverage getDruidFeatures lane (the druid UI test mocks it).

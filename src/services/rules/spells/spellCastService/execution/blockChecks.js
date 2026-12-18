@@ -21,7 +21,7 @@ import { getActiveBuffs } from '../../../../combat/buffs/buffService.js';
 // to-CLOUD minute, where the cloud buff is (correctly) not standing while the
 // disk-authored condition ("the target has the Stunned condition" / "is
 // incapacitated and can't move") still bars casting.
-import { isWindWalkReverting } from '../../../../automation/handlers/spells/windWalkService.js';
+import { isWindWalkReverting, readWindWalkForm } from '../../../../automation/handlers/spells/windWalkService.js';
 import { logFeatureRefusal } from '../../../../automation/common/refusalLog.js';
 
 // CLA-404: Beast Spells (Druid lv18 passive, both rulesets — the consumer reads
@@ -49,11 +49,18 @@ function beastSpellsAllowsCast(spell, playerStats) {
 // proceeds unless the spell has a Material component with a cost specified or that
 // consumes its Material component — those refuse with material-specific reasoning.
 export async function checkBlockedBySpellcastingBuff(spell, playerStats, campaignName) {
-    // WW2 W3 reverting-to-cloud minute (see header): the transformation is
-    // underway, the cloud buff is not standing, and the authored condition
-    // bars casting — refuse with the W13=A row family + the standard popup.
+    // WW2 W3 reverting minute (see header): the transformation is underway in
+    // EITHER direction (to_cloud: the cloud buff is not standing; to_normal: it
+    // still is) and the authored condition bars casting — refuse with the W13=A
+    // row family + the standard popup. fix#496: isWindWalkReverting is
+    // direction-blind by design (phase==='reverting', both directions), so the
+    // `why` clause reads the anchor's direction byte and names the ACTUAL
+    // direction (pressRefusal idiom, windWalkService.js:244) instead of
+    // hardcoding the to_cloud wording for both directions.
     if (isWindWalkReverting(playerStats.name, campaignName)) {
-        logFeatureRefusal(campaignName, { featureName: 'Wind Walk', characterName: playerStats.name, reason: 'wind_walk_transformation_in_progress', why: `${playerStats.name} is mid-1-minute Wind Walk transformation back to cloud form.` });
+        const revertState = readWindWalkForm(playerStats.name, campaignName);
+        const directionWords = revertState?.direction === 'to_cloud' ? 'back to cloud form' : 'to normal form';
+        logFeatureRefusal(campaignName, { featureName: 'Wind Walk', characterName: playerStats.name, reason: 'wind_walk_transformation_in_progress', why: `${playerStats.name} is mid-1-minute Wind Walk transformation ${directionWords}.` });
         return {
             automationPopup: {
                 type: 'popup',

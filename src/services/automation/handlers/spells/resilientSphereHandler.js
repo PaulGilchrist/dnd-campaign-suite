@@ -45,7 +45,7 @@ async function encloseInResilientSphere({ action, auto, casterName, targetName, 
     // 2024 rules render from targetEffects): filter-first on toggle-off, append
     // only on a fresh enclosure. The old unconditional re-add left the barrier
     // stuck up after a toggle-off and accumulated duplicate rows per recast.
-    const allTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const newEffects = wasActive
         ? allTargetEffects.filter(te => !(te.effect === 'resilient_sphere' && te.target === targetName))
         : [...allTargetEffects, {
@@ -217,7 +217,7 @@ async function promptResilientSphereSave({ action, campaignName, casterName, tar
 }
 
 function toggleResilientSphere(targetName, buffName, casterName, duration, campaignName) {
-    const stored = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
+    const stored = getRuntimeValue(targetName, 'activeBuffs') || [];
     const activeBuffs = Array.isArray(stored) ? stored : [];
     const wasActive = activeBuffs.some(b => b.name === buffName && b.effect === 'resilient_sphere');
 

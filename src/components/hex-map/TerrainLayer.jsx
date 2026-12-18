@@ -5,7 +5,7 @@ import { tintedTerrainFill } from '../../services/maps/hexColors.js';
 
 const terrainLookup = {};
 TERRAIN_TYPES.forEach(t => {
-    terrainLookup[t.id] = { fill: t.fill, stroke: t.stroke };
+    terrainLookup[t.id] = { fill: t.fill };
 });
 
 // OWNER LAW 2026-12-08: one terrain colour per bordered hex, ZERO tile overlap — fill tiles stay at nominal HEX_SIZE (04fa9fdde seam-overlap fully rolled back; faint AA seams accepted by owner, never re-add overlap/clip/stroke workarounds).

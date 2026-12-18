@@ -6,7 +6,9 @@
  * CONSUMPTION seam); inspiringSmiteHandler.test.js / inspiringSmiteService.test.js own everything
  * DOWNSTREAM of the payload (temp-HP writes, latch, applyDamage math). Owned here is ONLY the
  * free-split ledger: selection, remaining-pool clamps, submit gate, and the exact distribution
- * payload this modal emits.
+ * payload this modal emits — plus the committed-latch face (fixpass#519 A5 distribution-modal
+ * family, final describe): same-tick double-press dispatches once and the held latch is
+ * terminal (the host await cannot reject — no catch-release leg).
  *
  * CLUSTER AUDIT (run2#1979 handoff prediction — "expect clusters 2-3 if it imports
  * applyDamage/combatData"): NOT APPLICABLE. The component imports NOTHING rules-adjacent —
@@ -37,7 +39,7 @@
  * (single arg, no second); the over-allocation defect-face log is now byte-exact full-line +
  * exact distribution object + times(1), plus a post-refusal ledger witness.
  */
-import { render, screen, fireEvent } from '@testing-library/react/pure';
+import { render, screen, fireEvent, act } from '@testing-library/react/pure';
 import InspiringSmiteModal from './InspiringSmiteModal';
 
 // ── Test fixtures ──
@@ -279,5 +281,48 @@ describe('InspiringSmiteModal confirm', () => {
         );
         expect(screen.getByText('Allocated: 18 / 12')).toBeInTheDocument(); // ledger still honest
         errSpy.mockRestore();
+    });
+});
+
+// ── Committed latch during dispatch (fixpass#519 A5 distribution-modal family,
+// the ShieldBashChoiceModal fixpass#481 / #511 idiom): the confirm dispatches
+// onConfirm, whose host (handleInspiringSmiteConfirm) awaits the CLA-200 token
+// stamp BEHIND the prop THEN unmounts this modal — the await window is the
+// double-press exposure (a second ability_use log row; the temp-HP writes are
+// max-idempotent but the log is not). The latch HOLDS: fire-and-forget
+// dispatch, the host await cannot reject (setRuntimeValue's fetch legs are
+// .catch'd; its valuesEqual path resolves undefined), so there is no settle
+// this modal could observe to release against.
+describe('InspiringSmiteModal committed latch', () => {
+    it('same-tick double-press on Inspire dispatches once, commits both faces inert, and holds', async () => {
+        render(<InspiringSmiteModal {...makeProps()} />);
+        selectTarget('Ally1');
+        fireEvent.change(inputFor(0), { target: { value: '10' } });
+
+        // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+        // the committed state — the ref latch is the only guard in this window.
+        // Mutant-discriminating against a disabled-attribute-only fix: without
+        // the ref guard the second click re-dispatches (times(2)).
+        await act(async () => {
+            const inspireBtn = screen.getByRole('button', { name: /Inspire \(1\)/ });
+            inspireBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            inspireBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+        expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+        expect(mockOnConfirm).toHaveBeenCalledWith({ Ally1: 10 });
+
+        // Committed face: both footer faces inert + the family committed-note.
+        expect(screen.getByRole('button', { name: /Inspire \(1\)/ })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+        // User-face re-click during the await window — still no second dispatch,
+        // and the held latch survives the settle flush (the host unmount is
+        // outside this island): the committed face is the terminal truth.
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Inspire \(1\)/ }));
+        });
+        expect(mockOnConfirm).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     });
 });

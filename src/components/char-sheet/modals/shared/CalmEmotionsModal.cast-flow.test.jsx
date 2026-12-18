@@ -58,7 +58,7 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
 import { addEntry } from '../../../../services/ui/logService.js';
-import { storeSpellLastAttack } from '../../../../services/automation/common/damageRollback.js';
+import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { applyCalmEmotionsImmunity, applyCalmEmotionsIndifferent, resolveCalmEmotionsEligibility, registerCalmEmotionsExpiration, logCalmEmotionsEligibility } from '../../../../services/automation/handlers/spells/calmEmotionsHandler.js';
 
 const campaignName = 'test-campaign';
@@ -309,5 +309,124 @@ describe('CalmEmotionsModal - Cast Flow', () => {
             // Modal auto-closes ~500ms after the final prompt resolves.
             expect(onClose).toHaveBeenCalledTimes(1);
         }, { timeout: 2000 });
+    });
+
+    it('two matching save-results in ONE flush resolve ONCE (fixpass#515 FACE-1): single immunity apply, single target result, single close', async () => {
+        getCombatSummary.mockReturnValue({
+            creatures: [
+                { name: 'PlayerOne', type: 'player', currentHp: 30, maxHp: 30, saveBonuses: { cha: 1 } },
+            ],
+        });
+        const onClose = vi.fn();
+        render(<CalmEmotionsModal {...makeProps({ onClose })} />);
+
+        await castAll();
+
+        const detail = { promptId: promptIdFor('PlayerOne'), success: false, roll: 5, total: 6, saveBonus: 1 };
+        await act(async () => {
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+            // The second dispatch of the ONE flush shares the SAME stale
+            // pendingPrompts snapshot (React has not re-rendered) — without
+            // the claim guard it passes the same findIndex and double-resolves.
+            window.dispatchEvent(new CustomEvent('save-result', { detail }));
+        });
+
+        // Resolved EXACTLY once: one immunity apply, one target result, one
+        // save_result row (the pre-fix double stacked all three).
+        expect(applyCalmEmotionsImmunity).toHaveBeenCalledTimes(1);
+        expect(addTargetResult).toHaveBeenCalledTimes(1);
+        expect(saveResultCalls('PlayerOne')).toHaveLength(1);
+
+        // The drain ran once → one deferred close.
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    });
+
+    // ── Committed latch during dispatch (fixpass#522 CLASS-A A1, #481 idiom —
+    // the Stride/TacticalMaster same-tick raw-dispatchEvent shape): Cast
+    // dispatches the whole cast (ability_use log + resolveAllSaves: duration
+    // clock, eligibility log, NPC saves) and parks on the INDEFINITE player
+    // save wait with this modal mounted. State drives the disabled faces; the
+    // ref guards same-tick re-entry. Scoped-reset verdict (SecondaryModals
+    // host shape): the host mounts the modal once per fixed payload — the
+    // in-place phase transition to pendingPrompts is the SAME dispatch and
+    // must NOT unlatch; a committed resolve HOLDS (terminal truth); only a
+    // REJECT releases (#510 catch-release — the sole re-arm lane here).
+    describe('CalmEmotionsModal - committed latch during dispatch', () => {
+        it('same-tick double-press on Cast dispatches once, commits both faces inert, and the phase transition does NOT unlatch', async () => {
+            // Deferred eligibility log: holds the dispatch inside resolveAllSaves
+            // (after storeSpellLastAttack, before the duration clock) — the real
+            // pending window.
+            let resolveEligibility;
+            logCalmEmotionsEligibility.mockReturnValue(new Promise(r => { resolveEligibility = r; }));
+            // Constant low roll: both NPCs fail DC 14 (Goblin immunity, Orc default).
+            vi.spyOn(Math, 'random').mockReturnValue(0.01);
+            render(<CalmEmotionsModal {...makeProps()} />);
+
+            // Same-tick double-press: both clicks dispatch BEFORE React can re-render
+            // the committed state — the ref latch is the only guard in this window.
+            // Mutant-discriminating against a disabled-attribute-only fix: without
+            // the ref guard the second click re-dispatches (second ability_use row).
+            await act(async () => {
+                const castBtn = screen.getByRole('button', { name: /Cast Calm Emotions \(\d+\)/ });
+                castBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                castBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            });
+            expect(addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(1);
+            expect(storeSpellLastAttack).toHaveBeenCalledTimes(1);
+
+            // Committed face: both action faces inert + the family committed-note.
+            expect(screen.getByRole('button', { name: /Cast Calm Emotions/ })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+
+            // User-face re-click during the pending wait — still no second dispatch.
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Cast Calm Emotions/ }));
+            });
+            expect(addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(1);
+
+            // The dispatch settles: the in-place phase transition to
+            // pendingPrompts (the player prompt is armed) — the latch HOLDS
+            // through it (#492 scoped-reset direction 1: a legitimate
+            // re-render is not a new dispatch, and the committed resolve
+            // holds per the host-shape verdict).
+            await act(async () => { resolveEligibility(undefined); });
+            await waitFor(() => expect(sendSavePrompt).toHaveBeenCalledTimes(1));
+            expect(registerCalmEmotionsExpiration).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('button', { name: /Cast Calm Emotions/ })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+            expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
+        });
+
+        it('a REJECT inside the dispatch releases the latch — the cast re-arms and retries, never wedged', async () => {
+            // #492 scoped-reset direction 2: the ONLY legitimate re-arm in this
+            // host shape is the reject-release (no prop key, no payload
+            // re-injection — see the latch verdict comment in the modal).
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            logCalmEmotionsEligibility.mockRejectedValueOnce(new Error('network error'));
+            render(<CalmEmotionsModal {...makeProps()} />);
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Cast Calm Emotions \(\d+\)/ }));
+            });
+            await waitFor(() => {
+                expect(errorSpy).toHaveBeenCalledWith('Calm Emotions cast failed', expect.any(Error));
+            });
+            // Released: both faces live again, the committed-note is gone.
+            expect(screen.getByRole('button', { name: /Cast Calm Emotions/ })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Skip' })).toBeEnabled();
+            expect(screen.queryByText(/this choice is already committed/)).not.toBeInTheDocument();
+
+            // The retained selection retries: the second press dispatches exactly
+            // once (the reject never armed the duration clock — it died before it).
+            vi.spyOn(Math, 'random').mockReturnValue(0.01);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Cast Calm Emotions \(\d+\)/ }));
+            });
+            expect(sendSavePrompt).toHaveBeenCalledTimes(1);
+            expect(registerCalmEmotionsExpiration).toHaveBeenCalledTimes(1);
+            expect(screen.getByRole('button', { name: /Cast Calm Emotions/ })).toBeDisabled();
+            errorSpy.mockRestore();
+        });
     });
 });

@@ -486,9 +486,17 @@ async function applyFailedSaveClauseGrants({ context, campaignName, attackerName
 // fabricated reduction. No addExpiration clock — RAW ends at Long Rest,
 // cleared via LONG_REST_TARGET_EFFECT_CLEAR_KEYS reading the te ledger
 // (MA-1489/MA-1547 convention).
-function resolveFailedSaveRiderDamage({ context, campaignName }) {
-    const taken = context.saveRiderAttackDamage ?? (getRuntimeValue('campaign', 'lastAttack', campaignName) || {}).finalDamage;
-    return Number(taken) || 0;
+// fixpass#500 (no-fallback): the stamped snapshot is the SOLE source — the
+// producer (buildAbilitySaveRollContext → saveRiderAttackDamageSnapshot)
+// stamps a NUMBER on every row that reaches this seam (honest 0 on a miss;
+// keyless/non-composite rows are refused at grantFailedSaveHpMaxReduce's
+// rider + autoDamageFormula gates before reaching here), and by grant time
+// lastAttack is the save descriptor (no finalDamage), so the former
+// `?? lastAttack.finalDamage` dual-read was dead leniency. Number(...) || 0
+// normalizes to hpMaxReduceService's honest zero-log ("No change"), never a
+// fabricated reduction.
+function resolveFailedSaveRiderDamage({ context }) {
+    return Number(context.saveRiderAttackDamage) || 0;
 }
 
 async function grantFailedSaveHpMaxReduce({ context, campaignName, attackerName, applyTarget }) {
@@ -499,7 +507,7 @@ async function grantFailedSaveHpMaxReduce({ context, campaignName, attackerName,
     const csCreature = ((combatSummary && combatSummary.creatures) || []).find(c => c.name === applyTarget);
     const drainTarget = context._target || { name: applyTarget, type: (csCreature && csCreature.type) || 'npc' };
     const logEntry = (entry) => { addEntry(campaignName, entry).catch((e) => { console.error('[saveProcessing:save-hp-max-reduce-rider]', e); }); };
-    await applyHpMaxReduce({ attackName: context.actionName || 'the action', target: drainTarget, damage: resolveFailedSaveRiderDamage({ context, campaignName }), combatSummary, characters: context._characters || [], campaignName, attackerName, logEntry, saveOutcome: 'failure' });
+    await applyHpMaxReduce({ attackName: context.actionName || 'the action', target: drainTarget, damage: resolveFailedSaveRiderDamage({ context }), combatSummary, characters: context._characters || [], campaignName, attackerName, logEntry, saveOutcome: 'failure' });
 }
 
 // MA-1847: failed-save target-effect grant — registers the te sourced from

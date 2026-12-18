@@ -67,8 +67,8 @@ export async function checkOncePerTurn(featureName, usedKey, characterName, camp
 export async function checkOncePerTurnWithSkip(featureName, usedKey, skipKey, playerStats, campaignName) {
     const cs = await getCombatContext(campaignName);
     const currentRound = cs?.round || 1;
-    const stored = getRuntimeValue(playerStats.name, usedKey, campaignName);
-    const skipped = getRuntimeValue(playerStats.name, skipKey, campaignName);
+    const stored = getRuntimeValue(playerStats.name, usedKey);
+    const skipped = getRuntimeValue(playerStats.name, skipKey);
 
     if (stored) {
         // Canonical format: stored is { round, activeCreature }. FT-082:

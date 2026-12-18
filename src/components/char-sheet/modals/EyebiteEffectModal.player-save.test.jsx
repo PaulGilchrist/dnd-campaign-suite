@@ -18,39 +18,38 @@
  *                                  consequences: no prompt, dead listener, stats-source pick.
  * - .save-dismissed.test.jsx    — the save-dismissed drain lane (pending-prompt only).
  * This lane owns: exact sendSavePrompt payload, LIVE store resolution of a dispatched
- * save-result (fail appends, pass writes nothing, the aura-suppression arm :311-338 —
- * pinned nowhere else), byte-exact log rows with a frozen Date.now, exact promptId reuse
+ * save-result (fail appends, pass writes nothing, the aura-suppression arm :59-82 in
+ * resolveFailedPlayerSave — pinned nowhere else), byte-exact log rows with a frozen
+ * Date.now, exact promptId reuse
  * (guid minted once), the ?? 0 roll/total defaults, the listener lifetime (registers ONLY
- * while pending — the shared effect :452-466 never arms on the NPC lane because
+ * while pending — the shared effect :508-522 never arms on the NPC lane because
  * pendingPrompts stays empty; dead after resolve and after unmount), garbage inertness,
  * Done-after-failure, immune-player consequence.
  *
+ * FIXED (fixpass#507, 2026-12-17 — the three former source FLAGs; the pins below are
+ * flipped to the fixed behavior and regression-tested):
+ * - Face 1 (was :289-414, tail :413): the pending prompt is now claimed SYNCHRONOUSLY
+ *   BEFORE any await (ConcentrationPromptModal rollingPromptIdsRef claim idiom —
+ *   claimedPromptIdsRef, jsx :409-415). Two save-results for one promptId inside one
+ *   flush resolve ONCE: the duplicate dies at the claim guard. The tail drain (:469)
+ *   still runs — it drives the listener unregistration.
+ * - Face 2 (was :314): the fail-arm `await getAuraConditionImmunities` (now :52-58, in
+ *   the extracted resolveFailedPlayerSave :49-127 — module-level for the ESLint
+ *   complexity cap) is GUARDED with the ShieldBashChoiceModal catch-release idiom. A
+ *   rejection fails LOUD (console.error), releases the claim — the prompt stays pending,
+ *   a re-dispatch is retryable, never wedged (#488R reject law) — and aborts before any
+ *   further write. Never fail-open (applying the condition on a failed lookup would
+ *   fabricate the immunity answer). A never-settling lookup still parks at the await
+ *   (no timers on this seam), but the claim HOLDS: a re-dispatch stays inert instead of
+ *   racing a second concurrent resolution.
+ * - Face 3 (was :195-204): the cast-time PENDING row (now :298-312) is distinguishable
+ *   from an answered fail — `success: null` (never false) + timestamp.
+ *
  * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:314 — unguarded `await getAuraConditionImmunities` in the
- *   failed-save arm. A rejection/hang strands the resolution mid-branch: the store writes,
- *   addTargetResult, resolution rows and popup all never run; and a REJECTION additionally
- *   escapes the seam unhandled (:289-414 never catches; the listener call-site :454-456 is
- *   fire-and-forget). The prompt is NOT consumed (:413 is after the await), so a re-dispatch
- *   recovers — pinned below. Product fix: try/catch → treat lookup failure as uncovered, or
- *   gate before any writes. Pin uses a never-settling lookup (byte-identical stranding, no
- *   leak): a genuine rejection cannot be pinned here — test-registered process/window
- *   'unhandledrejection' guards never fire under Vitest 4's realm split and a real leak
- *   fails the collector (verified in
- *   ElementalAttunementModal.error-handling.test.jsx:203-212); its .then-chain guard has
- *   no analogue at this fire-and-forget call-site (:454-456).
- * - EyebiteEffectModal.jsx:289-414 — the pending prompt is removed only at the async tail
- *   (:413). Two save-results for the same promptId inside one flush DOUBLE-resolve:
- *   duplicated save_result/condition rows, two addTargetResults, and targetEffects stacks
- *   an exact duplicate (:328-337 appends without dedupe). activeConditions dedupe survives
- *   (:319-321). Pinned as actual. Product fix: claim the pending entry (or dedupe by
- *   promptId) before awaiting anything.
- * - EyebiteEffectModal.jsx:195-204 — the cast-time PENDING prompt is logged as a
- *   save_result with `success: false` (pending ≠ failed; a reader cannot tell an answered
- *   fail from an unanswered prompt) and carries NO timestamp, while ability_use/condition
- *   rows do. Product fix: a dedicated 'save_pending' type (or success: null) + timestamp.
- * - EyebiteEffectModal.jsx:77,203,357,400 — log descriptions hard-code the literal
- *   'Eyebite' even when featureName differs (abilityName and popup copy DO ride featureName).
- *   Pinned by the custom-featureName test. Product fix: interpolate featureName.
+ * - EyebiteEffectModal.jsx:101,180,310,456 (+ gate rows :352,364; stage-two
+ *   description :593) — log descriptions hard-code the literal 'Eyebite' even when
+ *   featureName differs (abilityName and popup copy DO ride featureName). Pinned by the
+ *   custom-featureName test. Product fix: interpolate featureName.
  *
  * Anti-vacuity: LIVE runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); LIVE rollback mutators moving lastAttack/results inspected directly;
@@ -210,7 +209,9 @@ function makeProps(overrides = {}) {
     };
 }
 
-// ── Byte-exact row builders (frozen ts; save_result rows carry NO timestamp — see FLAG) ──
+// ── Byte-exact row builders (frozen ts; the PENDING row carries a timestamp and
+//    success: null — answered save_result rows still carry NO timestamp, a
+//    separate backlog observation) ──
 
 const attackFor = (dc = SAVE_DC) => ({
     casterName: CASTER,
@@ -236,9 +237,11 @@ const pendingRow = (label, dc = SAVE_DC) => ({
     targetName: PLAYER,
     saveDc: dc,
     saveType: 'WIS',
-    // FLAG: PENDING logged as success:false — indistinguishable from an answered fail.
-    success: false,
+    // fixpass#507 face 3: PENDING is not FAILED — success: null (never the
+    // answered-fail's false) + the timestamp make this row distinguishable.
+    success: null,
     description: `${PLAYER} must make a WIS save (DC ${dc}) against Eyebite (${label})...`,
+    timestamp: FROZEN_TS,
 });
 
 const saveResultRow = (success, label, dc = SAVE_DC) => ({
@@ -528,7 +531,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it('failed save with aura-covered condition (:311-338 suppression): save fails, condition NEVER lands, suppression logged, popup says aura-immune', async () => {
+        it('failed save with aura-covered condition (:59-82 suppression in resolveFailedPlayerSave): save fails, condition NEVER lands, suppression logged, popup says aura-immune', async () => {
             const aura = Object.freeze({
                 immunities: Object.freeze(['unconscious']),
                 immunitySources: Object.freeze({ unconscious: 'Paladin1' }),
@@ -570,7 +573,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
             expect(await screen.findByText(auraFailPopup('Unconscious'))).toBeInTheDocument();
 
-            // Prompt was still consumed at the tail (:413): re-dispatch is dead.
+            // Prompt was still consumed at the tail (:469): re-dispatch is dead.
             await dispatchSaveResult(FAIL_DETAIL);
             expect(logService.addEntry.mock.calls).toHaveLength(3);
             expect(auraService.logAuraConditionImmunity).toHaveBeenCalledTimes(1);
@@ -590,17 +593,18 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
         });
 
-        it('aura lookup at :314 never settles (unguarded-await strand): resolution stops there — no writes, no popup, prompt NOT consumed, re-dispatch recovers (FLAG)', async () => {
-            // Never-settling lookup strands everything after :314 byte-identically to a
-            // rejection; the rejection's extra unhandled leak is documented in the header
-            // (uncapturable under Vitest 4, and a real leak would fail the collector).
+        it('aura lookup never settles: resolution parks at the guarded await and the claim HOLDS — a re-dispatch stays inert (no second concurrent resolution; fixpass#507 face 2)', async () => {
+            // A never-settling lookup parks everything after the guarded await;
+            // unlike the pre-fix strand, the claim ledger keeps any re-dispatch
+            // from racing a SECOND concurrent resolution (the face-1 window).
             render(<EyebiteEffectModal {...makeProps()} />);
             await selectAndConfirm(ASLEEP.label);
             auraService.getAuraConditionImmunities.mockImplementationOnce(() => new Promise(() => {}));
             await dispatchSaveResult(FAIL_DETAIL);
 
-            // Stranded mid-branch: only the cast rows and the resolution's preamble store
-            // survived. Nothing after :314 ran.
+            // Parked at the guarded await: only the cast rows and the attempt's
+            // preamble store survived. Nothing after the lookup ran (no timers
+            // on this seam — the adjudication waits indefinitely).
             expect(auraService.getAuraConditionImmunities).toHaveBeenCalledTimes(2);
             expect(cells.size).toBe(0);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
@@ -615,15 +619,61 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
             expect(rollback.results).toEqual([]);
 
-            // Prompt NOT consumed (:413 is after the await) — a healthy re-dispatch fully resolves.
+            // The claim HOLDS for the in-flight attempt: even with a healthy
+            // lookup re-armed, the re-dispatch is inert — at most ONE in-flight
+            // resolution per promptId.
             auraService.getAuraConditionImmunities.mockImplementation(() => Promise.resolve(DEFAULT_AURA));
+            await dispatchSaveResult(FAIL_DETAIL);
+
+            expect(auraService.getAuraConditionImmunities).toHaveBeenCalledTimes(2);
+            expect(cells.size).toBe(0);
+            expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
+            expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledTimes(2);
+            expect(logService.addEntry.mock.calls).toHaveLength(2);
+            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+            expect(rollback.results).toEqual([]);
+        });
+
+        it('aura lookup REJECTS in the fail arm: loud console.error, claim released, zero resolution writes — a healthy re-dispatch fully resolves (fixpass#507 face 2 regression)', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const auraError = new Error('aura service down');
+            render(<EyebiteEffectModal {...makeProps()} />);
+            await selectAndConfirm(ASLEEP.label);
+            // Armed AFTER the cast gate consumed its healthy lookup: the
+            // rejection lands on the fail-arm resolution lookup.
+            auraService.getAuraConditionImmunities.mockRejectedValueOnce(auraError);
+            await dispatchSaveResult(FAIL_DETAIL);
+
+            // Fails LOUD — the rejection no longer escapes the never-catching
+            // handler unhandled at the fire-and-forget listener call-site.
+            expect(errSpy).toHaveBeenCalledWith(
+                '[EyebiteEffectModal] Aura immunity lookup failed — resolution aborted; the prompt stays pending for re-dispatch:',
+                auraError,
+            );
+
+            // Zero resolution writes: the abort lands before any further write,
+            // and the refused attempt recorded nothing to roll back.
+            expect(cells.size).toBe(0);
+            expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
+            expect(rollback.results).toEqual([]);
+            expect(logService.addEntry.mock.calls).toEqual([
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+            ]);
+            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+            expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledTimes(2); // cast + the refused attempt
+
+            // Claim released (#488R reject law — retryable, never wedged): a
+            // healthy re-dispatch fully resolves.
             await dispatchSaveResult(FAIL_DETAIL);
 
             expect(cells.get(`${PLAYER}|activeConditions`)).toEqual(['unconscious']);
             expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, {
                 targetName: PLAYER, saveResult: 'failure', roll: 5, total: 6, conditions: ['unconscious'], appliedDamage: 0,
             }]]);
-            expect(damageRollback.storeSpellLastAttack.mock.calls).toHaveLength(3);
+            expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledTimes(3);
             expect(auraService.getAuraConditionImmunities).toHaveBeenCalledTimes(3);
             expect(logService.addEntry.mock.calls).toEqual([
                 [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
@@ -632,7 +682,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
             expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
-            expect(rollback.results).toHaveLength(1); // the stranded attempt recorded nothing to roll back
+            expect(rollback.results).toHaveLength(1);
         });
     });
 
@@ -659,7 +709,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(cells.get(`${PLAYER}|activeConditions`)).toEqual(['unconscious']);
         });
 
-        it('two matching save-results in ONE flush DOUBLE-resolve (FLAG :289-414): stacked rows, two target-results, duplicate targetEffects; post-flush dispatch is dead', async () => {
+        it('two matching save-results in ONE flush resolve ONCE (fixpass#507 face 1): the claim guard kills the duplicate before any await — single rows, single target-result, single targetEffects entry; post-flush dispatch is dead', async () => {
             render(<EyebiteEffectModal {...makeProps()} />);
             await selectAndConfirm(ASLEEP.label);
 
@@ -668,31 +718,29 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
                 window.dispatchEvent(new CustomEvent('save-result', { detail: FAIL_DETAIL }));
             });
 
-            // activeConditions dedupe survives; targetEffects STACKS an exact duplicate.
+            // Resolved EXACTLY once: one activeConditions append, ONE targetEffects
+            // entry (the old duplicate stacked an exact second entry), one
+            // resolution preamble store.
             expect(cells.get(`${PLAYER}|activeConditions`)).toEqual(['unconscious']);
             const entry = { target: PLAYER, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration' };
-            expect(cells.get('campaign|targetEffects')).toEqual([entry, entry]);
+            expect(cells.get('campaign|targetEffects')).toEqual([entry]);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([
                 [PLAYER, 'activeConditions', ['unconscious'], CAMPAIGN],
                 ['campaign', 'targetEffects', [entry], CAMPAIGN],
-                [PLAYER, 'activeConditions', ['unconscious'], CAMPAIGN],
-                // Second handler read the FIRST handler's live write back and stacked on it.
-                ['campaign', 'targetEffects', [entry, entry], CAMPAIGN],
             ]);
 
-            // Two target results, duplicate resolution rows, third rollback store, one prompt.
+            // One target result, one resolution row pair, two rollback stores total
+            // (cast + the single resolution), one prompt.
             const failResult = { targetName: PLAYER, saveResult: 'failure', roll: 5, total: 6, conditions: ['unconscious'], appliedDamage: 0 };
-            expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, failResult], [CAMPAIGN, failResult]]);
-            expect(rollback.results).toHaveLength(2);
-            expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledTimes(3);
+            expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, failResult]]);
+            expect(rollback.results).toHaveLength(1);
+            expect(damageRollback.storeSpellLastAttack).toHaveBeenCalledTimes(2);
             expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
             expect(utils.guid).toHaveBeenCalledTimes(1);
             expect(logService.addEntry.mock.calls).toEqual([
                 [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
                 [CAMPAIGN, pendingRow(ASLEEP.label)],
                 [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
-                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
-                [CAMPAIGN, conditionRow('Unconscious')],
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
             expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
@@ -702,7 +750,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             await dispatchSaveResult(FAIL_DETAIL);
             await dispatchSaveResult(PASS_DETAIL);
             expect(logService.addEntry.mock.calls).toEqual(rowsAfter);
-            expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(2);
+            expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(1);
         });
 
         it('listener dies after resolve and after unmount: late matching dispatches resolve nothing', async () => {

@@ -407,21 +407,29 @@ describe("Nature's Sanctuary Handler", () => {
       });
     });
 
-    it('stores an empty creature list and logs "none" when no targets', async () => {
+    // FT-046 slice-then-gate (owner ruling 2026-12-17; siblings
+    // confirmEncouragingSong / confirmPsychicWhispers): the spend AND the
+    // activation commit gate on a NON-EMPTY target slice. Pre-fix the
+    // wildShapeUses−1 spend ran BEFORE the target list was read, so an empty
+    // confirm burned a Wild Shape use and activated an empty sanctuary. The
+    // honest event record (log row + popup) stays unconditional.
+    it('a zero-target confirm spends no use and activates nothing — zero-write census with the honest "none" record', async () => {
       mockWildShapeAvailable();
 
       const result = await activateNaturesSanctuary(makeAction(), makePlayerStats(), campaignName, null, []);
 
       expect(result.type).toBe('popup');
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Druid',
-        'naturesSanctuaryCreatures',
-        [],
-        campaignName,
-      );
+      // Zero-write census: no wildShapeUses spend, no activation flag, no
+      // creature list, no range, no move-counter reset — the store is untouched.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // The spend lane never even reads the uses bucket (slice-then-gate).
+      const usesReads = useRuntimeState.getRuntimeValue.mock.calls.filter(c => c[1] === 'wildShapeUses');
+      expect(usesReads).toHaveLength(0);
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
         description: expect.stringContaining('covering 0 creature(s): none'),
       }));
+      expect(result.payload.description).toContain('0 creature(s) have Half Cover');
     });
 
     // NaN-GATE family PART 2(3): the modal-confirm WRITE-LANE choke point
@@ -507,6 +515,36 @@ describe("Nature's Sanctuary Handler", () => {
         expectedFragments.forEach(fragment => expect(logged).toContain(fragment));
       },
     );
+
+    // FT-046 slice-then-gate (owner ruling 2026-12-17): the creature-list write
+    // AND the move-counter spend gate on a NON-EMPTY slice — pre-fix
+    // movesUsed+1 was unguarded on targets, so an empty confirm consumed a
+    // move and overwrote the covered list with []. The zero face gets its own
+    // honest copy (the delta copy would claim removals that never happened);
+    // the ability_use row + popup stay unconditional (#466 honest-event-record).
+    it('a zero-target confirm consumes no move, leaves the creature list untouched, and logs the honest no-op', async () => {
+      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+        if (key === 'naturesSanctuaryCreatures') return ['Goblin', 'Wolf'];
+        if (key === 'naturesSanctuaryMoves') return 0;
+        return null;
+      });
+
+      const result = await moveNaturesSanctuary(makeMoveAction(), makePlayerStats(), campaignName, []);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        'No targets selected — the sanctuary did not move and no move was consumed.',
+      );
+      // Zero-write census: no creature-list overwrite, no move-counter spend.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'Druid',
+        abilityName: "Nature's Sanctuary (Move)",
+        description: "Druid tried to move Nature's Sanctuary with no targets selected — nothing moved and no move was consumed.",
+        timestamp: expect.any(Number),
+      }));
+    });
 
     it('blocks the second move after the per-duration move is spent and logs the block (CLA-235)', async () => {
       useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {

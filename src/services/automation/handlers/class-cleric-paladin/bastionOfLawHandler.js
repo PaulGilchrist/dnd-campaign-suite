@@ -66,7 +66,6 @@ export async function handle(action, playerStats, campaignName) {
 }
 
 export async function handleApply(action, playerStats, campaignName, spAmount, targetName) {
-    console.error('[bastionOfLaw] handleApply called', { playerName: playerStats.name, spAmount, targetName, campaignName });
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Bastion of Law';

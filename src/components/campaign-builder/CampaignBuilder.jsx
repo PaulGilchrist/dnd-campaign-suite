@@ -184,7 +184,7 @@ const DRAFT_NOT_FOUND = /^(?:NPC|Faction|Quest|Settlement|Session|Encounter|Map)
 const draftActionErrorMessage = (err, row) => {
   const message = err?.message || 'Draft action failed';
   if (DRAFT_NOT_FOUND.test(message.trim())) {
-    return `Draft "${rowDisplayName(row)}" was approved or removed in another tab ` +
+    return `Draft “${rowDisplayName(row)}” was approved or removed in another tab ` +
       'or session since you loaded it — the drafts list has already refreshed — ' +
       'nothing to do here.';
   }

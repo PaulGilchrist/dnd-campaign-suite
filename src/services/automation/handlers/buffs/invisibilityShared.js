@@ -60,11 +60,19 @@ function applyInvisibilityToSingleTarget({ playerStats, campaignName, targetName
     ], campaignName, rounds: invisClock?.rounds, until: invisClock?.until });
 
     const isSelf = targetName === playerStats.name;
+    // DATA-AUTHORITY gate: the attack-end clause is a regular-Invisibility
+    // rule fact ONLY — both disk rows for Greater Invisibility (public/data/
+    // spells.json, public/data/2024/spells.json) and the spell text end it on
+    // spell cast / concentration loss, with NO attack-end clause. Gate on the
+    // passed spell identity so the clause never lands in the greater lane.
+    const attackEndClause = abilityName === 'Invisibility'
+        ? ' Spell ends if target makes an attack roll, deals damage, casts a spell, or rolls initiative.'
+        : '';
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName,
-        description: `${playerStats.name} cast ${abilityName} on ${isSelf ? 'themself' : targetName}. Target gains the Invisible condition. Spell ends if target makes an attack roll, deals damage, casts a spell, or rolls initiative.`,
+        description: `${playerStats.name} cast ${abilityName} on ${isSelf ? 'themself' : targetName}. Target gains the Invisible condition.${attackEndClause}`,
     }).catch((e) => { console.error(`[${logPrefix}] Error logging:`, e); });
 }
 
@@ -86,8 +94,11 @@ export function applyInvisibilityToTargets({
     }
 
     const targetsList = targets.length === 1 ? targets[0] : targets.join(', ');
+    // Single-target popup names the true BENEFICIARY (the target — Shield of
+    // Faith idiom), not the caster: on a single-ally cast the caster naming
+    // themselves misattributed the gain. Self-cast is unchanged (target === caster).
     const description = targets.length === 1
-        ? `${playerStats.name} gained ${abilityName} from ${action.name}.`
+        ? `${targetsList} gained ${abilityName} from ${action.name}.`
         : `${targets.length} targets gained ${abilityName} from ${action.name}: ${targetsList}.`;
 
     return {

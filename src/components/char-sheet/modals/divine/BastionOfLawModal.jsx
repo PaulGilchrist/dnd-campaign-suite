@@ -3,9 +3,26 @@ import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import './BastionOfLawModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
-function BastionOfLawModal({ featureName, creatureTargets, playerName, campaignName, auto, onClose, onConfirm }) {
+function BastionOfLawModal({ featureName, creatureTargets, playerName, auto, onClose, onConfirm }) {
     const [selectedTarget, setSelectedTarget] = useState(null);
     const [spAmount, setSpAmount] = useState(1);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#517 A2): Create Ward awaits the host's onConfirm
+    // (CharActionModals.jsx:568-575 — the full bastionOfLawHandler apply: SP
+    // deduction + ward writes + ability_use log) with this chooser still open,
+    // and the host unmounts LAST (:574) — so a double-click inside the apply
+    // window double-dispatched (DOUBLE SP spend). State drives the disabled
+    // faces; the ref guards same-tick re-entry. A REJECTED dispatch releases
+    // the latch (ShieldBash's catch-release, fixpass#510): the failed dispatch
+    // committed nothing, so the retained selection retries instead of wedging
+    // behind the committed face. A resolved dispatch HOLDS: the host unmounts
+    // this modal on resolve, so there is no settle this modal could release
+    // against — the committed face is the terminal truth. No scoped reset: the
+    // host's payload is stable during the dispatch (no in-place re-render lane
+    // — contrast the flurry queue's latchTargetRef, OpenHandTechniqueModal
+    // fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -14,7 +31,11 @@ function BastionOfLawModal({ featureName, creatureTargets, playerName, campaignN
     const minSP = auto?.minSP || 1;
 
     useEffect(() => {
-        const spPool = getRuntimeValue(playerName, 'sorceryPoints', campaignName);
+        // Two-arg call — getRuntimeValue(characterKey, propertyName) takes no
+        // campaign arg (useRuntimeState.js:141); the pre-#517 third arg was a
+        // silently-ignored misleading shape (fixpass⚠#404 Face C backlog rider,
+        // landed on the next BastionOfLaw touch as sanctioned there).
+        const spPool = getRuntimeValue(playerName, 'sorceryPoints');
         const spMax = 10;
         const spCurrent = Number(spPool) || spMax;
         const maxSpendable = Math.min(maxSP, spCurrent);
@@ -25,11 +46,22 @@ function BastionOfLawModal({ featureName, creatureTargets, playerName, campaignN
     const canCreateWard = selectedTarget != null && spAmount >= minSP;
 
     const handleCreateWard = async () => {
-        console.error('[bastionOfLaw] handleCreateWard', { canCreateWard, spAmount, selectedTarget });
-        if (!canCreateWard) return;
-        if (onConfirm) {
-            const result = await onConfirm(spAmount, selectedTarget);
-            console.error('[bastionOfLaw] onConfirm result', result);
+        if (!canCreateWard || dispatchedRef.current) return;
+
+        dispatchedRef.current = true;
+        setDispatched(true);
+
+        try {
+            if (onConfirm) {
+                await onConfirm(spAmount, selectedTarget);
+            }
+        } catch (e) {
+            // Catch release (#510 idiom): nothing committed — the retained
+            // selection retries, never a dead-end committed footer.
+            dispatchedRef.current = false;
+            setDispatched(false);
+            console.error('Bastion of Law ward creation failed', e);
+            return;
         }
         onClose();
     };
@@ -89,12 +121,22 @@ function BastionOfLawModal({ featureName, creatureTargets, playerName, campaignN
                             <li>Target uses Reaction when taking damage to spend dice</li>
                         </ul>
                     </div>
+                    {/* Family committed-note (AttackRiderModal :377-383 generic
+                        face — the "cost is already committed" copy there is
+                        Cunning-Strike-specific, not a generic paid-cost face;
+                        CombatSuperiorityModal's paid lane rides this copy): the
+                        pending host apply is why both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-roll-btn" onClick={handleCreateWard} disabled={!canCreateWard}>
+                    <button className="sp-roll-btn" onClick={handleCreateWard} disabled={!canCreateWard || dispatched}>
                         <i className="fa-solid fa-shield-halved"></i> Create Ward ({spAmount}d8)
                     </button>
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
                 </div>
             </div>
         </div>

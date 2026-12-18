@@ -242,7 +242,7 @@ async function clearStinkingCloudPoison(campaignName, casterName, targetName, sa
     const tes = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
     const remaining = tes.filter(te => !(te.effect === BLOCK_TE_EFFECT && te.target === targetName && te.source === casterName));
     if (remaining.length !== tes.length) {
-        writeTargetEffectsBucket(remaining, campaignName);
+        await writeTargetEffectsBucket(remaining, campaignName);
     }
 
     await addTargetResult(campaignName, {
@@ -553,7 +553,7 @@ async function applyCloudPoisonedTarget(campaignName, casterName, targetName, dc
     } else {
         effects.push(stinkingEffect);
     }
-    writeTargetEffectsBucket(effects, campaignName);
+    await writeTargetEffectsBucket(effects, campaignName);
 
     // Poisoned-in-this-way rider: block Action + Bonus Action until the
     // end of the current turn (consumed by computeConditionEffects →

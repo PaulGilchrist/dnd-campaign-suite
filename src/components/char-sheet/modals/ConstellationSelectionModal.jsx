@@ -7,6 +7,32 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 function ConstellationSelectionModal({ action, playerStats, campaignName, isTwinkled, onConfirm, onClose, applyOption = applyConstellationOption, autoApply = true }) {
     const [selected, setSelected] = useState(null);
     const [result, setResult] = useState(null);
+    // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
+    // fixpass#524 A8, held-latch shape per #511/#519 + the #521 arcane trio):
+    // BOTH dispatch paths commit behind this chooser. The autoApply path
+    // (host CharSpecialActionsModals — self-apply) awaits applyOption INLINE,
+    // so a same-tick double-press double-applies (double log row + double
+    // expiry arm — CLA-368's once-per-turn stamp lives in the handler's OPEN
+    // lane, never in the apply). The !autoApply path (host
+    // CharActionModals.SecondaryModals → useModalHandlers
+    // handleConstellationSelect) fire-and-forgets onConfirm; the host awaits
+    // the apply BEHIND the prop and THEN unmounts — the await window leaves
+    // this modal mounted and unlatched, same double-dispatch. ONE latch guards
+    // BOTH paths (shared committed window — the #521 multi-leg shape). State
+    // drives both footer faces' disabled + the committed note; the ref guards
+    // same-tick re-entry. The latch HOLDS on BOTH paths: neither dispatch can
+    // reject — both apply handlers (twinklingConstellationHandler /
+    // starryFormHandler applyConstellationOption) await only setRuntimeValue
+    // and cancelStarryFormClock→setRuntimeValue, and setRuntimeValue's every
+    // network leg is .catch'd with validation legs returning popups
+    // synchronously — so there is no settle this modal could observe to
+    // release against (contrast BastionOfLawModal's catch-release). No scoped
+    // reset: the self-apply path swaps this modal to its result view and the
+    // confirm path's host unmounts it — neither re-renders it in place for a
+    // second dispatch (contrast the flurry queue's latchTargetRef,
+    // OpenHandTechniqueModal fixpass#492).
+    const [dispatched, setDispatched] = useState(false);
+    const dispatchedRef = useRef(false);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -23,7 +49,9 @@ function ConstellationSelectionModal({ action, playerStats, campaignName, isTwin
     }, [playerStats.name, campaignName, action.name]);
 
     const handleApply = async () => {
-        if (!selected) return;
+        if (!selected || dispatchedRef.current) return;
+        dispatchedRef.current = true;
+        setDispatched(true);
         if (!autoApply) {
             // CLA-368: parent lane owns the single application (apply + log +
             // close) — the modal must not apply too or every Choose double-logs.
@@ -101,10 +129,18 @@ function ConstellationSelectionModal({ action, playerStats, campaignName, isTwin
                             );
                         })}
                     </div>
+                    {/* Family committed-note (generic face — the non-CS copy
+                        rides): the committed dispatch on either path is why
+                        both footer faces are inert. */}
+                    {dispatched && (
+                        <p className="sp-note">
+                            Effects are being applied — this choice is already committed.
+                        </p>
+                    )}
                 </div>
                 <div className="sp-actions">
-                    <button className="sp-dismiss-btn" onClick={onClose}>Cancel</button>
-                    <button className="sp-roll-btn" disabled={!selected} onClick={handleApply}>Choose</button>
+                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched}>Cancel</button>
+                    <button className="sp-roll-btn" disabled={!selected || dispatched} onClick={handleApply}>Choose</button>
                 </div>
             </div>
         </div>

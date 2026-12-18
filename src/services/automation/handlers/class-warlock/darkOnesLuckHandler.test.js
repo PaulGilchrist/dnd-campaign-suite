@@ -133,7 +133,10 @@ describe('darkOnesLuckHandler.handle', () => {
         { label: 'was made by another character', overrides: { attackerName: 'Goblin', checkName: 'Stealth' } },
         { label: 'was not a check, skill, or save', overrides: { rollType: 'attack' } },
     ];
-    it.each(staleRollCases)('refuses with no side effects when the last roll $label', async ({ overrides }) => {
+    // W13=A (fixpass#501): the recency guard is a player-facing refusal — the
+    // pin FLIPPED from the old addEntry-not-called shape; now exactly one
+    // fleet-shaped refusal row, zero game-state writes.
+    it.each(staleRollCases)('refuses with a refusal log row and no side effects when the last roll $label', async ({ overrides }) => {
         mockRuntime(1, makeCheck(overrides), 3);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -144,7 +147,14 @@ describe('darkOnesLuckHandler.handle', () => {
             'This feature can only be used shortly after an ability check or saving throw.'
         );
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dark_ones_own_luck_refused',
+            reason: 'no_recent_check_or_save',
+            characterName: playerName,
+            description: "Dark One's Own Luck refused: no recent ability check or saving throw found. This feature can only be used shortly after an ability check or saving throw. Nothing spent.",
+        }));
     });
 
     it.each(['check', 'skill'])('enhances a recent %s: spends one use, shows the +1d10, logs the use', async (rollType) => {

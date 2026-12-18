@@ -13,17 +13,23 @@ import { buildSaveDc } from '../../services/automation/common/savePrompt.js';
 // release-on-settle) adapted to this lane's two constraints:
 // (1) The latch belongs to the HOST, not the modal: OpenHandTechniqueModal
 // re-renders IN PLACE as currentIndex advances through a multi-target flurry,
-// so a modal-side latch would freeze target 2 (#481's report). The modal's own
-// dispatchedRef is bypassed on this lane anyway — its handleApply returns
-// early through the onConfirm prop path — so nothing else guarded the dispatch.
+// so a modal-side latch would freeze target 2 (#481's report). The modal now
+// latches its own dispatches on this lane too (fixpass#488R Face 1 wired the
+// onConfirm path into the #481 idiom, scoped per target), but that latch is
+// VISUAL ONLY — this host latch is what enforces one-dispatch per target.
 // (2) The carrier cannot be a useRef: this hook is called as a plain function
 // (all five useModalHandlers-*.test.js files invoke it outside a React render,
 // where useRef throws). The lane's state object IS the per-lane-instance key:
 // a re-render during the await still reads the SAME object (setModalState has
 // not fired yet), so every handler generation sees the latch; advancing to the
 // next target builds a NEW object (currentIndex+1), free by construction.
-// Entries are deleted on settle (the handler's finally), so the map never
-// accumulates and a reject leaves the same target retryable, never wedged.
+// The entry's value is the skip-during-await mark (fixpass#488R Face 2): a
+// skip that fires while a confirm await is in flight marks the entry
+// superseded, and the late resolve then writes NOTHING — the stale closure's
+// nextIndex would otherwise overwrite the skip's fresh read (identical after
+// ONE skip; a DOUBLE skip mid-await REGRESSES the index). Entries are deleted
+// on settle (the handler's finally), so the map never accumulates and a reject
+// leaves the same target retryable, never wedged.
 const openHandFromFlurryInFlight = new WeakMap();
 
 export default function useModalHandlers({
@@ -380,9 +386,11 @@ export default function useModalHandlers({
         // effect rows + double save prompt + double log). Set before the await;
         // the finally deletes it on settle — resolve OR reject (honest unlatch,
         // #481/#485 doctrine): the progression after a resolve is unchanged,
-        // and a reject leaves this same target retryable.
+        // and a reject leaves this same target retryable. The entry's value is
+        // the skip-during-await mark (fixpass#488R Face 2) — checked below.
         if (openHandFromFlurryInFlight.has(openHandState)) return;
-        openHandFromFlurryInFlight.set(openHandState, true);
+        const inFlight = { superseded: false };
+        openHandFromFlurryInFlight.set(openHandState, inFlight);
 
         try {
             const { action, playerStats: ps, campaignName: cn } = currentTarget;
@@ -391,6 +399,16 @@ export default function useModalHandlers({
                 action, playerStats: ps, campaignName: cn,
                 targetName: currentTarget.targetName, selectedOptionName: result.optionName, saveDc,
             });
+
+            // Skip-during-await (fixpass#488R Face 2): a skip that fired while
+            // this await was in flight marked the entry superseded — it already
+            // advanced the lane by reading the FRESH state object. This
+            // closure's nextIndex is stale (identical after ONE skip; a DOUBLE
+            // skip mid-await would REGRESS the index), so the late resolve
+            // writes NOTHING: the effect rows + save-outcome log were committed
+            // during the await, and progression belongs to whoever read fresh
+            // state at call time.
+            if (inFlight.superseded) return;
 
             const nextIndex = currentIndex + 1;
             if (nextIndex < targets.length) {
@@ -416,6 +434,14 @@ export default function useModalHandlers({
     const handleOpenHandFromFlurrySkip = () => {
         const openHandState = modalState.openHandFromFlurry;
         if (!openHandState) return;
+
+        // A confirm awaiting against this exact state object (setModalState
+        // has not fired yet, so this IS the object its closure captured): mark
+        // it superseded so the late resolve cannot write a stale-closure index
+        // over this advance (fixpass#488R Face 2 — single skip: identical-value
+        // rewrite; double skip: regression). No confirm in flight → plain advance.
+        const inFlight = openHandFromFlurryInFlight.get(openHandState);
+        if (inFlight) inFlight.superseded = true;
 
         const { targets, saveDc, currentIndex, popupHtml } = openHandState;
         const nextIndex = currentIndex + 1;

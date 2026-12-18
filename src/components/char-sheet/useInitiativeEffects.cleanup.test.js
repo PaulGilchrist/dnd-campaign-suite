@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-17
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -15,17 +15,17 @@ import useInitiativeEffects from './useInitiativeEffects.js';
 // on this fake-store pattern (buffClearing #348), turn-undead payloads
 // (turnUndeadResult), concentration / invisibility / regenerate lanes in theirs.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    // Exactly the four exports live in this import graph (probed):
+    // Exactly the three exports live in this import graph (probed):
     // useInitiativeEffects.js:2 and its only real collaborator
     // boonOfCombatProwess.js import getRuntimeValue/setRuntimeValue/
-    // setRuntimeBatch/getAllStoreKeys.
+    // setRuntimeBatch. (The former getAllStoreKeys mock was a dead key —
+    // neither module imports it; pruned fixpass#493 2026-12-17.)
     // Dead-mock purge (with justification, load-keys probed #318): the previous
     // getStore/useSyncedState/listeners mocks were never read through any
     // module loaded here — no call and no import touches them.
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
     setRuntimeBatch: vi.fn(),
-    getAllStoreKeys: vi.fn(() => []),
 }));
 
 // Each factory supplies every named binding the import graph touches; inert

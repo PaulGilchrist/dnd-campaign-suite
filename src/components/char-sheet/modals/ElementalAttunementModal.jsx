@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
@@ -397,6 +397,13 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     const [selectedTargets, setSelectedTargets] = useState(new Set());
     const [results, setResults] = useState([]);
     const [pendingPrompts, setPendingPrompts] = useState([]);
+    // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
+    // idiom). The save-result listener closes over the render-snapshot
+    // pendingPrompts, so two save-results for one promptId inside ONE flush
+    // would both pass the findIndex and double-resolve (double damage/effect
+    // application + duplicate result rows). Declared at component level so the
+    // claim survives the effect's re-registration on every pendingPrompts drain.
+    const claimedPromptIdsRef = useRef(new Set());
 
     const elementData = chosenElement ? ELEMENT_DATA[chosenElement] : null;
     const saveType = elementData?.saveType || 'DEX';
@@ -557,6 +564,16 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
 
             const pendingIndex = pendingPrompts.findIndex(p => p.promptId === detail.promptId);
             if (pendingIndex === -1) return;
+
+            // fixpass#515 FACE-1: claim SYNCHRONOUSLY before any application —
+            // the same-flush duplicate dies here, so resolution happens exactly
+            // ONCE (the tail drain alone cannot stop it: both handlers share the
+            // stale pendingPrompts closure until React re-renders). fixpass#507
+            // idiom. The two refuse paths below are TERMINAL (they drain the
+            // prompt with a refusal row), so the claim is never released — a
+            // hung lookup keeps the claim per the No-Game-Timers constitution.
+            if (claimedPromptIdsRef.current.has(detail.promptId)) return;
+            claimedPromptIdsRef.current.add(detail.promptId);
 
             const targetName = pendingPrompts[pendingIndex].targetName;
 

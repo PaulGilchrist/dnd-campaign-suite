@@ -182,6 +182,24 @@ export function legendaryActionCost(action) {
   return Number.isFinite(n) && n >= 1 ? n : 1;
 }
 
+// fixpass#506: the lair economy is authored on disk ONLY as the header NAME's
+// "(N in Lair)" marker (monsters.json census: 18 monsters carry it — the 16
+// with the "In its lair the X has N uses" prose clause PLUS ancient-gold-
+// dragon and beholder whose prose lacks the clause; ZERO lair-less monsters
+// carry it, and the marker tracks lair_actions[] presence 1:1; no structured
+// lair field exists — grep-proven, same disk-canonical name-text precedent as
+// legendaryActionCost above). Parsed once here; the spend log appends the lair
+// advisory ONLY when the header carries the marker — lair-less monsters
+// (androsphinx/gynosphinx/colossus/king-kong/blob family) get NO tail instead
+// of a fabricated one (the hard-coded "4 in lair advisory" misinformed the GM
+// about a lair rule the monster doesn't have).
+export function legendaryLairUses(header) {
+  const m = /\((\d+)\s+in\s+lair\)/i.exec(String(header?.name || ''));
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 // Gate for a legendary-row click. Refusal reasons: exhausted / insufficient-cost
 // (MA-1883 cost > remaining) / own-turn / turn (one expend per other-creature-turn latch).
 export function legendaryExpendGate({ header, storedUses, round, activeCreatureName, monsterName, latch, cost = 1 }) {
@@ -321,15 +339,22 @@ export function buildLegendaryAdvisoryLog({ monsterName, action }) {
 function combatRound(cs) { return Number(cs?.round ?? 1) || 0; }
 function combatActive(cs) { return cs?.activeCreatureName || ''; }
 
-function buildLegendarySpendLog({ monsterName, actionName, activeCreature, remaining, max, cost = 1 }) {
+function buildLegendarySpendLog({ monsterName, actionName, activeCreature, remaining, max, cost = 1, lairUses = null }) {
   // MA-1883: "Costs N Actions" rows print the honest multi-spend —
   // "spends 2 legendary uses … — 0 of 2 left". Cost-1 rows stay byte-identical.
   const verb = cost > 1 ? `spends ${cost} legendary uses` : 'expends a legendary use';
+  // fixpass#506: the lair advisory is DATA-DRIVEN (legendaryLairUses parses
+  // the header name's "(N in Lair)" marker) — only headers carrying the
+  // marker describe a lair economy; lair-less monsters keep the (universal)
+  // regain clause but get NO lair tail. Never fabricate alternative copy.
+  const tail = lairUses != null
+    ? `(regain at the start of ${monsterName}'s turn; ${lairUses} in lair advisory).`
+    : `(regain at the start of ${monsterName}'s turn).`;
   return {
     type: 'ability_use',
     characterName: monsterName,
     abilityName: actionName,
-    description: `${monsterName} ${verb} for ${actionName} after ${activeCreature || 'another creature'}'s turn — ${remaining} of ${max} left (regain at the start of ${monsterName}'s turn; 4 in lair advisory).`,
+    description: `${monsterName} ${verb} for ${actionName} after ${activeCreature || 'another creature'}'s turn — ${remaining} of ${max} left ${tail}`,
     timestamp: Date.now(),
   };
 }
@@ -409,8 +434,9 @@ export async function expendLegendaryUse({ monsterName, monster, actionName, cam
 
   // MA-1883: the row's RAW cost — "(Costs N Actions)" name-text now spends N.
   const cost = legendaryActionCost(action);
+  const header = legendaryHeaderAction(monster);
   const gate = legendaryExpendGate({
-    header: legendaryHeaderAction(monster),
+    header,
     storedUses: getRV(monsterName, MONSTER_LEGENDARY_USES_KEY) || {},
     round,
     activeCreatureName: activeCreature,
@@ -451,7 +477,7 @@ export async function expendLegendaryUse({ monsterName, monster, actionName, cam
   await setRV(monsterName, MONSTER_LEGENDARY_LATCH_KEY, { round, activeCreature }, campaignName);
   await stampLegendaryCooldown({ action, actionName, monsterName, campaignName, round, used, cost, getRV, setRV });
   const remaining = Math.max(0, gate.max - used);
-  await log(campaignName, buildLegendarySpendLog({ monsterName, actionName, activeCreature, remaining, max: gate.max, cost }));
+  await log(campaignName, buildLegendarySpendLog({ monsterName, actionName, activeCreature, remaining, max: gate.max, cost, lairUses: legendaryLairUses(header) }));
   // Return shape byte-identical to MA-0021 (spent/remaining/max) — the cost
   // rides the spend log, never a new key (§165 pin stability).
   return { spent: true, remaining, max: gate.max };
