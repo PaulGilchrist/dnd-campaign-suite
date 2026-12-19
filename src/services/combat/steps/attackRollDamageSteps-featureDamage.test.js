@@ -375,7 +375,7 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
   it('skips a oncePerTurn passive already used this round — before touching any token', async () => {
     // Damage-type arm: the round latch short-circuits the whole passive, so a
     // stored type survives and the strike lands at its normal damage type.
-    runtimeStore.set('TestChar|_Empowered_Strikes_usedRound', 1);
+    runtimeStore.set('TestChar|_Empowered_Strikes_usedRound', { round: 1, activeCreature: 'TestChar' });
     runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
     const modCtx = makeUnarmedCtx([{ ...EMPOWERED_STRIKES, oncePerTurn: true }]);
 

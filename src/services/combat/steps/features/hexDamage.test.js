@@ -13,6 +13,10 @@
 //     only rollExpression's own null return passes prevData through unchanged (no re-roll).
 // Old→new map: 20 tests → 8 (null/undefined and near-duplicate refusals table-driven;
 // success runs consolidated to one exact-full-result run with distinguishable dice bytes).
+// Q13 2026-12-19: targetless-mark allowance REMOVED — RAW (2014 + 2024 PHB) puts the
+// extra die only on the MARKED target, so a Hex concentration with no target
+// (null/missing/empty) now REFUSES every attack; the old "applies when concentration
+// carries no target" pin flipped to a refusal.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -114,6 +118,19 @@ describe('hexDamage', () => {
       await expectRefusal(makeCtx({ targetName: CURSED }));
     });
 
+    // Q13 rules fidelity (2026-12-19): RAW — the extra die lands only on the cursed
+    // target. A targetless mark never applies, to ANY attack target. Reachable states,
+    // not hypotheticals: concentrationService.addConcentration defaults target to null
+    // and the cast service has an honest-null-target path.
+    it.each([
+      ['null target (addConcentration default)', { spell: 'Hex', target: null }],
+      ['missing target key', { spell: 'Hex' }],
+      ['empty-string target', { spell: 'Hex', target: '' }],
+    ])('refuses when %s', async (_label, concentration) => {
+      armHex(concentration);
+      await expectRefusal(makeCtx());
+    });
+
     it('refuses when rollExpression returns null (dice rolled but zero burned)', async () => {
       armHex();
       rollExpression.mockReturnValue(null);
@@ -141,17 +158,6 @@ describe('hexDamage', () => {
       expect(rollExpression).toHaveBeenCalledWith('1d6');
       expect(getCombatContext).toHaveBeenCalledWith(CAMPAIGN);
       expect(prevData).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    });
-
-    it('applies when concentration carries no target (addConcentration default null)', async () => {
-      armHex({ spell: 'Hex', target: null });
-      rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0, formula: '1d6' });
-
-      const result = await hexDamage.handler(makeCtx(), makePrev());
-
-      expect(result).toEqual({
-        data: { formula: '1d8+3 + 1d6 [necrotic]', total: 15, rolls: [8, 3, 4] },
-      });
     });
 
     it('defaults missing prevData.rolls to [] before appending hex dice', async () => {

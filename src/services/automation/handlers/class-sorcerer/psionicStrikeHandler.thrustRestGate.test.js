@@ -251,7 +251,7 @@ describe('CLA-355 psionic strike thrust chain gate', () => {
         // must NOT burn the once-per-turn stamp (psionicStrikeHandler.js:85-90).
         expect(setRuntimeValue.mock.calls).toEqual([
             ['PsiTester', 'psionicEnergy', 11, 'test-campaign'],
-            ['PsiTester', 'psionicStrikeUsedThisTurn', 2, 'test-campaign'],
+            ['PsiTester', 'psionicStrikeUsedThisTurn', { round: 2, activeCreature: 'PsiTester' }, 'test-campaign'],
         ]);
         expect(createSaveListener).not.toHaveBeenCalled();
         // Refusal log pinned full-shape; the 3 total entries prove no chain

@@ -428,9 +428,13 @@ describe('executeSpellCast feature subscribers — REAL helpers.js/triggerSpells
     // Riders alive: the post-cast block ran — surge + rider saves once each.
     expect(wildSurge.triggerWildMagicSurge).toHaveBeenCalledTimes(1)
     expect(postCastRider.triggerPostCastRiderSaves).toHaveBeenCalledTimes(1)
-    // The cast is real: cast log written; the degrade adds zero writes
-    // (Glyph's '1 hour' casting_time keeps the CLA-399 stamp gate shut).
+    // The cast is real: cast log written; the degrade adds zero writes beyond
+    // the cast-event record (PP169/#398 Wave 19 — executeSpellCast stamps the
+    // campaign lastSpellCast at the central cast seam) — Glyph's '1 hour'
+    // casting_time keeps the CLA-399 stamp gate shut.
     expect(addEntry).toHaveBeenCalledTimes(1)
-    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([])
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'Seher', spellName: 'Glyph of Warding', round: 1 }), CAMPAIGN],
+    ])
   })
 })

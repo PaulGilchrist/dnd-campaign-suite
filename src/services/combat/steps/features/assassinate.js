@@ -29,8 +29,9 @@ export const assassinate = {
     if (!inBonusWindow(ctx, cs, round)) return null;
 
     // Once per round: only the first qualifying sneak hit gets the bonus
+    // (W11(a) single-shape read: the canonical { round, activeCreature } record).
     const latchKey = '_assassinate_usedRound';
-    if (getRuntimeValue(ctx.playerStats.name, latchKey, ctx.campaignName) === round) return null;
+    if (getRuntimeValue(ctx.playerStats.name, latchKey, ctx.campaignName)?.round === round) return null;
 
     // CLA-016: token-resolve before rolling ("rogue_level" → flat number;
     // raw token reached rollExpression unparseable and the bonus was inert).
@@ -39,7 +40,7 @@ export const assassinate = {
     const bonus = roll ? roll.total : resolveNumericExpression(a.damageExpression, ctx.playerStats);
     if (!(typeof bonus === 'number' && !isNaN(bonus) && bonus > 0)) return null;
 
-    setRuntimeValue(ctx.playerStats.name, latchKey, round, ctx.campaignName);
+    setRuntimeValue(ctx.playerStats.name, latchKey, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
 
     const damageType = a.damageType || 'Sneak Attack';
     const label = roll ? resolved : String(bonus);

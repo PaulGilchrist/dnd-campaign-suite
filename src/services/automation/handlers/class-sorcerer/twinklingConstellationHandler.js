@@ -111,13 +111,16 @@ export async function handle(action, playerStats, campaignName) {
     }
 
     const round = getCurrentCombatRound(campaignName);
-    const latchRound = Number(getRuntimeValue(playerName, TURN_LATCH_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the canonical { round, activeCreature }
+    // record (or absent — the record read of a non-record face is undefined, which
+    // fails the >= gate open exactly as the old 0 default did).
+    const latchRound = getRuntimeValue(playerName, TURN_LATCH_KEY, campaignName)?.round;
     if (latchRound >= round) {
         const reason = 'You have already changed constellation this turn.';
         await logRefusal(reason);
         return refusal(reason);
     }
-    setRuntimeValue(playerName, TURN_LATCH_KEY, round, campaignName);
+    setRuntimeValue(playerName, TURN_LATCH_KEY, { round, activeCreature: playerName }, campaignName);
 
     return {
         type: 'modal',

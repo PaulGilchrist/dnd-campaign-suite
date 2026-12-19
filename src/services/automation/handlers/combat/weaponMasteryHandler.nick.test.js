@@ -1,8 +1,9 @@
 // @maintained-by-ai 2026-10-16
 // Nick mastery lane (weaponMasteryHandler.applyNickMastery): once-per-turn latch
-// written to the player's '_Nick_UsedRound' runtime key as a PLAIN round number
-// (consumers attackCalc2024 / CharBonusActions compare it against
-// getCurrentCombatRound()). Self-mode flag — no targetEffect is ever written.
+// written to the player's '_Nick_UsedRound' runtime key as the canonical
+// { round, activeCreature } record (W11(a) single-shape law; consumers
+// attackCalc2024 / attackCalc / CharBonusActions read .round and compare it
+// against getCurrentCombatRound()). Self-mode flag — no targetEffect is ever written.
 // Description-lane strings owned by weaponMasteryHandler.description.test.js;
 // this file only pins the refusal text composed inside applyNickMastery itself.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -47,7 +48,7 @@ describe('applyMasteryEffect — Nick', () => {
   it('latches _Nick_UsedRound to the current round, logs ability_use, and returns the Nick mastery_rider popup', async () => {
     const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', 'Rug');
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', 4, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', { round: 4, activeCreature: 'Fighter' }, 'test-campaign');
     expect(addEntry).toHaveBeenCalledWith(
       'test-campaign',
       expect.objectContaining({
@@ -67,7 +68,7 @@ describe('applyMasteryEffect — Nick', () => {
   // WM-003 F3: the refusal is still a refusal (zero latch write) but must LOG
   // nick_refused and flag the popup payload refused for the modal surface.
   it('blocks a second use in the same round, logs nick_refused, and does not write the latch again', async () => {
-    getRuntimeValue.mockImplementation((name, key) => (key === '_Nick_UsedRound' ? 4 : null));
+    getRuntimeValue.mockImplementation((name, key) => (key === '_Nick_UsedRound' ? { round: 4, activeCreature: 'Fighter' } : null));
 
     const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', 'Rug');
 
@@ -89,11 +90,11 @@ describe('applyMasteryEffect — Nick', () => {
 
   it('allows Nick again on a later round when the stored round is stale', async () => {
     getCurrentCombatRound.mockReturnValue(5);
-    getRuntimeValue.mockImplementation((name, key) => (key === '_Nick_UsedRound' ? 4 : null));
+    getRuntimeValue.mockImplementation((name, key) => (key === '_Nick_UsedRound' ? { round: 4, activeCreature: 'Fighter' } : null));
 
     const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', 'Rug');
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', 5, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', { round: 5, activeCreature: 'Fighter' }, 'test-campaign');
     expect(result.type).toBe('popup');
     expect(result.payload.refused).toBeUndefined();
     expect(result.payload.description || '').not.toMatch(/once per turn/i);
@@ -102,7 +103,7 @@ describe('applyMasteryEffect — Nick', () => {
   it('latches and logs without a target when targetName is omitted', async () => {
     const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', undefined);
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', 4, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Fighter', '_Nick_UsedRound', { round: 4, activeCreature: 'Fighter' }, 'test-campaign');
     expect(addEntry).toHaveBeenCalledWith(
       'test-campaign',
       expect.objectContaining({

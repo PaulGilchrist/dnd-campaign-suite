@@ -15,14 +15,14 @@
 //   - Psi-Bolstered Knack panel offer / adjudication clicks: owned here per the
 //     DiceRollResult.interactive.test.jsx header ("Psi-Bolstered Knack panel/offer").
 //   - console.error paths: missing onBardicInspirationDefense callback and
-//     onSuperiorityManeuver callback rejection (result row already rendered) —
-//     the pre-roll evaluateAutoExpression-throw half lives in
-//     DiceRollResult.superiorityDie.test.jsx, together with die-size selection.
+//     onSuperiorityManeuver callback rejection (Q12 parity: the row lands only
+//     from the executor's resolved roll — a rejection commits NOTHING: no row,
+//     the offer stays; the retired pre-roll evaluate-throw half is gone with
+//     the client-side die face).
 //   - forced-mode badge text/title: DiceRollResult.rendering.test.jsx.
 //   - click-dispatch of prop callbacks generally: DiceRollResult.interactive.test.jsx.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
-import * as automationExpressions from '../../services/combat/automation/automationExpressions.js';
 
 // Deterministic dice: 0.5 → d20=11, d10=6, d8=5, d6=4. Spies restored in afterEach.
 const RANDOM = 0.5;
@@ -227,21 +227,11 @@ describe('DiceRollResult — callback error paths', () => {
             .toBe('Bardic Inspiration - Defense: 1d6 → 4 → AC 18 (Attack still hits)');
     });
 
-    describe('superiority maneuver callback rejects (deferred by superiorityDie.test.jsx)', () => {
-        let evaluateSpy;
-        beforeEach(() => {
-            // Die-size selection is owned by superiorityDie.test.jsx — pinned here
-            // only for determinism of the reject-path row.
-            evaluateSpy = vi.spyOn(automationExpressions, 'evaluateAutoExpression').mockReturnValue(8);
-        });
-        afterEach(() => {
-            evaluateSpy.mockRestore();
-        });
-
-        it('logs console.error with the exact rejection and keeps the already-rendered result row', async () => {
+    describe('superiority maneuver callback rejects (row/offer state deferred by superiorityDie.test.jsx)', () => {
+        it('logs console.error with the exact rejection, lands NO result row, and keeps the maneuver offered', async () => {
             const error = new Error('test error');
             const onSuperiorityManeuver = vi.fn().mockRejectedValue(error);
-            render(
+            const { container } = render(
                 <DiceRollResult
                     name="Sword"
                     type="attack"
@@ -252,15 +242,16 @@ describe('DiceRollResult — callback error paths', () => {
                     onSuperiorityManeuver={onSuperiorityManeuver}
                 />
             );
-            fireEvent.click(screen.getByRole('button', { name: /Pushing Attack/ }));
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Pushing Attack/ }));
+            });
 
-            // Result row is set before the awaited callback, so it survives the rejection
-            const row = await screen.findByText(/Pushing Attack/);
-            expect(normalize(row.textContent)).toBe('Pushing Attack: d8 5 → 23 (+5)');
-            await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Superiority maneuver failed:', error));
-            expect(onSuperiorityManeuver).toHaveBeenCalledWith('Pushing Attack', 5);
-
-            expect(screen.queryByRole('button', { name: /Pushing Attack/ })).not.toBeInTheDocument();
+            // Q12 parity: the row lands only from the executor's resolved roll —
+            // a rejection commits nothing: no row, the offer stays.
+            expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Superiority maneuver failed:', error);
+            expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Pushing Attack' });
+            expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Pushing Attack/ })).toBeInTheDocument();
         });
     });
 });

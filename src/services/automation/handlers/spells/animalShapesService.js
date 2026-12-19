@@ -215,8 +215,12 @@ function revertAnimalShapesCreature(cs, targetName) {
 
     const caster = creature.animalShapesSource;
     const original = creature.polymorphOriginal || {};
-    creature.maxHp = original.maxHp;
-    creature.ac = original.ac;
+    // All three restores guarded (owner ruling Q14 2026-12-19 — third twin of
+    // the truePolymorphService revertObjectTruePolymorph idiom, the
+    // polymorphService/shapechangeService twins): a missing/partial snapshot
+    // must NEVER wipe current stats to undefined.
+    if (original.maxHp !== undefined) creature.maxHp = original.maxHp;
+    if (original.ac !== undefined) creature.ac = original.ac;
     if (original.speed !== undefined) creature.speed = original.speed;
     delete creature.animalShapesSource;
     delete creature.animalShapesBeast;
@@ -283,12 +287,19 @@ export function revertAnimalShapes(targetName, campaignName) {
 
     clearCasterAnimalShapesExpiration(animalShapesCaster, targetName, campaignName);
 
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: targetName,
-        abilityName: 'Animal Shapes',
-        description: `${targetName} reverts to their normal form.`,
-    }).catch((e) => { console.error("[animalShapesService:log-error]", e); });
+    // Honest-copy law (ruling run2#2529 — the shapechangeService twin; owner
+    // ruling Q14 2026-12-19): the reversion claim fires ONLY when the creature
+    // actually reverted — a never-animal-shaped face (changed=false: clock
+    // maturity after an earlier revert, a manual lane at an unmarked creature)
+    // emits no claim.
+    if (changed) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: targetName,
+            abilityName: 'Animal Shapes',
+            description: `${targetName} reverts to their normal form.`,
+        }).catch((e) => { console.error("[animalShapesService:log-error]", e); });
+    }
 
     return changed;
 }

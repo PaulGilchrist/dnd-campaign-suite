@@ -12,8 +12,9 @@ export const epitomeEmpoweredStrikes = {
     },
     handler: async (ctx, prevData) => {
         const round = getCurrentCombatRound(ctx.campaignName);
+        // W11(a) single-shape read: the canonical { round, activeCreature } record.
         const usedRound = getRuntimeValue(ctx.playerStats.name, 'epitomeEmpoweredUsedRound', ctx.campaignName);
-        if (usedRound === round) return { data: prevData };
+        if (usedRound?.round === round) return { data: prevData };
 
         const classLevel = ctx.playerStats.class?.class_levels?.find(cl => cl.level === ctx.playerStats.level);
         const martialArtsDie = classLevel?.martial_arts_die || 4;
@@ -28,7 +29,8 @@ export const epitomeEmpoweredStrikes = {
                 rolls: [...prevData.rolls, ...r.rolls],
             },
             sideEffects: async () => {
-                await setRuntimeValue(ctx.playerStats.name, 'epitomeEmpoweredUsedRound', round, ctx.campaignName);
+                // W11(a): canonical { round, activeCreature } record shape.
+                await setRuntimeValue(ctx.playerStats.name, 'epitomeEmpoweredUsedRound', { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
                 await addEntry(ctx.campaignName, {
                     type: 'ability_use',
                     characterName: ctx.playerStats.name,

@@ -312,8 +312,14 @@ function baseOpts(playerStats) {
 
 /* The fold adds ZERO store writes: the only write any fold lane may pay
  * is the CLA-399 lastActionSpellCast stamp (applyHostileCastSideEffects,
- * :84-86) — the exact write census per lane proves it. */
-const WRITE_CENSUS = [[CASTER, 'lastActionSpellCast', 1, CAMPAIGN]];
+ * :84-86) — the exact write census per lane proves it. PP169/#398 Wave 19:
+ * the cast-event record (executeSpellCast's campaign lastSpellCast stamp at
+ * the central cast seam) is the second — and last — permitted write; the
+ * census stays exact per lane, parameterized by the lane's spell name. */
+const writeCensus = (spellName) => [
+  [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
+  ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName, round: 1 }), CAMPAIGN],
+];
 
 function ambushSetup(passives, conditions, rules = '2024') {
   getRuntimeValue.mockImplementation((who, key) =>
@@ -343,7 +349,7 @@ beforeEach(() => {
 });
 
 describe('CLA-219 fold transport — dedicated Command handler lane (:391)', () => {
-  it('stamps metamagicHeighten from invisible+disk-passive on both rulesets, echoes the fresh stamped metaCtx to handleCommand with the caller untouched, passes the lane popup through, and pays only the CLA-399 stamp write', async () => {
+  it('stamps metamagicHeighten from invisible+disk-passive on both rulesets, echoes the fresh stamped metaCtx to handleCommand with the caller untouched, passes the lane popup through, and pays only the CLA-399 stamp write + the cast-event record', async () => {
     consumeCommand();
 
     const arms = [
@@ -368,8 +374,9 @@ describe('CLA-219 fold transport — dedicated Command handler lane (:391)', () 
       expect(caller, label).toEqual({});
       // :391 -> passThrough; the lane's visible popup survives to the caller.
       expect(result.automationPopup.modalName, label).toBe('commandChoice');
-      // Zero-extra-writes law: the CLA-399 stamp is the ONLY store write.
-      expect(setRuntimeValue.mock.calls, label).toEqual(WRITE_CENSUS);
+      // Zero-extra-writes law: the CLA-399 stamp + the cast-event record are
+      // the ONLY store writes.
+      expect(setRuntimeValue.mock.calls, label).toEqual(writeCensus('Command'));
       // Ruleset disk routing on this file's both-ruleset arms (the shared
       // lookupFullSpell law is pinned in spellCastService.execute.test.js).
       expect(globalThis.fetch.mock.calls.map((c) => c[0]), label)
@@ -436,7 +443,7 @@ describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:1041-1043)
       // Caller untouched across the two spreads (:933 + :1038).
       expect(opts.metaCtx, label).not.toBe(caller);
       expect(caller, label).toEqual(callerExtra || {});
-      expect(setRuntimeValue.mock.calls, label).toEqual(WRITE_CENSUS);
+      expect(setRuntimeValue.mock.calls, label).toEqual(writeCensus('Phantasmal Killer'));
     }
   });
 });
@@ -471,7 +478,7 @@ describe('CLA-219 fallback rollDamage context carries the stamp (runStatusEffect
         statusEffects: ['Restrained'],
       },
     });
-    expect(setRuntimeValue.mock.calls).toEqual(WRITE_CENSUS);
+    expect(setRuntimeValue.mock.calls).toEqual(writeCensus('Telekinesis'));
     // No automation.type on the disk row — the generic lane stays clean.
     expect(executeHandler.mock.calls).toEqual([]);
   });

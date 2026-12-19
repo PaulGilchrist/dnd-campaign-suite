@@ -64,6 +64,8 @@ export const SPECIAL_TOP_LEVEL_KEYS = new Set([
     // Campaign-scope client runtime keys (grep: setRuntimeValue/useSyncedState/
     // useRuntimeValue('campaign', '<key>'))
     'lastAttack',
+    'lastSpellCast',            // executeSpellCast cast-event stamp (PP169/#398 Wave 19); gateNearbySpellCast reads campaign-level
+    'lastDisengageAction',      // Disengage-action event stamp (PP173/#402 Wave 19); gateGuardianAllyDefense disjunct reads campaign-level
     'lastCombatResult',          // createCreatureHandlers.js
     'pendingOAs',                // pendingOpportunityAttacks.js PENDING_OA_KEY
     'cleavePending',             // CharActions.jsx

@@ -6,7 +6,8 @@
 // branch and its ordering before the size gates), getCombatContextSync cs-cache
 // contract, and applyCunningStrikeCost accumulator + log composition. The
 // resolveRoundStamp stamp-shape contract is pinned consumer-side by
-// steps/attackRollRiders.test.js (object + number forms) — not re-pinned here.
+// steps/attackRollRiders.test.js (object form — single-shape law, the legacy
+// number face was retired) — not re-pinned here.
 // attackRiderHandler lanes (main + charger-size-gate) pin handler wiring ONLY.
 // Pure-function truth tables with full-shape toEqual pins; the only mock is the
 // combatData cache so size lookups are deterministic. Turn-based.

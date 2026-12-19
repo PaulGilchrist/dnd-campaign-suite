@@ -630,8 +630,9 @@ export async function resolveCreateThrallRiderHit({ campaignName, monsterName, a
     const attackName = autoDamage.name || 'Slam';
     const targetName = autoDamage.targetName || null;
 
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
     const usedRound = getRuntimeValue(monsterName, THRALL_HEX_RIDER_LATCH_KEY, campaignName);
-    if (Number(usedRound) === round) {
+    if (usedRound?.round === round) {
         await addEntry(campaignName, {
             type: 'automation',
             automationType: 'create_thrall_refused',
@@ -664,7 +665,8 @@ export async function resolveCreateThrallRiderHit({ campaignName, monsterName, a
         context: { damageType, targetName, attackerName: monsterName },
     });
     // Latch stamp awaited BEFORE the next rider read consumes it (§40).
-    await setRuntimeValue(monsterName, THRALL_HEX_RIDER_LATCH_KEY, round, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape (holder = the thrall).
+    await setRuntimeValue(monsterName, THRALL_HEX_RIDER_LATCH_KEY, { round, activeCreature: monsterName }, campaignName);
 
     await addEntry(campaignName, {
         type: 'automation',

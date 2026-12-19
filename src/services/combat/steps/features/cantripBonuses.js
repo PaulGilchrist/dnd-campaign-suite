@@ -1,6 +1,8 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
+import { setTempHp } from '../../../automation/handlers/buffs/tempHpService.js';
+import { addEntry } from '../../../ui/logService.js';
 
 export const cantripBonuses = {
   name: 'cantripBonuses',
@@ -38,14 +40,76 @@ function cantripBonusOptionApplies(a, chosen) {
 }
 
 // Returns `{ modal }` when a secondary-target modal must interrupt, else null.
+// W4 ruling (artifact-678 rank 86): the temp-HP picker is legitimate — WIRE
+// the callbacks + RESUME the flow, never retire the interrupt. Every face
+// closes the modal AND resumes the paused pipeline (ctx.resumeAttackPipeline —
+// the hook plumbs it onto the pipeline ctx): a Cancel forfeits only the temp
+// HP, the cantrip's damage always applies ("you CAN give vitality" is the
+// option; the damage is not). Mirrors the three product precedents: the
+// bus-lane twin (useCharActionsEventListeners.js potent-spellcasting-temp-hp
+// listener — same picker, same faces, owner ruling W4(A) E2),
+// superiorHuntersPrey.js (inline onTargetSelected/onSkip + close inside the
+// feature module), and the stalkersFlurry pause→resume lane (the resume
+// allow-list approval in useAttackDamageResolution.js).
 async function grantCantripTempHp(ctx, ps, thp) {
   const cs = await getCombatContext(ctx.campaignName);
   const allies = cs?.creatures?.filter(c => c.type === 'player' || c.type === 'npc' || c.type === 'monster') || [];
   if (ctx.setSecondaryTargetModal && allies.length > 0) {
+    // #567 skip-lane latch (bus-lane twin idiom): the picker's Skip face is
+    // never disabled during the skip window — a same-tick double-skip would
+    // duplicate the temp-HP audit row. Per-lane closure claim, set
+    // synchronously before any commit leg.
+    let skipInFlight = false;
+    const commitTempHp = (targetName) => {
+      setTempHp(targetName, thp, ctx.campaignName);
+      addEntry(ctx.campaignName, {
+        type: 'roll',
+        characterName: ps.name,
+        rollType: 'temp-hp',
+        name: 'Potent Spellcasting',
+        targetName,
+        note: `Gained ${thp} temporary hit points from Potent Spellcasting`,
+        total: thp,
+      }).catch((e) => { console.error('[cantripBonuses:log-error]', e); });
+    };
+    const closeAndResume = async () => {
+      ctx.setSecondaryTargetModal?.(null);
+      await ctx.resumeAttackPipeline?.();
+    };
     return {
       modal: {
         data: { _cantripTempHp: thp },
-        modal: { type: 'secondaryTarget', props: { title: 'Improved Blessed Strikes — Potent Spellcasting', targets: allies.map(c => ({ name: c.name, currentHp: c.currentHp, maxHp: c.maxHp, size: c.size, type: c.type })), confirmLabel: 'Grant Temp HP' } },
+        modal: {
+          type: 'secondaryTarget',
+          props: {
+            title: 'Improved Blessed Strikes — Potent Spellcasting',
+            targets: allies.map(c => ({ name: c.name, currentHp: c.currentHp, maxHp: c.maxHp, size: c.size, type: c.type })),
+            confirmLabel: 'Grant Temp HP',
+            featureDescription: `Grant ${thp} temporary hit points to a creature within 60 feet.`,
+            description: 'Choose a creature to grant temporary hit points from Potent Spellcasting.',
+            // Commit face: the modal's fireCommit awaits the thenable to
+            // release its dispatch latch — the resume rides inside it (the
+            // tacticalMaster onConfirm precedent, CharActions.jsx).
+            onTargetSelected: async (targetName) => {
+              commitTempHp(targetName);
+              await closeAndResume();
+            },
+            // Skip face: the raw button/Escape handler (the component does not
+            // await) — fire-and-forget resume, the handleAttackRiderManeuverSkip
+            // idiom; the closure claim above guards the commit economy.
+            onSkip: () => {
+              if (skipInFlight) return;
+              skipInFlight = true;
+              commitTempHp(ps.name);
+              closeAndResume();
+            },
+            // HoH gold-standard face (owner ruling W4(A) E2, bus-lane twin):
+            // the commit face is honestly relabeled; the zero-write Cancel
+            // tier rides onDismiss, so Escape = Cancel, never the self-commit.
+            skipLabel: 'Grant to self',
+            onDismiss: () => { closeAndResume(); },
+          },
+        },
       },
     };
   }

@@ -68,21 +68,60 @@ export async function cancelStarryFormClock(playerName, campaignName) {
     }
 }
 
-// Wild-shape-economy spend arm (auto.uses default / class-data default arms of
-// handle()), WITH the NaN-GATE validate-first guard (fixpass#18 idiom,
-// healingPoolHandler run2#360 precedent): a non-numeric wildShapeUses bucket
-// coerces to NaN through Number(), and `NaN <= 0` is FALSE — the gate would
-// PASS and the spend would write NaN−1. Both default legs are provably finite
-// (auto.uses || 0 / wild_shape || 0, coerced), so non-finite can ONLY be a
-// corrupt stored bucket. CORRUPT: refuse loudly with the leg's own popup,
-// ZERO writes, NO refusal-log row (a corrupt store is NOT a uses-exhausted
-// row). EXHAUSTED: the W13=G12c refusal row + the same popup (bytes preserved
-// from the two inline arms). Extracted as a helper because the two guards
-// pushed handle() over the complexity ceiling — ratchet law: never raise the
-// baseline. Finiteness, not typeof. Returns the refusal popup, or undefined
-// after spending exactly 1.
-async function spendWildShapeUseOrRefuse({ action, auto, playerStats, campaignName, stored, defaultCharges, refusalReason, refusalWhy }) {
+// Wild-shape-economy gate arm (W10(a) SPEND ON CONFIRM, artifact-678 rank 88
+// fleet audit): the celestialRevelationGates idiom — handle() passes
+// consumeUses=false (gate only; the picker-open leg is zero-write so a
+// cancelled pick (onClose) wastes nothing), applyConstellationOption()
+// passes consumeUses=true (gate + spend at confirm, the ONE spend leg for
+// the whole press). The consumption-arm condition and BOTH default arms
+// (auto.uses / class-data wild_shape) live HERE, re-derived from fresh
+// store reads on every call: a twinkled re-choose (form already active at
+// level 10+) spends nothing on either leg; first activation or below the
+// Twinkling threshold spends one Wild Shape use.
+//
+// WITH the NaN-GATE validate-first guard (fixpass#18 idiom,
+// healingPoolHandler run2#360 precedent): a non-numeric wildShapeUses
+// bucket coerces to NaN through Number(), and `NaN <= 0` is FALSE — the
+// gate would PASS and the spend would write NaN−1. Both default legs are
+// provably finite (auto.uses || 0 / wild_shape || 0, coerced), so
+// non-finite can ONLY be a corrupt stored bucket. CORRUPT: refuse loudly
+// with the leg's own popup, ZERO writes, NO refusal-log row (a corrupt
+// store is NOT a uses-exhausted row). EXHAUSTED: the W13=G12c refusal row
+// + the same popup (bytes preserved from the two inline arms). Finiteness,
+// not typeof. Returns the refusal popup, or undefined after the leg passes
+// (spending exactly 1 when consumeUses).
+// Pure spend-arm resolver: the auto.uses arm vs the class-data wild_shape
+// default arm (the 2024 disk row carries NO `uses` byte — the canonical spend
+// key is 'wildShapeUses' in both branches, textbook law "expend a use of your
+// Wild Shape feature"). EXTRACTED from gateStarryFormUse to keep that function
+// decision-neutral under the complexity ratchet (#295 law) — the W10(a)
+// consumeUses parameter + the merged condition/arm block pushed the inline
+// form over the ceiling. Behaviour-preserving: the two arms are verbatim from
+// the former if/else pair (same key read in both).
+function resolveStarryFormSpendArm(auto, playerStats) {
+    const usesMax = auto.uses || 0;
+    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
+    const maxWildShapeUses = classLevel?.wild_shape || 0;
+
+    return usesMax > 0
+        ? { defaultCharges: usesMax, refusalReason: 'no_uses_remaining', refusalWhy: 'no uses remaining.' }
+        : { defaultCharges: maxWildShapeUses, refusalReason: 'no_wild_shape_uses', refusalWhy: 'no Wild Shape uses remaining.' };
+}
+
+async function gateStarryFormUse({ action, auto, playerStats, campaignName, consumeUses }) {
     const playerName = playerStats.name;
+
+    const storedBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName);
+    const activeBuffs = Array.isArray(storedBuffs) ? storedBuffs : [];
+    const hasStarryFormActive = activeBuffs.some(b => b.name === 'Starry Form' && b.constellation);
+    const isTwinkled = (playerStats.level || 1) >= 10;
+
+    // The spend arm: first activation or below the Twinkling threshold. A
+    // twinkled re-choose (form already active) is free.
+    if (hasStarryFormActive && isTwinkled) return undefined;
+
+    const { defaultCharges, refusalReason, refusalWhy } = resolveStarryFormSpendArm(auto, playerStats);
+    const stored = getRuntimeValue(playerName, 'wildShapeUses', campaignName);
     const current = stored != null ? Number(stored) : Number(defaultCharges);
 
     if (!Number.isFinite(current)) {
@@ -113,46 +152,19 @@ async function spendWildShapeUseOrRefuse({ action, auto, playerStats, campaignNa
             },
         };
     }
-    await setRuntimeValue(playerName, 'wildShapeUses', current - 1, campaignName);
+    if (consumeUses) {
+        await setRuntimeValue(playerName, 'wildShapeUses', current - 1, campaignName);
+    }
+    return undefined;
 }
 
 export async function handle(action, playerStats, campaignName) {
-    const auto = action.automation;
-    const playerName = playerStats.name;
-
-    const level = playerStats.level || 1;
-    const isTwinkled = level >= 10;
-
-    const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
-    const activeBuffs = Array.isArray(stored) ? stored : [];
-    const hasStarryFormActive = activeBuffs.some(b => b.name === 'Starry Form' && b.constellation);
-
-    if (!hasStarryFormActive || !isTwinkled) {
-        const usesKey = 'wildShapeUses';
-        const usesMax = auto.uses || 0;
-        const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        const maxWildShapeUses = classLevel?.wild_shape || 0;
-
-        let refusal;
-        if (usesMax > 0) {
-            refusal = await spendWildShapeUseOrRefuse({
-                action, auto, playerStats, campaignName,
-                stored: getRuntimeValue(playerName, usesKey, campaignName),
-                defaultCharges: usesMax,
-                refusalReason: 'no_uses_remaining',
-                refusalWhy: 'no uses remaining.',
-            });
-        } else {
-            refusal = await spendWildShapeUseOrRefuse({
-                action, auto, playerStats, campaignName,
-                stored: getRuntimeValue(playerName, 'wildShapeUses', campaignName),
-                defaultCharges: maxWildShapeUses,
-                refusalReason: 'no_wild_shape_uses',
-                refusalWhy: 'no Wild Shape uses remaining.',
-            });
-        }
-        if (refusal) return refusal;
-    }
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the
+    // picker-open leg GATES ONLY — zero writes. The decrement lives in
+    // applyConstellationOption (gateStarryFormUse consumeUses=true), so a
+    // cancelled pick wastes nothing.
+    const refusal = await gateStarryFormUse({ action, auto: action.automation, playerStats, campaignName, consumeUses: false });
+    if (refusal) return refusal;
 
     return {
         type: 'modal',
@@ -201,6 +213,16 @@ export async function applyConstellationOption(action, playerStats, campaignName
             },
         };
     }
+
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): this is
+    // the ONE Wild Shape decrement for the whole press — handle() gates
+    // only, so a cancelled pick (onClose) wastes nothing. The arm condition
+    // + gate are re-derived from fresh store reads at confirm (the picker
+    // dwell may have changed the economy — the confirmVitalityOfTheTree
+    // re-gate precedent); a refusal here leaves the form unassumed (no
+    // spend, no buff, no clock, no log). A twinkled re-choose stays free.
+    const useRefusal = await gateStarryFormUse({ action, auto, playerStats, campaignName, consumeUses: true });
+    if (useRefusal) return useRefusal;
 
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];

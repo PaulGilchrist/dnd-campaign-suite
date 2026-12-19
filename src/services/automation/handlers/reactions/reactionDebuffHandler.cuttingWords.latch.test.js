@@ -236,7 +236,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
   const REFUSAL_CASES = [
     {
       title: 'round latch equal: refuses, marker never read, reason reaction_spent',
-      seed: { [`${playerName}._Cutting_Words_usedRound`]: 1 },
+      seed: { [`${playerName}._Cutting_Words_usedRound`]: { round: 1, activeCreature: playerName } },
       round: 1,
       attack: damageLaneResult(),
       description: ROUND_SPENT_MSG,
@@ -291,7 +291,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     },
     {
       title: 'refusal response survives a rejected refusal-log write',
-      seed: { [`${playerName}._Cutting_Words_usedRound`]: 1 },
+      seed: { [`${playerName}._Cutting_Words_usedRound`]: { round: 1, activeCreature: playerName } },
       round: 1,
       attack: damageLaneResult(),
       description: ROUND_SPENT_MSG,
@@ -348,7 +348,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
   it('releases on a fresh attack in a later round past a stale mismatched marker: range-gate reads, ordered bake→flush commit census, exact heal args', async () => {
     const staleIdentity = '9999999999'; // marker present but ≠ current identity ⇒ must NOT refuse
     seedRuntimeStore({
-      [`${playerName}._Cutting_Words_usedRound`]: 1,
+      [`${playerName}._Cutting_Words_usedRound`]: { round: 1, activeCreature: playerName },
       [`${playerName}._Cutting_Words_appliedAttack`]: staleIdentity,
     });
     const combatSummary = { round: 3 };
@@ -379,7 +379,7 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
     // carrying the NEW round + identity + spend, then awaited flush with
     // byte-identical economy keys + frozen flushTs.
     const stamp = {
-      _Cutting_Words_usedRound: 3,
+      _Cutting_Words_usedRound: { round: 3, activeCreature: playerName },
       _Cutting_Words_appliedAttack: String(newTs),
       bardicInspirationUses: 4,
     };

@@ -273,6 +273,10 @@ const { checkCompelledDuelAttackExpiry } = await import('../../../../automation/
 const CAMPAIGN = 'test-campaign';
 const HOSTILE_TUPLE = ['TestWizard', CAMPAIGN];
 const STAMP_TUPLE = ['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN];
+// PP169/#398 Wave 19: the cast-event record — executeSpellCast stamps the
+// campaign lastSpellCast at the central cast seam for EVERY cast (orthogonal
+// to the CLA-399 casing gate below; this lane's fixture cast is Fireball).
+const CAST_EVENT_TUPLE = ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: 'Fireball', round: 1 }), CAMPAIGN];
 
 function makeSpell(overrides = {}) {
   return {
@@ -485,10 +489,12 @@ describe('executeSpellCast — early resolutions', () => {
         // post-cast tail.
         expect(result, castingTime).toBeNull();
         if (armsFlag) {
-          expect(setRuntimeValue.mock.calls, castingTime).toEqual([STAMP_TUPLE]);
+          expect(setRuntimeValue.mock.calls, castingTime).toEqual([STAMP_TUPLE, CAST_EVENT_TUPLE]);
         } else {
-          // Full census: ANY spurious stamp (wrong casing or extra call) fails.
-          expect(setRuntimeValue.mock.calls, castingTime).toEqual([]);
+          // Full census: ANY spurious stamp (wrong casing or extra call) fails —
+          // the cast-event record (PP169/#398 Wave 19) is the one lawful write
+          // on every arm, orthogonal to the CLA-399 gate under test.
+          expect(setRuntimeValue.mock.calls, castingTime).toEqual([CAST_EVENT_TUPLE]);
           // Positive trail proves :76-80 executed — the skip is the :84 gate,
           // not an aborted lane (which would make the negative vacuous).
           expect(endFriendsOnHostileAction.mock.calls, castingTime).toEqual([HOSTILE_TUPLE]);

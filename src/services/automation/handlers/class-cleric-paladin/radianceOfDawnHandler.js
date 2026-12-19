@@ -67,8 +67,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    // Consume charge
-    await setRuntimeValue(playerName, 'channelDivinityCharges', currentCharges - 1, campaignName);
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the charge
+    // is NOT spent here — handle() only GATES. The picker opening and a
+    // cancelled pick (onSkip) must waste NOTHING; the decrement lives in
+    // confirmRadianceOfDawn(), which re-reads the bucket fresh at confirm.
+    // Canonical idiom: celestialRevelationGates(consumeUses) /
+    // confirmVitalityOfTheTree's confirm-leg spend.
 
     // Get combat summary for target selection
     const combatSummary = await loadCombatSummary(campaignName);
@@ -250,6 +254,50 @@ function buildRadianceResultsHtml({ results, playerCount, featureName, saveType,
     return resultsHtml;
 }
 
+// W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the ONE
+// charge decrement for the whole press lives HERE — handle() only gates
+// (its spend was the cancelled-pick waste class). Re-reads the bucket fresh
+// at confirm (the picker dwell may have drained it — the
+// confirmVitalityOfTheTree re-gate precedent). FT-046 slice-then-gate
+// (owner ruling 2026-12-17; naturesSanctuary activateNaturesSanctuary
+// shape): the gate AND the spend both sit inside the NON-EMPTY target
+// branch — a zero-target confirm spends nothing and never touches the
+// bucket. Corrupt bucket refuses loudly with ZERO writes and no refusal
+// row; exhaustion refuses with the W13=A row. EXTRACTED from
+// confirmRadianceOfDawn to keep it decision-neutral under the complexity
+// ratchet (#295 law). Returns the refusal popup, or null when paid/skipped.
+async function payRadianceChargeOnConfirm({ auto, playerStats, campaignName, featureName, playerName, selectedTargets }) {
+    if (selectedTargets.length === 0) return null;
+
+    const { currentCharges } = resolveChannelDivinityCharges(playerStats);
+    if (!Number.isFinite(currentCharges)) {
+        console.error('[radianceOfDawnHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name)
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+    if (currentCharges <= 0) {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: 'No Channel Divinity charges remaining.',
+                automation: auto,
+            },
+        };
+    }
+    await setRuntimeValue(playerName, 'channelDivinityCharges', currentCharges - 1, campaignName);
+    return null;
+}
+
 export async function confirmRadianceOfDawn(action, playerStats, campaignName, selectedTargets) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -304,6 +352,14 @@ export async function confirmRadianceOfDawn(action, playerStats, campaignName, s
     // character rules field (rulesFactory defaults a missing rules to '5e').
     const dcSuccess = playerStats.rules === '2024' ? 'none' : 'half';
     const ignoreResistance = hasIgnoreResistance(playerStats, damageType);
+
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the ONE
+    // charge decrement for the whole press — the extracted gate+spend leg
+    // (FT-046 slice-then-gate: a zero-target confirm spends nothing).
+    const chargeRefusal = await payRadianceChargeOnConfirm({
+        auto, playerStats, campaignName, featureName, playerName, selectedTargets,
+    });
+    if (chargeRefusal) return chargeRefusal;
 
     const results = [];
     const playerPrompts = [];

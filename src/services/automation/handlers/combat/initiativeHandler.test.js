@@ -690,6 +690,67 @@ describe('initiativeHandler.handle', () => {
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
     });
 
+    // NaN-GATE next-wave census (#710 REAL DEFECT, 2026-12-19): the Uncanny
+    // Metabolism HP fold `Number(stored) || 0` silently repaired a corrupt
+    // bucket — corrupt HP → 0 → a heal computed from 0 → written. FAIL CLOSED:
+    // loud console.error + defect-naming popup, ZERO writes (no HP write, no
+    // focusPoints write, no used-latch, no log row — a corrupt store is NOT a
+    // feature row). Finiteness, not typeof.
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['an object', {}],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when currentHitPoints is %s', async (_label, hp) => {
+      const ps = makeMonkStats();
+      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
+      setupRuntimeMocks({
+        'Bard:uncannyMetabolismUsed:TestCampaign': false,
+        'Bard:currentHitPoints:TestCampaign': hp,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Tandem Footwork',
+            automationType: 'initiative',
+            description: 'Tandem Footwork: the stored current HP is invalid — the healing could not be applied. Nothing changed.',
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Refusing Uncanny Metabolism heal — stored currentHitPoints is not a finite number:',
+          'Bard', hp,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // The UNSET leg stays the rules-true 0 baseline (#710 census triage): a
+    // never-stamped bucket heals from 0 exactly as before — the guard refuses
+    // ONLY a stored-but-non-finite value.
+    it('keeps the rules-true 0 baseline for an unset HP bucket — heals from 0', async () => {
+      const ps = makeMonkStats();
+      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
+      setupRuntimeMocks({
+        'Bard:uncannyMetabolismUsed:TestCampaign': false,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result.payload.type).toBe('healing');
+      expect(result.payload.targetCurrentHp).toBe(9);
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Bard', 'currentHitPoints', 9, campaignName);
+    });
+
     it('heals martial-arts-die + level, logs healing to SSE and the ability_use row', async () => {
       const ps = makeMonkStats();
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });

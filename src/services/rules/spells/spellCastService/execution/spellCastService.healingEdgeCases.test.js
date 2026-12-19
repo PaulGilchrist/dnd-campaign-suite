@@ -430,7 +430,13 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
       ['campaign', 'targetEffects'],
       [CASTER, 'activeConditions', CAMPAIGN],
     ]);
-    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'lastActionSpellCast', 1, CAMPAIGN]]);
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
+      // PP169/#398 Wave 19: the cast-event record — executeSpellCast stamps
+      // the campaign lastSpellCast at the central cast seam, before the
+      // heal-path slot-guard throw below.
+      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName: 'Heal', round: 1 }), CAMPAIGN],
+    ]);
     expect(loggedEntries()).toEqual([castLogOf(probe, 0)]);
     // Zero after the throw: bonus oracle, dice, HP bounds, combat producer,
     // latch, the path riders (the throw precedes runGenericHealPath's tail),
@@ -488,7 +494,12 @@ describe('executeSpellCast heal-ladder edges — the arms index.genericHealForti
         [TARGET, 'currentHitPoints'],
         ['campaign', 'targetEffects'],
       ]);
-      expect(setRuntimeValue.mock.calls).toEqual([[CASTER, 'lastActionSpellCast', 1, CAMPAIGN]]);
+      // PP169/#398 Wave 19: the cast-event record (campaign lastSpellCast)
+      // rides the census after the CLA-399 action stamp.
+      expect(setRuntimeValue.mock.calls).toEqual([
+        [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
+        ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName: 'Heal', round: 1 }), CAMPAIGN],
+      ]);
       expectAscending([rollExpression, getCombatContext, applyHealingToTarget, markFortifiedHealthUsedIfGranted]);
     }
   });

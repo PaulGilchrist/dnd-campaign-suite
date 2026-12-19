@@ -333,7 +333,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   })
 
   describe('empowered evocation bake (via hub, evocation school gate)', () => {
-    it('bakes "+ 3 [Empowered Evocation]" into the rollDamage formula without mutating the spell and writes nothing on a reaction cast', async () => {
+    it('bakes "+ 3 [Empowered Evocation]" into the rollDamage formula without mutating the spell and pays only the cast-event record on a reaction cast', async () => {
       const spell = hellishRebukeDisk()
       const snapshot = cloneDeep(spell)
       rider.getEmpoweredEvocationFeatures.mockReturnValue([{ name: 'Empowered Evocation' }])
@@ -359,7 +359,13 @@ describe('spellCastService.js barrel — hub transport lane', () => {
       // Purity: the bake builds new strings; the spell payload is untouched.
       expect(spell).toEqual(snapshot)
       // Hellish Rebuke is '1 reaction' on disk — CLA-399 never arms Battle Magic.
-      expect(runtime.setRuntimeValue).not.toHaveBeenCalled()
+      // PP169/#398 Wave 19: the cast-event record (executeSpellCast's campaign
+      // lastSpellCast stamp at the central cast seam) is the ONLY write on this
+      // lane now — the CLA-399 lastActionSpellCast stamp still never arms on a
+      // reaction cast.
+      expect(runtime.setRuntimeValue.mock.calls).toEqual([
+        ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: 'Hellish Rebuke', round: 1 }), CAMPAIGN],
+      ])
     })
   })
 
@@ -388,7 +394,10 @@ describe('spellCastService.js barrel — hub transport lane', () => {
 
       // Exact arithmetic 2→3, single write (damageCalculation.js:118-124);
       // the count is consumed at compute time, BEFORE damage lands.
+      // PP169/#398 Wave 19: the cast-event record stamp leads the census
+      // (executeSpellCast stamps it at the central cast seam, pre-dispatch).
       expect(runtime.setRuntimeValue.mock.calls).toEqual([
+        ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: 'Hellish Rebuke', round: 1 }), CAMPAIGN],
         ['TestWizard', 'Overchannel_useCount', 3, CAMPAIGN],
       ])
       expect(runtime.setRuntimeValue.mock.invocationCallOrder[0])

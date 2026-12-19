@@ -200,20 +200,26 @@ describe('WarlockFeatures', () => {
   });
 
   describe('fiend patron', () => {
+    // fix#346 ruleset-split (Q14 convergence): the 5e row ("...until you finish
+    // a short or long rest") seeds EXACTLY ONE use — no CHA pool; the 2024 row
+    // ("Uses = Charisma modifier (minimum once)") scales by CHA (matrix below).
     it.each([
       ['major', 'Fiend'],
       ['subclass', 'Fiend Patron'],
-    ])('tracks Dark One\'s Own Luck at CHA-mod max for "%s" patron "%s"', (slot, patron) => {
+    ])('tracks Dark One\'s Own Luck at the rules-true 5e seed of 1 for "%s" patron "%s"', (slot, patron) => {
       renderWarlock(patronStats(slot, patron));
       expect(screen.getByTestId('tracked-resource-darkOnesLuckUses'))
-        .toHaveTextContent('Dark One\'s Own Luck: 3/3');
+        .toHaveTextContent('Dark One\'s Own Luck: 1/1');
     });
 
     it.each([
-      [3, 3],
-      [-2, 1],
-    ])('clamps Dark One\'s Own Luck max to max(1, chaMod) — cha %i → %i', (cha, expectedMax) => {
+      ['5e', 3, 1],
+      ['5e', -2, 1],
+      ['2024', 3, 3],
+      ['2024', -2, 1],
+    ])('seeds the max per the ruleset split — %s ruleset, cha %i → %i', (rules, cha, expectedMax) => {
       renderWarlock(patronStats('major', 'Fiend', 5, {
+        rules,
         abilities: [{ name: 'Charisma', bonus: cha }],
       }));
       expect(screen.getByTestId('tracked-resource-darkOnesLuckUses'))

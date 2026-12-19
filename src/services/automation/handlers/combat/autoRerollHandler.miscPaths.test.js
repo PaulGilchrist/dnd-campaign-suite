@@ -287,7 +287,9 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
     // fixpass#18 idiom (revivificationHandler run2#1831 precedent): `Number()`
     // coercion turns a non-numeric bucket into NaN, `NaN <= 0` is FALSE — pre-fix
     // the gate PASSED and the spend wrote NaN into the runtime store. Both
-    // consume* guards validate-first: loud console.error, the same refusal popup,
+    // consume* guards validate-first: loud console.error, DEFECT-NAMING popup
+    // (Q14 corrupt-face extension, owner ruling 2026-12-19 — the #708/PP143
+    // copy shape; the corrupt face must never show the exhaustion copy),
     // ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A exhaustion
     // row — the zero-charge legs' refusal rows do NOT ride here). Finite faces
     // untouched.
@@ -296,7 +298,7 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         ['an object', {}],
         ['a literal NaN', NaN],
         ['an infinite number', Infinity],
-    ])('refuses loudly with zero writes when the stored channelDivinityCharges bucket is %s', async (_label, corrupt) => {
+    ])('names the defect — never exhaustion — with zero writes when the stored channelDivinityCharges bucket is %s', async (_label, corrupt) => {
         // Guided Strike shape (numeric bonus + channel_divinity): own fresh miss —
         // the resource gate must refuse before any reroll work (the zero-charge
         // pin above proves the same ordering).
@@ -314,7 +316,9 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
 
             // consume* refusals title the popup with the player name, not the action name.
             expect(result.payload.name).toBe('TestHero');
-            expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+            // Q14: the corrupt face names the DEFECT (#708/PP143 copy shape) —
+            // the exhaustion copy below the zero-charge leg is NOT it.
+            expect(result.payload.description).toBe('Channel Divinity could not be used — its stored channelDivinityCharges counter is invalid. Nothing was spent.');
             expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
             expect(consoleErrorSpy).toHaveBeenCalledWith(
                 '[autoRerollHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
@@ -335,7 +339,7 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         ['an object', {}],
         ['a literal NaN', NaN],
         ['an infinite number', Infinity],
-    ])('refuses loudly with zero writes when the stored focusPoints bucket is %s', async (_label, corrupt) => {
+    ])('names the defect — never exhaustion — with zero writes when the stored focusPoints bucket is %s', async (_label, corrupt) => {
         // Disciplined Survivor shape (target saving_throw + resourceCost focus_points).
         mockRuntime({
             lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Intelligence' },
@@ -351,7 +355,9 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
             const result = await handle(action, stats, CAMPAIGN, 'map');
 
             expect(result.payload.name).toBe('TestHero');
-            expect(result.payload.description).toBe('No Focus Points remaining.');
+            // Q14: the corrupt face names the DEFECT (#708/PP143 copy shape) —
+            // the exhaustion copy below the zero-pool leg is NOT it.
+            expect(result.payload.description).toBe('Focus Points could not be used — its stored focusPoints counter is invalid. Nothing was spent.');
             expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
             expect(consoleErrorSpy).toHaveBeenCalledWith(
                 '[autoRerollHandler] Refusing Focus Points spend — stored focusPoints is not a finite number:',

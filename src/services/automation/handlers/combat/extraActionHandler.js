@@ -69,12 +69,13 @@ function gateUsesRemaining({ action, auto, playerStats, campaignName, usesMax, r
 // once-per-turn latches.
 async function gateOncePerTurn(action, auto, playerStats, campaignName) {
     if (!auto.oncePerTurn) return null;
+    // W11(a) single-shape read/write: the canonical { round, activeCreature } record.
     const usedThisRound = getRuntimeValue(playerStats.name, 'actionSurgeUsedThisRound', campaignName);
     const currentRound = await freshRound(campaignName);
-    if (usedThisRound != null && Number(usedThisRound) === currentRound) {
+    if (usedThisRound != null && usedThisRound?.round === currentRound) {
         return refusal(action, playerStats.name, campaignName, 'can only be used once per turn.');
     }
-    await setRuntimeValue(playerStats.name, 'actionSurgeUsedThisRound', currentRound, campaignName, true);
+    await setRuntimeValue(playerStats.name, 'actionSurgeUsedThisRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
     return null;
 }
 

@@ -1,4 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
@@ -148,14 +149,15 @@ export async function handleHillsTumble(action, playerStats, campaignName, optio
 }
 
 async function applyStonesEnduranceHeal({ action, playerStats, campaignName, optName, opt, uses, totalDamage }) {
-    const { usesKey, currentUses, usedRoundKey, currentRound } = uses;
+    const { usesKey, currentUses, usedRoundKey } = uses;
     const enduranceRoll = rollExpression('1d12');
     const conMod = playerStats.abilities?.find(a => a.name === 'Constitution')?.bonus || 0;
     const totalHeal = enduranceRoll.total + conMod;
     const rawHeal = Math.min(totalHeal, totalDamage);
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
-    await setRuntimeValue(playerStats.name, usedRoundKey, currentRound, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(optName, usedRoundKey, playerStats, campaignName);
 
     const cs = await getCombatContext(campaignName);
     const healResult = applyHealingToTarget(cs, playerStats.name, rawHeal, campaignName);
@@ -214,12 +216,12 @@ export async function handleStonesEndurance(action, playerStats, campaignName, o
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRoundKey = '_Stones_Endurance_usedRound';
-    const usedRound = Number(getRuntimeValue(playerStats.name, usedRoundKey, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerStats.name, usedRoundKey, campaignName)?.round;
     if (usedRound === currentRound) {
         return stonesEnduranceRoundRefusal(campaignName, playerStats, optName, action.automation);
     }
 
-    return applyStonesEnduranceHeal({ action, playerStats, campaignName, optName, opt, uses: { usesKey, currentUses, usedRoundKey, currentRound }, totalDamage });
+    return applyStonesEnduranceHeal({ action, playerStats, campaignName, optName, opt, uses: { usesKey, currentUses, usedRoundKey }, totalDamage });
 }
 
 export async function handleStormsThunder(action, playerStats, campaignName, option) {

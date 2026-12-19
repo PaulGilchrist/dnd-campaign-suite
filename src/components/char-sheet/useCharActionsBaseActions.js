@@ -3,6 +3,7 @@ import { assertCanAct } from '../../services/combat/assertCanAct.js'
 import { chargeSlot } from '../../services/combat/chargeEconomy.js'
 import { hasNaturallyStealthy } from '../../services/combat/automation/automationPassives.js'
 import { isWithinRange } from '../../services/rules/combat/rangeCheck.js'
+import { stampDisengageActionEvent } from '../../services/automation/common/disengageEvent.js'
 
 const SIZE_ORDER = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
 
@@ -474,9 +475,44 @@ export default function useCharActionsBaseActions({
         }
     }
 
+    // PP173/#402 Wave 19 — the base Disengage action lane: the CharActions.jsx
+    // base-action row's Disengage span was tooltip-only (base-action-info, no
+    // click handler), so the 2024 Sentinel Guardian disjunct ("takes the
+    // Disengage action") had NO event source. This click stamps the
+    // campaign-level lastDisengageAction event (common/disengageEvent.js —
+    // the #398 lastSpellCast shape: round from the SYNC cached board, the
+    // gate's round-seam staleness guard reads it). OWNER-RIDER (QUEUED, not
+    // implemented): the ruling's literal mandate is the EVENT SOURCE only —
+    // this lane does NOT write the no_opportunity_attacks state (the action's
+    // RAW OA-protection effect); the popup copy describes the RAW action, and
+    // the OA-side enforcement stays GM-adjudicated until the owner rules.
+    // L5 lane shape mirrors the verified Hide/Dodge/Grapple siblings:
+    // enforcement gate (no-op while enforcement off) → action-slot charge
+    // (Disengage is an Action, L5-002) → event stamp → popup + ability_use row
+    // (every-automation-logs).
+    async function handleDisengageAction() {
+        // L5-001: enforcement gate (no-op while enforcement off).
+        if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'action', cannotAct, setPopupHtml, source: 'disengage-action' }).allowed) return;
+        // L5-002: taking the Disengage action spends the action slot.
+        chargeSlot({ creatureName: playerStats.name, bucket: 'action', campaignName });
+        stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: 'Disengage', campaignName });
+        setPopupHtml({
+            type: 'automation_info',
+            name: 'Disengage',
+            description: `${playerStats.name} takes the Disengage action. Your movement does not provoke opportunity attacks for the rest of the turn.`,
+        });
+        await addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: 'Disengage',
+            description: `${playerStats.name} takes the Disengage action. Their movement does not provoke opportunity attacks for the rest of the turn.`,
+        }).catch((e) => { console.error("[useCharActionsBaseActions:log-error]", e); });
+    }
+
     return {
         handleHideAction,
         handleDodgeAction,
         handleGrappleAction,
+        handleDisengageAction,
     };
 }

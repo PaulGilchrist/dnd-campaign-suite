@@ -1,4 +1,5 @@
-import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -166,7 +167,7 @@ export async function handle(action, playerStats, campaignName) {
     const cs = await getCombatContext(campaignName);
     const currentRound = cs?.round || 1;
     const usedRoundKey = '_Superior_Hunters_Defense_usedRound';
-    const usedRound = Number(getRuntimeValue(playerName, usedRoundKey, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
     if (usedRound === currentRound) {
         return refusalPopup({
     featureName,
@@ -183,8 +184,9 @@ export async function handle(action, playerStats, campaignName) {
     // synchronously, so a second same-round click now reads the stamped round at
     // the latch check above and refuses instead of double-spending (the old
     // late stamp at the bottom of the handler lost the write→read race —
-    // CLA-342/CLA-353 "stamp at trigger" recipe).
-    await setRuntimeValue(playerName, usedRoundKey, currentRound, campaignName);
+    // CLA-342/CLA-353 "stamp at trigger" recipe). W11(a): canonical
+    // markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(featureName, usedRoundKey, playerStats, campaignName);
 
     const { damageType, rawDamage, resistedAmount } = resolveResistedDamage(lastAttack, primaryDamage);
 

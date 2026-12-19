@@ -165,7 +165,7 @@ describe('tavernBrawlerPush.handler', () => {
     ]);
     // Writes: latch AWAITED before the te write (§39) — full tuple order pinned.
     expect(setRuntimeValue.mock.calls).toEqual([
-      [ATTACKER, LATCH, ROUND, CAMPAIGN],
+      [ATTACKER, LATCH, { round: ROUND, activeCreature: ATTACKER }, CAMPAIGN],
       ['campaign', 'targetEffects', [marker(CS_TARGET)], CAMPAIGN],
     ]);
     expect(addEntry).toHaveBeenCalledTimes(1);
@@ -191,7 +191,7 @@ describe('tavernBrawlerPush.handler', () => {
   });
 
   it('once-per-turn: strict-=== latch for current round refuses — exact refusal bytes, zero writes, bails before combat context', async () => {
-    stubStore({ [`${ATTACKER}.${LATCH}`]: ROUND });
+    stubStore({ [`${ATTACKER}.${LATCH}`]: { round: ROUND, activeCreature: ATTACKER } });
 
     const result = await tavernBrawlerPush.handler(makeCtx(), PREV_DATA);
 
@@ -214,14 +214,18 @@ describe('tavernBrawlerPush.handler', () => {
   it.each([
     ['stale round latch (2)', 2],
     ['string round latch ("3")', '3'],
-    ['object latch from another feature\'s shape', { round: ROUND }],
+    // W11(a) single-shape law: a record carrying a STALE round fires (re-arms);
+    // the retired 'object from another feature\'s shape' face was a same-round
+    // record — under the canonical shape that IS the spent stamp (the refusal
+    // lane above owns it), so the non-false-refusal case rides a stale round.
+    ['stale-round record latch', { round: ROUND - 1, activeCreature: ATTACKER }],
   ])('strict === never false-refuses: %s → fires and re-stamps latch to round 3', async (_label, latch) => {
     stubStore({ [`${ATTACKER}.${LATCH}`]: latch });
 
     const result = await tavernBrawlerPush.handler(makeCtx(), PREV_DATA);
 
     expect(result).toEqual({ data: PREV_DATA });
-    expect(setRuntimeValue).toHaveBeenCalledWith(ATTACKER, LATCH, ROUND, CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith(ATTACKER, LATCH, { round: ROUND, activeCreature: ATTACKER }, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1].type).toBe('ability_use'); // success log, not refusal
   });
@@ -254,7 +258,7 @@ describe('tavernBrawlerPush.handler', () => {
     else expect(getTargetFromAttacker).not.toHaveBeenCalled();
     if (finalTarget) {
       expect(setRuntimeValue.mock.calls).toEqual([
-        [ATTACKER, LATCH, ROUND, CAMPAIGN],
+        [ATTACKER, LATCH, { round: ROUND, activeCreature: ATTACKER }, CAMPAIGN],
         ['campaign', 'targetEffects', [marker(finalTarget)], CAMPAIGN],
       ]);
       expect(addEntry).toHaveBeenCalledTimes(1);

@@ -646,7 +646,9 @@ describe('bonusAttacksHandler', () => {
 
       // Strike 1 heals and burns the last use...
       expect(applyHealingDirectly).toHaveBeenCalledTimes(1);
-      expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 9, campaignName);
+      // Owner Q13 (2026-12-19): 5th arg = the target's own max — Goblin's
+      // combatSummary row max (7, monster leg), never the healer's frame.
+      expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'Goblin', 9, campaignName, 7);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'flurryHealingHarmUses', 0, campaignName);
 
       // ...strike 2 takes the harm lane: normal attack damage, CON save armed.

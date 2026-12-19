@@ -11,8 +11,10 @@ export const huntersMarkDamage = {
     const atk = cs.creatures?.find(c => c.name === ctx.playerStats.name);
     if (atk?.concentration?.spell !== "Hunter's Mark") return { data: prevData };
 
-    // Only apply damage if the attack target matches the Hunter's Mark target
-    if (atk.concentration.target && atk.concentration.target !== ctx.targetName) return { data: prevData };
+    // RAW (2014 PHB + 2024 PHB): the extra die lands only when you hit THE
+    // marked target. A targetless mark (addConcentration default null /
+    // honest-null cast) never applies — Q13 rules fidelity 2026-12-19.
+    if (!atk.concentration.target || atk.concentration.target !== ctx.targetName) return { data: prevData };
 
     const isFoeSlayer = ctx.playerStats.class?.name === 'Ranger' && ctx.playerStats.level >= 20;
     const die = isFoeSlayer ? '1d10' : '1d6';

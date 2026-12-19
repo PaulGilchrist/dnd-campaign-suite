@@ -171,6 +171,17 @@ describe('CLA-353 Tactical Shift fires on Second Wind activation', () => {
       campaignName,
     );
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'EvasiveFighter', targetName: 'EvasiveFighter', effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Tactical Shift', target: 'EvasiveFighter' }], campaignName, rounds: undefined, expireOnCreatureName: 'EvasiveFighter' });
+    // PP173/#402: the Disengage-effect EVENT stamps ALONGSIDE the te (the te
+    // STAYS — OA enforcement consumes it; the event is the 2024 Sentinel
+    // Guardian disjunct's own read path, common/disengageEvent.js; sourceName
+    // mirrors the te's source 'Tactical Shift'; real combatData cache is cold
+    // → round 1).
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      'campaign',
+      'lastDisengageAction',
+      expect.objectContaining({ creatureName: 'EvasiveFighter', sourceName: 'Tactical Shift', round: 1 }),
+      campaignName,
+    );
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'ability_use',
       characterName: 'EvasiveFighter',

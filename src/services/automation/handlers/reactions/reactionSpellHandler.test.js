@@ -257,7 +257,7 @@ describe('reactionSpellHandler', () => {
     describe('handle — once-per-round latch (FT-099)', () => {
         it('refuses at the row click when the latch is stamped this round — picker never opens, zero spend', async () => {
             useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => {
-                if (key === '_Reactive_Spell_usedRound') return 1;
+                if (key === '_Reactive_Spell_usedRound') return { round: 1, activeCreature: playerName };
                 return null;
             });
 
@@ -314,7 +314,7 @@ describe('reactionSpellHandler', () => {
             const latchCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === '_Reactive_Spell_usedRound');
             expect(latchCall).toBeTruthy();
             expect(latchCall[0]).toBe(playerName);
-            expect(latchCall[2]).toBe(1);
+            expect(latchCall[2]).toEqual({ round: 1, activeCreature: playerName });
             const storedCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'warCasterReactions');
             const latchIdx = useRuntimeState.setRuntimeValue.mock.calls.indexOf(latchCall);
             const storedIdx = useRuntimeState.setRuntimeValue.mock.calls.indexOf(storedCall);
@@ -348,7 +348,7 @@ describe('reactionSpellHandler', () => {
             const spellData = { name: 'Burning Hands', level: 3, range: '120 feet' };
 
             useRuntimeState.getRuntimeValue.mockImplementation((_c, key) => {
-                if (key === '_Reactive_Spell_usedRound') return 1;
+                if (key === '_Reactive_Spell_usedRound') return { round: 1, activeCreature: playerName };
                 return null;
             });
 

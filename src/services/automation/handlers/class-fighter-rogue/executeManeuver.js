@@ -22,6 +22,7 @@ import {
     filterMeleeAttacks,
 } from './combatSuperiorityUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 function resolveManeuverTargetName(targetInfo) {
     const target = (targetInfo || {}).target;
@@ -156,6 +157,13 @@ const RUNNER_STEPS = [
             await addExpiration({ attackerName: ctx.playerStats.name, targetName: ctx.playerStats.name, effects: [
                 { type: 'bait_and_switch_clear' }
             ], campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ctx.playerStats.name });
+            // PP173/#402 Wave 19: Evasive Footwork's RAW is "take the Disengage
+            // action" (maneuvers.json ac_bonus_disengage) — stamp the
+            // Disengage-action EVENT alongside the existing state writes
+            // (common/disengageEvent.js — the 2024 Sentinel Guardian disjunct's
+            // read path). The pending-prompt seam; the bonus-action seam in
+            // executeActionManeuvers.js stamps identically.
+            stampDisengageActionEvent({ creatureName: ctx.playerStats.name, sourceName: m.name, campaignName: ctx.campaignName });
             return ` You take the Disengage action and gain +${ctx.dieValue} AC until the start of your next turn.`;
         },
     },

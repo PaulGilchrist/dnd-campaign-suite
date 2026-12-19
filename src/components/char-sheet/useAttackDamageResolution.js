@@ -5,6 +5,11 @@ import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyM
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { buildPipelineForAction } from '../../services/combat/steps/index.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+// #763 follow-on (2, owner ruling 2026-12-19 Q3 — Precision Attack): the
+// mode-selected d20 face the popup displays and recomputes (a react-only
+// leaf — static-safe). The persisted-record helper (follow-on 1) is resolved
+// dynamically inside the seam — see resolveMissManeuverStandalone.
+import { computeFinalRoll } from './DiceRollResult.computed.js';
 
 function pipelineCtxValue(pipelineCtx, pendingCtxOverrides, key) {
     return pipelineCtx?.[key] || pendingCtxOverrides?.[key] || null;
@@ -265,10 +270,25 @@ function precisionVerdictCopy(newHit) {
 // rolls/bonus), so the no-fallback ending is the loud refusal — null IS the
 // refusal signal (the caller logs + preserves the standing outcome). The fix#167
 // in-file Number.isFinite idiom.
+// #763 follow-on (2, owner ruling 2026-12-19 Q3): the base die is the
+// MODE-SELECTED face — the DiceRollResult.computed.js face the popup displays
+// and recomputes (computeFinalRoll: advantage → higher, disadvantage → lower,
+// normal → first) — not rolls[0]. Under advantage/disadvantage the producer
+// stamps BOTH raw dice (buildPopupData — rolls: [r1, r2]) and rolls[0] can be
+// the discarded one, so the conversion's arithmetic ("(d20 + bonus + N)")
+// could diverge from the popup's own verdict. The #33b gate stays honest and
+// keys on the raw die(s) the mode reads — computeFinalRoll's `|| 0` would
+// otherwise launder a missing die into a finite fabricated 0 that passes the
+// finiteness check. The Lucky-reroll shape stamps a single die
+// (buildPopupData — luckyRerolled), which IS the selected face in any mode.
 function resolvePopupDiceOrigins(popupHtml) {
-    const origD20 = popupHtml.rolls?.[0];
+    const safeRolls = Array.isArray(popupHtml.rolls) ? popupHtml.rolls : [];
+    const mode = popupHtml.forcedMode || 'normal';
+    const twoDieMode = (mode === 'advantage' || mode === 'disadvantage') && !popupHtml.luckyRerolled;
+    const readDice = twoDieMode ? [safeRolls[0], safeRolls[1]] : [safeRolls[0]];
     const origBonus = popupHtml.bonus;
-    if (!(Number.isFinite(origD20) && Number.isFinite(origBonus))) return null;
+    if (!(readDice.every(Number.isFinite) && Number.isFinite(origBonus))) return null;
+    const origD20 = computeFinalRoll(mode, safeRolls);
     return { origD20, origBonus };
 }
 
@@ -410,7 +430,7 @@ export async function resolveMissManeuverStandalone({ maneuver, popupHtml, playe
     // handlePrecisionAttackMiss stay inert (null resumeRef, no-op setters) —
     // the conversion lands on the popup + ledger only; a flipped popup commits
     // damage through its own Done button.
-    return handlePrecisionAttackMiss({
+    const conversion = await handlePrecisionAttackMiss({
         popupHtml, result, campaignName,
         currentFormula: null, currentTotal: 0, currentRolls: [],
         playerStats,
@@ -419,6 +439,27 @@ export async function resolveMissManeuverStandalone({ maneuver, popupHtml, playe
         setPopupHtml,
         resumeAttackPipeline: async () => {},
     });
+    // #763 follow-on (1, owner ruling 2026-12-19 Q3): a converted hit must
+    // also fix the stale hit:false last-attack records the roll-time
+    // persistence stamped before the popup existed — otherwise the "after you
+    // hit" riders (Stunning Strike gate, cunningStrike sneak dice) deny a
+    // legitimate converted hit. The landed Stroke of Luck / Boon of Combat
+    // Prowess call shape (CharSheet.handlers.js:151/:185). Gate on the honest
+    // arithmetic: only a FLIPPED popup (conversion.hit === true) is a
+    // converted hit — a failed conversion or a loud refusal keeps the standing
+    // miss and its honest record. The helper re-reads the records itself
+    // (attacker + hit===false guards) and takes the ORIGINAL miss popup — its
+    // own hit===false entry guard is what qualifies the lane.
+    // DYNAMIC import: CharSheet.handlers.js carries the damage/heal service
+    // graph (applyDamage → sleepService → the automation registry) that this
+    // module's graph stays out of; CharSheet.jsx — its static importer — is
+    // mounted whenever the miss popup is on screen, so this resolves from the
+    // module cache at the one moment the seam needs it.
+    if (conversion?.hit === true) {
+        const { persistConvertedAttackHit } = await import('./CharSheet.handlers.js');
+        persistConvertedAttackHit(playerStats.name, campaignName, popupHtml, 'Precision Attack');
+    }
+    return conversion;
 }
 
 async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml }) {
@@ -563,6 +604,26 @@ function buildCombatSuperiorityAction(playerStats) {
     };
 }
 
+// FT-074/CLA-326: rider-modal pauses must carry their _modalType
+// through the resume allow-list or the chain downstream of the pause strands.
+// Approved: stalkersFlurry chooser (CLA-326, featureRiders pause) and
+// the shieldBash chooser — which since bug-sheet-attack-shield-bash-
+// rider-drops-weapon-damage pauses on its own post-damage seam
+// 'shieldBashRider' (the triggering hit's weapon damage has already
+// landed at that point; resuming only completes rider bookkeeping).
+// W4 (artifact-678 rank 86): the cantrip temp-HP picker (cantripBonuses
+// rides the featureRiders loop) pauses at 'secondaryTarget' — approved
+// so the picker's wired faces (cantripBonuses.js) resume the chain and
+// the cantrip's damage lands. cantripBonuses is the ONLY producer of
+// this pause shape (the sole `type: 'secondaryTarget'` modal return in
+// steps/), so the approval is scoped to it. Module-level: the hook's
+// resume lane stays under the complexity ratchet.
+function isApprovedResumePause(pausedStep, pausedModalType) {
+  if (pausedStep === 'cunningStrike' || pausedStep === 'charger' || pausedStep === 'attackRiderManeuvers' || pausedStep === 'tacticalMaster') return true;
+  if (pausedStep === 'featureRiders' && (pausedModalType === 'stalkersFlurry' || pausedModalType === 'secondaryTarget')) return true;
+  return pausedStep === 'shieldBashRider' && pausedModalType === 'shieldBash';
+}
+
 // Lane-level in-flight latch for the attack-rider option select
 // (fixpass#579 — the #576 audit-dup census's ONE dispatchable residual, the
 // NEW class "unguarded unmount-first non-idempotent append"). The #520-M5
@@ -671,6 +732,13 @@ export default function useAttackDamageResolution({
             setAttackRiderManeuverPrompt: (v) => setModalState({ attackRiderManeuverPrompt: v }),
             setSweepingAttackTargetModal: (v) => setModalState({ sweepingAttackTargetModal: v }),
             setSecondaryTargetModal: (v) => setModalState({ secondaryTargetModal: v }),
+            // W4 (artifact-678 rank 86): the cantrip temp-HP picker
+            // (cantripBonuses.js grantCantripTempHp) commits from inside its
+            // own modal callbacks and resumes the paused pipeline from there —
+            // the ctx is the step→hook channel (superiorHuntersPrey rides the
+            // same seam for its own picker). Optional-chained by the callers,
+            // so lanes that build no resume seam degrade to the pre-W4 shape.
+            resumeAttackPipeline,
             setModalState,
             buildCtx,
             buildCtxSync,
@@ -746,19 +814,7 @@ export default function useAttackDamageResolution({
      * steps (sneak attack, damage application, etc.) execute normally.
      */
     const resumeAttackPipeline = async () => {
-        const pausedStep = resumeRef.current?._pausedStep;
-        const pausedModalType = resumeRef.current?._modalType;
-        // FT-074/CLA-326: rider-modal pauses must carry their _modalType
-        // through this allow-list or the chain downstream of the pause strands.
-        // Approved: stalkersFlurry chooser (CLA-326, featureRiders pause) and
-        // the shieldBash chooser — which since bug-sheet-attack-shield-bash-
-        // rider-drops-weapon-damage pauses on its own post-damage seam
-        // 'shieldBashRider' (the triggering hit's weapon damage has already
-        // landed at that point; resuming only completes rider bookkeeping).
-        // cantripBonuses keeps its own flow.
-        const approvedFeatureRidersPause = pausedStep === 'featureRiders' && pausedModalType === 'stalkersFlurry';
-        const approvedShieldBashPause = pausedStep === 'shieldBashRider' && pausedModalType === 'shieldBash';
-        if (pausedStep !== 'cunningStrike' && pausedStep !== 'charger' && pausedStep !== 'attackRiderManeuvers' && pausedStep !== 'tacticalMaster' && !approvedFeatureRidersPause && !approvedShieldBashPause) return;
+        if (!isApprovedResumePause(resumeRef.current?._pausedStep, resumeRef.current?._modalType)) return;
         const stash = resumeRef.current?.pipelineStash;
         if (!stash) return;
         await stash.pipeline.resume(stash.ctx, resumeRef);

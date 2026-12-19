@@ -1,5 +1,6 @@
 import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { registerPendingSavePrompt } from '../../../combat/auras/pendingSaveRegistry.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
@@ -161,7 +162,9 @@ async function resolveNpcSaveAndDamage({ action, combatSummary, target, playerNa
 
     const result = {
         targetName: target.name,
-        saveSuccess,
+        // saveSuccess-unification ruling (Q14, 2026-12-19, #752 family): canonical
+        // saveResult string — same conversion as the combined log row below.
+        saveResult: saveSuccess ? 'success' : 'failure',
         saveRoll,
         saveTotal,
         saveBonus,
@@ -210,12 +213,12 @@ function buildWrathResultsHtml({ action, saveDc, saveType, dcSuccess, damageForm
     resultsHtml += `<b>Rolls:</b> ${damageFormula} = ${damageResult.total} Cold damage<br/><br/>`;
 
     for (const r of results) {
-        const saveResult = r.saveSuccess ? '<span style="color: #4caf50;">Passed</span>' : '<span style="color: #f44336;">Failed</span>';
+        const saveResult = r.saveResult === 'success' ? '<span style="color: #4caf50;">Passed</span>' : '<span style="color: #f44336;">Failed</span>';
         // Three-state wording per the resolved dcSuccess (fixpass#408, the #405
         // idiom): the row census carries NO half clause → dcSuccess is 'none' and a
         // successful save pays 0 ("no damage: N"); a failed save always pays full.
         // The domain keeps the fleet three-state shape.
-        const damageWord = r.saveSuccess ? (dcSuccess === 'half' ? 'half' : 'no') : 'full';
+        const damageWord = r.saveResult === 'success' ? (dcSuccess === 'half' ? 'half' : 'no') : 'full';
         resultsHtml += `<b>${r.targetName}</b>: ${saveResult} (${r.saveRoll}+${r.saveBonus}=${r.saveTotal} vs DC ${saveDc}) — ${damageWord} damage: ${r.damage}${r.pushed ? ` — pushed up to ${pushDistanceFt} feet away from you` : ''}<br/>`;
     }
 
@@ -228,10 +231,30 @@ function buildWrathResultsHtml({ action, saveDc, saveType, dcSuccess, damageForm
 
 function resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaignName) {
     if (isAllyAttack) {
-        return {
-            wisMod: Number(getRuntimeValue(playerName, 'wrathOfTheSeaWisMod', campaignName)) || 1,
-            saveDc: Number(getRuntimeValue(playerName, 'wrathOfTheSeaDc', campaignName)) || 0,
-        };
+        // Validate-first guard (fixpass⚠#710 NaN-GATE next-wave census REAL
+        // DEFECT, 2026-12-19): the ally branch is STORE-ONLY — the grantor's
+        // Ocean's Gift stamped both keys finite at grant
+        // (oceanicGiftHandler.js:164-165/:179-180) and every lifecycle seam
+        // nulls the whole quartet together (short rest, initiative roll), so a
+        // non-finite value HERE is an out-of-contract bucket. The old folds
+        // FABRICATED: `|| 1` invented a WIS mod (the real mod spans −1…+5; 1
+        // is not rules-true) and `|| 0` invented DC 0 = AUTOMATIC SAVE SUCCESS
+        // on every save (rules-nonsense). The ally branch cannot compute a
+        // rules-true fallback (the ally's sheet is not the grantor's) → FAIL
+        // CLOSED: loud console.error + null; the call site turns it into the
+        // defect-naming refusal popup BEFORE the damage roll, the latch stamp
+        // or any save prompt. ZERO writes, NO refusal-log row (a corrupt store
+        // is NOT a feature-refusal row — this file's law). Finiteness, not
+        // typeof.
+        const storedWisMod = getRuntimeValue(playerName, 'wrathOfTheSeaWisMod', campaignName);
+        const storedDc = getRuntimeValue(playerName, 'wrathOfTheSeaDc', campaignName);
+        const wisMod = Number(storedWisMod);
+        const saveDc = Number(storedDc);
+        if (!Number.isFinite(wisMod) || !Number.isFinite(saveDc)) {
+            console.error('[wrathOfTheSeaHandler] Refusing ally Wrath of the Sea attack — stored wrathOfTheSeaWisMod/wrathOfTheSeaDc not finite:', playerName, { storedWisMod, storedDc });
+            return null;
+        }
+        return { wisMod, saveDc };
     }
     const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
     return { wisMod: wisBonus || 1, saveDc: 8 + wisBonus + (playerStats.proficiency || 0) };
@@ -241,13 +264,18 @@ function resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaign
 // per turn as a Bonus Action (CLA-371 read from fresh combat context).
 // CLA-393 gate 2 — turn gate: this Bonus Action fires only on the holder's turn.
 function checkWrathTurnGates(action, csFresh, currentRound, playerName, campaignName) {
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the markOncePerTurn { round,
+    // activeCreature } record (or absent). The null face keeps the provably
+    // finite 0 default leg.
+    const storedLatch = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName);
+    const usedRound = storedLatch == null ? 0 : storedLatch.round;
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
-    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
-    // `NaN === currentRound` is FALSE and the once-per-turn gate FAILS OPEN
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch resolves to a
+    // non-finite round (a non-record face has no .round), and
+    // `undefined === currentRound` is FALSE and the once-per-turn gate FAILS OPEN
     // (same-round re-use — a DECISION leak, not a NaN write — the stamp side writes
-    // the finite currentRound). The ?? 0 default leg is provably finite, so non-
-    // finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // the finite markOncePerTurn round). The null-leg 0 default is provably finite,
+    // so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
     // defect-naming popup in the refusal() popup shape, ZERO writes, NO
     // wrath_of_the_sea_refused row (a corrupt store is NOT an already-used row —
     // same law as this file's wildShapeUses guard). Bounded: the round-wrap /
@@ -324,7 +352,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const gateRefusal = checkWrathTurnGates(action, csFresh, currentRound, playerName, campaignName);
     if (gateRefusal) return gateRefusal;
 
-    const { wisMod, saveDc } = resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaignName);
+    // #710 ally-fold refusal face (the resolver's contract above): a non-finite
+    // stored ally grant refuses the attack HERE — before the damage roll, the
+    // latch stamp or any save prompt. Defect-naming popup, ZERO writes, NO
+    // refusal-log row (a corrupt store is NOT a feature-refusal row — the
+    // file's law). The gate-resolver shape mirrors checkWrathTurnGates above.
+    const wrathWisdom = resolveWrathWisdomAndDc(isAllyAttack, playerName, playerStats, campaignName);
+    if (!wrathWisdom) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: the stored ally save DC / Wisdom modifier is invalid — the attack could not be made. Nothing spent.`,
+                automation: auto,
+            },
+        };
+    }
+    const { wisMod, saveDc } = wrathWisdom;
 
     const diceCount = Math.max(1, wisMod);
     const damageFormula = `${diceCount}d6`;
@@ -344,7 +390,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // CLA-371 lesson: serialize the latch — awaited stamp at the trigger, before
     // any save/damage writes, so a second same-round click reads the stamped round.
-    await setRuntimeValue(playerName, USED_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(action.name, USED_ROUND_KEY, playerStats, campaignName);
 
     const pushDistanceFt = rangeToFeet(auto?.effectValue) ?? DEFAULT_PUSH_DISTANCE_FT;
 

@@ -73,7 +73,7 @@ function mockState({ uses = 3, usedRound = null } = {}) {
 
 describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
     it('refuses a second use on the same triggering hit (round latch): no uses spend, no heal, refusal logged', async () => {
-        mockState({ uses: 3, usedRound: 1 });
+        mockState({ uses: 3, usedRound: { round: 1, activeCreature: 'TestHero' } });
 
         const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
 
@@ -96,11 +96,11 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
         expect(result.payload.description).toContain('Healed');
         expect(result.payload.description).not.toContain('capped');
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Stones_Endurance_usedRound', 1, 'campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Stones_Endurance_usedRound', { round: 1, activeCreature: 'TestHero' }, 'campaign');
     });
 
     it('re-arms on a LATER round: fresh combat-context round 2 passes a round-1 stamp and re-stamps round 2', async () => {
-        mockState({ uses: 3, usedRound: 1 });
+        mockState({ uses: 3, usedRound: { round: 1, activeCreature: 'TestHero' } });
         // FT-082 pin: currentRound is read from the FRESH getCombatContext,
         // not the stamp — a stale round-1 stamp must not block round 2.
         getCombatContext.mockResolvedValue({ round: 2 });
@@ -110,7 +110,7 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
         expect(result.payload.description).toContain('Healed');
         expect(result.payload.description).not.toContain('already used');
         expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stonesEnduranceUses', 2, 'campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Stones_Endurance_usedRound', 2, 'campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_Stones_Endurance_usedRound', { round: 2, activeCreature: 'TestHero' }, 'campaign');
     });
 
     it('cap text reports the damage-taken cap when roll+CON exceeds damage', async () => {
@@ -147,7 +147,7 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
     });
 
     it('dispatch mirror refuses a refire on the same round without spending uses', async () => {
-        mockState({ uses: 3, usedRound: 1 });
+        mockState({ uses: 3, usedRound: { round: 1, activeCreature: 'TestHero' } });
         const option = { name: "Stone's Endurance", type: 'damage_reduction', reductionExpression: '1d12 + CON modifier' };
 
         const result = await handleStonesEndurance(makeAction(), makePlayerStats(), 'campaign', option);

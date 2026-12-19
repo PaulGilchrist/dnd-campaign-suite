@@ -923,6 +923,37 @@ async function expireCompelledDuelOnHarmfulCast(formula, getTargetInfo, playerSt
     checkCompelledDuelAttackExpiry(playerStats.name, harmfulTargetName, campaignName);
 }
 
+// PP169/#398 Wave 19 (a) — cast-event source: the campaign-level
+// lastSpellCast record, stamped for EVERY cast that reaches this seam
+// (a blocked cast already returned at the block/silence checks above;
+// logGenericSpellCast is the canonical "the cast happened" log). Consumer:
+// the creature_within_5ft_casts_spell trigger gate
+// (reactionDamageHandler.js gateNearbySpellCast) — utility casts (Bless:
+// no damage/save/roll) stamp NO lastAttack record, so the lastAttack-based
+// gate was blind to them ("No recent spell cast found" on a trigger that
+// DID fire — the filed PP169/#398 blind spot). The round for the gate's
+// round-seam staleness guard comes from the cached board
+// (getCombatSummary — sync, no per-cast fetch; the cache lags server truth,
+// so a same-combat cast never over-reports its round into a false stale);
+// a cold cache degrades to round 1 (the documented round-1 aliasing
+// residual — the lastAttack gates always shared it). Key registered in
+// CAMPAIGN_KEYS (campaignKeys.js) so the cast echo adopts campaign-level
+// on every mounted tab (the casting PC's tab is not the holder's). The
+// literal is mirrored in reactionDamageHandler.js — this module imports
+// the automation barrel (:3), which dispatches to that handler, so a
+// back-import would be circular (monsterSpellReflection.js
+// MONSTER_REACTION_USES_KEY mirrored-literal precedent).
+// Helper hoisted to hold executeSpellCast's complexity ceiling (§45 — the
+// monsterUtilitySpellCast.js idiom).
+function stampSpellCastEvent(spell, playerStats, campaignName) {
+    setRuntimeValue('campaign', 'lastSpellCast', {
+        casterName: playerStats.name,
+        spellName: spell.name,
+        round: getCombatSummary(campaignName)?.round ?? 1,
+        timestamp: Date.now(),
+    }, campaignName);
+}
+
 // Pre-cast blocking checks, in original evaluation order. Returns the first
 // blocking result, or null when the cast proceeds.
 async function runCastBlockChecks(spell, playerStats, campaignName, getTargetInfo) {
@@ -985,6 +1016,9 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
     const { spellToHit, spellSaveDc, spellCastingMod } = computeSpellStats(playerStats, cantripSpellAbility);
 
     await logGenericSpellCast({ spell, fullSpell, metaCtx, playerStats, campaignName, getTargetInfo, spellSaveDc, damageType, formula });
+
+    // PP169/#398 Wave 19 (a) — the cast-event source stamp (helper above).
+    stampSpellCastEvent(spell, playerStats, campaignName);
 
     // --- Power Word Heal/Kill, modal spells, generic automation (early returns) ---
     const earlyResult = await runTriggerChain([

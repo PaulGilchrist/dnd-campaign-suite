@@ -20,6 +20,7 @@ import {
 } from './combatSuperiorityUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 // ── Bonus Action Maneuvers ──────────────────────────────────────────────
 
@@ -99,6 +100,13 @@ const BONUS_EFFECT_APPLIERS = {
         await addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
             { type: 'bait_and_switch_clear' }
         ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+        // PP173/#402 Wave 19: Evasive Footwork's RAW is "take the Disengage
+        // action" (maneuvers.json ac_bonus_disengage) — stamp the
+        // Disengage-action EVENT alongside the existing state writes
+        // (common/disengageEvent.js — the 2024 Sentinel Guardian disjunct's
+        // read path). The bonus-action pending-prompt seam; the executeManeuver
+        // RUNNER_STEPS seam stamps identically.
+        stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: maneuver.name, campaignName });
         return ` You take the Disengage action and gain +${dieValue} AC until the start of your next turn.`;
     },
     advantage_and_damage: async ({ maneuver, playerStats, campaignName, dieValue, targetName }) => {
@@ -229,12 +237,16 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
     }
 
     const currentRound = getCurrentCombatRound(campaignName);
-    const usedRound = Number(getRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record
+    // (or absent); the null leg keeps the provably finite 0 default.
+    const storedLatch = getRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, campaignName);
+    const usedRound = storedLatch == null ? 0 : storedLatch.round;
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
-    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
-    // `NaN === Number(currentRound)` is FALSE and the once-per-turn gate FAILS OPEN
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch resolves to a
+    // non-finite round (a non-record face has no .round),
+    // `undefined === Number(currentRound)` is FALSE and the once-per-turn gate FAILS OPEN
     // (same-round re-use — a DECISION leak, not a NaN write — the stamp side writes
-    // the finite getCurrentCombatRound). The ?? 0 default leg is provably finite, so
+    // the finite getCurrentCombatRound). The null-leg 0 default is provably finite, so
     // non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error
     // + defect-naming popup, ZERO writes, NO commanders_strike_refused row (a corrupt
     // store is NOT an already_used_this_turn row). Bounded: the round-wrap /
@@ -290,7 +302,8 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName);
     await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
     // Latch stamp awaited BEFORE consumers read (§5: races lose writes).
-    await setRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
 
     const logEntry = {
         type: 'ability_use',
@@ -626,11 +639,15 @@ async function gateParryReaction(maneuver, playerStats, campaignName) {
     const playerName = playerStats.name;
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, PARRY_USED_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record
+    // (or absent); the null leg keeps the provably finite 0 default.
+    const storedLatch = getRuntimeValue(playerName, PARRY_USED_ROUND_KEY, campaignName);
+    const usedRound = storedLatch == null ? 0 : storedLatch.round;
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
-    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
-    // `NaN === currentRound` is FALSE and the round latch FAILS OPEN (same-round
-    // re-use — a DECISION leak, not a NaN write). The ?? 0 default leg is provably
+    // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch resolves to a
+    // non-finite round (a non-record face has no .round),
+    // `undefined === currentRound` is FALSE and the round latch FAILS OPEN (same-round
+    // re-use — a DECISION leak, not a NaN write). The null-leg 0 default is provably
     // finite, so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud
     // console.error + defect-naming popup in the lane's popup shape but WITHOUT
     // logEntries — a corrupt store is NOT an already_used_this_round row — ZERO
@@ -718,7 +735,8 @@ async function executeParryReaction(maneuver, playerStats, campaignName, superio
 
     // Reaction consumed at pay time — latch stamp awaited BEFORE consumers
     // read (§5: races lose writes; MN-003 stamp-then-await shape).
-    await setRuntimeValue(playerStats.name, PARRY_USED_ROUND_KEY, gate.currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerStats.name, PARRY_USED_ROUND_KEY, { round: gate.currentRound, activeCreature: playerStats.name }, campaignName);
 
     let description = `<b>${maneuver.name}</b> (Reaction)<br/>${dieDescription}`;
     description += await applyManeuverDamageReduction(playerStats, campaignName, dieValue);
@@ -953,13 +971,16 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
 
     const featureName = action.name || `${maneuver.name} (Reaction)`;
     const currentRound = getCurrentCombatRound(campaignName);
-    const usedRound = Number(getRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record
+    // (or absent); the null leg keeps the provably finite 0 default.
+    const storedLatch = getRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, campaignName);
+    const usedRound = storedLatch == null ? 0 : storedLatch.round;
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16; the 9TH site, filed by fixpass⚠#369):
-    // this lane read the latch with NO Number() coercion at all, so a corrupt
+    // this lane originally read the latch with NO coercion at all, so a corrupt
     // stored bucket failed the `=== currentRound` comparison and the round latch
     // FAILED OPEN (same-round re-use — a DECISION leak, not a NaN write). The
-    // ?? 0 default leg is provably finite, so non-finite can ONLY be a corrupt
+    // null-leg 0 default is provably finite, so non-finite can ONLY be a corrupt
     // stored bucket. FAIL CLOSED: loud console.error + defect-naming popup in
     // this lane's popup shape but WITHOUT commandingPresenceRefuse — a corrupt
     // store is NOT an already_used_this_round row (no refusal log line). ZERO
@@ -1014,7 +1035,8 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
 
     // Stamp BEFORE the forced save is offered: the reaction is spent at this moment,
     // and consumers must observe the latch (MN-003 stamp-then-await shape).
-    await setRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
 
     const saveDc = buildSaveDc(auto, playerStats);
     const saveType = auto.reactionSaveType || auto.saveType || 'WIS';

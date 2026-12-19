@@ -10,11 +10,11 @@
 //     transitions (offer replaced by result row).
 //   - DamageTypeChoiceSection rendering contract: DiceRollResult.damageTypeChoice.test.jsx.
 //   - createDiceRollHandlers payload contracts: DiceRollResult.handlers.test.js
-//     (savageAttacker: handlers.savageAttacker.test.js; superiority die-size
-//     selection: superiorityDie.test.jsx).
+//     (savageAttacker: handlers.savageAttacker.test.js; the Q12 parity
+//     superiority dispatch/row-mapping: superiorityDie.test.jsx).
 //   - damage-type event CONSUMERS: CharActions.events.test.jsx.
 //   - Psi-Bolstered Knack panel/offer: DiceRollResult.toggles.test.jsx.
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 
 // Deterministic dice: 0.5 → d20=11, d10=6, d8=5, d6=4. Restored in afterEach.
@@ -176,20 +176,28 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         expect(screen.queryByRole('button', { name: /Still Failed/ })).not.toBeInTheDocument();
     });
 
-    it('superiority maneuver click dispatches the maneuver with its rolled die', () => {
-        const onSuperiorityManeuver = vi.fn();
+    it('superiority maneuver click dispatches the maneuver object and the result row lands from the executor result', async () => {
+        // Q12 parity: the maneuver object is the whole dispatch — the roll runs
+        // in the canonical executor (no client-side die face), and the row
+        // renders the executor's returned numbers verbatim.
+        const onSuperiorityManeuver = vi.fn().mockResolvedValue({
+            maneuverName: 'Precision Attack',
+            dieValue: 5,
+            superiorityDieSize: 8,
+            newTotal: 20,
+        });
         const rowText = renderResultRow({
             rollType: 'attack',
             availableSuperiorityManeuvers: [{ name: 'Precision Attack' }],
             playerStats: { level: 3 },
             onSuperiorityManeuver,
         });
-        fireEvent.click(screen.getByRole('button', { name: /Precision Attack/ }));
-        // Level-3 superiority die is a d8 → deterministic roll of 5.
-        expect(onSuperiorityManeuver).toHaveBeenCalledWith('Precision Attack', 5);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Precision Attack/ }));
+        });
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Precision Attack' });
         expect(screen.queryByRole('button', { name: /Precision Attack/ })).not.toBeInTheDocument();
-        expect(rowText()).toContain('Precision Attack');
-        expect(rowText()).toMatch(/→ 20 \(\+5\)/);
+        expect(rowText()).toBe('Precision Attack: d8 5 → 20 (+5)');
     });
 
     it('bardic inspiration defense click dispatches the new AC without a miss', () => {

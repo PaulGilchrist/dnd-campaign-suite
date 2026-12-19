@@ -27,7 +27,11 @@
 //   Guardian once-per-round latch (the #398→#399 class on this face — the
 //   Mage Slayer latch lane below is the exact sibling idiom; the clear-lane
 //   registration rides navigationHandlers.crosscombat-same-round-latch.test.js
-//   + initiative-init-rolled-handler.test.jsx).
+//   + initiative-init-rolled-handler.test.jsx) + the PP173/#402 Wave 19
+//   DISENGAGE-disjunct event-source leg (the campaign-level
+//   lastDisengageAction record — the true-disjunction face: the disjunct
+//   check lands BEFORE the hits-another refusal legs, so a disengage-only
+//   press FIRES; the #398 cast-event-leg rig below is the exact sibling).
 // - reactionDamageHandler.reactiveStrike.test.js owns FT-103
 //   creature_enters_reach_while_holding_polearm: full gate lane there, incl.
 //   the honest empty-equipped holding refusal — this file keeps only the two
@@ -1112,6 +1116,148 @@ describe('reactionDamageHandler', () => {
                 consoleErrorSpy.mockRestore();
             }
         });
+
+        // PP169/#398 Wave 19 (a): the cast-event source leg — the campaign-level
+        // lastSpellCast record stamped at the central PC cast seam
+        // (spellCastService/execution/index.js executeSpellCast). The utility
+        // cast (Bless face: no damage/save/roll) stamps NO lastAttack record,
+        // so the pre-fix gate was blind to it ("No recent spell cast found" on
+        // a trigger that DID fire — the filed blind spot). The gate reads the
+        // record as a second trigger leg; the staleness guard is round-seam
+        // ONLY (never wall-clock — constitution). The stub seam (lastAttack
+        // stamps) is untouched — the legs are additive.
+        const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+        const CAST_EVENT = { casterName: 'Cultist', spellName: 'Bless', round: 1, timestamp: FROZEN_NOW };
+        const armCastEvent = (castEvent) => {
+            getRuntimeValue.mockImplementation((_scope, key) =>
+                key === LAST_SPELL_CAST_KEY ? castEvent : undefined);
+        };
+
+        it('a utility cast (the cast-event leg — no lastAttack record at all) fires the reaction against the caster with the full fire census', async () => {
+            // findLastAttack stays at its lane default (attackEvent null) — the
+            // blind-spot face: the utility cast stamped nothing on lastAttack.
+            armCastEvent(CAST_EVENT);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
+            });
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]);
+            // staleness cs read (the record exists) + the latch cs read + the
+            // stamp-block cs read (the Retaliation fire-pin census idiom).
+            expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign'], ['test-campaign']]);
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 1, 'test-campaign'],
+            ]);
+            // The fire-path ability_use row — the reaction's target IS the
+            // cast-event caster (the gate's pass face), NOT lastAttackResult
+            // .attackerName (null on this face).
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Mage Slayer',
+                    description: 'TestHero used Mage Slayer (Reaction) — melee attack against Cultist in response to their spell cast.',
+                    targetName: 'Cultist',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
+        });
+
+        it('a cast from a previous combat (record round above the board round) does not satisfy existence — refuses with the no-cast face, zero spend', async () => {
+            armCastEvent({ ...CAST_EVENT, round: 5 }); // board is at round 1 (lane default)
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(mageSlayerRefusal('Mage Slayer: No recent spell cast found. Mage Slayer triggers when a creature within 5 feet of you casts a spell.'));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'mage_slayer_refused',
+                reason: 'no_recent_attack',
+                characterName: 'TestHero',
+                abilityName: 'Mage Slayer',
+                description: 'Mage Slayer refused: no recent spell cast found. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
+            expect(isWithinRange).not.toHaveBeenCalled();
+        });
+
+        it("refuses the holder's own cast on the cast-event leg (self face) — zero spend, range never consulted", async () => {
+            armCastEvent({ ...CAST_EVENT, casterName: 'TestHero' });
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(mageSlayerRefusal('Mage Slayer: you cannot trigger this reaction on yourself — the triggering spell must come from another creature.'));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(isWithinRange).not.toHaveBeenCalled();
+        });
+
+        it('refuses a cast-event-leg caster who is not adjacent — out_of_range face, zero spend', async () => {
+            armCastEvent(CAST_EVENT);
+            isWithinRange.mockResolvedValue(false);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(mageSlayerRefusal('Cultist is not within 5 feet of you. Mage Slayer requires the caster to be adjacent.'));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]);
+        });
+
+        it('dedupes a PC damage cast that stamped BOTH legs (same caster) — one adjacency consult, fires', async () => {
+            armCast(); // lastAttack: Cultist Fireball — the spell-origin leg
+            armCastEvent({ ...CAST_EVENT, spellName: 'Fireball' });
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result.type).toBe('attack_roll');
+            expect(result.payload.targetName).toBe('Cultist');
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Cultist', 5]]); // deduped — single consult
+        });
+
+        it("the holder's own cast on the cast-event leg does not mask another creature's spell on the lastAttack leg", async () => {
+            armCast(); // lastAttack: Cultist Fireball — spell-origin, adjacent
+            armCastEvent({ ...CAST_EVENT, casterName: 'TestHero', spellName: 'Shield' });
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Cultist', sourceName: 'Mage Slayer' },
+            });
+        });
+
+        it('a utility cast after a weapon-attack stamp still fires (the weapon stamp is no candidate and does not mask the cast leg)', async () => {
+            armCast({ attackEvent: { rollType: 'attack', isSpellDamage: false, saveType: null, saveDc: null, attackName: 'Longsword', weaponType: 'melee', hit: true } });
+            armCastEvent(CAST_EVENT);
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result.type).toBe('attack_roll');
+            expect(result.payload.targetName).toBe('Cultist');
+        });
+
+        it('a corrupt cast-event record (non-finite round) fails closed as stale — loud console.error, the no-cast face, zero spend', async () => {
+            armCastEvent({ ...CAST_EVENT, round: 'abc' });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+                expect(result).toEqual(mageSlayerRefusal('Mage Slayer: No recent spell cast found. Mage Slayer triggers when a creature within 5 feet of you casts a spell.'));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] cast-event record carries a non-finite round — ignoring it (fail closed):',
+                    { casterName: 'Cultist', spellName: 'Bless', round: 'abc', timestamp: FROZEN_NOW },
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
     });
 
     describe('creature_disengages_or_hits_other_within_5ft gate (Sentinel Guardian, fixpass#402)', () => {
@@ -1275,12 +1421,12 @@ describe('reactionDamageHandler', () => {
         // not_a_spell_cast minting precedent). The holder-targeted row IS the
         // filed fail-open's sharpest face (a press after an attack on the holder
         // itself fired pre-fix); the save-stamp row pins the production
-        // storeSpellLastAttack shape (no attack-roll hit) as a non-trigger. The
-        // DISENGAGE disjunct of the trigger has NO event source anywhere in the
-        // app (see the gate's header comment) — a disengage-only press lands in
-        // these refusal faces; the manual Opportunity Attack row remains the
-        // adjudicated disengage-OA path. Every refusal: zero writes,
-        // exactly-one refusal row.
+        // storeSpellLastAttack shape (no attack-roll hit) as a non-trigger.
+        // PP173/#402: these faces are the NO-DISENGAGE-EVENT census — the
+        // disjunct leg (the lastDisengageAction record, pinned in the
+        // disjunct block below) found nothing and the press fell through to
+        // the hits-another legs, which are byte-stable from fixpass#402.
+        // Every refusal: zero writes, exactly-one refusal row.
         it.each([
             {
                 label: 'no recent event exists',
@@ -1355,6 +1501,150 @@ describe('reactionDamageHandler', () => {
                 timestamp: FROZEN_NOW,
             });
             expect(isWithinRange.mock.calls).toEqual(rangeConsulted ? [['TestHero', 'Goblin 1', 5]] : []);
+        });
+
+        // PP173/#402 Wave 19: the DISENGAGE disjunct's event source — the
+        // campaign-level lastDisengageAction record stamped by every producer
+        // lane (common/disengageEvent.js — the base-action seam's click
+        // handler + the bonus-action lanes ALONGSIDE their state writes). The
+        // gate is now a TRUE DISJUNCTION: the disjunct check lands BEFORE the
+        // hits-another refusal legs, so a disengage-only press (no lastAttack
+        // record at all — the pre-fix blind spot) FIRES against the
+        // disengager. The staleness guard is the #398 readFreshSpellCastCaster
+        // shape EXACTLY (round-seam only — never wall-clock; a corrupt
+        // non-finite round fails CLOSED with the loud console.error). The rig
+        // mirrors the cast-event-leg block above (armX via the getRuntimeValue
+        // mock; the latch read stays lane-default undefined).
+        const LAST_DISENGAGE_KEY = 'lastDisengageAction';
+        const DISENGAGE_EVENT = { creatureName: 'Goblin 1', sourceName: 'Disengage', round: 1, timestamp: FROZEN_NOW };
+        const armDisengageEvent = (disengageEvent) => {
+            getRuntimeValue.mockImplementation((_scope, key) =>
+                key === LAST_DISENGAGE_KEY ? disengageEvent : undefined);
+        };
+
+        it('a disengage-only press (the disjunct leg — no lastAttack record at all) fires the reaction against the disengager with the full fire census', async () => {
+            // findLastAttack stays at its lane default (attackEvent null) — the
+            // blind-spot face: the base Disengage action stamps no lastAttack.
+            armDisengageEvent(DISENGAGE_EVENT);
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Goblin 1', sourceName: 'Guardian' },
+            });
+            // §42 gridless-lenient adjacency: holder → disengager, one consult
+            // (the disjunct leg fired — the hits-another legs never ran).
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Goblin 1', 5]]);
+            // staleness cs read (the record exists) + the latch cs read + the
+            // stamp-block cs read (the #398 fire-pin census idiom).
+            expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign'], ['test-campaign']]);
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, 1, 'test-campaign'],
+            ]);
+            // The fire-path ability_use row — the reaction's target IS the
+            // disengager (the gate's pass face), NOT lastAttackResult
+            // .attackerName (null on this face), and the trigger clause names
+            // the DISJUNCT that fired (guardianTriggerClause).
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Guardian',
+                    description: 'TestHero used Guardian (Reaction) — melee attack against Goblin 1 in response to their taking the Disengage action.',
+                    targetName: 'Goblin 1',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
+        });
+
+        it('a disengage from a previous combat (record round above the board round) does not satisfy the disjunct — refuses with the no-event face, zero spend', async () => {
+            armDisengageEvent({ ...DISENGAGE_EVENT, round: 5 }); // board is at round 1 (lane default)
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(guardianRefusal(
+                'Guardian: No recent attack found. Guardian triggers when a creature within 5 feet of you hits a target other than you with an attack.',
+            ));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'guardian_refused',
+                reason: 'no_recent_attack',
+                characterName: 'TestHero',
+                abilityName: 'Guardian',
+                description: 'Guardian refused: no recent attack found. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
+            // The stale record fails before any adjacency consult (the
+            // staleness guard precedes the disjunct leg's range check).
+            expect(isWithinRange).not.toHaveBeenCalled();
+        });
+
+        it('a corrupt disengage-event record (non-finite round) fails closed as stale — loud console.error, the no-event face, zero spend', async () => {
+            armDisengageEvent({ ...DISENGAGE_EVENT, round: 'abc' });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+                expect(result).toEqual(guardianRefusal(
+                    'Guardian: No recent attack found. Guardian triggers when a creature within 5 feet of you hits a target other than you with an attack.',
+                ));
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[reactionDamageHandler] disengage-event record carries a non-finite round — ignoring it (fail closed):',
+                    { creatureName: 'Goblin 1', sourceName: 'Disengage', round: 'abc', timestamp: FROZEN_NOW },
+                );
+                expect(setRuntimeValue.mock.calls).toEqual([]);
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it("refuses the holder's own disengage on the disjunct leg (self face) — falls through to the hits-another legs, range never consulted", async () => {
+            armDisengageEvent({ ...DISENGAGE_EVENT, creatureName: 'TestHero' });
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual(guardianRefusal(
+                'Guardian: No recent attack found. Guardian triggers when a creature within 5 feet of you hits a target other than you with an attack.',
+            ));
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(isWithinRange).not.toHaveBeenCalled();
+        });
+
+        it('a non-adjacent disengager does not mask another creature\'s hit on the hits-another leg', async () => {
+            armAllyHit(); // Goblin 1 hits Fighter 2
+            armDisengageEvent({ ...DISENGAGE_EVENT, creatureName: 'Orc 2' });
+            isWithinRange
+                .mockResolvedValueOnce(false) // disjunct leg: Orc 2 not adjacent
+                .mockResolvedValueOnce(true); // hits-another leg: Goblin 1 adjacent
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Goblin 1', sourceName: 'Guardian' },
+            });
+            expect(isWithinRange.mock.calls).toEqual([
+                ['TestHero', 'Orc 2', 5],
+                ['TestHero', 'Goblin 1', 5],
+            ]);
+        });
+
+        it('a fresh disengage takes precedence over a hits-another attack when both legs are present (disjunct-first order)', async () => {
+            armAllyHit(); // Goblin 1 hits Fighter 2 — the hits-another leg would fire
+            armDisengageEvent({ ...DISENGAGE_EVENT, creatureName: 'Orc 2' });
+
+            const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
+
+            expect(result.type).toBe('attack_roll');
+            // The disjunct leg fired — ONE adjacency consult (holder → Orc 2)
+            // and the reaction targets THE DISENGAGER, not the attacker: the
+            // hits-another legs never ran (the disjunct check lands BEFORE
+            // them — the owner ruling's ordering law).
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Orc 2', 5]]);
+            expect(result.payload.targetName).toBe('Orc 2');
         });
     });
 

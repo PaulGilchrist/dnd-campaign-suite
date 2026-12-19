@@ -2962,7 +2962,7 @@
         "save_type": "Constitution",
         "damage_dice_primary": "2d6",
         "damage_type_primary": "Cold",
-        "save_effect": "Failure: 7 (2d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn. Success: The dragon can't take this action again until the start of its next turn."
+        "save_effect": "Failure: 7 (2d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Frightful Presence",
@@ -3308,7 +3308,7 @@
         "save_type": "Dexterity",
         "damage_dice_primary": "6d10",
         "damage_type_primary": "Poison",
-        "save_effect": "Failure: 33 (6d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn. Success: The dragon can't take this action again until the start of its next turn."
+        "save_effect": "Failure: 33 (6d10) Poison damage, and the target has Disadvantage on saving throws to maintain Concentration until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Frightful Presence",
@@ -4234,7 +4234,7 @@
         "dc_success": "none",
         "damage_dice_primary": "7d6",
         "damage_type_primary": "Force",
-        "save_effect": "Failure: 24 (7d6) Force damage, and the target has the Incapacitated condition and is transported to a harmless demiplane until the start of the dragon's next turn, at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon. Failure or Success: The dragon can't take this action again until the start of its next turn. Success: The dragon can't take this action again until the start of its next turn."
+        "save_effect": "Failure: 24 (7d6) Force damage, and the target has the Incapacitated condition and is transported to a harmless demiplane until the start of the dragon's next turn, at which point it reappears in an unoccupied space of the dragon's choice within 120 feet of the dragon. Failure or Success: The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Guiding Light",
@@ -4411,7 +4411,7 @@
         "dc_success": "none",
         "damage_dice_primary": "5d6",
         "damage_type_primary": "Poison",
-        "save_effect": "Failure: 17 (5d6) Poison damage, and the target takes a −2 penalty to AC until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn. Success: The dragon can't take this action again until the start of its next turn."
+        "save_effect": "Failure: 17 (5d6) Poison damage, and the target takes a −2 penalty to AC until the end of its next turn. Failure or Success: The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Pounce",

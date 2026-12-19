@@ -117,7 +117,7 @@ describe('useCharActionsEventListeners damage-type-choice listener ledger', () =
       context: expect.objectContaining({ damageType: 'Radiant', targetName: 'Goblin', attackerName: 'TestCharacter' }),
     });
     expect(handlers.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(handlers.setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'used_key_1', 1, 'test-campaign');
+    expect(handlers.setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'used_key_1', { round: 1, activeCreature: 'TestCharacter' }, 'test-campaign');
     expect(handlers.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(handlers.setPopupHtml).toHaveBeenCalledWith(null);
 

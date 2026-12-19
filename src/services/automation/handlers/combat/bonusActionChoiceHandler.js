@@ -2,6 +2,7 @@ import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 const INTERNAL_SKILL_CHECK_EVENT = 'internal-skill-check';
 // House adjudication DC mirroring the verified base Hide lane (useCharActionsBaseActions.js).
@@ -40,6 +41,9 @@ async function grantDashSpeed(action, playerStats, campaignName) {
 // CLA-067 Disengage: self-target no_opportunity_attacks te — mirrors the verified
 // Step of the Wind / Tactical Shift lanes (registered te, consumed via
 // computeConditionEffects riderCannotOpportunityAttack + "No OA" badge).
+// PP173/#402 Wave 19: the Disengage-action EVENT stamps ALONGSIDE the state
+// write (the te STAYS — OA enforcement consumes it; the event is the 2024
+// Sentinel Guardian disjunct's own read path, common/disengageEvent.js).
 async function grantDisengage(action, playerStats, campaignName) {
     const name = playerStats.name;
     const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
@@ -50,6 +54,7 @@ async function grantDisengage(action, playerStats, campaignName) {
     addExpiration({ attackerName: name, targetName: name, effects: [
         { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: name },
     ], campaignName, rounds: undefined, expireOnCreatureName: name });
+    stampDisengageActionEvent({ creatureName: name, sourceName: action.name, campaignName });
     return `You take the Disengage bonus action. Your movement doesn't provoke opportunity attacks until the end of the turn.`;
 }
 

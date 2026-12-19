@@ -166,17 +166,22 @@ export function usePreRollSaveBreakdown({ current, characters, campaignName, act
 }
 
 // MA-1510/DG flat activeBuffs folds (Warding Bond / Burst of Ingenuity) — the
-// display-side twins of the roll lane's folds. Same effect keys, and each
-// find mirrors its roll reader's predicate — warding_bond: truthy saveBonus
-// (SavePromptModal.findWardingBondSaveBonus + saveProcessing.
-// resolveWardingBondSaveBonus both `.find(b => ... && b.saveBonus)`); burst:
-// bare effect find (consumeBurstOfIngenuityBuff folds Number(saveBonus)).
-// So the header breakdown line equals the modifier the Roll seam will fold —
-// including WHICH warding_bond row wins when a store holds more than one.
+// display-side twins of the roll lane's folds. Same effect keys. warding_bond:
+// MAX single-bond scan — the roll readers take the HIGHEST single bond's
+// saveBonus (owner ruling 2026-12-18, gated addendum 11, verbatim: "They do
+// not sum or take first. The highest AC is used from any single warding
+// bond."; SavePromptModal.resolveWardingBondSaveBonus + saveProcessing.
+// resolveWardingBondSaveBonus both scan for the max), truthy gate preserved
+// (zero stays hidden); burst: bare effect find (consumeBurstOfIngenuityBuff
+// folds Number(saveBonus)). So the header breakdown line equals the modifier
+// the Roll seam will fold — including WHICH warding_bond row wins when a
+// store holds more than one.
 const LIVE_BUFF_SAVE_BONUSES = [
-  // requireTruthySaveBonus: the roll readers' `&& b.saveBonus` gate — a bond
-  // without saveBonus is SKIPPED, never shadows a later bonded stamp.
-  { effect: 'warding_bond', label: 'Warding Bond', icon: 'fa-ring', requireTruthySaveBonus: true },
+  // takeMaxSingleBond: mirror the roll readers' MAX scan exactly — the
+  // highest truthy saveBonus among the warding_bond rows wins (never first,
+  // never sum); a bond without saveBonus is SKIPPED, never shadows a later
+  // bonded stamp (the truthy gate lives inside the scan).
+  { effect: 'warding_bond', label: 'Warding Bond', icon: 'fa-ring', takeMaxSingleBond: true },
   { effect: 'burst_of_ingenuity', label: 'Burst of Ingenuity', icon: 'fa-lightbulb' },
 ];
 
@@ -184,13 +189,24 @@ export function getLiveBuffSaveBonusParts(activeBuffs) {
   const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
   const parts = [];
   for (const def of LIVE_BUFF_SAVE_BONUSES) {
-    const buff = buffs.find(b => b && b.effect === def.effect && (!def.requireTruthySaveBonus || b.saveBonus));
-    if (!buff) continue;
-    // warding_bond folds only a truthy saveBonus (the roll readers'
-    // `&& b.saveBonus` predicate, mirrored on the find above); burst folds
-    // Number(saveBonus) (non-numeric → 0). A 0 fold adds nothing — no chip,
-    // matching the roll's effective contribution.
-    const value = Number(buff.saveBonus) || 0;
+    let saveBonus;
+    if (def.takeMaxSingleBond) {
+      // MAX single-bond scan — mirrors resolveWardingBondSaveBonus's loop:
+      // skip non-matching rows and falsy saveBonus (truthy gate preserved),
+      // keep the highest raw value (negative bonds compare honestly).
+      let highest = null;
+      for (const buff of buffs) {
+        if (!buff || buff.effect !== def.effect || !buff.saveBonus) continue;
+        if (highest === null || buff.saveBonus > highest) highest = buff.saveBonus;
+      }
+      saveBonus = highest;
+    } else {
+      saveBonus = buffs.find(b => b && b.effect === def.effect)?.saveBonus;
+    }
+    // warding_bond folds the MAX single bond; burst folds Number(saveBonus)
+    // (non-numeric → 0). A 0 fold adds nothing — no chip, matching the roll's
+    // effective contribution.
+    const value = Number(saveBonus) || 0;
     if (!value) continue;
     parts.push({
       key: def.effect,

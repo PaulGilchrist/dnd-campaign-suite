@@ -359,10 +359,13 @@ describe('executeSpellCast — Power Word Heal hub end-to-end (REAL spread gate 
     /* Dedupe census: EXACTLY one forward tuple — gap-to-max (32-12),
        the shared snapshot, the campaign. A dedupe mutant doubles this. */
     expect(applyHealingToTarget.mock.calls).toEqual([[SUMMARY, THUG, GAP, CAMPAIGN]])
-    /* Writes, exact order: CLA-399 stamp first, survivor strip ['prone'],
-       then stand-permission (prone was stored and not yet permitted). */
+    /* Writes, exact order: CLA-399 stamp first, the cast-event record
+       (PP169/#398 Wave 19 — executeSpellCast's campaign lastSpellCast stamp
+       at the central cast seam), survivor strip ['prone'], then
+       stand-permission (prone was stored and not yet permitted). */
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
+      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName: 'Power Word Heal', round: 1 }), CAMPAIGN],
       [THUG, 'activeConditions', ['prone'], CAMPAIGN],
       [THUG, 'powerWordHealStandPermission', true, CAMPAIGN],
     ])
@@ -396,9 +399,11 @@ describe('executeSpellCast — Power Word Heal hub end-to-end (REAL spread gate 
     expect(globalThis.fetch.mock.calls).toEqual([['/data/2024/spells.json']])
     /* The multiTarget leg is the only apply when the first target folds null. */
     expect(applyHealingToTarget.mock.calls).toEqual([[SUMMARY, THUG, GAP, CAMPAIGN]])
-    /* No conditions stored -> nothing to strip or permit: stamp only. */
+    /* No conditions stored -> nothing to strip or permit: the CLA-399 stamp +
+       the cast-event record (PP169/#398 Wave 19) only. */
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [CASTER, 'lastActionSpellCast', 1, CAMPAIGN],
+      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: CASTER, spellName: 'Power Word Heal', round: 1 }), CAMPAIGN],
     ])
     /* The spell-log targetName folds null honestly; the heal leg logs real. */
     expect(addEntry.mock.calls).toEqual([

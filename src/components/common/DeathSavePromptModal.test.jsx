@@ -265,7 +265,15 @@ describe('DeathSavePromptModal', () => {
     it.each([
       {
         label: 'banked counters ride through to the rules roll',
-        read: (name, key) => (key === 'deathSaves' ? [true, false, false] : [false, true, false]),
+        // #710: the HP read must be a VALID face for the roll to proceed — a
+        // corrupt bucket now refuses at the roll seam (pinned below). This
+        // test's subject is the ladder counters, so seed HP at the rules-true
+        // 0 down-baseline instead of the old incidental garbage leg the
+        // `|| 0` fold silently absorbed.
+        read: (name, key) => {
+          if (key === 'currentHitPoints') return 0;
+          return key === 'deathSaves' ? [true, false, false] : [false, true, false];
+        },
         expectedSaves: [true, false, false],
         expectedFailures: [false, true, false],
       },
@@ -379,5 +387,44 @@ describe('DeathSavePromptModal', () => {
     expect(opens.length).toBeGreaterThan(0);
 
     window.removeEventListener('open-death-saving-throw', collectOpen);
+  });
+
+  // NaN-GATE next-wave census (#710 REAL DEFECT, 2026-12-19): the roll-seam
+  // HP fold `Number(stored) || 0` missed the `liveHp > 0` void guard on a
+  // corrupt bucket — a stale death save proceeded against a possibly-lifted
+  // creature. FAIL CLOSED, per this file's mount-seam law (a non-numeric HP
+  // bucket is not evidence of revival): loud console.error, the roll is
+  // refused, ZERO writes (no rules roll, no server POST, no counter batch, no
+  // prompt DELETE), the prompt stays queued, and the in-flight lock releases
+  // so a post-repair retry re-reads honestly. Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('#710 refuses the roll with zero writes when the stored HP bucket is %s', async (_label, hp) => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === 'currentHitPoints') return hp;
+      return null;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await renderWithPrompt('target1');
+      fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[DeathSavePromptModal] Refusing death save roll — stored currentHitPoints is not a finite number:',
+        'target1', hp,
+      );
+      expect(deathSaveRules.rollDeathSave).not.toHaveBeenCalled();
+      expect(sendDeathSaveResult).not.toHaveBeenCalled();
+      expect(setRuntimeBatch).not.toHaveBeenCalled();
+      expect(clearDeathSavePrompt).not.toHaveBeenCalled();
+      // The prompt stays queued — no result face, Roll still offered.
+      expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
+      expect(screen.queryByText(/^Roll:/i)).not.toBeInTheDocument();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

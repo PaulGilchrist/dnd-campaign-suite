@@ -353,7 +353,7 @@ function resolveOffHandActionType(offBaseName, playerStats) {
     if (!hasNick) return 'Bonus Action';
     const currentRound = getCurrentCombatRound();
     const nickUsedRound = getRuntimeValue(playerStats.name, '_Nick_UsedRound', playerStats.campaignName);
-    return nickUsedRound === currentRound ? 'Action' : 'Bonus Action';
+    return nickUsedRound?.round === currentRound ? 'Action' : 'Bonus Action';
 }
 
 /**

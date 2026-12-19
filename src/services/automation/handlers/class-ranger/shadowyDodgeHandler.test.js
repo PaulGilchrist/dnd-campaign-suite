@@ -1,6 +1,7 @@
 // @maintained-by-ai 2026-11-26
 // Sole owner of shadowyDodgeHandler.handle() runtime composition (Gloom Stalker reaction
-// dodge/teleport when hit): lastAttack lookup, reaction-economy gates (self-attack, range
+// dodge/teleport when hit): lastAttack lookup + Q14 rollType attack-record gate,
+// reaction-economy gates (self-attack, range
 // flow through the real rangeToFeet, attack-instance latch _ShadowyDodge_appliedAttack,
 // round latch _ShadowyDodge_usedRound — CLA-310), sequential latch-stamp commit censuses,
 // exact seed pins through the canonical rollD20 lane (fix#169 recipe), full-string
@@ -77,7 +78,9 @@ const makeAction = (overrides = {}) => ({
 
 function makeAttack(overrides = {}) {
     return {
-        attackEvent: { timestamp: 5000, d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14, ...overrides.attackEvent },
+        // rollType: 'attack' is the canonical attack-lane stamp (attackPostProcessing.js) —
+        // the Q14 gate refuses anything else, so the base fixture must carry it.
+        attackEvent: { timestamp: 5000, rollType: 'attack', d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14, ...overrides.attackEvent },
         attackerName: 'Goblin',
         targetName: PLAYER,
         primaryDamage: 10,
@@ -132,7 +135,7 @@ describe('shadowyDodgeHandler', () => {
         // (sequential awaits — concurrent full-store POSTs race, pitfall 21).
         expect(setRuntimeValue.mock.calls).toEqual([
             [PLAYER, APPLIED_ATTACK_KEY, '7000', CAMPAIGN],
-            [PLAYER, USED_ROUND_KEY, 1, CAMPAIGN],
+            [PLAYER, USED_ROUND_KEY, { round: 1, activeCreature: PLAYER }, CAMPAIGN],
         ]);
         expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
             type: 'ability_use',
@@ -155,6 +158,20 @@ describe('shadowyDodgeHandler', () => {
         [
             'last attack targeted another creature',
             () => damageRollback.findLastAttack.mockResolvedValue(makeAttack({ result: { targetName: 'HexWarlock' } })),
+            makeAction().automation,
+            null,
+            'No recent attack roll against you found. Shadowy Dodge can only be used shortly after an attack roll.',
+        ],
+        [
+            'last attack is a non-attack record (Q14 rollType gate: a save against you)',
+            () => damageRollback.findLastAttack.mockResolvedValue(makeAttack({ attackEvent: { rollType: 'save' } })),
+            makeAction().automation,
+            null,
+            'No recent attack roll against you found. Shadowy Dodge can only be used shortly after an attack roll.',
+        ],
+        [
+            'last attack carries no rollType (Q14 gate fail-closed)',
+            () => damageRollback.findLastAttack.mockResolvedValue(makeAttack({ attackEvent: { rollType: undefined } })),
             makeAction().automation,
             null,
             'No recent attack roll against you found. Shadowy Dodge can only be used shortly after an attack roll.',
@@ -230,7 +247,7 @@ describe('shadowyDodgeHandler', () => {
                     makeAttack({ attackEvent: { timestamp: 8000, d20: 15, bonus: 7, targetAc: 14, hit: true, effectiveAc: 14 } }),
                 );
                 getRuntimeValue.mockImplementation((_name, key) =>
-                    key === USED_ROUND_KEY ? 1 : undefined);
+                    key === USED_ROUND_KEY ? { round: 1, activeCreature: PLAYER } : undefined);
             },
             makeAction().automation,
             30,
@@ -343,7 +360,7 @@ describe('shadowyDodgeHandler', () => {
         getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
         getRuntimeValue.mockImplementation((_name, key) => {
             if (key === APPLIED_ATTACK_KEY) return '7000';
-            if (key === USED_ROUND_KEY) return 1;
+            if (key === USED_ROUND_KEY) return { round: 1, activeCreature: PLAYER };
             return undefined;
         });
 
@@ -352,7 +369,7 @@ describe('shadowyDodgeHandler', () => {
         expect(result.payload.description).toContain('Disadvantage (second d20: 11): d20(11) + 7 = 18 vs AC 14 → <b>HIT</b>');
         expect(setRuntimeValue.mock.calls).toEqual([
             [PLAYER, APPLIED_ATTACK_KEY, '9000', CAMPAIGN],
-            [PLAYER, USED_ROUND_KEY, 2, CAMPAIGN],
+            [PLAYER, USED_ROUND_KEY, { round: 2, activeCreature: PLAYER }, CAMPAIGN],
         ]);
     });
 
@@ -367,7 +384,7 @@ describe('shadowyDodgeHandler', () => {
         expect(result.payload.description).toContain('Disadvantage (second d20: 11): d20(11) + 7 = 18 vs AC 14 → <b>HIT</b>');
         expect(setRuntimeValue.mock.calls).toEqual([
             [PLAYER, APPLIED_ATTACK_KEY, 'd20:15+7:Goblin', CAMPAIGN],
-            [PLAYER, USED_ROUND_KEY, 1, CAMPAIGN],
+            [PLAYER, USED_ROUND_KEY, { round: 1, activeCreature: PLAYER }, CAMPAIGN],
         ]);
     });
 

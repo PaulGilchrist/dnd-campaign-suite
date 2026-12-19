@@ -2,6 +2,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack, rollbackDamage } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
@@ -61,7 +62,7 @@ async function gateShadowyDodgeReaction({ auto, featureName, playerName, attacke
 
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return infoPopup(featureName, `You have already used ${featureName} this round — your Reaction is spent until your next turn.`, auto);
     }
@@ -83,10 +84,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const featureName = action.name || 'Shadowy Dodge';
 
-    // Get the last attack roll against the player
+    // Get the last attack roll against the player. Q14 (owner ruling 2026-12-19):
+    // attack-records-only gate — a non-attack stamp (save, spell-save, check, …)
+    // or a missing rollType is refused (#689 canonical shape, damageRollback.js
+    // findAttackRollAgainstTarget).
     const lastAttack = (await findLastAttack(campaignName)) || {};
     const attackEvent = lastAttack.attackEvent;
-    if (!attackEvent || lastAttack.targetName !== playerName) {
+    if (!attackEvent || attackEvent.rollType !== 'attack' || lastAttack.targetName !== playerName) {
         return infoPopup(featureName, `No recent attack roll against you found. ${featureName} can only be used shortly after an attack roll.`, auto);
     }
 
@@ -98,12 +102,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const gate = await gateShadowyDodgeReaction({ auto, featureName, playerName, attackerName, identity, campaignName });
     if (gate.currentRound == null) return gate;
 
-    const currentRound = gate.currentRound;
-
     // Consume the reaction: stamp the dodged attack instance + round (sequential
-    // awaits — pitfall 21: concurrent full-store POSTs race).
+    // awaits — pitfall 21: concurrent full-store POSTs race). W11(a): the round
+    // latch rides the canonical markOncePerTurn writer ({ round, activeCreature }).
     await setRuntimeValue(playerName, APPLIED_ATTACK_KEY, identity, campaignName);
-    await setRuntimeValue(playerName, USED_ROUND_KEY, currentRound, campaignName);
+    await markOncePerTurn(featureName, USED_ROUND_KEY, playerStats, campaignName);
 
     // Canonical d20 lane (fix#169 recipe): the disadvantage second die rolls
     // through diceRoller so global dice-seeding and the GM overlay see it.

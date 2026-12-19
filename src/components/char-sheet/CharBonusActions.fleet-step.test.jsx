@@ -118,7 +118,7 @@ const monkStats = {
   spellAbilities: { spells: [] },
 };
 
-function renderRow({ cannotAct = false, grantRound = 3, eligible = true, onAutomationAction = vi.fn() } = {}) {
+function renderRow({ cannotAct = false, grantRound = { round: 3, activeCreature: 'Disciplined_Monk' }, eligible = true, onAutomationAction = vi.fn() } = {}) {
   vi.mocked(isFleetStepEligible).mockReturnValue(eligible);
   vi.mocked(useRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? grantRound : null));
   const utils = render(
@@ -137,7 +137,7 @@ describe('CharBonusActions — Fleet Step row (CLA-405)', () => {
     vi.clearAllMocks();
     vi.mocked(isFleetStepEligible).mockReturnValue(true);
     vi.mocked(consumeFleetStep).mockResolvedValue(true);
-    vi.mocked(useRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? 3 : null));
+    vi.mocked(useRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? { round: 3, activeCreature: 'Disciplined_Monk' } : null));
   });
 
   it('renders the Step of the Wind (Fleet Step) row when the grant matches the current round', () => {
@@ -149,8 +149,8 @@ describe('CharBonusActions — Fleet Step row (CLA-405)', () => {
   it('does NOT render the row without a live grant — missing, stale, or ineligible', () => {
     const cases = [
       ['no grant stamped', { grantRound: null }],
-      ['grant stamped on a previous round (stale)', { grantRound: 2 }],
-      ['grant stamped but character ineligible', { grantRound: 3, eligible: false }],
+      ['grant stamped on a previous round (stale)', { grantRound: { round: 2, activeCreature: 'Disciplined_Monk' } }],
+      ['grant stamped but character ineligible', { grantRound: { round: 3, activeCreature: 'Disciplined_Monk' }, eligible: false }],
     ];
     for (const [cause, props] of cases) {
       const { unmount } = renderRow(props);

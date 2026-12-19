@@ -5838,6 +5838,8 @@
               },
               "redirectDamage": "2 * martial_arts_die + DEX modifier",
               "redirectSave": "DEX",
+              "saveDc": "ability",
+              "saveAbility": "WIS",
               "casting_time": "1 reaction"
             }
           }
@@ -6257,6 +6259,8 @@
               },
               "redirectDamage": "2 * martial_arts_die + DEX modifier",
               "redirectSave": "DEX",
+              "saveDc": "ability",
+              "saveAbility": "WIS",
               "casting_time": "1 reaction"
             }
           }

@@ -29,6 +29,21 @@
  * normalizer acts on NAMES, never shapes — no dual-path tolerance), and an
  * absent field stays absent (never invented).
  *
+ * Q14 extension (owner ruling 2026-12-19 — fixpass#700 follow-on, batch item
+ * 6): the same gap closes for the remaining feat-granted fields, one per
+ * shape class. `feyTouchedSpell` is the EXACT string-field twin of
+ * `shadowTouchedSpell` (FeyTouchedModal stores the clicked canonical
+ * `spell.name`; live instance Testing G1/elarielle.json "Detect Evil and
+ * Good"; consumers rules.js addFeyTouchedFreeCast + spellValidation.js read
+ * it as one name). `magicInitiateInstances` is the nested-OBJECT shape class:
+ * an ARRAY of instance objects `{ class, cantrips: [name|null, name|null],
+ * level1Spell }` (MagicInitiateModal createEmptyInstance/saveAll produce
+ * exactly that; live instances liora/elarielle/Luna/Actaea carry it;
+ * consumers spellValidation.js + rules.js addMagicInitiateFreeCasts read the
+ * nested names). Same laws: each field normalizes in its OWN canonical shape;
+ * a field in any other shape passes through untouched; an absent field stays
+ * absent (never invented).
+ *
  * This is the ONE canonical normalizer every ingest seam calls: a
  * case/space-insensitive match against the character's OWN ruleset master
  * spell list stores the canonical spelling; unknown/homebrew names — and
@@ -105,32 +120,69 @@ export function normalizeSpellNames(spellNames, canonicalIndex) {
 }
 
 /**
+ * Element-map for `magicInitiateInstances` — the nested-OBJECT shape class
+ * (Q14): the census shape is an ARRAY of instance objects
+ * `{ class, cantrips: [name|null, name|null], level1Spell }`. Each nested
+ * spell-name field rides the SAME legs as the bare fields: `cantrips` via
+ * the array leg (normalizeSpellNames — null slots pass through untouched),
+ * `level1Spell` via the single-name leg (normalizeSpellName). Every OTHER
+ * key on the instance (`class` and anything else) passes through untouched,
+ * and every element in a NON-canonical shape (non-object elements, non-array
+ * cantrips, non-string level1Spell) passes through BYTE-IDENTICAL — the
+ * normalizer acts on names, never shapes — while an absent nested field
+ * stays absent (never invented).
+ * @param {object[]} instances - entered instance array (or anything else)
+ * @param {Map<string, string>} canonicalIndex - buildSpellCanonicalIndex output
+ * @returns {*} the normalized array, or the input untouched when not an array
+ */
+export function normalizeMagicInitiateInstances(instances, canonicalIndex) {
+  if (!Array.isArray(instances)) return instances;
+  return instances.map((inst) => {
+    // Only plain-object instances are the normalizer's to walk; primitives,
+    // null, and array elements are non-canonical shapes — byte-identical.
+    if (inst === null || typeof inst !== 'object' || Array.isArray(inst)) return inst;
+    const normalized = { ...inst };
+    if (Array.isArray(inst.cantrips)) normalized.cantrips = normalizeSpellNames(inst.cantrips, canonicalIndex);
+    if (typeof inst.level1Spell === 'string') normalized.level1Spell = normalizeSpellName(inst.level1Spell, canonicalIndex);
+    return normalized;
+  });
+}
+
+/**
  * The ingest-seam entry point: returns `character` (shallow copy) with its
  * spell-name fields normalized against the character's own ruleset master
  * list — the `spells` array, the single-string `shadowTouchedSpell`, and the
- * `ritualMasterSpells` array (W19(a)). A character with NONE of the three
- * fields present in its canonical shape is returned AS-IS (zero loader cost —
- * the wizard-picker no-op law and spell-less uploads never touch the
- * network). Absent fields stay absent (never invented); a field whose value
- * is not its canonical shape passes through BYTE-IDENTICAL — the normalizer
- * acts on names, never on shapes.
+ * `ritualMasterSpells` array (W19(a)), plus the single-string
+ * `feyTouchedSpell` and the instance-object `magicInitiateInstances` array
+ * (Q14). A character with NONE of the five fields present in its canonical
+ * shape is returned AS-IS (zero loader cost — the wizard-picker no-op law and
+ * spell-less uploads never touch the network). Absent fields stay absent
+ * (never invented); a field whose value is not its canonical shape passes
+ * through BYTE-IDENTICAL — the normalizer acts on names, never on shapes.
  * @param {object} character - the character payload about to be persisted
  * @returns {Promise<object>} the character with canonical-spelled spell names
  */
 export async function normalizeCharacterSpellList(character) {
-  // Census shapes (2026-12-18): spells + ritualMasterSpells are name ARRAYS,
-  // shadowTouchedSpell is a SINGLE name string — each field normalizes in its
-  // own shape; a field in any other shape is not the normalizer's to reshape.
+  // Census shapes (2026-12-18: spells/shadowTouchedSpell/ritualMasterSpells;
+  // 2026-12-19 Q14: feyTouchedSpell/magicInitiateInstances): spells +
+  // ritualMasterSpells are name ARRAYS, shadowTouchedSpell + feyTouchedSpell
+  // are SINGLE name strings, magicInitiateInstances is an ARRAY of instance
+  // objects — each field normalizes in its own shape; a field in any other
+  // shape is not the normalizer's to reshape.
   const hasSpells = Array.isArray(character.spells);
   const hasShadowTouched = typeof character.shadowTouchedSpell === 'string';
   const hasRitualMaster = Array.isArray(character.ritualMasterSpells);
-  if (!hasSpells && !hasShadowTouched && !hasRitualMaster) return character;
+  const hasFeyTouched = typeof character.feyTouchedSpell === 'string';
+  const hasMagicInitiate = Array.isArray(character.magicInitiateInstances);
+  if (!hasSpells && !hasShadowTouched && !hasRitualMaster && !hasFeyTouched && !hasMagicInitiate) return character;
   const masterSpells = await loadSpells(character.rules === '2024' ? '2024' : '5e');
   const canonicalIndex = buildSpellCanonicalIndex(masterSpells);
   const normalized = { ...character };
   if (hasSpells) normalized.spells = normalizeSpellNames(character.spells, canonicalIndex);
   if (hasShadowTouched) normalized.shadowTouchedSpell = normalizeSpellName(character.shadowTouchedSpell, canonicalIndex);
   if (hasRitualMaster) normalized.ritualMasterSpells = normalizeSpellNames(character.ritualMasterSpells, canonicalIndex);
+  if (hasFeyTouched) normalized.feyTouchedSpell = normalizeSpellName(character.feyTouchedSpell, canonicalIndex);
+  if (hasMagicInitiate) normalized.magicInitiateInstances = normalizeMagicInitiateInstances(character.magicInitiateInstances, canonicalIndex);
   return normalized;
 }
 

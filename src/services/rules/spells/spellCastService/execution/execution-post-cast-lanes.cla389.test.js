@@ -450,7 +450,11 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
     expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(0); // consumed before :1028
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledTimes(1);
     expect(mockTriggerWildMagicSurge).toHaveBeenCalledWith(hm, { slotLevel: 1, metamagicHeighten: false }, playerStats, 'test-campaign', undefined);
-    expect(setRuntimeValue).toHaveBeenCalledTimes(0); // '1 bonus action' — no cast-clock write, no fabricated state
+    // '1 bonus action' — no cast-clock write, no fabricated state.
+    // PP169/#398 Wave 19: the cast-event record (executeSpellCast's campaign
+    // lastSpellCast stamp at the central cast seam) is the ONLY write now.
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: "Hunter's Mark", round: 1 }), 'test-campaign');
 
     // Lane :1048 — out-of-range Fireball pays a zero-damage roll, then merges.
     vi.clearAllMocks();

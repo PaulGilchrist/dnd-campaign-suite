@@ -1,6 +1,7 @@
 // @maintained-by-ai 2026-10-15
 // CLA-010 regression: Arcane Charge is RAW-gated on "When you use Action
-// Surge" — the surge latch (actionSurgeUsedThisRound === current round from
+// Surge" — the surge latch (actionSurgeUsedThisRound canonical { round,
+// activeCreature } record — W11(a) — read as .round === current round from
 // a campaignName-threaded fresh combat-summary read, CLA-004 pattern) is the
 // resource model. Ungated press refuses + logs arcane_charge_refused zero
 // teleport; surged press opens the teleport modal; confirm logs ability_use.
@@ -84,7 +85,7 @@ describe('CLA-010 Arcane Charge Action-Surge gate', () => {
 
   it('refuses on a stale surge latch from an earlier round (round-wrap re-gates)', async () => {
     loadCombatSummary.mockResolvedValue({ round: 3, creatures: [] });
-    seedLatch(2);
+    seedLatch({ round: 2, activeCreature: 'TestHero' });
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
@@ -97,7 +98,7 @@ describe('CLA-010 Arcane Charge Action-Surge gate', () => {
   // threading of the fresh combat-summary round read.
   it('opens the teleport modal when Action Surge was used this round', async () => {
     loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
-    seedLatch(2);
+    seedLatch({ round: 2, activeCreature: 'TestHero' });
 
     const action = makeAction();
     const playerStats = makePlayerStats();
@@ -114,7 +115,7 @@ describe('CLA-010 Arcane Charge Action-Surge gate', () => {
   });
 
   it('uses the authored distance with a 30 ft default in the modal payload', async () => {
-    seedLatch(1);
+    seedLatch({ round: 1, activeCreature: 'TestHero' });
 
     const defaultResult = await handle(makeAction({ automation: { type: 'arcane_charge', casting_time: '1 action' } }), makePlayerStats(), campaignName);
     expect(defaultResult.payload.distance).toBe('30 ft');

@@ -17,9 +17,14 @@ function markCritDoubledGroups(formula) {
   return formula.replace(/(\d+d\d+)(?!\*2)/g, '$1*2');
 }
 
-function getPositiveCharismaModifier(ps) {
+// Q13 signed-fold law (owner ruling 2026-12-19; #751/fix#1468(a) twin): "add your
+// Charisma modifier" is RAW-SIGNED — no "minimum of 0" clause exists in any of the
+// three feature texts (2024 PHB Radiant Soul / Elemental Affinity / Blessed Strikes→
+// Potent Spellcasting). The append gates below are NONZERO, never `> 0`; a negative
+// CHA mod folds ' - N' (diceRoller.js:87 parses [+-]\d+ segments only; '+-N' never rolls).
+function getCharismaModifier(ps) {
   const charismaAbility = ps.abilities?.find(a => a.name === 'Charisma');
-  return Math.max(0, charismaAbility?.bonus || 0);
+  return charismaAbility?.bonus || 0;
 }
 
 function applyElementalAffinity(formula, ctx, ps) {
@@ -27,9 +32,9 @@ function applyElementalAffinity(formula, ctx, ps) {
   if (!elementalAffinityType || typeof elementalAffinityType !== 'string') return formula;
   const spellDamageType = (ctx.attack?.damageType || '').toLowerCase();
   if (spellDamageType !== elementalAffinityType.toLowerCase()) return formula;
-  const chaMod = getPositiveCharismaModifier(ps);
-  if (chaMod <= 0) return formula;
-  return `${formula} + ${chaMod} [Elemental Affinity]`;
+  const chaMod = getCharismaModifier(ps);
+  if (chaMod === 0) return formula;
+  return `${formula} ${chaMod > 0 ? '+' : '-'} ${Math.abs(chaMod)} [Elemental Affinity]`;
 }
 
 // CLA-279: execution/index.js computeRadiantSoul is the single owner of the direct-path
@@ -42,19 +47,21 @@ function applyRadiantSoulBonus(formula, ctx, ps) {
   const oncePerTurnKey = `_radiantSoul_${ps.name.replace(/\s+/g, '_')}_oncePerTurn`;
   const onceUsed = getRuntimeValue(ps.name, oncePerTurnKey, ctx.campaignName);
   if (onceUsed || !damageTypes.includes(spellDamageType)) return formula;
-  const chaMod = getPositiveCharismaModifier(ps);
-  if (chaMod <= 0) return formula;
-  return `${formula} + ${chaMod} [Radiant Soul]`;
+  const chaMod = getCharismaModifier(ps);
+  if (chaMod === 0) return formula;
+  return `${formula} ${chaMod > 0 ? '+' : '-'} ${Math.abs(chaMod)} [Radiant Soul]`;
 }
 
 // #1028 latch honesty (fix#63 attackRollBonuses.js:86-96 applied-flag stamp-if-applied
 // shape): the once-per-turn latch is consumed only when the adder ACTUALLY lands on this
 // roll. Disk law (public/data/2024/classes.json, Warlock → Celestial Patron, level 6):
-// "add Charisma modifier to that spell's damage" — at Cha mod 0 nothing is added, so
-// nothing is consumed; the latch stays armed and the next qualifying Radiant/Fire attack
-// rides. Both append sites already gate on chaMod > 0 (applyRadiantSoulBonus :33 above;
-// execution/damageCalculation.js computeRadiantSoul :94 for the pre-baked CLA-279 path),
-// so a '[Radiant Soul]' byte in the rolled formula is the applied-non-zero proof.
+// "add Charisma modifier to that spell's damage" — the modifier is SIGNED (Q13 ruling
+// 2026-12-19, #751 twin), so at Cha mod 0 nothing is added and nothing is consumed; the
+// latch stays armed and the next qualifying Radiant/Fire attack rides. The append sites
+// gate on NONZERO chaMod — applyRadiantSoulBonus (:42 above, signed ' - N' fold) and
+// execution/damageCalculation.js computeRadiantSoul :143 for the pre-baked CLA-279 path
+// (still zero-floored — Q13 follow-on) — so a '[Radiant Soul]' byte in the rolled
+// formula is the applied-nonzero proof.
 function markRadiantSoulUsed(ctx, ps, formula) {
   if (!ps?.automation?.passives) return;
   const radiantSoulPassive = ps.automation.passives.find(p => p.type === 'radiant_soul');

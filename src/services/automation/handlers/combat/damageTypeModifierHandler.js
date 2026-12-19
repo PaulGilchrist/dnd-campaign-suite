@@ -46,9 +46,10 @@ export async function applyDamageTypeChoice(action, playerStats, campaignName, c
 
     const usedKey = `_${action.name.replace(/\s+/g, '_')}_usedRound`;
 
-    // Store the chosen damage type for the current round
+    // Store the chosen damage type for the current round — W11(a): the round
+    // latch rides the canonical { round, activeCreature } record shape.
     setRuntimeValue(playerStats.name, 'empoweredStrikesDamageType', chosen.damageType, campaignName);
-    setRuntimeValue(playerStats.name, usedKey, getCombatRoundFromCache(campaignName), campaignName);
+    setRuntimeValue(playerStats.name, usedKey, { round: getCombatRoundFromCache(campaignName), activeCreature: playerStats.name }, campaignName);
 
     addEntry(campaignName, {
         type: 'ability_use',

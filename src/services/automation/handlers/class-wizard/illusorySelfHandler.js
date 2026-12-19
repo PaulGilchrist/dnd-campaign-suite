@@ -14,6 +14,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const { attackEvent, attackerName: storedAttackerName } = await findAttackRollAgainstTarget(playerName, campaignName);
 
     if (!attackEvent) {
+        // W13=A refusal row (Q14 2026-12-19): this popup-only exit now logs the
+        // fleet <feature-slug>_refused row alongside its popup (twin token:
+        // psionicStrikeHandler's no_recent_attack). Nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack roll against you found. This Reaction can only be used shortly after an attack roll.' });
         return {
             type: 'popup',
             payload: {
@@ -27,6 +31,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Only trigger on a hit
     if (!attackEvent.hit) {
+        // W13=A refusal row (Q14 2026-12-19): the miss exit logs too (twin
+        // token: psionicStrikeHandler's attack_missed). Nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'attack_missed', why: 'the attack already missed — this Reaction has no effect.' });
         return {
             type: 'popup',
             payload: {

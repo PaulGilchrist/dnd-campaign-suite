@@ -63,7 +63,8 @@ async function checkGates(action, playerStats, campaignName) {
     const currentRound = getCurrentCombatRound(campaignName);
 
     // Gate 3 — once-per-turn latch (re-armed at round wrap + turn start).
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read.
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return { reason: 'Once per turn — the Expeditious Retreat Dash has already been taken this turn.' };
     }
@@ -97,7 +98,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // CLA-371/§39: serialize the latch + buff stamp BEFORE the popup returns
     // so a second same-round click reads the stamped round and is refused.
-    await setRuntimeValue(playerName, USED_ROUND_KEY, gates.currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, USED_ROUND_KEY, { round: gates.currentRound, activeCreature: playerName }, campaignName);
     await setRuntimeValue(playerName, 'activeBuffs', [
         ...cleaned,
         { name: DASH_ROW_NAME, effect: 'speed_boost', speedBonus: speed, duration: 'until_end_of_turn' },

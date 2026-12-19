@@ -1,5 +1,3 @@
-import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js';
-
 export function createDiceRollHandlers(props, state) {
     const {
         bonus = 0, modifier = 0, total, rolls, formula, targetName, damageType,
@@ -8,7 +6,6 @@ export function createDiceRollHandlers(props, state) {
         onBardicInspiration, onBardicInspirationDefense, onBardicInspirationOffense,
         onEmpoweredSpell, onPuncture, onSavageAttacker, onSavageAttackerChoice, onSuperiorityManeuver,
         onMissManeuver,
-        playerStats,
     } = props;
 
     const {
@@ -244,15 +241,29 @@ export function createDiceRollHandlers(props, state) {
         });
     };
 
+    // Q12 manual-popup Combat Superiority FULL PARITY (owner ruling 2026-12-19):
+    // NO client-side die face — the canonical executor
+    // (CharSheet.handlers.handleSuperiorityManeuver) rolls + expends through
+    // rollManeuverDie/checkSuperiorityDice (the no-latch-duplication law: the
+    // CLA-286 Relentless latch + the level-table die size live in the canonical
+    // lane, never re-implemented here). The PP103 miss-maneuver precedent
+    // governs this lane — never reintroduce a Math.random face. The executor's
+    // returned roll lands the result row (one arithmetic source: the retroactive
+    // popup total IS the logged total). A null result is the executor's refusal
+    // (no dice — its popup carries the fact): nothing expended, the maneuver
+    // stays offered.
     const handleSuperiorityManeuver = async (maneuver) => {
         if (!onSuperiorityManeuver) return;
         try {
-            const dieSize = evaluateAutoExpression(maneuver.dieExpression || 'superiority_die', playerStats);
-            const dieResult = Math.floor(Math.random() * dieSize) + 1;
-            const newTotal = finalRoll + bonus + modifier + dieResult;
-            setSuperiorityResult({ dieValue: dieResult, dieSize, maneuverName: maneuver.name, total: newTotal });
+            const result = await onSuperiorityManeuver(maneuver);
+            if (!result) return;
+            setSuperiorityResult({
+                dieValue: result.dieValue,
+                dieSize: result.superiorityDieSize,
+                maneuverName: result.maneuverName,
+                total: result.newTotal,
+            });
             setSuperiorityUsed(true);
-            await onSuperiorityManeuver(maneuver.name, dieResult);
         } catch (e) {
             console.error('[DiceRollResult] Superiority maneuver failed:', e);
         }

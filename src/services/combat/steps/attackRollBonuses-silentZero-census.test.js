@@ -267,7 +267,7 @@ describe('#1241-family silent-zero sweep — unrecognized shapes decline LOUD, z
     const r = await buildWeaponHitBonusesStep().handler(c);
     expect(r.data.formula).toBe('1d8+3 + 1d8 [radiant]');
     expect(r.data.total).toBe(16);
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Blessed_Strikes_usedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Blessed_Strikes_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
     expect(errSpy).not.toHaveBeenCalled();
   });
 

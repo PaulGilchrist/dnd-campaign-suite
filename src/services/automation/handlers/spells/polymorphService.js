@@ -229,12 +229,19 @@ export function revertPolymorph(targetName, campaignName) {
         }
     }
 
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: targetName,
-        abilityName: 'Polymorph',
-        description: `${targetName} reverts to their normal form.`,
-    }).catch((e) => { console.error("[polymorphService:log-error]", e); });
+    // Honest-copy law (ruling run2#2529 — the shapechangeService twin; owner
+    // ruling Q14 2026-12-19): the reversion claim fires ONLY when the creature
+    // actually reverted — a never-polymorphed face (changed=false: clock
+    // maturity after an earlier revert, a manual lane at an unmarked creature)
+    // emits no claim.
+    if (changed) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: targetName,
+            abilityName: 'Polymorph',
+            description: `${targetName} reverts to their normal form.`,
+        }).catch((e) => { console.error("[polymorphService:log-error]", e); });
+    }
 
     return changed;
 }

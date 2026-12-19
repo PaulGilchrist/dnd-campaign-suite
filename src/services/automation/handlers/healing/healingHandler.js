@@ -19,6 +19,7 @@ import { characterFileName } from '../../../campaign/characterFileName.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { resolveLiveTargetHp } from './liveTargetHp.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 async function fetchTargetCharacterData(targetName, campaignName) {
     try {
@@ -542,6 +543,12 @@ async function triggerTacticalShift(playerStats, campaignName) {
     addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
         { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Tactical Shift', target: playerStats.name },
     ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+    // PP173/#402 Wave 19: the Disengage-effect EVENT stamps ALONGSIDE the te
+    // write (the te STAYS — OA enforcement consumes it; the event is the 2024
+    // Sentinel Guardian disjunct's own read path, common/disengageEvent.js).
+    // sourceName mirrors the te's source ('Tactical Shift' — the passive face
+    // that fires on Second Wind, not the parent feature row).
+    stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: 'Tactical Shift', campaignName });
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,

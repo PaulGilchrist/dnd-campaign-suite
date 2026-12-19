@@ -147,6 +147,34 @@ export const CAMPAIGN_KEYS = new Set([
     // (tracker/TV) silently cleared with attackEvidence:null and never
     // celebrated. Live-witnessed 2026-11-24.
     'lastAttack',
+    // PP169/#398 Wave 19 (a) — cast-event source: the lastSpellCast record
+    // {casterName, spellName, round, timestamp} is stamped campaign-level by
+    // the central PC cast seam (spellCastService/execution/index.js
+    // executeSpellCast) for EVERY cast that proceeds, and read campaign-level
+    // by the creature_within_5ft_casts_spell trigger gate
+    // (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face).
+    // Same misroute family as lastAttack above: unregistered, the
+    // `change-<c>-lastSpellCast` OBJECT echo failed isCampaignKey in
+    // applyStoreUpdate and landed in a ghost CHARACTER store — the casting
+    // PC's tab writes, but the holder's tab (where the reaction is pressed)
+    // never adopts the cast live (reload hydration only), so the utility-cast
+    // blind spot this key closes would persist cross-device.
+    'lastSpellCast',
+    // PP173/#402 Wave 19 — disengage-action event source: the
+    // lastDisengageAction record {creatureName, sourceName, round, timestamp}
+    // is stamped campaign-level by EVERY producer lane that grants the
+    // Disengage action (base-action seam + the bonus-action lanes; common/
+    // disengageEvent.js stampDisengageActionEvent) and read campaign-level by
+    // the 2024 Sentinel Guardian disjunct gate (reactionDamageHandler.js
+    // gateGuardianAllyDefense — creature_disengages_or_hits_other_within_5ft).
+    // Same misroute family as lastSpellCast above: unregistered, the
+    // `change-<c>-lastDisengageAction` OBJECT echo failed isCampaignKey in
+    // applyStoreUpdate and landed in a ghost CHARACTER store — the
+    // disengaging creature's tab writes, but the Guardian holder's tab (where
+    // the reaction is pressed) never adopts the event live (reload hydration
+    // only), so the disengage blind spot this key closes would persist
+    // cross-device.
+    'lastDisengageAction',
     // Same-family audit additions (2026-11-24, diffed against every
     // setRuntimeValue('campaign', …) / useSyncedState('campaign', …) producer):
     // Tactical Master modal scratch (CharActions.jsx setter writes it,

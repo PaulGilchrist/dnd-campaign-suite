@@ -201,8 +201,8 @@ describe('CLA-217: weaponHitBonuses round plumbing for Lunar Form', () => {
         // this stamped 1 forever. Campaign-scoped 4-arg bytes; the stateful store ends
         // holding exactly { usedRound: 2 } (the strict fake threw on any other write).
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Lunar_Form_usedRound', 2, CAMPAIGN);
-        expect(store).toEqual({ _Lunar_Form_usedRound: 2 });
+        expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Lunar_Form_usedRound', { round: 2, activeCreature: OWNER }, CAMPAIGN);
+        expect(store).toEqual({ _Lunar_Form_usedRound: { round: 2, activeCreature: OWNER } });
 
         // This step never logs (weapon-rider log lane is elsewhere) — negative-pinned.
         expect(addEntry).not.toHaveBeenCalled();
@@ -212,7 +212,7 @@ describe('CLA-217: weaponHitBonuses round plumbing for Lunar Form', () => {
         // The regression falsifier: pre-fix the gate compared stored 1 against the
         // stale fetched round 1 → suppressed forever. Distinct bytes (stored 1,
         // fetched 2) make this leg fail loudly on any revert.
-        store._Lunar_Form_usedRound = 1;
+        store._Lunar_Form_usedRound = { round: 1, activeCreature: OWNER };
 
         const result = await step.handler(makeCtx());
 
@@ -222,8 +222,8 @@ describe('CLA-217: weaponHitBonuses round plumbing for Lunar Form', () => {
             rolls: [1, 6, 8],
         });
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Lunar_Form_usedRound', 2, CAMPAIGN);
-        expect(store).toEqual({ _Lunar_Form_usedRound: 2 });
+        expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Lunar_Form_usedRound', { round: 2, activeCreature: OWNER }, CAMPAIGN);
+        expect(store).toEqual({ _Lunar_Form_usedRound: { round: 2, activeCreature: OWNER } });
     });
 });
 

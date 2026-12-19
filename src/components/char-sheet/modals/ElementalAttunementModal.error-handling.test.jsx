@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-19
 /**
  * ElementalAttunementModal — ERROR-HANDLING lane.
  *
@@ -25,6 +25,8 @@
  * and persist-throw exits), the orphaned-player-prompt drain, the TOCTOU noCombat exit, and the
  * resolve-Retry re-run — with the Promise.prototype.then guard proving the resolve chain can no
  * longer reject unhandled (the guard records NOTHING on the flipped arms — the strongest form).
+ * PLUS the #744-family leg (2) residual (fixpass#816, owner ruling Q14 2026-12-19): the
+ * admin-clear external stranding — the prompt-retire-echo detection + terminal failure face.
  *
  * DELETED (subsumed elsewhere): the prior single mega-test "handles logging, map loading, and
  * expiration errors without crashing" — its speed-reduction case is subsumed by the parameterised
@@ -73,6 +75,23 @@
  * leaves in-memory damage unpersisted. The failure face + the refusal-family log row now
  * DISCLOSE the failure (the persist-arm pin proves the window is no longer disguised as a
  * clean summary), but closing the window itself needs an engine-level persist-order change.
+ * fixpass#816 (Q14 2026-12-19) re-traced this residual: it EXCEEDS the lane fence (the
+ * persist-order seam lives in the engine's apply/persist lane, outside this modal + tests)
+ * and the backlog line itself frames it as needing an owner ruling — STOP+reported with the
+ * options, NOT forced (the trace-first mandate).
+ * FIXED (fixpass#816, #744-family leg 2 — the admin-clear external stranding): the
+ * admin-clear lane null-echoes every live savePrompt-* key before the wipe
+ * (publishPromptRetireEchoes — clear-change-data + full-reset; campaign DELETE now rides
+ * the same seam). The echo retires SavePromptModal's queued prompt SILENTLY — no producer
+ * event — so pendingPrompts used to strand forever on "Waiting for save roll..." with NO
+ * exit (the external-clear face of the #744 family: a GM clear/delete mid-prompt left the
+ * player a prompt whose underlying state was gone). The modal now detects a null echo
+ * naming a PENDING prompt and exits honestly (mirror #744): refuse-drain (refusal row +
+ * per-prompt log row), the TERMINAL failure face (no summary, no attunement flags/clock),
+ * Cancel-only (progress exists — the zero-progress Retry doctrine). A normal resolve can
+ * NEVER false-positive (the drain runs synchronously on the window event BEFORE the
+ * clearPrompt DELETE publishes the trailing echo). Pinned: the core face, the post-drain-
+ * echo inertness (the false-positive falsifier), and the multi-prompt single-face drain.
  * REMOVED (stale): the Thunder dead-code FLAG — the effect-before-damage dispatch + canonical
  * registerTargetEffect push lane landed 2026-12-14; the FIXED behavior is pinned in
  * .npc-save.test.jsx.
@@ -122,6 +141,15 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
     sendSavePrompt: vi.fn(),
 }));
 
+// fixpass#816 (#744-family leg 2): the modal's prompt-retire-echo detection
+// rides the ONE shared campaign SSE connection via Subscriber — mocked here
+// so the lane can DRIVE the cleared-key echo (the established
+// subscribeToSSE handler-capture idiom). Lanes that never fire the handler
+// render inertly through the mock.
+vi.mock('../../../services/ui/sseClient.js', () => ({
+    subscribeToSSE: vi.fn(() => () => {}),
+}));
+
 vi.mock('../../../services/rules/combat/aoeService.js', () => ({
     getAffectedCreatures: vi.fn(() => []),
 }));
@@ -164,6 +192,7 @@ import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
 import * as mapsService from '../../../services/maps/mapsService.js';
 import * as savePromptService from '../../../services/combat/conditions/savePromptService.js';
+import { subscribeToSSE } from '../../../services/ui/sseClient.js';
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
 
@@ -220,6 +249,23 @@ const combatWithPlayer = Object.freeze({
     creatures: Object.freeze([
         Object.freeze({ name: 'Player1', type: 'player', currentHp: 10, maxHp: 10, saveBonuses: Object.freeze({ dex: 3 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
         NPC_GOBLIN,
+    ]),
+});
+
+// External-clear fixtures (fixpass#816, #744-family leg 2): ONE player target
+// only — the resolve commits with the prompt outstanding (zero result rows),
+// the exact "Waiting for save roll..." position an admin clear strands. And a
+// TWO-player board for the multi-prompt single-face drain.
+const combatPlayerOnly = Object.freeze({
+    creatures: Object.freeze([
+        Object.freeze({ name: 'Player1', type: 'player', currentHp: 10, maxHp: 10, saveBonuses: Object.freeze({ dex: 3 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
+    ]),
+});
+
+const combatTwoPlayers = Object.freeze({
+    creatures: Object.freeze([
+        Object.freeze({ name: 'Player1', type: 'player', currentHp: 10, maxHp: 10, saveBonuses: Object.freeze({ dex: 3 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
+        Object.freeze({ name: 'Player2', type: 'player', currentHp: 12, maxHp: 12, saveBonuses: Object.freeze({ con: 1 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
     ]),
 });
 
@@ -293,6 +339,7 @@ afterEach(() => {
     logService.addEntry.mockReset().mockResolvedValue(undefined);
     mapsService.loadMapData.mockReset().mockResolvedValue(null);
     savePromptService.sendSavePrompt.mockReset();
+    subscribeToSSE.mockReset().mockReturnValue(() => {});
     persistAndNotify.mockReset();
     applyDamageToTarget.mockReset();
 });
@@ -695,5 +742,194 @@ describe('ElementalAttunementModal — error handling', () => {
         } finally {
             disarmUnguardedThenGuard();
         }
+    });
+
+    // ── fixpass#816 (#744-family leg 2): admin-clear external stranding.
+    //    The admin-clear lane null-echoes every live savePrompt-* key before
+    //    the wipe (campaigns-admin.js publishPromptRetireEchoes; campaign
+    //    DELETE now rides the same seam). SavePromptModal retires its queued
+    //    prompt on that echo SILENTLY — no producer event — so pendingPrompts
+    //    used to strand forever on "Waiting for save roll..." with NO exit.
+    //    The modal now detects a null echo naming a PENDING prompt and exits
+    //    honestly (mirror #744): refuse-drain + TERMINAL failure face +
+    //    Cancel-only. The detection's false-positive guard is the
+    //    pending-membership check — the post-drain pins below prove it. ──
+    describe('FIXED (fixpass#816, #744-family leg 2): admin-clear external stranding — the prompt-retire echo exits honestly instead of stranding', () => {
+        const EXTERNAL_CLEAR_NOTE = 'The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect. The manifestation did not complete — no summary is shown and no attunement flags or duration clock were stamped.';
+
+        it('a null retire-echo naming a PENDING prompt refuses the stranded save and raises the TERMINAL failure face — no summary, no stamp, Cancel-only', async () => {
+            seedOverlayCombat(combatPlayerOnly);
+            const props = makeProps({ activeOverlay: OVERLAY });
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            render(<ElementalAttunementModal {...props} />);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+            // The prompt queues and the detection Subscriber registers (the
+            // processing phase is the only phase that can hold pendingPrompts).
+            await waitFor(() => expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(subscribeToSSE).toHaveBeenCalledTimes(1));
+            const [, promptData] = savePromptService.sendSavePrompt.mock.calls[0];
+            expect(document.querySelector('.abjure-result-pending')).toHaveTextContent('Player1: Waiting for save roll...');
+
+            // The GM admin-clears mid-prompt: the retire seam null-echoes the
+            // prompt's exact key (the per-promptId shape is the ONLY shape
+            // this modal produces).
+            const handler = subscribeToSSE.mock.calls.at(-1)[1];
+            act(() => {
+                handler({ key: `change-${CAMPAIGN}-savePrompt-Player1-${promptData.promptId}`, data: null });
+            });
+
+            // The stranded prompt is refused: the "Waiting..." row is gone,
+            // the honest refusal row stands in its place (the file's own
+            // row-census idiom — the row text carries the target name).
+            expect(screen.queryByText('Waiting for save roll...', { selector: 'em' })).not.toBeInTheDocument();
+            const resultRows = document.querySelectorAll('.abjure-results-list > div');
+            expect(resultRows).toHaveLength(1);
+            expect(resultRows[0]).toHaveTextContent('Player1: Save refused — no effect');
+            // The TERMINAL failure face: the honest note, no summary, no Close
+            // (the gate is blocked — an incomplete manifestation never stamps).
+            expect(screen.getByText(EXTERNAL_CLEAR_NOTE)).toBeInTheDocument();
+            expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+            // Cancel-only: progress exists (promptCount ≥ 1 at detection) — a
+            // retry could re-apply damage or re-send prompts (the landed
+            // zero-progress Retry doctrine).
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+            // The console disclosure (exact line).
+            expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] External clear detected — the save prompt for Player1 can no longer be answered; refusing the stranded prompt.');
+            // The durable record — EXACTLY two rows (the per-prompt refusal +
+            // the aggregate face disclosure), exact bytes, save-lane row
+            // vocabulary (the player-save lane's refusal-row shape).
+            expect(logService.addEntry).toHaveBeenCalledTimes(2);
+            const refusalRow = logService.addEntry.mock.calls.find(([type, entry]) => type === CAMPAIGN && entry.description.startsWith('Elemental Attunement (Fire) refused for Player1'));
+            expect(refusalRow[1]).toMatchObject({
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: PLAYER,
+                abilityName: 'Elemental Attunement',
+                targetName: 'Player1',
+                saveType: 'DEX',
+                saveDc: 12,
+                description: 'Elemental Attunement (Fire) refused for Player1 — the campaign state was cleared or deleted externally while the save prompt was in flight — the prompt can no longer be answered. No effect applied — no damage written.',
+            });
+            const aggregateRow = logService.addEntry.mock.calls.find(([type, entry]) => type === CAMPAIGN && entry.description.startsWith('Elemental Attunement (Fire) — the campaign'));
+            expect(aggregateRow[1]).toMatchObject({
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: PLAYER,
+                abilityName: 'Elemental Attunement',
+                description: 'Elemental Attunement (Fire) — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No summary was committed and no attunement flags or duration clock were stamped.',
+            });
+            // Zero game-state writes — the refusal wrote the log and NOTHING
+            // else: no damage, no attunement flags, no clock.
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+            expect(cells.size).toBe(0);
+            expect(arms).toEqual([]);
+            // Cancel exits cleanly — the player is never stranded.
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+        });
+
+        it('the post-drain hygiene echo of a NORMAL resolve is INERT — the drain precedes the DELETE echo, so the external-clear face never false-positives on a healthy resolution', async () => {
+            seedOverlayCombat(combatPlayerOnly);
+            const props = makeProps({ activeOverlay: OVERLAY });
+            render(<ElementalAttunementModal {...props} />);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+            await waitFor(() => expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1));
+            const [, promptData] = savePromptService.sendSavePrompt.mock.calls[0];
+
+            // The player rolls — the result resolves through the NORMAL lane
+            // (flush canon: the listener registers in a passive effect — flush
+            // before dispatch). The drain runs SYNCHRONOUSLY on the window
+            // event, before SavePromptModal's clearPrompt DELETE could publish
+            // the cleared-key echo (submitResultAndClear dispatches :375 →
+            // clearPrompt :393) — the promptId is already out of
+            // pendingPrompts when the echo arrives.
+            await act(async () => {});
+            fireEvent(window, new CustomEvent('save-result', {
+                detail: { promptId: promptData.promptId, targetName: 'Player1', success: false, roll: 5, saveBonus: -3, total: 2, rawDamage: 5 },
+            }));
+            await waitFor(() => expect(applyDamageToTarget).toHaveBeenCalledTimes(1));
+            // The healthy resolution stands: the summary gate opened.
+            await screen.findByRole('button', { name: /Close/ });
+
+            // The trailing hygiene echo for the SAME key arrives (the prompt's
+            // key DELETE — every client's Roll-Done publishes it).
+            const handler = subscribeToSSE.mock.calls.at(-1)[1];
+            act(() => {
+                handler({ key: `change-${CAMPAIGN}-savePrompt-Player1-${promptData.promptId}`, data: null });
+            });
+
+            // INERT: the summary face still shows the NORMAL resolved row —
+            // no refusal row, no failure face, no extra log rows. The
+            // membership check (the promptId already drained) is the
+            // falsifier: without it EVERY healthy resolve would false-positive
+            // into the external-clear face.
+            expect(document.querySelector('.aoe-results')).toHaveTextContent('Failed');
+            expect(document.querySelector('.aoe-results')).not.toHaveTextContent('refused');
+            expect(screen.queryByText(/cleared or deleted externally/)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /Close/ })).toBeInTheDocument();
+            expect(logService.addEntry.mock.calls.filter(([, entry]) => entry.type === 'automation')).toEqual([]);
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+        });
+
+        it('two orphaned prompts drain one echo each but raise the face EXACTLY ONCE — the aggregate disclosure row is never doubled', async () => {
+            seedOverlayCombat(combatTwoPlayers);
+            const props = makeProps({ activeOverlay: OVERLAY });
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            // Sequential pinned randoms so the two promptIds are distinct
+            // (the player-save lane's idiom): the globally pinned 0.5 would
+            // give BOTH prompts the same suffix — two prompts sharing a
+            // promptId drain together (the refuse drain filters by promptId),
+            // which is not this scenario.
+            const rolls = [0.5, 0.75];
+            vi.spyOn(Math, 'random').mockImplementation(() => rolls.shift() ?? 0.5);
+            render(<ElementalAttunementModal {...props} />);
+
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+            await waitFor(() => expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(2));
+            const [, prompt1] = savePromptService.sendSavePrompt.mock.calls[0];
+            const [, prompt2] = savePromptService.sendSavePrompt.mock.calls[1];
+
+            const handler = subscribeToSSE.mock.calls.at(-1)[1];
+            // Echo 1 — Player1's key: refuse P1, raise the face.
+            act(() => {
+                handler({ key: `change-${CAMPAIGN}-savePrompt-Player1-${prompt1.promptId}`, data: null });
+            });
+            expect(document.querySelector('.abjure-results-list > div')).toHaveTextContent('Player1: Save refused — no effect');
+            // Echo 2 — Player2's key: refuse P2; the face (and its aggregate
+            // row) is raised EXACTLY ONCE — the synchronous ref gate survives
+            // the flush (the claimedPromptIdsRef same-flush doctrine).
+            act(() => {
+                handler({ key: `change-${CAMPAIGN}-savePrompt-Player2-${prompt2.promptId}`, data: null });
+            });
+
+            // Both stranded prompts are refused; both rows render.
+            const resultRows = document.querySelectorAll('.abjure-results-list > div');
+            expect(resultRows).toHaveLength(2);
+            expect(resultRows[0]).toHaveTextContent('Player1: Save refused — no effect');
+            expect(resultRows[1]).toHaveTextContent('Player2: Save refused — no effect');
+            expect(screen.queryByText('Waiting for save roll...', { selector: 'em' })).not.toBeInTheDocument();
+            // The terminal face: Cancel-only, no summary, no Retry.
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+            // The log: exactly THREE rows — two per-prompt refusals + ONE
+            // aggregate face disclosure (never doubled).
+            expect(logService.addEntry).toHaveBeenCalledTimes(3);
+            const aggregateRows = logService.addEntry.mock.calls.filter(([type, entry]) => type === CAMPAIGN && entry.description.startsWith('Elemental Attunement (Fire) — the campaign'));
+            expect(aggregateRows).toHaveLength(1);
+            const refusalRows = logService.addEntry.mock.calls.filter(([type, entry]) => type === CAMPAIGN && entry.description.startsWith('Elemental Attunement (Fire) refused for Player'));
+            expect(refusalRows).toHaveLength(2);
+            // Console disclosures — TWO per detection: the detection line
+            // (exact, below) + the refusal-result line refusePlayerSaveResolution
+            // already owns (its exact shape is the player-save lane's pin).
+            expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] External clear detected — the save prompt for Player1 can no longer be answered; refusing the stranded prompt.');
+            expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] External clear detected — the save prompt for Player2 can no longer be answered; refusing the stranded prompt.');
+            expect(consoleSpy).toHaveBeenCalledTimes(4);
+        });
     });
 });

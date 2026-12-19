@@ -314,7 +314,7 @@ describe('useAttackDamageResolution — base hook seam', () => {
             await resolveAttackDamage(makeAttack(hordeBreaker));
 
             expect(latchWrites('_Hunters_Prey_HordeBreaker_UsedRound')).toEqual(
-                expectLatch ? [[PLAYER, '_Hunters_Prey_HordeBreaker_UsedRound', 1, CAMPAIGN]] : []
+                expectLatch ? [[PLAYER, '_Hunters_Prey_HordeBreaker_UsedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]] : []
             );
         });
     });

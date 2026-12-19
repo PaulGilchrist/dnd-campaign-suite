@@ -272,13 +272,14 @@ describe('attackCalc getAttacks edge cases', () => {
 
   describe('Nick mastery off-hand action type', () => {
     // Off-hand 'Dagger' row type resolves via collectWeaponMastery +
-    // _Nick_UsedRound runtime latch against getCurrentCombatRound().
+    // _Nick_UsedRound runtime latch (canonical { round, activeCreature } record —
+    // W11(a) single-shape law) against getCurrentCombatRound().
     it.each`
-      scenario                          | baseMastery | extraMasteries      | nickUsedRound | expected
-      ${'Nick base mastery, latched'}   | ${'Nick'}   | ${[]}               | ${3}          | ${'Action'}
-      ${'Nick base mastery, stale'}     | ${'Nick'}   | ${[]}               | ${2}          | ${'Bonus Action'}
-      ${'Nick in extraMasteries'}       | ${'Push'}   | ${['Nick', 'Topple']} | ${3}         | ${'Action'}
-      ${'no Nick anywhere'}             | ${'Push'}   | ${['Topple']}       | ${3}          | ${'Bonus Action'}
+      scenario                          | baseMastery | extraMasteries      | nickUsedRound                              | expected
+      ${'Nick base mastery, latched'}   | ${'Nick'}   | ${[]}               | ${ { round: 3, activeCreature: 'TestFighter' } } | ${'Action'}
+      ${'Nick base mastery, stale'}     | ${'Nick'}   | ${[]}               | ${ { round: 2, activeCreature: 'TestFighter' } } | ${'Bonus Action'}
+      ${'Nick in extraMasteries'}       | ${'Push'}   | ${['Nick', 'Topple']} | ${ { round: 3, activeCreature: 'TestFighter' } } | ${'Action'}
+      ${'no Nick anywhere'}             | ${'Push'}   | ${['Topple']}       | ${ { round: 3, activeCreature: 'TestFighter' } } | ${'Bonus Action'}
     `('$scenario → $expected', ({ baseMastery, extraMasteries, nickUsedRound, expected }) => {
       vi.mocked(getCurrentCombatRound).mockReturnValue(3);
       vi.mocked(getRuntimeValue).mockReturnValue(nickUsedRound);

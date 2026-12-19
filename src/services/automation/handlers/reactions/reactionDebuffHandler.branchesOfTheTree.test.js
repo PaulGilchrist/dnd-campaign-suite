@@ -289,7 +289,7 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
   it('refuses a second press in the same round via reaction latch (CLA-041 defect 5)', async () => {
     combatData.getActiveCreatureName.mockReturnValue('Bandit 1');
     useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({
-      'Thulgar._Branches_of_the_Tree_usedRound': 1,
+      'Thulgar._Branches_of_the_Tree_usedRound': { round: 1, activeCreature: 'Thulgar' },
     }));
 
     const result = await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
@@ -315,7 +315,7 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Thulgar',
       '_Branches_of_the_Tree_usedRound',
-      1,
+      { round: 1, activeCreature: 'Thulgar' },
       campaignName
     );
   });

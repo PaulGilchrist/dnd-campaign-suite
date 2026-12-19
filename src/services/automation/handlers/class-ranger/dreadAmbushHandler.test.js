@@ -195,7 +195,7 @@ describe('dreadAmbushHandler', () => {
         [
             'already used this turn',
             () => getRuntimeValue.mockImplementation((_p, key) =>
-                key === 'dreadAmbushUsedThisTurn' ? 1 : key === 'characters' ? [] : undefined),
+                key === 'dreadAmbushUsedThisTurn' ? { round: 1, activeCreature: playerName } : key === 'characters' ? [] : undefined),
             makeAction({ automation: { damageExpression: '2d6', oncePerTurn: true } }).automation,
             'Dread Ambush: Already used this turn. Once per turn.',
             { reason: 'already_used_this_turn', why: 'already used this turn (once per turn).' },
@@ -263,7 +263,7 @@ describe('dreadAmbushHandler', () => {
 
     it('allows a once-per-turn use in a later round and marks the new round', async () => {
         getRuntimeValue.mockImplementation((_p, key) =>
-            key === 'dreadAmbushUsedThisTurn' ? 1 : key === 'characters' ? [] : undefined);
+            key === 'dreadAmbushUsedThisTurn' ? { round: 1, activeCreature: playerName } : key === 'characters' ? [] : undefined);
         getCurrentCombatRound.mockReturnValue(2);
         const automation = { type: 'dread_ambush', damageExpression: '2d6', oncePerTurn: true };
 
@@ -272,7 +272,7 @@ describe('dreadAmbushHandler', () => {
         expect(rollExpression).toHaveBeenCalledWith('2d6');
         // Exact write census: round mark only — automation has no uses_expression.
         expect(setRuntimeValue.mock.calls).toEqual([
-            [playerName, 'dreadAmbushUsedThisTurn', 2, campaignName],
+            [playerName, 'dreadAmbushUsedThisTurn', { round: 2, activeCreature: playerName }, campaignName],
         ]);
         expect(result.payload.description).toBe(
             'Dread Ambush: Dealt <strong>7</strong> Psychic damage to Goblin. (Rolled 2d6.)',

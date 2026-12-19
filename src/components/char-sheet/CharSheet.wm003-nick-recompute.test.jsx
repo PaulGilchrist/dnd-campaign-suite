@@ -156,7 +156,7 @@ vi.mock('../../services/rules/rulesFactory.js', () => ({
     default: {
         getPlayerStats: vi.fn(async () => {
             const rt = await import('../../hooks/runtime/useRuntimeState.js');
-            const nickLatched = rt.getRuntimeValue('Test Character', '_Nick_UsedRound') === 1;
+            const nickLatched = rt.getRuntimeValue('Test Character', '_Nick_UsedRound')?.round === 1;
             computeState.seq += 1;
             return createMockPlayerStats({
                 rules: '2024',
@@ -223,7 +223,7 @@ describe('CharSheet WM-003 recompute seam — Nick latch re-derives attacks', ()
         expect(nickOffHandRow(lastConsumedStats())).toBe('Bonus Action');
         expect(screen.getByTestId('compute-seq').textContent).toBe('1');
 
-        setRuntimeValue('Test Character', '_Nick_UsedRound', 1, 'test-campaign');
+        setRuntimeValue('Test Character', '_Nick_UsedRound', { round: 1, activeCreature: 'Test Character' }, 'test-campaign');
 
         // Recompute ran AND its output (promoted row) reached the consumed prop.
         await waitFor(() => {

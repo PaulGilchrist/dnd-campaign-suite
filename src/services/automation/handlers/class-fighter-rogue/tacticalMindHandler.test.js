@@ -52,23 +52,28 @@ const mockCheck = (overrides = {}) => ({
     ...overrides,
 });
 
-// The handler composes its own popup + refusal-log strings; pin them in full.
-const expectRefusal = (result, reason) => {
+// The handler routes refusals through the fleet logFeatureRefusal idiom (W13=A,
+// fixpass#684 reclassification): one tactical_mind_refused automation row with a
+// machine reason token, framed "<feature> refused: <why> Nothing spent." Pin the
+// popup AND the row bytes at every refusal site.
+const expectRefusal = (result, popup, machineReason, why) => {
     expect(result).toEqual({
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: 'Tactical Mind',
-            description: reason,
+            description: popup,
             automation: makeAction().automation,
         },
     });
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-        type: 'ability_use',
+        type: 'automation',
+        automationType: 'tactical_mind_refused',
+        reason: machineReason,
         characterName: 'TestFighter',
         abilityName: 'Tactical Mind',
-        description: `TestFighter attempted Tactical Mind — refused: ${reason}`,
+        description: `Tactical Mind refused: ${why} Nothing spent.`,
         timestamp: expect.any(Number),
     });
 };
@@ -87,7 +92,10 @@ describe('tacticalMindHandler.handle', () => {
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
-            expectRefusal(result, 'No recent ability check found for TestFighter. This feature can only be used shortly after an ability check.');
+            expectRefusal(result,
+                'No recent ability check found for TestFighter. This feature can only be used shortly after an ability check.',
+                'no_recent_check',
+                'no recent ability check found. This feature can only be used shortly after an ability check.');
         });
     });
 
@@ -100,7 +108,10 @@ describe('tacticalMindHandler.handle', () => {
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
-            expectRefusal(result, 'Tactical Mind: Natural 20 — no bonus needed.');
+            expectRefusal(result,
+                'Tactical Mind: Natural 20 — no bonus needed.',
+                'natural_20_no_bonus',
+                'natural 20 — no bonus needed.');
         });
     });
 
@@ -114,7 +125,10 @@ describe('tacticalMindHandler.handle', () => {
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
-            expectRefusal(result, 'Tactical Mind: No Second Wind uses remaining.');
+            expectRefusal(result,
+                'Tactical Mind: No Second Wind uses remaining.',
+                'no_uses_remaining',
+                'no Second Wind uses remaining (recharges on a Short or Long Rest).');
         });
     });
 

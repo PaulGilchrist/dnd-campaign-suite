@@ -13,6 +13,7 @@ import { restoreBaseAttackAfterBash } from '../../../combat/steps/features/shiel
 import { resolveMassFear } from './massFearHandler.js';
 import { validateCunningStrikeOption, getCombatContextSync, applyCunningStrikeCost, isCunningStrikeFeatureName } from './cunningStrikeUtils.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 // Slashing damage hit validation (used by Slasher feat Hamstring)
 async function validateSlashingHit(action, playerStats, campaignName) {
@@ -873,6 +874,18 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
     const newEffect = buildRiderEffect(action, targetName, playerStats, option, auto);
     const updatedEffects = [...storedEffects, newEffect];
     writeTargetEffectsBucket(updatedEffects, campaignName);
+
+    // PP173/#402 Wave 19: the Withdraw face (the no-OA movement option —
+    // `effect: 'no_opportunity_attacks'` + `movement`, the same predicate as
+    // the description lanes :334/:814/:832) grants the Disengage action's
+    // effect, so it stamps the Disengage-action EVENT alongside the te write
+    // (the te STAYS — OA enforcement consumes it; the event is the 2024
+    // Sentinel Guardian disjunct's own read path, common/disengageEvent.js).
+    // The disengager is the rider USER (the creature that moves without
+    // provoking), not the attack's target.
+    if (option.effect === 'no_opportunity_attacks' && option.movement) {
+        stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: action.name, campaignName });
+    }
 
     if (option.effect === 'speed_reduction') {
         logSpeedReduction(action, playerStats, campaignName, targetName, option);

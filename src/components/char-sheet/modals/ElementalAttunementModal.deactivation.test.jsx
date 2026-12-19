@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-19
 /**
  * ElementalAttunementModal — DEACTIVATION lane (handleResultsClose seam only).
  *
@@ -19,7 +19,9 @@
  * - .save-dismissed.test.jsx  — save-dismissed listener, neutral row, drain-to-summary.
  * - .summary.test.jsx         — onClose invocation, expiration log DESCRIPTION text variants
  *                               (custom action names / elements, stringContaining depth).
- * - .error-handling.test.jsx  — addEntry/loadMapData/addExpiration rejection survival.
+ * - .error-handling.test.jsx  — addEntry/loadMapData/addExpiration rejection survival + the
+ *                               W10(a) stranding exits + the #744-family leg (2) admin-clear
+ *                               external stranding (fixpass#816).
  * This lane owns: the deactivation commit — the exact live-store flag writes, the ONE merged
  * CLA-113 expiration payload (§39 — sequential clocks race; a single addExpiration carries every
  * epitome/stride key), activation-before-clock write ORDER through the live store, the single
@@ -34,14 +36,24 @@
  * (rounds: Infinity + expireOnCreatureName) is gone; there is no setTimeout
  * anywhere on this seam.
  *
- * FLAG (component, not fixed here — cites verified against jsx as of 2026-12-13):
- * - ElementalAttunementModal.jsx:652-671,728 — inline styles in the element picker and the
- *   "All targets resolved" note violate the no-inline-styles house rule.
- * - ElementalAttunementModal.jsx:426-446 — unguarded async IIFE (map path): setState fires on
- *   an unmounted component if the modal closes mid-map-load; no cancellation flag.
- * - ElementalAttunementModal.jsx:478-481 — unguarded .then(setResults): same unmount exposure.
- * - ElementalAttunementModal.jsx:128,305 — raw `<strong>${targetName}</strong>` HTML embedded in
+ * FLAG (component, not fixed here — cites verified against jsx as of fixpass#816, 2026-12-19):
+ * - ElementalAttunementModal.jsx:505,1159-1177 — inline styles in the "All targets resolved"
+ *   note and the element picker violate the no-inline-styles house rule.
+ * - ElementalAttunementModal.jsx:142,346 — raw `<strong>${targetName}</strong>` HTML embedded in
  *   log entries; XSS safety depends entirely on downstream log-render sanitization of combat names.
+ * FIXED (stranding faces — the pre-#744 FLAG cites below described them as live/open; they are
+ * NOT; comment-only refresh, the pins were always valid):
+ * - The map-path async IIFE's catch used to log-and-ABANDON (phase 'targets' stranded, no exit)
+ *   — W10(a) face 2 raised the ERROR SCREEN (Retry/Cancel); the IIFE (jsx:808+) now catches into
+ *   the mapLoadError state. The residual unmount-setState exposure (no cancellation flag) is a
+ *   React-18 no-op (post-unmount setState never warns or fires).
+ * - The resolve .then used to strand on ANY throw (old cite :478-481) — W10(a) face 3 made
+ *   resolveAllSavesAndDamage outcome-discriminated with NO rejection path (jsx:649+), and the
+ *   .then (jsx:880+) routes 'failed'/'noCombat' to the terminal failure face.
+ * - The admin-clear external stranding (GM clear/delete mid-prompt — the #744-family residual):
+ *   fixpass#816 — the prompt-retire-echo lane (campaigns-admin.js publishPromptRetireEchoes,
+ *   now also on campaign DELETE) refuses the stranded prompt + raises the terminal failure face;
+ *   the pins live in the .error-handling lane.
  * FIXED (2026-12-14, was FLAGGED as the DOUBLE-COMMIT defect): the auto-summary effect gate
  * was `!phase.startsWith('summary')`, which also matched 'done' — setPhase('done') instantly
  * re-armed summary, the Close button survived the commit, and a second tap (handleResultsClose

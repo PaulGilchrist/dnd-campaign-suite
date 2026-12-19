@@ -192,13 +192,13 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
 
       await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
 
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, 2, campaignName);
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, { round: 2, activeCreature: 'TestHero' }, campaignName);
     });
 
     it('refuses a second use in the same round and does not heal', async () => {
       armHappyPath(2);
       damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
-      runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === LATCH_KEY ? 2 : undefined));
+      runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === LATCH_KEY ? { round: 2, activeCreature: 'TestHero' } : undefined));
 
       const result = await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
 
@@ -213,12 +213,12 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
     it('re-arms on a later round', async () => {
       armHappyPath(3);
       damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
-      runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === LATCH_KEY ? 2 : undefined));
+      runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === LATCH_KEY ? { round: 2, activeCreature: 'TestHero' } : undefined));
 
       const result = await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
 
       expect(result.payload.description).toContain('Reduce damage by');
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, 3, campaignName);
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, { round: 3, activeCreature: 'TestHero' }, campaignName);
     });
 
     it('never stamps the latch for a non-falling trigger, even when its reduction succeeds', async () => {

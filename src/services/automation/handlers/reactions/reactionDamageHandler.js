@@ -17,6 +17,7 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { spellOriginLastAttack } from '../../../encounters/monsterSpellReflection.js';
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
+import { LAST_DISENGAGE_ACTION_KEY } from '../../common/disengageEvent.js';
 
 // CLA-361: Thought Shield ("Whenever a creature deals Psychic damage to you, that
 // creature takes the same amount of damage that you take") — once-per-round reaction
@@ -56,6 +57,16 @@ const REACTIVE_STRIKE_ROUND_KEY = '_Reactive_Strike_usedRound';
 // in both clear lanes — the reaction-lane registration census is now
 // complete.)
 const MAGE_SLAYER_ROUND_KEY = '_Mage_Slayer_usedRound';
+
+// PP169/#398 Wave 19 (a): the campaign-level cast-event record key — stamped
+// by the central PC cast seam (spellCastService/execution/index.js
+// executeSpellCast) for every cast that proceeds. Mirrored literal: the
+// caster-side module imports the automation barrel (which dispatches to this
+// handler), so a back-import would be circular — the monsterSpellReflection.js
+// MONSTER_REACTION_USES_KEY mirrored-literal precedent. Registered in
+// CAMPAIGN_KEYS (campaignKeys.js) so the cast echo adopts campaign-level on
+// every mounted tab (the casting PC's tab is not the holder's).
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
 
 // fixpass#402 follow-on 1: Guardian ("Immediately after a creature within 5
 // feet of you takes the Disengage action or hits a target other than you with
@@ -286,34 +297,127 @@ async function gateAdjacentDamageReaction(action, auto, playerStats, lastAttackR
 // isSpellDamage), monster spell stamps (CLA-324), and school-stamped spell-
 // attack casts (damageSchool — the MA-0245 Fire Bolt stamp shape). Graph-
 // neutral reuse: every monsterSpellReflection import is already in this file's
-// import set. RESIDUAL (reported, not lane-fixable): casts that stamp no
-// lastAttack record at all (utility casts — no damage/save/roll) are invisible
-// to ANY lastAttack-based gate and refuse loudly here; closing that face needs
-// stamp-pipeline work.
-async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName) {
-    const playerName = playerStats.name;
-    const attackEvent = lastAttackResult.attackEvent;
-    const casterName = lastAttackResult.attackerName;
-
-    if (!attackEvent || !casterName) {
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent spell cast found.' });
-        return refusalPopup(action, auto, `${action.name}: No recent spell cast found. ${action.name} triggers when a creature within 5 feet of you casts a spell.`);
+// import set. PP169/#398 Wave 19 (a) — TWO trigger legs (owner ruling
+// 2026-12-18, gated :208 (a) BUILD THE EVENT SOURCES, RAW-complete):
+//   Leg 1 — the lastAttack spell-origin proxy above (BYTE-STABLE). The
+//     census: monster-card cast lanes (MonsterCardModal handleSpellCast) route
+//     attack-roll and save-lane casts through the attack/save seams and NEVER
+//     reach executeSpellCast — monster casts stamp lastAttack ONLY, so this
+//     leg is what keeps "any creature" holding for them. The lastAttack
+//     spell-origin stamps stay untouched (Bewitching Magic's school gate,
+//     Thought Shield, Energy Redirection still read them).
+//   Leg 2 — the cast-event source (new): the campaign-level lastSpellCast
+//     record stamped at the central PC cast seam (spellCastService/execution/
+//     index.js executeSpellCast) for every cast that proceeds — including the
+//     utility casts (Bless: no damage/save/roll) that stamp NO lastAttack
+//     record and were invisible to ANY lastAttack-based gate (the #398
+//     residual, now CLOSED for the PC lane: the old refusal was honest and
+//     fail-closed — nothing spent, refusal row written — but per RAW the
+//     trigger HAD fired). Existence on this leg IS spell-origin by
+//     construction (only an actual cast writes it).
+//   Staleness guard (leg 2 only): the record carries the board round at cast
+//   time; a fresh initiative resets the board to a lower round, so a cast
+//   round ABOVE the current round is a previous-combat survivor and does not
+//   satisfy existence. ROUND-SEAM ONLY — never wall-clock (constitution: the
+//   game is strictly turn-based). A non-finite round (corrupt store) fails
+//   CLOSED as stale (the NaN-GATE family precedent's loud face). Residual:
+//   round-1 aliasing (a previous-combat round-1 cast vs a fresh round-1
+//   board) — the lastAttack leg has always shared this weakness (parity
+//   decision, not a regression).
+//   Monster utility/advisory casts (monsterUtilitySpellCast.js + the
+//   MonsterCardModal CLA-325 advisory route) stamp nothing anywhere yet —
+//   reported follow-on, outside this dispatch's edit fence.
+// PP169/#398 Wave 19 (a) helpers (hoisted to hold the gate's complexity
+// ceiling — the monsterUtilitySpellCast.js §45 idiom):
+// 1/3 — the cast-event leg read: the campaign-level lastSpellCast record +
+// the round-seam staleness guard (ROUND-SEAM ONLY — never wall-clock;
+// constitution: the game is strictly turn-based). Returns the record's caster
+// when the record is FRESH (cast-time round ≤ current board round), else
+// null: no record (monster casts, pre-key campaigns), a stale previous-combat
+// survivor (a fresh initiative resets the board to a LOWER round), or a
+// corrupt non-finite round (the NaN-GATE family's loud face — fail closed).
+// The combat-context read happens ONLY when a record exists, so the
+// no-record face keeps the byte-stable getCombatContext census.
+async function readFreshSpellCastCaster(campaignName) {
+    const castEvent = await getRuntimeValue('campaign', LAST_SPELL_CAST_KEY, campaignName);
+    if (!castEvent?.casterName) return null;
+    const combatContext = await getCombatContext(campaignName);
+    const currentRound = combatContext?.round || 1;
+    const castRound = Number(castEvent.round);
+    if (!Number.isFinite(castRound)) {
+        console.error('[reactionDamageHandler] cast-event record carries a non-finite round — ignoring it (fail closed):', castEvent);
+        return null;
     }
-    if (casterName === playerName) {
+    if (castRound > currentRound) return null;
+    return castEvent.casterName;
+}
+
+// 2/3 — trigger candidates, leg order: the lastAttack spell-origin leg FIRST
+// (byte-stable — the monster attack/save cast lanes stamp lastAttack ONLY),
+// then the cast-event leg (the PC utility-cast face only it knows). Deduped
+// by name — a PC damage/save cast stamps BOTH legs with the same caster. The
+// holder's own casts are not candidates on either leg (the self face).
+function spellCastTriggerCandidates(lastAttackResult, playerName, castEventCaster) {
+    const attackEvent = lastAttackResult.attackEvent;
+    const lastAttackerName = lastAttackResult.attackerName;
+    const candidates = [];
+    if (attackEvent && lastAttackerName && lastAttackerName !== playerName && spellOriginLastAttack(attackEvent)) {
+        candidates.push(lastAttackerName);
+    }
+    if (castEventCaster && castEventCaster !== playerName && !candidates.includes(castEventCaster)) {
+        candidates.push(castEventCaster);
+    }
+    return candidates;
+}
+
+// 3/3 — the no-candidate refusal taxonomy: the gate's existing
+// existence → self → spell-origin order (fleet tokens + the not_a_spell_cast
+// mint). Every face: a logFeatureRefusal row + the refusalPopup, nothing
+// spent.
+function refuseSpellCastTrigger({ action, auto, playerName, campaignName, lastAttackResult, castEventCaster }) {
+    const attackEvent = lastAttackResult.attackEvent;
+    const lastAttackerName = lastAttackResult.attackerName;
+    if ((attackEvent && lastAttackerName === playerName) || castEventCaster === playerName) {
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_attack', why: 'you cannot trigger this reaction on yourself — the triggering spell must come from another creature.' });
         return refusalPopup(action, auto, `${action.name}: you cannot trigger this reaction on yourself — the triggering spell must come from another creature.`);
     }
-    if (!spellOriginLastAttack(attackEvent)) {
+    if (attackEvent && lastAttackerName && !spellOriginLastAttack(attackEvent)) {
         // Token MINTED — no fleet or in-file twin names the non-spell blocker
         // (the self_attack/attack_was_ranged minting precedent above).
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_a_spell_cast', why: 'the most recent attack was not a spell cast.' });
         return refusalPopup(action, auto, `${action.name}: The most recent attack was not a spell cast. ${action.name} triggers when a creature within 5 feet of you casts a spell.`);
     }
+    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent spell cast found.' });
+    return refusalPopup(action, auto, `${action.name}: No recent spell cast found. ${action.name} triggers when a creature within 5 feet of you casts a spell.`);
+}
+
+async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName) {
+    const playerName = playerStats.name;
+
+    // Leg 2 — the cast-event source (helper 1/3): the fresh cast record's
+    // caster, or null (no record / stale / corrupt — all fail closed).
+    const castEventCaster = await readFreshSpellCastCaster(campaignName);
+    // Leg order + dedup (helper 2/3).
+    const candidates = spellCastTriggerCandidates(lastAttackResult, playerName, castEventCaster);
+
+    if (candidates.length === 0) {
+        // No trigger candidate from either leg — the taxonomy (helper 3/3).
+        return refuseSpellCastTrigger({ action, auto, playerName, campaignName, lastAttackResult, castEventCaster });
+    }
+
+    // Adjacency — the FIRST candidate within reach fires (the single-candidate
+    // face consults isWithinRange exactly once, the byte-stable census).
     const rangeFt = rangeToFeet(auto.range) ?? 5;
-    const withinRange = await isWithinRange(playerName, casterName, rangeFt);
-    if (!withinRange) {
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${casterName} is not within ${rangeFt} feet of you.` });
-        return refusalPopup(action, auto, `${casterName} is not within ${rangeFt} feet of you. ${action.name} requires the caster to be adjacent.`);
+    let casterName = null;
+    for (const candidate of candidates) {
+        if (await isWithinRange(playerName, candidate, rangeFt)) {
+            casterName = candidate;
+            break;
+        }
+    }
+    if (!casterName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${candidates[0]} is not within ${rangeFt} feet of you.` });
+        return refusalPopup(action, auto, `${candidates[0]} is not within ${rangeFt} feet of you. ${action.name} requires the caster to be adjacent.`);
     }
     // fixpass#399: the once-per-round latch read — FINAL check (the
     // gateAdjacentDamageReaction order: a trigger-invalid press gets its
@@ -340,7 +444,10 @@ async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, 
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
         return refusalPopup(action, auto, `You have already used ${action.name} this round — your Reaction is spent until your next turn.`);
     }
-    return null;
+    // PP169/#398 Wave 19 (a): the pass face carries the resolved trigger
+    // caster — the reaction's target (previously bare null; the commit block
+    // rode lastAttackResult.attackerName, which is null for a utility cast).
+    return { passed: true, casterName };
 }
 
 // fixpass#402: trigger gate for the 2024 Sentinel "Guardian" row
@@ -351,52 +458,98 @@ async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, 
 // lastAttack.attackerName raw and a press after a plain weapon attack (even
 // one against the holder) fired the reaction — the filed fail-open (PP169
 // filing 4, the #398 Mage Slayer face's sibling). Gate shape = the in-lane
-// gateCreatureHitHolder/gateNearbySpellCast idiom: existence → self →
-// holder-targeted → hit → adjacency; every refusal a logFeatureRefusal row +
-// the refusalPopup, nothing spent.
-// THE TRIGGER IS A DISJUNCTION and only ONE disjunct is verifiable:
-// "takes the Disengage action OR hits a target other than you with an
-// attack". The hits-another disjunct is fully checkable from the lastAttack
-// stamp (hit + targetName + attackerName — storeCampaignLastAttack stamps all
-// three on every attack, PC and monster lanes alike) + the §42
-// gridless-lenient isWithinRange adjacency (rangeToFeet(auto.range) ?? 5 —
-// the row's '5_ft' parses to 5). The DISENGAGE disjunct has NO event source
-// anywhere in the app: the base Disengage action is a tooltip-only display
-// span (CharActions.jsx base-action-info — no click handler, no stamp); the
-// bonus-action disengage lanes stamp a multi-source no_opportunity_attacks
-// STATE (not an event, and semantically inverted — it PREVENTS OAs); the
-// movement OA trigger lane (opportunityTrigger.js onTokenMoveLanded) is
-// enforcement-gated "left reach" grid-token vocabulary, a different event
-// class. A disengage-only press therefore refuses loudly here (the
-// hits-another legs below) — the residual-blindness canon (#398's
-// utility-cast residual); the GM's manual Opportunity Attack row remains the
-// adjudicated disengage-OA path. Closing the disengage face needs a
-// Disengage-action event source — stamp-pipeline work, reported not
-// lane-fixable. fixpass#402 follow-on 1: the once-per-round latch joined this
-// gate as its FINAL check (after adjacency — the gateNearbySpellCast order),
-// the #398→#399 class on this face; the key is registered in BOTH clear lanes
-// in the SAME dispatch (navigationHandlers.js PLAYER_ROUND_LATCH_KEYS +
-// Initiative.jsx clearPlayerRoundFlags, the #340/#400/#401 mechanism) — an
-// unregistered latch would reintroduce the cross-combat aliasing face.
-async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName) {
-    const playerName = playerStats.name;
+// gateCreatureHitHolder/gateNearbySpellCast idiom: every refusal a
+// logFeatureRefusal row + the refusalPopup, nothing spent.
+// THE TRIGGER IS A TRUE DISJUNCTION (PP173/#402 Wave 19 — owner ruling,
+// gated :208 (a) BUILD THE EVENT SOURCES): "takes the Disengage action OR
+// hits a target other than you with an attack". The hits-another disjunct is
+// checkable from the lastAttack stamp (hit + targetName + attackerName —
+// storeCampaignLastAttack stamps all three on every attack, PC and monster
+// lanes alike) + the §42 gridless-lenient isWithinRange adjacency
+// (rangeToFeet(auto.range) ?? 5 — the row's '5_ft' parses to 5). The
+// DISENGAGE disjunct now has its event source: the campaign-level
+// lastDisengageAction record (common/disengageEvent.js — stamped at EVERY
+// producer lane that grants the Disengage action: the base-action seam's
+// click handler + the bonus-action lanes ALONGSIDE their state writes, which
+// STAY for OA enforcement — opportunityTrigger.js consumes them; the event
+// is the disjunct's OWN read path, never a dual reader of the state). The
+// disjunct check lands BEFORE the hits-another refusal legs, so a
+// disengage-only press FIRES instead of refusing. Residual (reported, outside
+// this dispatch's fence): the census faces that grant Disengage but stamp no
+// event — Patient Defense, Escape Artist (disengage_end_grappled), Eagle
+// Stance — plus monster-side disengages (the GM's manual Opportunity Attack
+// row remains the adjudicated path for creatures the app does not model as
+// disengaging). fixpass#402 follow-on 1: the once-per-round latch joined this
+// gate as its FINAL check (after the trigger legs — the
+// gateNearbySpellCast order), the #398→#399 class on this face; the key is
+// registered in BOTH clear lanes in the SAME dispatch (navigationHandlers.js
+// PLAYER_ROUND_LATCH_KEYS + Initiative.jsx clearPlayerRoundFlags, the
+// #340/#400/#401 mechanism) — an unregistered latch would reintroduce the
+// cross-combat aliasing face.
+// PP173/#402 helpers (hoisted to hold the gate's complexity ceiling — the
+// #398 1/3-3/3 idiom):
+// 1/4 — the disjunct leg read: the campaign-level lastDisengageAction record
+// + the round-seam staleness guard (ROUND-SEAM ONLY — never wall-clock;
+// constitution: the game is strictly turn-based), the #398
+// readFreshSpellCastCaster shape EXACTLY. Returns the record when FRESH
+// (disengage-time round ≤ current board round), else null: no record, a
+// stale previous-combat survivor (a fresh initiative resets the board to a
+// LOWER round), or a corrupt non-finite round (the NaN-GATE family's loud
+// face — fail closed). The combat-context read happens ONLY when a record
+// exists, so the no-record face keeps the byte-stable getCombatContext
+// census. Residual: round-1 aliasing (a previous-combat round-1 disengage vs
+// a fresh round-1 board) — parity with the #398 cast-event leg, not a
+// regression.
+async function readFreshDisengageEvent(campaignName) {
+    const disengageEvent = await getRuntimeValue('campaign', LAST_DISENGAGE_ACTION_KEY, campaignName);
+    if (!disengageEvent?.creatureName) return null;
+    const combatContext = await getCombatContext(campaignName);
+    const currentRound = combatContext?.round || 1;
+    const eventRound = Number(disengageEvent.round);
+    if (!Number.isFinite(eventRound)) {
+        console.error('[reactionDamageHandler] disengage-event record carries a non-finite round — ignoring it (fail closed):', disengageEvent);
+        return null;
+    }
+    if (eventRound > currentRound) return null;
+    return disengageEvent;
+}
+
+// 2/4 — the disjunct face: the fresh event's disengager when it is NOT the
+// holder (the self face — the hits-another leg's self_attack rule) AND within
+// reach (§42 gridless-lenient). Null on every non-fire face (no record /
+// stale / corrupt / the holder's own disengage / non-adjacent) — the gate
+// then falls through to the hits-another legs, which carry their own
+// adjacency check against the attacker.
+async function resolveGuardianDisjunct(playerName, rangeFt, campaignName) {
+    const disengageEvent = await readFreshDisengageEvent(campaignName);
+    if (!disengageEvent || disengageEvent.creatureName === playerName) return null;
+    if (!await isWithinRange(playerName, disengageEvent.creatureName, rangeFt)) return null;
+    return disengageEvent.creatureName;
+}
+
+// 3/4 — the hits-another legs, BYTE-STABLE from fixpass#402: existence →
+// self → holder-targeted → hit → adjacency; every refusal a logFeatureRefusal
+// row + the refusalPopup, nothing spent. Returns { attackerName } on trigger,
+// else { refusal }. (Object param — the resolveSaveBranchTarget idiom; the
+// max-params ceiling.)
+async function guardianHitsOtherLegs({ action, auto, playerName, lastAttackResult, rangeFt, campaignName }) {
     const attackEvent = lastAttackResult.attackEvent;
     const attackerName = lastAttackResult.attackerName;
 
     if (!attackEvent || !attackerName) {
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
-        return refusalPopup(action, auto, `${action.name}: No recent attack found. ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`);
+        return { refusal: refusalPopup(action, auto, `${action.name}: No recent attack found. ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`) };
     }
     if (attackerName === playerName) {
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_attack', why: 'you cannot trigger this reaction on yourself — the triggering attack must come from another creature.' });
-        return refusalPopup(action, auto, `${action.name}: you cannot trigger this reaction on yourself — the triggering attack must come from another creature.`);
+        return { refusal: refusalPopup(action, auto, `${action.name}: you cannot trigger this reaction on yourself — the triggering attack must come from another creature.`) };
     }
     if (lastAttackResult.targetName === playerName) {
         // Token MINTED — no fleet or in-file twin names the holder-as-target
         // blocker (the not_a_spell_cast/self_attack/attack_was_ranged minting
         // precedent). Guardian needs a target OTHER than the holder.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'target_was_you', why: 'the last attack targeted you, not another creature.' });
-        return refusalPopup(action, auto, `${action.name}: The last attack targeted you — ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`);
+        return { refusal: refusalPopup(action, auto, `${action.name}: The last attack targeted you — ${action.name} triggers when a creature within 5 feet of you hits a target other than you with an attack.`) };
     }
     if (attackEvent.hit !== true) {
         // Fleet twin 'attack_missed' (hurlThroughHellHandler / psionicStrikeHandler
@@ -404,13 +557,42 @@ async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResu
         // which a save-based-stamp shape (storeSpellLastAttack — no hit key)
         // also satisfies.
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'attack_missed', why: 'the last attack missed.' });
-        return refusalPopup(action, auto, `The last attack by ${attackerName} missed — ${action.name} requires a hit on a target other than you with an attack.`);
+        return { refusal: refusalPopup(action, auto, `The last attack by ${attackerName} missed — ${action.name} requires a hit on a target other than you with an attack.`) };
     }
-    const rangeFt = rangeToFeet(auto.range) ?? 5;
     const withinRange = await isWithinRange(playerName, attackerName, rangeFt);
     if (!withinRange) {
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${attackerName} is not within ${rangeFt} feet of you.` });
-        return refusalPopup(action, auto, `${attackerName} is not within ${rangeFt} feet of you. ${action.name} requires the attacker to be adjacent.`);
+        return { refusal: refusalPopup(action, auto, `${attackerName} is not within ${rangeFt} feet of you. ${action.name} requires the attacker to be adjacent.`) };
+    }
+    return { attackerName };
+}
+
+// 4/4 — the fire-path row's trigger clause names WHICH disjunct of the
+// trigger token fired (the #402 follow-on 3 row vocabulary): the
+// hits-another clause is the pre-existing byte string; the disengage clause
+// is the trigger's own RAW vocabulary ("takes the Disengage action"). The
+// producing lane's sourceName rides the event RECORD (the trace's "name +
+// round"); the row mirrors the #398 fire-line idiom, which does not re-quote
+// the record's name field.
+function guardianTriggerClause(triggerDisjunct) {
+    return triggerDisjunct === 'disengage'
+        ? 'their taking the Disengage action'
+        : 'their attack on a target other than you';
+}
+
+async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName) {
+    const playerName = playerStats.name;
+    const rangeFt = rangeToFeet(auto.range) ?? 5;
+
+    // PP173/#402 — the disjunct check lands BEFORE the hits-another refusal
+    // legs (owner ruling: a disengage-only press FIRES instead of refusing).
+    let triggerCreatureName = await resolveGuardianDisjunct(playerName, rangeFt, campaignName);
+    let triggerDisjunct = triggerCreatureName ? 'disengage' : null;
+    if (!triggerDisjunct) {
+        const hitsOther = await guardianHitsOtherLegs({ action, auto, playerName, lastAttackResult, rangeFt, campaignName });
+        if (hitsOther.refusal) return hitsOther.refusal;
+        triggerCreatureName = hitsOther.attackerName;
+        triggerDisjunct = 'hits_another';
     }
     // fixpass#402 follow-on 1: the once-per-round latch read — FINAL check (the
     // gateAdjacentDamageReaction/gateNearbySpellCast order: a trigger-invalid
@@ -439,7 +621,13 @@ async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResu
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
         return refusalPopup(action, auto, `You have already used ${action.name} this round — your Reaction is spent until your next turn.`);
     }
-    return null;
+    // PP173/#402 — the pass face (the PP169/#398 cast-event lane's contract,
+    // extended with the disjunct identity): the reaction's target IS the
+    // trigger creature (RAW: "you can make an Opportunity Attack against that
+    // creature") — the caller re-points targetName at it (the disengager on
+    // the Disengage-event leg, where lastAttackResult.attackerName is null or
+    // a PRIOR event's attacker; the attacker on the hits-another leg).
+    return { passed: true, triggerCreatureName, triggerDisjunct };
 }
 
 function getChosenResistanceTypes(playerName, campaignName) {
@@ -874,7 +1062,11 @@ async function stampReactionRoundLatch(playerName, latchKey, campaignName) {
 
 async function handleMeleeReactionAttack(action, auto, playerStats, campaignName) {
     const lastAttackResult = await findLastAttack(campaignName);
-    const targetName = lastAttackResult.attackerName || null;
+    // PP169/#398 Wave 19 (a): `let` — the spell-cast trigger lane below
+    // re-points it at the gate's resolved trigger caster (a utility cast
+    // stamps no lastAttack record, so lastAttackResult.attackerName would be
+    // null or a PRIOR event's attacker). Other lanes never reassign it.
+    let targetName = lastAttackResult.attackerName || null;
 
     if (auto.trigger === 'damage_from_adjacent_creature') {
         const refusal = await gateAdjacentDamageReaction(action, auto, playerStats, lastAttackResult, campaignName);
@@ -884,9 +1076,17 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
     // fixpass#398: the Mage Slayer spell-cast trigger gate — the trigger row is
     // gated BEFORE the attack-row selection, same sub-lane shape as the
     // damage_from_adjacent_creature gate above (see gateNearbySpellCast).
+    // PP169/#398 Wave 19 (a): the pass face carries the resolved trigger
+    // caster (the return contract, pinned inline below).
     if (auto.trigger === 'creature_within_5ft_casts_spell') {
-        const refusal = await gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName);
-        if (refusal) return refusal;
+        const outcome = await gateNearbySpellCast(action, auto, playerStats, lastAttackResult, campaignName);
+        // The gate ALWAYS returns an object: a bare refusalPopup (the
+        // file-wide gate idiom — the round latch's two faces included) or the
+        // pass face { passed: true, casterName }.
+        if (!outcome.passed) return outcome;
+        // The reaction's target IS the casting creature (the gate resolved it
+        // from the cast-event leg or the lastAttack leg — whichever fired).
+        targetName = outcome.casterName;
     }
 
     // fixpass#402: the Sentinel Guardian ally-defense trigger gate — same
@@ -895,9 +1095,25 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
     // the once-per-round latch read (FINAL check, the gateNearbySpellCast
     // order); the stamp lives in the trigger-keyed commit block below — the
     // Retaliation/Mage Slayer sibling shape.
+    // PP173/#402 Wave 19: the gate is now a TRUE DISJUNCTION (the
+    // creature_disengages_or_hits_other_within_5ft trigger's Disengage leg
+    // reads the campaign-level lastDisengageAction event source) — the pass
+    // face carries the trigger creature + WHICH disjunct fired (the
+    // PP169/#398 cast-event lane's contract, extended).
+    let guardianTriggerDisjunct = null;
     if (auto.trigger === 'creature_disengages_or_hits_other_within_5ft') {
-        const refusal = await gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName);
-        if (refusal) return refusal;
+        const outcome = await gateGuardianAllyDefense(action, auto, playerStats, lastAttackResult, campaignName);
+        // The gate ALWAYS returns an object: a bare refusalPopup (the
+        // file-wide gate idiom — the round latch's two faces included) or the
+        // pass face { passed: true, triggerCreatureName, triggerDisjunct }.
+        if (!outcome.passed) return outcome;
+        // PP173/#402: the reaction's target IS the trigger creature (RAW:
+        // "you can make an Opportunity Attack against that creature") — the
+        // disengager on the Disengage-event leg (lastAttackResult.attackerName
+        // is null or a PRIOR event's attacker there), the attacker on the
+        // hits-another leg (the initial targetName value — same byte).
+        targetName = outcome.triggerCreatureName;
+        guardianTriggerDisjunct = outcome.triggerDisjunct;
     }
 
     const meleeAttacks = (playerStats.attacks || []).filter(
@@ -970,7 +1186,10 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
     // creature_disengages_or_hits_other_within_5ft — the gate's own verbatim
     // vocabulary ("hits a target other than you with an attack",
     // gateGuardianAllyDefense's refusal copy), the #472 sibling-template
-    // derivation (no invented product copy).
+    // derivation (no invented product copy). PP173/#402: the clause is
+    // DISJUNCT-AWARE (guardianTriggerClause) — the fire-path row names WHICH
+    // disjunct fired (the Disengage action vs the attack on another target);
+    // the hits-another clause is the pre-existing byte string.
     // fixpass#402 follow-on 1: the once-per-round latch stamp joins the row —
     // the #399 stampReactionRoundLatch idiom in the SAME trigger-keyed block,
     // stamped BEFORE the #475 row (the Retaliation/Mage Slayer shape: stamp →
@@ -986,7 +1205,7 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: action.name,
-            description: `${playerStats.name} used ${action.name} (Reaction) — melee attack against ${targetName} in response to their attack on a target other than you.`,
+            description: `${playerStats.name} used ${action.name} (Reaction) — melee attack against ${targetName} in response to ${guardianTriggerClause(guardianTriggerDisjunct)}.`,
             targetName,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[reactionDamage] Error logging ability_use:', e); });

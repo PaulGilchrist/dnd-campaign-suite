@@ -150,20 +150,23 @@ vi.mock('../../services/automation/handlers/class-druid/wildShapeCreatureBuilder
   activateWildShape: vi.fn().mockResolvedValue(undefined),
 }));
 
+// Q14 (#696 family): the four confirm services' settles are READ by the host
+// (refusal surfacing) — every mock must return the service's real {ok} object,
+// never undefined (the W13a contract-shape law).
 vi.mock('../../services/automation/handlers/spells/polymorphService.js', () => ({
-  confirmPolymorphTransform: vi.fn().mockResolvedValue(undefined),
+  confirmPolymorphTransform: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () => ({
-  confirmShapechangeTransform: vi.fn().mockResolvedValue(undefined),
+  confirmShapechangeTransform: vi.fn().mockResolvedValue({ ok: true }),
 }));
 
 vi.mock('../../services/automation/handlers/spells/animalShapesService.js', () => ({
-  applyAnimalShapes: vi.fn().mockResolvedValue(undefined),
+  applyAnimalShapes: vi.fn().mockResolvedValue({ ok: true, results: [] }),
 }));
 
 vi.mock('../../services/automation/handlers/spells/truePolymorphService.js', () => ({
-  confirmTruePolymorphTransform: vi.fn().mockResolvedValue(undefined),
+  confirmTruePolymorphTransform: vi.fn().mockResolvedValue({ ok: true }),
   // Contract shape (W13a): the host reads the settle — the mock must return
   // the service's real {ok} object, never undefined.
   applyObjectTransform: vi.fn().mockResolvedValue({ ok: true }),
@@ -287,6 +290,12 @@ beforeEach(() => {
   // (leak class): re-baseline every mid-test-overridable stub here.
   vi.mocked(applyShieldOfFaith).mockResolvedValue(null);
   vi.mocked(applyObjectTransform).mockResolvedValue({ ok: true });
+  // Q14: the four confirm services are mid-test-overridable in the refusal
+  // tests below — re-baseline their {ok:true} contract shape every test.
+  vi.mocked(confirmPolymorphTransform).mockResolvedValue({ ok: true });
+  vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: true });
+  vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: true, results: [] });
+  vi.mocked(confirmTruePolymorphTransform).mockResolvedValue({ ok: true });
   props = createDefaultProps();
 });
 
@@ -403,6 +412,9 @@ describe('shape-change popup confirms dispatch to their services', () => {
 
     expect(service).toHaveBeenCalledTimes(1);
     expect(service).toHaveBeenCalledWith(...expectedArgs());
+    // Success path (Q14): the {ok:true} settle surfaces NOTHING — the ONLY
+    // popup call is the modal's own close. The refusal leg is pinned in the
+    // Q14 refusal-surface describe below.
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
   });
@@ -430,6 +442,8 @@ describe('shape-change popup confirms dispatch to their services', () => {
       playerStats: stats,
       campaignName: CAMPAIGN,
     });
+    // Success path (Q14): the {ok:true} settle surfaces NOTHING — the handler's
+    // own close is the ONLY popup call.
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledTimes(1);
     expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
   });
@@ -491,6 +505,199 @@ describe('shape-change popup confirms dispatch to their services', () => {
     const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
       .find(([payload]) => payload?.type === 'automation_info');
     expect(refusalCall[0].description).not.toMatch(/transformed/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests — Q14 (#696 family): confirm-handler refusal surfacing. Each of the
+// four confirm handlers must surface the services' {ok:false} settles as an
+// automation_info popup with honest copy + remedial step (the Grapple / W13a
+// idiom) — never a silent drop. Every refusal reason the service contract
+// declares is pinned to its exact popup payload.
+// ---------------------------------------------------------------------------
+
+describe('confirm-handler refusals surface as automation_info popups (Q14 #696 family)', () => {
+  it.each([
+    {
+      label: 'Polymorph transform (no_target)',
+      popupHtml: {
+        type: 'polymorph_select',
+        maxCR: 4,
+        targetName: 'Ally One',
+        casterName: CHARACTER,
+        spell: { name: 'Polymorph' },
+        spellLevel: 5,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmPolymorphTransform,
+      refusal: { ok: false, reason: 'no_target' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'Polymorph',
+        description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+      },
+    },
+    {
+      label: 'Shapechange transform (no_target)',
+      popupHtml: {
+        type: 'shapechange_select',
+        maxCR: 9,
+        targetName: 'Ally One',
+        casterName: CHARACTER,
+        spell: { name: 'Shapechange' },
+        spellLevel: 9,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmShapechangeTransform,
+      refusal: { ok: false, reason: 'no_target' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'Shapechange',
+        description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+      },
+    },
+    {
+      label: 'Shapechange form change (not_shapechanged)',
+      popupHtml: {
+        type: 'shapechange_select',
+        maxCR: 9,
+        targetName: 'Ally One',
+        casterName: CHARACTER,
+        spell: { name: 'Shapechange' },
+        spellLevel: 9,
+        formChange: true,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmShapechangeTransform,
+      refusal: { ok: false, reason: 'not_shapechanged' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'Shapechange',
+        description: 'Ally One is not transformed — the form change was not applied. Cast Shapechange on them first.',
+      },
+    },
+    {
+      label: 'Animal Shapes cast (no_targets)',
+      popupHtml: {
+        type: 'animal_shapes_target_selection',
+        targets: [{ name: 'Ally One' }],
+        maxCR: 4,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/AnimalShapesSelectionModal.jsx',
+      confirmArg: { 'Ally One': BEAST },
+      service: applyAnimalShapes,
+      refusal: { ok: false, reason: 'no_targets' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'Animal Shapes',
+        description: 'No allies were selected — the transformation was not applied. Choose at least one ally to transform.',
+      },
+    },
+    {
+      label: 'Animal Shapes aggregate refusal',
+      popupHtml: {
+        type: 'animal_shapes_target_selection',
+        targets: [{ name: 'Ally One' }],
+        maxCR: 4,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/AnimalShapesSelectionModal.jsx',
+      confirmArg: { 'Ally One': BEAST },
+      service: applyAnimalShapes,
+      refusal: { ok: false, results: [{ ok: false, reason: 'no_target' }] },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'Animal Shapes',
+        description: 'One or more allies could not be transformed. Add them to the initiative tracker first.',
+      },
+    },
+    {
+      label: 'True Polymorph transform (no_target)',
+      popupHtml: {
+        type: 'true_polymorph_select',
+        maxCR: 13,
+        targetName: 'Ally One',
+        casterName: CHARACTER,
+        spell: { name: 'True Polymorph' },
+        spellLevel: 9,
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmTruePolymorphTransform,
+      refusal: { ok: false, reason: 'no_target' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'True Polymorph',
+        description: 'Ally One is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+      },
+    },
+    {
+      label: 'True Polymorph object_into_creature summon (no_combat)',
+      popupHtml: {
+        type: 'true_polymorph_select',
+        maxCR: 9,
+        casterName: CHARACTER,
+        spell: { name: 'True Polymorph' },
+        spellLevel: 9,
+        mode: 'object_into_creature',
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmTruePolymorphTransform,
+      refusal: { ok: false, reason: 'no_combat' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'True Polymorph',
+        description: 'No combat is active — the creature was not summoned. Start combat first.',
+      },
+    },
+    {
+      label: 'True Polymorph object_into_creature summon (no_monster)',
+      popupHtml: {
+        type: 'true_polymorph_select',
+        maxCR: 9,
+        casterName: CHARACTER,
+        spell: { name: 'True Polymorph' },
+        spellLevel: 9,
+        mode: 'object_into_creature',
+        campaignName: POPUP_CAMPAIGN,
+      },
+      modalPath: './modals/PolymorphSelectionModal.jsx',
+      confirmArg: BEAST,
+      service: confirmTruePolymorphTransform,
+      refusal: { ok: false, reason: 'no_monster' },
+      expectedPopup: {
+        type: 'automation_info',
+        name: 'True Polymorph',
+        description: 'The chosen creature form could not be found — the creature was not summoned. Choose a different form.',
+      },
+    },
+  ])('a refused $label surfaces the failure popup', async ({ popupHtml, modalPath, confirmArg, service, refusal, expectedPopup }) => {
+    setPopup(sharedPopupReturnValue, popupHtml);
+    vi.mocked(service).mockResolvedValue(refusal);
+    await renderSheet();
+
+    const modalProps = await lastModalProps(modalPath);
+    await act(async () => { await modalProps.onConfirm(confirmArg); });
+
+    // The refusal is the service's (the host does not pre-check); the host's
+    // job is to SURFACE the {ok:false} settle — the lane's refusal idiom.
+    expect(service).toHaveBeenCalledTimes(1);
+    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(null);
+    expect(sharedPopupReturnValue.setPopupHtml).toHaveBeenCalledWith(expectedPopup);
+    // Honest-copy law: the surfaced copy never claims the action happened.
+    const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
+      .find(([payload]) => payload?.type === 'automation_info');
+    expect(refusalCall[0].description).not.toMatch(/was applied\.|has been applied/);
   });
 });
 

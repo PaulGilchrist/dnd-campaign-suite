@@ -168,11 +168,15 @@ describe('HealingPoolModal - mid-dwell target-bucket echo adoption (display-only
 
     seedBucket(OTHER, { currentHitPoints: 112, hitPoints: 112, activeConditions: [] });
 
+    // The echo refills the row to FULL — with the vacancy cue armed
+    // (owner ruling Q13 2026-12-19, #686 HoH precedent) the radio's aria
+    // label gains its `, At full HP` segment and the row shows the chip.
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP` })).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP, At full HP` })).toBeInTheDocument();
     });
+    expect(screen.getByText('At full HP')).toHaveClass('secondary-target-full-hp');
     // Selection machine untouched by the live rows.
-    fireEvent.click(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP` }));
+    fireEvent.click(screen.getByRole('radio', { name: `Select ${OTHER}, 112 of 112 HP, At full HP` }));
     const healBtn = screen.getByRole('button', { name: /Heal/ });
     expect(healBtn).not.toBeDisabled();
     expect(fetchMock).not.toHaveBeenCalled();

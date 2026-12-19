@@ -137,7 +137,7 @@ describe('CLA-405 Fleet Step grant — feature-row automation lane', () => {
         // ...and the service stamps the round latch (round 3 mirrors the
         // getCurrentCombatRound mock) — the lane's only store write.
         await vi.waitFor(() => expect(runtimeSet).toHaveBeenCalledTimes(1));
-        expect(runtimeSet).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, 3, campaignName);
+        expect(runtimeSet).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, { round: 3, activeCreature: 'Disciplined_Monk' }, campaignName);
     });
 
     it('does NOT arm for a non-Bonus Action row — dispatched first, then absence', async () => {

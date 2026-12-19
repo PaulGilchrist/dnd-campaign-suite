@@ -4,7 +4,8 @@
 // fallback legs), Savage Attacker click + choice math (incl. FT-069 rider
 // delta and the choice-side damageTypes legs #1933 handed off here), Tactical
 // Mind CLA-352 spend/refusal tiers (success-flag AND natural-20 gates),
-// Dark One's Luck zero-uses guard, superiority maneuver guard + popup copy,
+// Dark One's Luck zero-uses W13 refusal (Q14 #732 flip from the old silent
+// return), superiority maneuver guard + popup copy,
 // and Psi-Bolstered Knack eligibility.
 //
 // Swept 2026-11-27 (26 → 27 it-blocks, 28 → 32 cases: −1 block from the
@@ -28,8 +29,9 @@
 //     getCombatContext result flows to apply*/heal uncloned.
 //   Earlier history: Dark One's Luck positive path + superiority die-spend/
 //   log/initiative-tracker lanes live in CharSheet.featureRiders.test.jsx
-//   (store write, tracker rewrite, persistence, initiative-rolled event);
-//   only the guards, popup copy, and refusal tiers stay here.
+//   (Q12 parity: canonical delegation pins — expendSuperiorityDie spend,
+//   tracker rewrite, persistence, initiative-rolled event); only the guards,
+//   popup copy, and refusal tiers stay here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -45,8 +47,11 @@ import {
 
 // ---------------------------------------------------------------------------
 // Mocks — services (shared across all handler tests). Every key below is a
-// module-level import of CharSheet.handlers.js itself (lines 1-12); the real
-// psiBolsteredKnack.js + boonOfCombatProwess.js ride unmocked (pure logic).
+// module-level import of CharSheet.handlers.js itself, EXCEPT the
+// combatSuperiorityUtils mock — the Q12 parity executor reaches it through a
+// DYNAMIC import inside handleSuperiorityManeuver (the #788 graph-drag
+// precedent). The real psiBolsteredKnack.js + boonOfCombatProwess.js ride
+// unmocked (pure logic).
 // ---------------------------------------------------------------------------
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -74,11 +79,24 @@ vi.mock('../../services/rules/spells/empoweredSpellService.js', () => ({
 
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
   getManeuversForRules: vi.fn().mockResolvedValue([]),
-  getSuperiorityDice: vi.fn().mockReturnValue(0),
 }));
 
-vi.mock('../../services/combat/automation/automationExpressions.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 8),
+// Q12 manual-popup parity: the executor routes its die machinery through the
+// canonical utils via a DYNAMIC import (the #788 graph-drag precedent) —
+// mocked so this lane pins the guards/popup copy, not the canonical internals
+// (pinned in combatSuperiorityUtils.test.js + CharSheet.featureRiders.test.jsx).
+vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js', () => ({
+  checkSuperiorityDice: vi.fn(),
+  rollManeuverDie: vi.fn(),
+  expendSuperiorityDie: vi.fn().mockResolvedValue(undefined),
+  buildNoDiceRemainingPopup: vi.fn((maneuverName) => ({
+    type: 'popup',
+    payload: {
+      type: 'automation_info',
+      name: maneuverName,
+      description: `${maneuverName}: No Superiority Dice remaining. Recharges on a Short or Long Rest.`,
+    },
+  })),
 }));
 
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -792,19 +810,41 @@ describe('handleDarkOnesLuck', () => {
     vi.clearAllMocks();
   });
 
-  it('does nothing at zero uses — no write, no log', async () => {
+  // Q14 (#732 family) flip: the zero-uses leg used to `return` SILENTLY (this
+  // pin asserted no write, no log). It now mirrors darkOnesLuckHandler's W13
+  // refusal+popup face — exactly one fleet-shaped refusal row + the infoPopup
+  // return contract, still ZERO game-state writes. Per-ruleset rest-name copy
+  // (the #586 conditional idiom — the DOOL rows carry NO `recharge` metadata).
+  it.each([
+    ['5e', 'a Short or Long Rest'],
+    ['2024', 'a Long Rest'],
+  ])('refuses loudly with zero writes at zero uses (%s rest economy)', async (rules, restName) => {
     const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
     getRuntimeValue.mockReturnValue(0);
 
-    await handleDarkOnesLuck(
-      mockPlayerStats,
+    const result = await handleDarkOnesLuck(
+      { ...mockPlayerStats, rules },
       mockCampaignName,
       { name: 'Persuasion Check', rolls: [15], bonus: 3, darkOnesLuckValue: 7 }
     );
 
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    // The handler's popup face, verbatim
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.name).toBe("Dark One's Own Luck");
+    expect(result.payload.description).toBe(`Dark One's Own Luck has no uses remaining. Recharges on ${restName}.`);
+    // Exactly one W13 refusal row — the real logFeatureRefusal rides unmocked
+    // over the mocked addEntry (the #788 dynamic-import precedent).
     const { addEntry } = await import('../../services/ui/logService.js');
-    expect(addEntry).not.toHaveBeenCalled();
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'dark_ones_own_luck_refused',
+      reason: 'no_uses_remaining',
+      characterName: 'Test Character',
+      description: `Dark One's Own Luck refused: no uses remaining (recharges on ${restName}). Nothing spent.`,
+    }));
   });
 
   // NaN-GATE family corrupt-face pin (fixpass#18 idiom, #361 pattern) — the
@@ -871,9 +911,9 @@ describe('handleSuperiorityManeuver', () => {
 
   it('spends no die and shows no popup when the maneuver is not found', async () => {
     const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
-    const { getManeuversForRules, getSuperiorityDice } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
     getManeuversForRules.mockResolvedValue([{ name: 'Pushing Attack' }]);
-    getSuperiorityDice.mockReturnValue(3);
 
     const setPopupHtml = vi.fn();
 
@@ -883,22 +923,26 @@ describe('handleSuperiorityManeuver', () => {
       setPopupHtml,
       popupHtml: { name: 'Athletics Check', rolls: [15], bonus: 3 },
       maneuverName: 'Nonexistent Maneuver',
-      dieValue: 8
     });
 
     // Guard fires before the dice check: not-found returns before any
     // resource lookup, write, popup, or log.
-    expect(getSuperiorityDice).not.toHaveBeenCalled();
+    expect(checkSuperiorityDice).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(setPopupHtml).not.toHaveBeenCalled();
     const { addEntry } = await import('../../services/ui/logService.js');
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('shows an automation_info popup with the die size and adjusted total', async () => {
-    const { getManeuversForRules, getSuperiorityDice } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+  it('shows an automation_info popup with the canonical die description and adjusted total', async () => {
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
     getManeuversForRules.mockResolvedValue([{ name: 'Pushing Attack' }]);
-    getSuperiorityDice.mockReturnValue(3);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 3, hasDiceRemaining: true });
+    // Q12: the die face + description come from the canonical roll (the
+    // level-table die-size resolution lives inside rollManeuverDie — pinned in
+    // combatSuperiorityUtils.test.js). dieValue 8 + (d20 15 + bonus 3) = 18 → 26.
+    rollManeuverDie.mockReturnValue({ dieValue: 8, dieDescription: 'Rolled d8 for 8.', expendedDie: true, superiorityDieSize: 8 });
 
     const setPopupHtml = vi.fn();
 
@@ -908,12 +952,8 @@ describe('handleSuperiorityManeuver', () => {
       setPopupHtml,
       popupHtml: { name: 'Athletics Check', rolls: [15], bonus: 3 },
       maneuverName: 'Pushing Attack',
-      dieValue: 8
     });
 
-    // Die size 8 comes from the mocked evaluateAutoExpression (the maneuver
-    // fixture carries no dieExpression → the 'superiority_die' default is
-    // requested). dieValue 8 + (d20 15 + bonus 3) = 18 → 26.
     expect(setPopupHtml).toHaveBeenCalledWith({
       type: 'automation_info',
       name: 'Pushing Attack',

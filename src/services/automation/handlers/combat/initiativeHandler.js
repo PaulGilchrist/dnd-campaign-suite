@@ -240,7 +240,29 @@ async function handleUncannyMetabolism(action, auto, playerStats, campaignName) 
 
     const healAmount = monkLevel + rollResult.total;
 
-    const currentHp = Number(getRuntimeValue(playerStats.name, 'currentHitPoints', campaignName)) || 0;
+    // Validate-first guard (fixpass⚠#710 NaN-GATE next-wave census REAL DEFECT,
+    // 2026-12-19 — the same HP→0 shape as the #710-fixed Healing Illusion fold):
+    // `Number(corrupt) || 0` folded a corrupt bucket to 0, the heal computed
+    // from 0, and the write SILENTLY REPAIRED the corrupt bucket. UNSET is the
+    // rules-true 0 baseline (preserved); a STORED-but-non-finite bucket is
+    // out-of-contract → FAIL CLOSED: loud console.error + defect-naming popup,
+    // ZERO writes (no HP write, no focusPoints write, no used-latch, no log
+    // row — a corrupt store is NOT a feature row), before the first write
+    // below. Finiteness, not typeof.
+    const storedHp = getRuntimeValue(playerStats.name, 'currentHitPoints', campaignName);
+    if (storedHp != null && !Number.isFinite(Number(storedHp))) {
+        console.error('[initiativeHandler] Refusing Uncanny Metabolism heal — stored currentHitPoints is not a finite number:', playerStats.name, storedHp);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: the stored current HP is invalid — the healing could not be applied. Nothing changed.`,
+            },
+        };
+    }
+    const currentHp = Number(storedHp) || 0;
     const maxHp = playerStats.hitPoints;
     const newHp = Math.min(maxHp, currentHp + healAmount);
 

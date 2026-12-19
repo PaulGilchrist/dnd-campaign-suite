@@ -97,19 +97,19 @@ describe('dualWielderAttackHandler (FT-104)', () => {
         const first = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME);
         expect(first.type).toBe('attack_roll');
         expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN_NAME);
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_DualWielder_UsedRound', 4, CAMPAIGN_NAME);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_DualWielder_UsedRound', { round: 4, activeCreature: 'EvasiveFighter' }, CAMPAIGN_NAME);
 
         // Round-wrap re-arm: a latch stamped in a prior round (3) must not
         // block the current round (4).
-        vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === '_DualWielder_UsedRound' ? 3 : null));
+        vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === '_DualWielder_UsedRound' ? { round: 3, activeCreature: 'EvasiveFighter' } : null));
         vi.mocked(setRuntimeValue).mockClear();
         const wrapped = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME);
         expect(wrapped.type).toBe('attack_roll');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_DualWielder_UsedRound', 4, CAMPAIGN_NAME);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_DualWielder_UsedRound', { round: 4, activeCreature: 'EvasiveFighter' }, CAMPAIGN_NAME);
     });
 
     it('refuses a second same-turn click: dual_wielder_refused log + popup, zero attack, zero new latch write', async () => {
-        vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === '_DualWielder_UsedRound' ? 4 : null));
+        vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === '_DualWielder_UsedRound' ? { round: 4, activeCreature: 'EvasiveFighter' } : null));
 
         const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME);
 

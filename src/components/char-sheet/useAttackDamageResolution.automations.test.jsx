@@ -218,7 +218,7 @@ describe('useAttackDamageResolution - automations at the hook seam', () => {
             total: 19,
         }));
         expect(latchWrites('_Divine_Strike_usedRound')).toEqual(
-            [[PLAYER, '_Divine_Strike_usedRound', 1, CAMPAIGN]]
+            [[PLAYER, '_Divine_Strike_usedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]]
         );
     });
 
@@ -276,7 +276,7 @@ describe('useAttackDamageResolution - automations at the hook seam', () => {
             total: 17,
         }));
         expect(latchWrites('_Heavenly_Wings_usedRound')).toEqual(
-            [[PLAYER, '_Heavenly_Wings_usedRound', 1, CAMPAIGN]]
+            [[PLAYER, '_Heavenly_Wings_usedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]]
         );
     });
 
@@ -297,7 +297,7 @@ describe('useAttackDamageResolution - automations at the hook seam', () => {
             rolls: [8, 8],
         }));
         expect(latchWrites('_Hunters_Prey_Colossus_UsedRound')).toEqual(
-            [[PLAYER, '_Hunters_Prey_Colossus_UsedRound', 1, CAMPAIGN]]
+            [[PLAYER, '_Hunters_Prey_Colossus_UsedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]]
         );
     });
 

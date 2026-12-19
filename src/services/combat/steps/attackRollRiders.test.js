@@ -243,11 +243,13 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
     expect(idle).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['used stamp, object form', { round: 1, activeCreature: HOLDER }],
-    ['used stamp, legacy number form', 1],
-  ])('%s in current round → suppressed, sneak dice pass through, zero store side effects', async (_label, stamp) => {
-    runtimeValues({ lastAttack: { hit: true }, _CunningStrike_usedRound: stamp });
+  // W11(a) single-shape law: the used stamp is ALWAYS the { round,
+  // activeCreature } record — the legacy bare-number face tolerance was
+  // removed from resolveRoundStamp (cunningStrikeUtils.js), so the old
+  // 'legacy number form' suppression row is retired with it (a non-record
+  // face resolves to null = absent, never to a usable round).
+  it('used stamp, object form in current round → suppressed, sneak dice pass through, zero store side effects', async () => {
+    runtimeValues({ lastAttack: { hit: true }, _CunningStrike_usedRound: { round: 1, activeCreature: HOLDER } });
     const ctx = makeCtx();
     const result = await csStep.handler(ctx);
     expect(result).toEqual({ data: { sneakDice: 7 } });

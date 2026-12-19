@@ -1,30 +1,35 @@
-// @maintained-by-ai 2026-10-17
-// DiceRollResult — superiority die-size selection rendering seam tests.
+// @maintained-by-ai 2026-12-19
+// DiceRollResult — superiority result-row rendering seam tests (Q12 parity).
 //
 // Seam ownership map (consolidated per the DiceRollResult.handlers.test.js header):
-//   - THIS file: die-size selection rendering — clicking a maneuver evaluates its
-//     dieExpression (level-based 'superiority_die' AND explicit override) via
-//     evaluateAutoExpression, rolls the resolved die, dispatches the exact
-//     onSuperiorityManeuver payload, and renders the result row with the resolved
-//     die label. Also the die-evaluation throw path: evaluateAutoExpression throws
-//     → console.error, nothing dispatched, no result row, maneuver stays offered.
-//   - handleSuperiorityManeuver guard payload (inert without a callback):
-//     DiceRollResult.handlers.test.js — deferred, not duplicated here.
-//   - superiority click dispatch ('Precision Attack', 5) and offer→result UI
-//     transition: DiceRollResult.interactive.test.jsx — deferred, not duplicated here.
-//   - console.error when the onSuperiorityManeuver callback rejects (result row
-//     already rendered): DiceRollResult.toggles.test.jsx — the evaluate-throw path
-//     above is the distinct pre-roll half of that seam.
-import { render, screen, fireEvent } from '@testing-library/react';
+//   - THIS file: the result row lands from the canonical executor's returned
+//     roll (owner ruling 2026-12-19 Q12 — FULL PARITY). Clicking a maneuver
+//     dispatches the maneuver object — NO client-side die face: the client
+//     never evaluates the dieExpression (pinned below) and the roll + spend
+//     run through rollManeuverDie/checkSuperiorityDice in the executor
+//     (CharSheet.handlers suites + combatSuperiorityUtils.test.js pin the
+//     canonical side), and the row renders the executor's die size/face/total
+//     verbatim. The "client never rolls" guarantee is structural: the
+//     dispatch-payload pin lives in DiceRollResult.handlers.test.js (a bare
+//     Math.random spy is NOT assertable here — React's dev scheduler jitters
+//     task priority with Math.random during the first async act flush, the
+//     documented AOEConditionModal.integration.test.jsx phenomenon). Also the
+//     refusal shape: a null executor result lands no row and keeps the offer.
+//   - The retired pre-Q12 seam — client-side die-size selection (evaluate-
+//     AutoExpression + Math.random face + (name, dieValue) dispatch) and its
+//     evaluate-throw path — is GONE; the throw/rejection console.error half
+//     lives in DiceRollResult.toggles.test.jsx (callback rejection).
+//   - handleSuperiorityManeuver guard payload (inert without a callback) +
+//     dispatch/row-mapping unit pins: DiceRollResult.handlers.test.js.
+//   - superiority click dispatch ('Precision Attack') and offer→result UI
+//     transition: DiceRollResult.interactive.test.jsx.
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
 import * as automationExpressions from '../../services/combat/automation/automationExpressions.js';
 
-// Deterministic dice: 0.5 → d8=5, d10=6, d12=7, d6=4. Spies restored in afterEach.
-const DETERMINISTIC_RANDOM = 0.5;
-const dieValueFor = (dieSize) => Math.floor(DETERMINISTIC_RANDOM * dieSize) + 1;
 const normalize = (text) => text.replace(/\s+/g, ' ').trim();
 
-function renderManeuverPopup(maneuver, playerStats, onSuperiorityManeuver) {
+function renderManeuverPopup(maneuver, onSuperiorityManeuver) {
     return render(
         <DiceRollResult
             name="Intimidation"
@@ -33,67 +38,67 @@ function renderManeuverPopup(maneuver, playerStats, onSuperiorityManeuver) {
             bonus={3}
             rollType="skill"
             availableSuperiorityManeuvers={[maneuver]}
-            playerStats={playerStats}
+            playerStats={{ level: 3 }}
             onSuperiorityManeuver={onSuperiorityManeuver}
         />
     );
 }
 
-describe('DiceRollResult — superiority die-size selection', () => {
+describe('DiceRollResult — superiority result row from the canonical executor', () => {
     let evaluateSpy;
-    let randomSpy;
     let consoleSpy;
 
     beforeEach(() => {
         evaluateSpy = vi.spyOn(automationExpressions, 'evaluateAutoExpression');
-        randomSpy = vi.spyOn(Math, 'random').mockReturnValue(DETERMINISTIC_RANDOM);
         consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
     afterEach(() => {
         evaluateSpy.mockRestore();
-        randomSpy.mockRestore();
         consoleSpy.mockRestore();
     });
 
     it.each([
-        // label, maneuver name, dieExpression, playerStats, die size from evaluateAutoExpression
-        ['resolves a d8 superiority die for a level 3 Battle Master', 'Commanding Presence', 'superiority_die', { level: 3 }, 8],
-        ['resolves a d10 superiority die for a level 10 Battle Master', 'Commanding Presence', 'superiority_die', { level: 10 }, 10],
-        ['resolves a d12 superiority die for a level 18 Battle Master', 'Commanding Presence', 'superiority_die', { level: 18 }, 12],
-        ['uses an explicit dieExpression instead of superiority_die', 'Test Maneuver', '1d6', { level: 3 }, 6],
-    ])('%s', async (_label, name, dieExpression, playerStats, dieSize) => {
-        evaluateSpy.mockReturnValue(dieSize);
-        const onSuperiorityManeuver = vi.fn();
+        // label, maneuver name, executor result → the row renders the executor's numbers verbatim
+        ['renders a d8 row for a level 3 Battle Master roll', 'Commanding Presence', { maneuverName: 'Commanding Presence', dieValue: 5, superiorityDieSize: 8, newTotal: 22 }, 'Commanding Presence: d8 5 → 22 (+5)'],
+        ['renders a d10 row for a level 10 Battle Master roll', 'Commanding Presence', { maneuverName: 'Commanding Presence', dieValue: 6, superiorityDieSize: 10, newTotal: 23 }, 'Commanding Presence: d10 6 → 23 (+6)'],
+        ['renders a d12 row for a level 18 Battle Master roll', 'Commanding Presence', { maneuverName: 'Commanding Presence', dieValue: 7, superiorityDieSize: 12, newTotal: 24 }, 'Commanding Presence: d12 7 → 24 (+7)'],
+        ['renders an explicit-face row (Superior Technique d6)', 'Test Maneuver', { maneuverName: 'Test Maneuver', dieValue: 4, superiorityDieSize: 6, newTotal: 21 }, 'Test Maneuver: d6 4 → 21 (+4)'],
+    ])('%s', async (_label, name, result, expectedRow) => {
+        const onSuperiorityManeuver = vi.fn().mockResolvedValue(result);
         const { container } = renderManeuverPopup(
-            { name, dieExpression },
-            playerStats,
+            { name, dieExpression: 'superiority_die' },
             onSuperiorityManeuver,
         );
 
-        fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }));
+        });
 
-        expect(evaluateSpy).toHaveBeenCalledWith(dieExpression, playerStats);
-        const dieValue = dieValueFor(dieSize);
-        expect(onSuperiorityManeuver).toHaveBeenCalledWith(name, dieValue);
-        // d20 14 + bonus 3 + die → row labels the RESOLVED die size (not a hardcoded d12).
-        expect(normalize(container.querySelector('.dice-roll-reroll-result').textContent))
-            .toBe(`${name}: d${dieSize} ${dieValue} → ${14 + 3 + dieValue} (+${dieValue})`);
+        // Q12: the client never evaluates the die expression — the die size +
+        // face arrive from the canonical executor's roll (the "no client roll"
+        // half is the dispatch-payload pin in DiceRollResult.handlers.test.js).
+        expect(evaluateSpy).not.toHaveBeenCalled();
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name, dieExpression: 'superiority_die' });
+        expect(normalize(container.querySelector('.dice-roll-reroll-result').textContent)).toBe(expectedRow);
+        expect(screen.queryByRole('button', { name: new RegExp(name) })).not.toBeInTheDocument();
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    it('is inert when the die expression fails to evaluate — console.error, nothing dispatched, maneuver stays offered', () => {
-        const failure = new Error('bad die expression');
-        evaluateSpy.mockImplementation(() => { throw failure; });
-        const onSuperiorityManeuver = vi.fn();
-        const maneuver = { name: 'Commanding Presence', dieExpression: 'superiority_die' };
-        const { container } = renderManeuverPopup(maneuver, { level: 3 }, onSuperiorityManeuver);
+    it('a null executor result (no Superiority Dice) lands no row and keeps the maneuver offered', async () => {
+        const onSuperiorityManeuver = vi.fn().mockResolvedValue(null);
+        const { container } = renderManeuverPopup(
+            { name: 'Commanding Presence', dieExpression: 'superiority_die' },
+            onSuperiorityManeuver,
+        );
 
-        fireEvent.click(screen.getByRole('button', { name: /Commanding Presence/ }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Commanding Presence/ }));
+        });
 
-        expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Superiority maneuver failed:', failure);
-        expect(onSuperiorityManeuver).not.toHaveBeenCalled();
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Commanding Presence', dieExpression: 'superiority_die' });
         expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: /Commanding Presence/ })).toBeInTheDocument();
+        expect(consoleSpy).not.toHaveBeenCalled();
     });
 });

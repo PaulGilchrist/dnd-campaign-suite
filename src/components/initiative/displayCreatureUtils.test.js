@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-19
 // Behavioral coverage for displayCreatureUtils.js:
 //  1. buildRuntimeConditions — maps the runtime activeConditions bucket to
 //     badge rows, merging activeConditionMeta dc/ability and combatSummary-row
@@ -18,6 +18,13 @@
 //     createCreatureHandlers.hp-zero-fresh-bucket.test.js owns the
 //     fresh-bucket AT-MAX face of resolvePlayerHpTruth ({hitPoints:max}, no
 //     currentHitPoints → hpPending false).
+//  3. buildPlayerDisplayFields warding-bond AC fold (fixpass#739) — the
+//     initiative card's AC display mirrors getWardingBondAcBonus
+//     (loggedDiceRollUtils.js) exactly: MAX single-bond acBonus (owner
+//     ruling 2026-12-18, gated addendum 11: "They do not sum or take
+//     first. The highest AC is used from any single warding bond."), truthy
+//     gate preserved (zero/caster-side shapes stay hidden), negatives
+//     compare honestly. Was: first-truthy .find (display/roll divergence).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -124,5 +131,53 @@ describe('buildPlayerDisplayFields — hpPending fresh-mount settle flag', () =>
         expect(goblin.currentHp).toBe(5);
         const pc = buildDisplayCreature(row, []);
         expect(pc.hpPending).toBe(true);
+    });
+});
+
+describe('buildPlayerDisplayFields — warding bond AC fold (MAX single bond)', () => {
+    const row = { name: LOOKUP, type: 'player' };
+    const characters = [{ name: LOOKUP, computedStats: { armorClass: 16 } }];
+
+    // fixpass#739 (owner ruling 2026-12-18, gated addendum 11, verbatim):
+    // "They do not sum or take first. The highest AC is used from any single
+    // warding bond." The card's AC display mirrors getWardingBondAcBonus
+    // (loggedDiceRollUtils.js) exactly — MAX single bond, truthy gate
+    // preserved, Number||0 coercion per row, negatives compare honestly.
+    it('takes the HIGHEST single bond across concurrent bonds (MAX — not first, not sum, not last)', () => {
+        // Three bonds with the max in the MIDDLE: first=18, sum=23, last=17 —
+        // a first/sum/last reader returns those instead of the ruling's 20.
+        stubRuntime({
+            activeBuffs: [
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 2, sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 4, sourceCharacter: 'Elder_Paladin' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 1, sourceCharacter: 'Wizard' },
+            ],
+        });
+        expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(20);
+    });
+
+    it('negative bonds compare honestly: the highest of {-2, -1} is -1 → AC 15', () => {
+        stubRuntime({
+            activeBuffs: [
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: -2, sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: -1, sourceCharacter: 'Elder_Paladin' },
+            ],
+        });
+        expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(15);
+    });
+
+    it('folds nothing from a saveBonus-less bond, a zero acBonus, or a non-array bucket', () => {
+        // Caster-side bond shape (wardingBondHandler stamps acBonus only on
+        // the target) and a dialled 0 both stay hidden — the truthy gate.
+        stubRuntime({
+            activeBuffs: [
+                { effect: 'warding_bond', sourceCharacter: 'Divine_Cleric', bondTarget: LOOKUP },
+                { effect: 'warding_bond', acBonus: 0, sourceCharacter: 'Elder_Paladin' },
+            ],
+        });
+        expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(16);
+        // Non-array bucket never throws (defensive shape guard).
+        stubRuntime({ activeBuffs: 'nonsense' });
+        expect(buildPlayerDisplayFields(row, LOOKUP, characters).ac).toBe(16);
     });
 });

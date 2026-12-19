@@ -160,13 +160,18 @@ describe('handleMantleOfInspiration — minimum-1 uses floor at CHA≤0', () => 
   it.each([
     ['CHA 8 (-1)', 8],
     ['CHA 10 (+0)', 10],
-  ])('grants exactly one use at %s, then refuses the second press with the no-uses refusal', async (_label, cha) => {
+  ])('grants exactly one use at %s, spends it at confirm, then refuses the next press with the no-uses refusal', async (_label, cha) => {
     // Press 1 has no stored uses key: currentUses falls back to the floored
-    // max (1), so the uses check RUNS and the spend lands. The defect made
+    // max (1), so the uses check RUNS and the picker opens. The defect made
     // the check itself conditional on usesMax > 0 — at CHA≤0 it was silently
     // skipped: unlimited uses, no refusal popup.
+    // W10(a) (artifact-678 rank 88): the spend moved to confirm — the flow
+    // is handle (zero-write open) → confirm (the ONE spend) → handle (refusal).
+    // Mock queue: handle#1 gate read (undefined → floored default), confirm
+    // gate read (bucket still 1), handle#2 gate read (spend landed → 0).
     useRuntimeState.getRuntimeValue
       .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce(1)
       .mockReturnValue(0);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
@@ -174,10 +179,22 @@ describe('handleMantleOfInspiration — minimum-1 uses floor at CHA≤0', () => 
 
     expect(first.type).toBe('modal');
     expect(first.modalName).toBe('mantleOfInspirationTarget');
+    // The picker-open leg is zero-write (W10(a)).
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+    await confirmMantleOfInspiration({
+      action: makeMantleAction(),
+      playerStats: makeBardStats({ cha }),
+      campaignName,
+      selectedTargets: ['Ally1'],
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
+    });
+
+    // The ONE spend for the press lands at confirm: 1 floored use → 0.
     const usesCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'bardicInspirationUses');
     expect(usesCall).toBeDefined();
     expect(usesCall[0]).toBe('Bard');
-    expect(usesCall[2]).toBe(0); // 1 floored use → 0 remaining after the spend
+    expect(usesCall[2]).toBe(0);
 
     const second = await handle(makeMantleAction(), makeBardStats({ cha }), campaignName);
 
@@ -185,10 +202,10 @@ describe('handleMantleOfInspiration — minimum-1 uses floor at CHA≤0', () => 
     expect(second.modalName).toBeUndefined();
     expect(second.payload.description).toContain('no uses remaining');
     expect(second.payload.description).toContain('Long Rest');
-    // The refusal spends nothing: across both presses the only write is the
-    // first press's spend, and the only log row is the refusal.
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    // The refusal spends nothing: across the whole flow the ONLY
+    // bardicInspirationUses write is the confirm spend, and the refusal row
+    // is logged.
+    expect(useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'bardicInspirationUses')).toHaveLength(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'automation',
       automationType: 'mantle_of_inspiration_refused',
@@ -255,16 +272,16 @@ describe('handleMantleOfInspiration — modal payload', () => {
     expect(result.payload.bardicDieSize).toBe(6);
   });
 
-  it('spends one Bardic Inspiration use when the modal opens', async () => {
+  it('opens the picker spending NOTHING — the Bardic Inspiration spend is confirm-side (W10(a) spend-on-confirm)', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
     await handle(makeMantleAction(), makeBardStats(), campaignName);
 
-    const usesCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'bardicInspirationUses');
-    expect(usesCall).toBeDefined();
-    expect(usesCall[0]).toBe('Bard');
-    expect(usesCall[2]).toBe(1); // 2 current → 1 remaining
+    // W10(a) (artifact-678 rank 88 fleet audit): the picker-open leg is
+    // zero-write — a cancelled pick (onSkip) wastes no use. The decrement
+    // is pinned in the confirmMantleOfInspiration suite below.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('computes temp HP as 2× the rolled Bardic Inspiration die, resolved at the current level', async () => {
@@ -379,7 +396,8 @@ describe('Mantle lane — FIELD-AWARE amount (owner ruling 2026-12-19 Q4)', () =
     expect(result.type).toBe('popup');
     expect(result.modalName).toBeUndefined();
     expect(result.payload.description).toContain('Could not calculate temp HP');
-    // The spend sits AFTER resolution: a broken row consumes nothing.
+    // W10(a) (artifact-678 rank 88): the picker-open leg NEVER writes —
+    // a broken row consumes nothing at any leg.
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
@@ -391,11 +409,15 @@ describe('Mantle lane — FIELD-AWARE amount (owner ruling 2026-12-19 Q4)', () =
 // ────────────────────────────────────────────────────────────────
 
 describe('confirmMantleOfInspiration', () => {
-  beforeEach(() => resetMocks());
+  beforeEach(() => {
+    resetMocks();
+    // W10(a) (artifact-678 rank 88): confirm re-reads the uses bucket at its
+    // gate — seed ONE live use for the non-empty confirms; every other key
+    // (tempHp in setTempHp) stays 0 so the grant assertions are unchanged.
+    useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'bardicInspirationUses' ? 1 : 0));
+  });
 
   it('grants temp HP and the inspiring-movement flag to each target and returns the Reaction/OA popup', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
     const result = await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats({ cha: 16 }), // +3 → all three targets fit under the cap
@@ -420,8 +442,6 @@ describe('confirmMantleOfInspiration', () => {
   });
 
   it('adds an inspiring_movement_no_oa expiration per target, attributed to the Bard', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
     await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats(),
@@ -444,8 +464,6 @@ describe('confirmMantleOfInspiration', () => {
   });
 
   it('logs an ability_use row with the roll, die size, temp HP, and targets', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
     await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats(),
@@ -471,8 +489,6 @@ describe('confirmMantleOfInspiration', () => {
     ['CHA 12 (+1)', 12],
     ['CHA 1 (-5) floors at 1', 1],
   ])('clamps selected targets to the CHA modifier — %s', async (_label, cha) => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
     await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats({ cha }),
@@ -490,8 +506,6 @@ describe('confirmMantleOfInspiration', () => {
     ['empty', []],
     ['null', null],
   ])('returns a no-targets popup with zero writes for %s selectedTargets', async (_label, selectedTargets) => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
     const result = await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats(),
@@ -505,5 +519,76 @@ describe('confirmMantleOfInspiration', () => {
     expect(result.payload.description).not.toContain('Reaction');
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
+  });
+
+  // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
+  // The ONE Bardic Inspiration decrement for the whole press lives in
+  // confirm: the picker-open leg (handle) is zero-write, a cancelled pick
+  // wastes nothing, and a confirmed pick spends exactly once.
+
+  it('spends exactly one Bardic Inspiration use at confirm (W10(a) spend-on-confirm)', async () => {
+    useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => (key === 'bardicInspirationUses' ? 2 : 0));
+
+    await confirmMantleOfInspiration({
+      action: makeMantleAction(),
+      playerStats: makeBardStats({ cha: 16 }),
+      campaignName,
+      selectedTargets: ['Ally1'],
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
+    });
+
+    const usesCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'bardicInspirationUses');
+    expect(usesCalls).toEqual([['Bard', 'bardicInspirationUses', 1, campaignName]]);
+    // The grant still lands alongside the spend.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toContainEqual(['Ally1', 'tempHp', 8, campaignName]);
+  });
+
+  it('refuses with the W13 row and ZERO writes when uses are 0 at confirm (drained during picker dwell)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(0);
+
+    const result = await confirmMantleOfInspiration({
+      action: makeMantleAction(),
+      playerStats: makeBardStats({ cha: 16 }),
+      campaignName,
+      selectedTargets: ['Ally1'],
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
+    });
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toContain('no uses remaining');
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'mantle_of_inspiration_refused',
+      reason: 'no_uses_remaining',
+      description: 'Mantle of Inspiration refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    }));
+  });
+
+  it('refuses loudly with zero writes and no refusal row when stored uses are corrupt at confirm — NaN-GATE family face', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue('abc');
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await confirmMantleOfInspiration({
+        action: makeMantleAction(),
+        playerStats: makeBardStats({ cha: 16 }),
+        campaignName,
+        selectedTargets: ['Ally1'],
+        dieRoll: 4, bardicDieSize: 6, tempHp: 8,
+      });
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('no uses remaining');
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[mantleOfInspiration] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:',
+        'Bard',
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // A corrupt store is NOT a uses-exhausted W13=A row: no refusal row.
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

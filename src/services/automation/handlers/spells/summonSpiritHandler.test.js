@@ -737,7 +737,7 @@ describe('summonSpiritHandler', () => {
                     context: { damageType: 'Psychic', targetName: 'Goblin 1', attackerName: 'Aberrant Spirit (Mind Flayer) 1' },
                 });
                 // Latch stamp awaited BEFORE the next rider read consumes it (§40).
-                expect(setRuntimeValue).toHaveBeenCalledWith('Aberrant Spirit (Mind Flayer) 1', '_CreateThrall_usedRound', 1, mockCampaignName);
+                expect(setRuntimeValue).toHaveBeenCalledWith('Aberrant Spirit (Mind Flayer) 1', '_CreateThrall_usedRound', { round: 1, activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }, mockCampaignName);
 
                 // second hit same round — once-per-turn latch refuses, no second roll
                 const second = await resolveCreateThrallRiderHit({ campaignName: mockCampaignName, monsterName: 'Aberrant Spirit (Mind Flayer) 1', autoDamage, rollDamage });

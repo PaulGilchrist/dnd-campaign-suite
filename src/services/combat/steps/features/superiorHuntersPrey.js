@@ -49,7 +49,8 @@ export const superiorHuntersPrey = {
 
     const key = '_Superior_Hunters_Prey_UsedRound';
     const round = getCurrentCombatRound(ctx.campaignName);
-    if (getRuntimeValue(ctx.playerStats.name, key, ctx.campaignName) === round) return { data: prevData };
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (getRuntimeValue(ctx.playerStats.name, key, ctx.campaignName)?.round === round) return { data: prevData };
 
     const markedTarget = cs.creatures?.find(c => c.name === atk.concentration.target);
     if (!markedTarget) return { data: prevData };
@@ -89,7 +90,9 @@ export const superiorHuntersPrey = {
         }
 
         ctx.setSecondaryTargetModal?.(null);
-        setRuntimeValue(ctx.playerStats.name, key, round, ctx.campaignName);
+        // W11(a): canonical { round, activeCreature } record shape — the gate-time
+        // round (the press that earned the spread), not a confirm-time re-read.
+        setRuntimeValue(ctx.playerStats.name, key, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
       },
       onSkip: () => {
         ctx.setSecondaryTargetModal?.(null);

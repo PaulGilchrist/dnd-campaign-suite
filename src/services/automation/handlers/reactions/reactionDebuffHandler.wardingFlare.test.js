@@ -305,7 +305,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
     // The exact array doubles as the absence-negative: no stray keys.
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects', [wardingFlareTe(1)], campaignName],
-      ['War_Cleric', LATCH_KEY, 1, campaignName],
+      ['War_Cleric', LATCH_KEY, { round: 1, activeCreature: 'War_Cleric' }, campaignName],
       ['War_Cleric', 'wardingFlareUses', 3, campaignName],
     ]);
     expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
@@ -359,7 +359,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
     {
       title: 'it has already reacted this round (per-trigger latch)',
       rig: () => {
-        routeRuntimeValue({ uses: 3, latch: 1 });
+        routeRuntimeValue({ uses: 3, latch: { round: 1, activeCreature: 'War_Cleric' } });
         setupAttack();
       },
       description: 'Warding Flare has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.',
@@ -423,7 +423,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
   );
 
   it('re-arms on round wrap: latch round 1 vs combat round 2 reacts — one te appliedRound 2, latch 2, one spend 2→1', async () => {
-    routeRuntimeValue({ uses: 2, latch: 1 });
+    routeRuntimeValue({ uses: 2, latch: { round: 1, activeCreature: 'War_Cleric' } });
     damageUtils.getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
     setupAttack();
 
@@ -435,7 +435,7 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
     // the one-te guarantee.
     expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects', [wardingFlareTe(2)], campaignName],
-      ['War_Cleric', LATCH_KEY, 2, campaignName],
+      ['War_Cleric', LATCH_KEY, { round: 2, activeCreature: 'War_Cleric' }, campaignName],
       ['War_Cleric', 'wardingFlareUses', 1, campaignName],
     ]);
   });

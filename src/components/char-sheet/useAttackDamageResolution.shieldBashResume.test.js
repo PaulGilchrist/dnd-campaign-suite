@@ -214,10 +214,14 @@ describe('useAttackDamageResolution — Shield Bash post-damage pause resume', (
   });
 
   // Deny legs of the resume allow-list (source: approvedFeatureRidersPause /
-  // approvedShieldBashPause + step check). Approvals are owned elsewhere;
-  // these guard the default-deny — including the DEAD pre fix pause shape.
+  // approvedShieldBashPause / approvedCantripTempHpPause + step check).
+  // Approvals are owned elsewhere; these guard the default-deny — including
+  // the DEAD pre fix pause shape. The cantrip temp-HP lane was DENIED here
+  // pre-W4 (the stranding itself); W4 (artifact-678 rank 86) approved its
+  // featureRiders+secondaryTarget shape — the affirmative lane is pinned in
+  // cantripTempHpResume.test.js.
   it.each([
-    { scenario: 'cantripBonuses rides featureRiders but is not on the allow-list (CLA-326)', _pausedStep: 'featureRiders', _modalType: 'cantripBonuses' },
+    { scenario: 'a featureRiders pause at a NON-approved modalType denies (the approved cantrip shape is secondaryTarget)', _pausedStep: 'featureRiders', _modalType: 'notARealModalType' },
     { scenario: 'the pre fix featureRiders+shieldBash pause shape is dead — denies', _pausedStep: 'featureRiders', _modalType: 'shieldBash' },
     { scenario: 'approved shieldBash modalType at an unapproved _pausedStep still denies', _pausedStep: 'mysteryStep', _modalType: 'shieldBash' },
   ])('stays paused and consumes nothing — $scenario', async ({ _pausedStep, _modalType }) => {

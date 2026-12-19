@@ -16,7 +16,8 @@ export const tavernBrawlerPush = {
     if (!tbPush) return null;
 
     const round = getCurrentCombatRound(ctx.campaignName);
-    if (getRuntimeValue(ctx.playerStats.name, LATCH_KEY, ctx.campaignName) === round) {
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (getRuntimeValue(ctx.playerStats.name, LATCH_KEY, ctx.campaignName)?.round === round) {
       addEntry(ctx.campaignName, {
         type: 'automation',
         automationType: 'tavern_brawler_push_refused',
@@ -35,7 +36,8 @@ export const tavernBrawlerPush = {
 
     // Latch awaited BEFORE the te write (playbook §39) so a same-tick
     // consumer can never read an unstamped once-per-turn key.
-    await setRuntimeValue(ctx.playerStats.name, LATCH_KEY, round, ctx.campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(ctx.playerStats.name, LATCH_KEY, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
     const effs = getRuntimeValue('campaign', 'targetEffects', ctx.campaignName) || [];
     // MA-0079 push marker byte-shape: numeric value, instant.
     await writeTargetEffectsBucket([...effs, { target: targetName, source: ctx.playerStats.name, effect: 'push', value: 5, duration: 'instant' }], ctx.campaignName);

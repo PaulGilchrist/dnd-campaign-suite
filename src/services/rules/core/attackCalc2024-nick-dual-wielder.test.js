@@ -170,19 +170,19 @@ describe('attackCalc2024 - Nick off-hand latch faces', () => {
     {
       label: 'latched this round (nickUsedRound 3 === round 3): Nick off-hand promoted to Action',
       campaignName: 'test-campaign',
-      nickUsedRound: 3,
+      nickUsedRound: { round: 3, activeCreature: 'Test Character' },
       rows: [HANDAXE_ACTION, daggerOffRow('Action')],
     },
     {
       label: 'stale latch falsifier (nickUsedRound 2 !== round 3): off-hand stays Bonus Action',
       campaignName: 'test-campaign',
-      nickUsedRound: 2,
+      nickUsedRound: { round: 2, activeCreature: 'Test Character' },
       rows: [HANDAXE_ACTION, daggerOffRow('Bonus Action')],
     },
     {
       label: 'localhost falsifier (no campaignName): latch never consulted, off-hand stays Bonus Action even with a latched round stored',
       campaignName: undefined,
-      nickUsedRound: 3,
+      nickUsedRound: { round: 3, activeCreature: 'Test Character' },
       rows: [HANDAXE_ACTION, daggerOffRow('Bonus Action')],
     },
   ])('$label', ({ campaignName, nickUsedRound, rows }) => {

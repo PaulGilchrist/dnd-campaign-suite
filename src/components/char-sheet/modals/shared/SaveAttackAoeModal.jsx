@@ -250,7 +250,7 @@ async function resolveNpcTarget(ctx) {
     // CLA-120: INT folds on the cast-stamped first target's roll only.
     const isEmpoweredEvocationTarget = targetName === empoweredEvocationTarget;
     const targetDamageFormula = foldEmpoweredEvocationOnce(
-        isRadiantSoulTarget ? `${resolvedDamage} + ${radiantSoulChaMod} [Radiant Soul]` : resolvedDamage,
+        isRadiantSoulTarget ? `${resolvedDamage} ${signedModifierTerm(radiantSoulChaMod)} [Radiant Soul]` : resolvedDamage,
         empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = rollDamageFormula(targetDamageFormula, overchannelActive);
     const rawDamage = damageRoll?.total ?? 0;
@@ -280,7 +280,7 @@ async function resolveNpcTarget(ctx) {
                 type: 'ability_use',
                 characterName: playerStats.name,
                 abilityName: 'Radiant Soul',
-                description: `Radiant Soul: +${radiantSoulChaMod} ${damageType} damage added to ${targetName}'s damage roll (once per turn).`,
+                description: `Radiant Soul: ${signedModifierTerm(radiantSoulChaMod)} ${damageType} damage added to ${targetName}'s damage roll (once per turn).`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging Radiant Soul:', e); });
         }
@@ -363,7 +363,7 @@ function resolvePcTarget(ctx) {
     // CLA-120: INT folds on the cast-stamped first target's roll only.
     const isEmpoweredEvocationTarget = targetName === empoweredEvocationTarget;
     const targetDamageFormula = foldEmpoweredEvocationOnce(
-        isRadiantSoulTarget ? `${pcResolvedDamage} + ${radiantSoulChaMod} [Radiant Soul]` : pcResolvedDamage,
+        isRadiantSoulTarget ? `${pcResolvedDamage} ${signedModifierTerm(radiantSoulChaMod)} [Radiant Soul]` : pcResolvedDamage,
         empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = overchannelActive ? rollExpressionMaximized(targetDamageFormula) : rollExpression(targetDamageFormula);
     const rawDamage = damageRoll?.total ?? 0;
@@ -545,7 +545,7 @@ function logRadiantSoulOncePerTurn({ campaignName, playerStats, damageType, targ
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: 'Radiant Soul',
-        description: `Radiant Soul: +${radiantSoulChaMod} ${damageType} damage added to ${targetName}'s damage roll (once per turn).`,
+        description: `Radiant Soul: ${signedModifierTerm(radiantSoulChaMod)} ${damageType} damage added to ${targetName}'s damage roll (once per turn).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging Radiant Soul:', e); });
 }
@@ -634,8 +634,8 @@ function resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignNam
     const resolvedDamage = scalingEntry?.damage || damage;
     const radiantSoulFlagKey = `_radiantSoul_${playerStats.name.replace(/\s+/g, '_')}_oncePerTurn`;
     const radiantSoulPending = getRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', campaignName);
-    const isRadiantSoulTarget = radiantSoulChaMod > 0 && radiantSoulPending === targetName;
-    let targetDamageFormula = isRadiantSoulTarget ? `${resolvedDamage} + ${radiantSoulChaMod} [Radiant Soul]` : resolvedDamage;
+    const isRadiantSoulTarget = radiantSoulChaMod !== 0 && radiantSoulPending === targetName; // Q13 signed fold: NONZERO gate, never `> 0`
+    let targetDamageFormula = isRadiantSoulTarget ? `${resolvedDamage} ${signedModifierTerm(radiantSoulChaMod)} [Radiant Soul]` : resolvedDamage;
     const isEmpoweredEvocationTarget = !!empoweredEvocationIntMod && getRuntimeValue(playerStats.name, 'pendingEmpoweredEvocationTarget', campaignName) === targetName;
     targetDamageFormula = foldEmpoweredEvocationOnce(targetDamageFormula, empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = overchannelActive ? rollExpressionMaximized(targetDamageFormula) : rollExpression(targetDamageFormula);
@@ -649,6 +649,15 @@ function resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignNam
 function foldEmpoweredEvocationOnce(formula, intMod, isStampedTarget) {
     if (!intMod || !isStampedTarget) return formula; // fix#1468(a) signed fold: gate is NONZERO (falsy 0/absent stays byte-inert), NEVER `> 0`
     return `${formula} ${intMod > 0 ? '+' : '-'} ${Math.abs(intMod)} [Empowered Evocation]`; // negatives render ' - N' — diceRoller parses [+-]\d+ segments only ('+-N' never rolls); appendBonusTerm twin (damageCalculation.js:68-77)
+}
+
+// Q13 signed-fold law (owner ruling 2026-12-19; fix#1468(a) twin above): the Radiant
+// Soul CHA lane folds the SIGNED modifier — the cast-stamp gate (resolveAllSavesAndDamage)
+// and the damage-roll gate (resolveRadiantSoulDamageRoll) are NONZERO, never `> 0`, and
+// a negative CHA renders ' - N' (diceRoller parses [+-]\d+ segments only; '+-N' never
+// rolls). One term idiom shared by the fold AND log sites below.
+function signedModifierTerm(mod) {
+    return `${mod > 0 ? '+' : '-'} ${Math.abs(mod)}`;
 }
 
 // CLA-120: stamp the first selected target at cast — only it folds the INT adder.
@@ -1814,7 +1823,7 @@ function SaveAttackAoeModal({
         // CLA-279: Radiant Soul — CHA mod lands on exactly ONE of the spell's targets (first eligible).
         const radiantSoulFlagKey = `_radiantSoul_${playerStats.name.replace(/\s+/g, '_')}_oncePerTurn`;
         let radiantSoulTarget = null;
-        if (radiantSoulChaMod > 0 && !getRuntimeValue(playerStats.name, radiantSoulFlagKey, campaignName)) {
+        if (radiantSoulChaMod !== 0 && !getRuntimeValue(playerStats.name, radiantSoulFlagKey, campaignName)) { // Q13 signed fold: NONZERO gate — a negative CHA stamps too (the adder subtracts), never `> 0`
             radiantSoulTarget = selectedNames.find(n => combatSummary.creatures.some(c => c.name === n)) || null;
             if (radiantSoulTarget) {
                 setRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', radiantSoulTarget, campaignName);

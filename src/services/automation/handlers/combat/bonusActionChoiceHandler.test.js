@@ -389,6 +389,15 @@ describe('applyBonusActionChoice — CLA-067 mechanical grants', () => {
             [{ target: ps.name, source: 'Cunning Action', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' }],
             campaignName,
         );
+        // PP173/#402: the Disengage-action EVENT stamps ALONGSIDE the te
+        // (the te STAYS — OA enforcement consumes it; the event is the 2024
+        // Sentinel Guardian disjunct's own read path, common/disengageEvent.js;
+        // real combatData cache is cold → round 1).
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'lastDisengageAction',
+            expect.objectContaining({ creatureName: ps.name, sourceName: 'Cunning Action', round: 1 }),
+            campaignName,
+        );
         expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
         expect(expirations.addExpiration).toHaveBeenCalledWith({
             attackerName: ps.name,

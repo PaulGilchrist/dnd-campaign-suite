@@ -97,6 +97,20 @@ const EXHAUSTED_POPUP = (action) => ({
     },
 });
 
+// W13=A (unlogged-refusal fix 2026-12-15): each exhausted leg logs exactly
+// one refusal row — the plain uses-exhausted leg vs. the compound
+// uses+rage-pool-empty leg (illusorySelfHandler no_uses_remaining_no_slots
+// token precedent). Module-level: both the handle-describe censuses and the
+// confirm-describe W10(a) refusal pin read these.
+const USES_EXHAUSTED_LOG = {
+    reason: 'no_uses_remaining',
+    description: 'Zealous Presence refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+};
+const RAGE_POOL_ALSO_EMPTY_LOG = {
+    reason: 'no_uses_remaining_no_rage_points',
+    description: 'Zealous Presence refused: no uses remaining and no Rage points available to expend instead (recharges on a Long Rest). Nothing spent.',
+};
+
 // ── handle() ─────────────────────────────────────────────────────
 
 describe('zealousPresenceHandler.handle', () => {
@@ -137,61 +151,63 @@ describe('zealousPresenceHandler.handle', () => {
             label: 'decrements tracked uses (runtime hit)',
             automation: { uses: 1 },
             runtime: { zealousPresenceUses: 1 },
-            expectedWrite: [playerName, 'zealousPresenceUses', 0, campaignName],
+            expectedSpend: [playerName, 'zealousPresenceUses', 0, campaignName],
         },
         {
             label: 'defaults a missing runtime use counter to automation uses',
             automation: { uses: 1 },
             runtime: {},
-            expectedWrite: [playerName, 'zealousPresenceUses', 0, campaignName],
+            expectedSpend: [playerName, 'zealousPresenceUses', 0, campaignName],
         },
         {
             label: 'resolves maxUses from usesMax when uses is absent',
             automation: { usesMax: 2 },
             runtime: {},
-            expectedWrite: [playerName, 'zealousPresenceUses', 1, campaignName],
+            expectedSpend: [playerName, 'zealousPresenceUses', 1, campaignName],
         },
         {
             label: 'routes reads and writes through a custom resourceKey',
             automation: { uses: 1, resourceKey: 'customUsesKey' },
             runtime: { customUsesKey: 1 },
-            expectedWrite: [playerName, 'customUsesKey', 0, campaignName],
+            expectedSpend: [playerName, 'customUsesKey', 0, campaignName],
         },
         {
             label: 'expend_rage recharge: spends rage when uses are exhausted',
             automation: { uses: 1, recharge: 'long_rest_or_expend_rage' },
             runtime: { zealousPresenceUses: 0, ragePoints: 3 },
-            expectedWrite: [playerName, 'ragePoints', 2, campaignName],
+            expectedSpend: [playerName, 'ragePoints', 2, campaignName],
         },
         {
             label: 'expend_rage recharge: falls back to _trackedResources.ragePoints when runtime rage is null',
             automation: { uses: 1, recharge: 'long_rest_or_expend_rage' },
             runtime: { zealousPresenceUses: 0, ragePoints: null },
             stats: { _trackedResources: { ragePoints: { current: 2 } } },
-            expectedWrite: [playerName, 'ragePoints', 1, campaignName],
+            expectedSpend: [playerName, 'ragePoints', 1, campaignName],
         },
-    ])('$label: opens the chooser modal after exactly one resource write', async ({ automation, runtime, stats, expectedWrite }) => {
+    ])('$label: opens the chooser modal with zero writes (W10(a)) and spends exactly once at confirm', async ({ automation, runtime, stats, expectedSpend }) => {
         mockRuntime(runtime);
         const action = makeAction(automation);
 
         const result = await handle(action, makePlayerStats(stats), campaignName, null);
 
         expect(result.type).toBe('modal');
-        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([expectedWrite]);
+        // W10(a) (artifact-678 rank 88 fleet audit): the picker-open leg is
+        // zero-write — a cancelled pick (onSkip) wastes no use/rage point.
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+        await confirmZealousPresence(action, makePlayerStats(stats), campaignName, ['Enemy1']);
+
+        // The ONE spend for the press at confirm, then the activation flag.
+        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+            expectedSpend,
+            [playerName, 'zealousPresenceActive', true, campaignName],
+        ]);
     });
 
     // W13=A (unlogged-refusal fix 2026-12-15): each exhausted leg logs exactly
     // one refusal row — the plain uses-exhausted leg vs. the compound
     // uses+rage-pool-empty leg (illusorySelfHandler no_uses_remaining_no_slots
     // token precedent). Popups and zero-write censuses unchanged.
-    const USES_EXHAUSTED_LOG = {
-        reason: 'no_uses_remaining',
-        description: 'Zealous Presence refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-    };
-    const RAGE_POOL_ALSO_EMPTY_LOG = {
-        reason: 'no_uses_remaining_no_rage_points',
-        description: 'Zealous Presence refused: no uses remaining and no Rage points available to expend instead (recharges on a Long Rest). Nothing spent.',
-    };
 
     it.each([
         { label: 'no recharge config', automation: { uses: 1 }, runtime: { zealousPresenceUses: 0 }, refusalLog: USES_EXHAUSTED_LOG },
@@ -255,9 +271,10 @@ describe('zealousPresenceHandler.handle', () => {
         }
     });
 
-    it('finite coercion faces are untouched: a numeric-string ragePoints bucket still spends exactly 1, silently', async () => {
+    it('finite coercion faces are untouched: a numeric-string ragePoints bucket passes the gate silently at open and spends exactly 1 at confirm', async () => {
         // The new guard checks FINITENESS, not typeof — '3' coerces finite and
-        // must ride the historical path exactly (no over-refusal).
+        // must ride the historical path exactly (no over-refusal). W10(a):
+        // the open leg is zero-write; the spend lands at confirm.
         mockRuntime({ zealousPresenceUses: 0, ragePoints: '3' });
         const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
@@ -265,10 +282,15 @@ describe('zealousPresenceHandler.handle', () => {
             const result = await handle(action, makePlayerStats(), campaignName, null);
 
             expect(result.type).toBe('modal');
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+            await confirmZealousPresence(action, makePlayerStats(), campaignName, ['Enemy1']);
+
             expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
                 [playerName, 'ragePoints', 2, campaignName],
+                [playerName, 'zealousPresenceActive', true, campaignName],
             ]);
-            expect(consoleErrorSpy).not.toHaveBeenCalled();
         } finally {
             consoleErrorSpy.mockRestore();
         }
@@ -459,6 +481,44 @@ describe('zealousPresenceHandler.confirmZealousPresence', () => {
             useRuntimeState.getRuntimeValue.mockImplementation(() => undefined);
             useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
         }
+    });
+
+    // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
+    // The ONE use/rage decrement for the whole press lives in confirm: the
+    // picker-open leg (handle) is zero-write, a cancelled pick wastes
+    // nothing, and a confirmed pick spends exactly once (pinned in the
+    // handle-describe flow census above).
+
+    it('refuses at confirm with the W13 row when uses are exhausted during picker dwell — ZERO spend, ZERO commit', async () => {
+        mockRuntime({ zealousPresenceUses: 0 });
+        const action = makeAction({ uses: 1 });
+
+        const result = await confirmZealousPresence(action, makePlayerStats(), campaignName, ['Enemy1']);
+
+        expect(result).toEqual(EXHAUSTED_POPUP(action));
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(toggleBuff).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'zealous_presence_refused',
+            characterName: playerName,
+            abilityName: 'Zealous Presence',
+            ...USES_EXHAUSTED_LOG,
+        }));
+    });
+
+    it('FT-046: a zero-target confirm with a TRACKED resource spends NOTHING (empty selection never burns the use)', async () => {
+        mockRuntime({ zealousPresenceUses: 1 });
+
+        const result = await confirmZealousPresence(makeAction({ uses: 1 }), makePlayerStats(), campaignName, []);
+
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(toggleBuff).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(result.payload.description).toBe(
+            'Zealous Presence activated! Granting Advantage on attack rolls and saving throws to 0 target(s) (none).',
+        );
     });
 
     it.each([

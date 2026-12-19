@@ -8,7 +8,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
-import { createSaveListener } from '../../common/savePrompt.js';
+import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 
@@ -53,10 +53,6 @@ function hasShieldOrWeapon(playerStats) {
         }
     }
     return false;
-}
-
-function getMartialArtsDie(playerStats) {
-    return playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.martial_arts_die || 4;
 }
 
 function matchesTrigger(lastAttack, trigger) {
@@ -161,9 +157,13 @@ function triggerRefusal(auto, featureName, playerName, campaignName) {
 async function gateFallingReaction({ auto, combatContext, playerName, usedRoundKey, featureName, campaignName }) {
     if (auto.trigger !== 'falling') return null;
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, usedRoundKey, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the canonical { round, activeCreature }
+    // record (or absent — the record read of a non-record face is undefined, which
+    // never equals the current round, so the inverted gate admits exactly as before).
+    const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
     if (usedRound !== currentRound) {
-        await setRuntimeValue(playerName, usedRoundKey, currentRound, campaignName);
+        // W11(a): canonical { round, activeCreature } record shape.
+        await setRuntimeValue(playerName, usedRoundKey, { round: currentRound, activeCreature: playerName }, campaignName);
         return null;
     }
     const refusalText = `You have already used ${featureName} this round — your Reaction is spent until your next turn.`;
@@ -420,24 +420,6 @@ function buildAttackDetailsHTML({ lastAttack, targetName, totalDamage, primaryDa
     `;
 }
 
-// fixpass#615 (head #28 Baked-DC family — LIVE DEFECT): the retired fallback
-// (8 + DEX + Monk level + PB) fabricated a DC no rule authorizes — the wrong
-// ability (the target's DEX save is not the DC's source) plus a Monk-level
-// term that scales the REDUCTION (1d10 + DEX + Monk level) and the redirect
-// damage (2 × MA die + DEX), never a DC. The 2024 textbook fixes this lane's
-// DC through Monk's Focus: "Some features that use Focus Points require your
-// target to make a saving throw. The save DC equals 8 plus your Wisdom
-// modifier and Proficiency Bonus." — and the Deflect Attacks / Deflect Energy
-// redirect leg spends a Focus Point (the 2024 classes.json rows carry no
-// saveDc; the Focus DC is the only rules-authorized DC for this lane — the
-// same law CLA-277 landed for Quivering Palm). Numeric saveDc pass-through
-// keeps the explicit-DC override shape (pinned).
-function redirectSaveDc(auto, playerStats) {
-    if (typeof auto.saveDc === 'number') return auto.saveDc;
-    const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
-    return 8 + wisBonus + (playerStats.proficiency || 0);
-}
-
 // fixpass#623 (artifact head #5 — LIVE defect): executeRedirect used to stamp
 // every redirect with a hardcoded ['Force'] + "Force damage" copy — an
 // app-invention. 2024 PHB p.103 (Deflect Attacks, textbook-verified by #618):
@@ -460,16 +442,103 @@ function redirectSaveDc(auto, playerStats) {
 // Signature note: the redundant `auto` param (always action.automation — a
 // derived value passed beside its source) collapses into an internal
 // derivation, keeping the positional signature at the max-params ceiling.
-async function handleRedirect(action, playerStats, campaignName, featureName, redirectDamageType) {
-    const auto = action.automation;
-    const playerName = playerStats.name;
+// Q11/#725 (owner ruling 2026-12-19) 5e branch — the save-model gate: the
+// redirect modal is composed ENTIRELY from the row's authored fields
+// (redirectSave + redirectDamage + the DC contract). A redirect row that
+// authors NO save model — the 5e Deflect Missiles row (#725 reverted it to
+// the 2014 textbook mechanic: spend 1 ki → ranged attack with the caught
+// missile; there is NO saving throw and NO fixed damage formula in 5e, and
+// the ranged-attack leg is not expressible in this lane's data vocabulary)
+// — gets no fabricated model and no ki spend: the caller's "Damage reduced
+// to 0" popup stands (Face-D, nothing spent; the 2014 ranged-attack leg is
+// a feature-build follow-on, reported). Returns true when the decline fired;
+// the decline logs the use (every automation logs — the 2024 lane defers its
+// ability_use row to the modal's resolution, this decline has no modal).
+// Extracted as a helper to keep handleRedirect under the complexity ceiling.
+async function redirectDeclinesWithoutSaveModel(auto, featureName, playerStats, campaignName) {
+    if (auto.redirectSave && auto.redirectDamage) return false;
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: featureName,
+        description: `${playerStats.name} used ${featureName} to reduce damage to 0.`,
+    }).catch((e) => { console.error(`[${featureName}] Error:`, e); });
+    return true;
+}
 
+// Q14 corrupt-face extension (owner ruling 2026-12-19) — the #708/PP143
+// {ok:false, corrupt:true} idiom, structural twin: reactionDamageHandler's
+// consumeResourceCost (same Number(getRuntimeValue(...) ?? max) shape, same
+// two-face split). Faces:
+//   { ok: true, cost, resource, currentResource } — the spend may proceed.
+//   { ok: false, message } — plain exhaustion: the caller writes the
+//     resource_cost_unavailable row + popup (copy byte-identical to the
+//     retired inline gate).
+//   { ok: false, corrupt: true, message } — a corrupt (non-finite) stored
+//     bucket: DEFECT-NAMING message, never the exhaustion copy; the caller
+//     writes a defect-naming popup with ZERO campaign rows (PP143 family law:
+//     data-hole guards stay console-only — a corrupt store is NOT an
+//     exhaustion face, so no resource_cost_unavailable / "You only have NaN"
+//     row may ride here).
+function resolveRedirectCost(auto, playerStats, campaignName) {
+    const playerName = playerStats.name;
     const cost = auto.redirectCost?.amount || 1;
     const resource = auto.redirectCost?.resource || 'focus_points';
     const maxResource = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.focus_points || 0;
-    const currentResource = Number(getRuntimeValue(playerName, resource, campaignName) ?? maxResource);
+    const storedResource = getRuntimeValue(playerName, resource, campaignName);
+    const currentResource = Number(storedResource ?? maxResource);
+
+    // Validate-first guard (fixpass#18 NaN-GATE family; #361 PART 2(3)
+    // precedent): a non-numeric stored bucket coerces to NaN through Number(),
+    // and `NaN < cost` is FALSE — the cost gate FAILS OPEN and the spend would
+    // write NaN−cost into the runtime store. The default leg is provably
+    // finite (focus_points || 0, coerced), so non-finite can ONLY be a corrupt
+    // stored bucket. FAIL CLOSED: loud console.error naming the defect, ZERO
+    // writes. Finiteness, not typeof.
+    if (!Number.isFinite(currentResource)) {
+        console.error('[damageReductionHandler] Refusing redirect spend — stored ' + resource + ' is not a finite number:', playerName, storedResource);
+        return { ok: false, corrupt: true, message: `its stored ${resource.replace('_', ' ')} counter is invalid` };
+    }
 
     if (currentResource < cost) {
+        return { ok: false, message: `You need ${cost} ${resource.replace('_', ' ')} to redirect force. You only have ${currentResource}.` };
+    }
+
+    return { ok: true, cost, resource, currentResource };
+}
+
+async function handleRedirect(action, playerStats, campaignName, featureName, redirectDamageType) {
+    const auto = action.automation;
+
+    if (await redirectDeclinesWithoutSaveModel(auto, featureName, playerStats, campaignName)) return null;
+
+    const playerName = playerStats.name;
+
+    // Q14 corrupt-face extension (owner ruling 2026-12-19): the cost gate is
+    // resolved + validated by resolveRedirectCost above — the #708/PP143
+    // {ok:false, corrupt:true} idiom. The corrupt face FAILS CLOSED with a
+    // defect-naming popup and zero campaign rows; the exhaustion face keeps
+    // its resource_cost_unavailable row + popup byte-identically.
+    const costResult = resolveRedirectCost(auto, playerStats, campaignName);
+    if (!costResult.ok) {
+        if (costResult.corrupt) {
+            // PP143: a corrupt resource store is NOT an exhaustion face —
+            // defect-naming popup, ZERO campaign rows (console.error already
+            // fired inside the helper; data-hole guards stay console-only).
+            // The retired inline gate failed OPEN here: `NaN < cost` is false,
+            // so a non-finite bucket passed the comparison and the spend wrote
+            // NaN−cost — and the naive inversion would have fabricated a
+            // "You only have NaN" resource_cost_unavailable row instead.
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: featureName,
+                    description: `${featureName} could not be used — ${costResult.message}. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
         // W13=A (unlogged-refusal family, tail-D): pre-spend denial of the
         // redirect press — the setRuntimeValue spend below this gate never runs
         // = Face-D, nothing spent. Token 'resource_cost_unavailable' REUSED
@@ -478,17 +547,19 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
         // the 5e Monk row pays ki_points, the 2024 rows focus_points — a
         // focus-points-named token would misdescribe the 5e row, and the
         // no_focus_points fleet twins are <=0 empty-pool gates, not cost gates).
-        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: `you need ${cost} ${resource.replace('_', ' ')} to redirect force. You only have ${currentResource}.` });
+        // The why rides the refuse() charAt-lowercase idiom off the popup copy.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: costResult.message.charAt(0).toLowerCase() + costResult.message.slice(1) });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: `${featureName}: You need ${cost} ${resource.replace('_', ' ')} to redirect force. You only have ${currentResource}.`,
+                description: `${featureName}: ${costResult.message}`,
                 automation: auto,
             },
         };
     }
+    const { cost, resource, currentResource } = costResult;
 
     await setRuntimeValue(playerName, resource, currentResource - cost, campaignName);
 
@@ -519,10 +590,20 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
         return { ...c, ...hp };
     });
 
-    const martialArtsDie = getMartialArtsDie(playerStats);
-    const redirectDamageExpression = auto.redirectDamage || `2 * ${martialArtsDie} + DEX modifier`;
+    const redirectDamageExpression = auto.redirectDamage;
 
-    const finalSaveDc = redirectSaveDc(auto, playerStats);
+    // Q11 data-driven DC: buildSaveDc resolves the row's authored Monk's Focus
+    // contract — the 2024 Deflect Attacks / Deflect Energy rows carry
+    // saveDc:'ability' + saveAbility:'WIS' (the Quivering-Palm/CLA-277 shape)
+    // → 8 + WIS modifier + PB ("Some features that use Focus Points require
+    // your target to make a saving throw. The save DC equals 8 plus your
+    // Wisdom modifier and Proficiency Bonus." — 2024 PHB Monk's Focus,
+    // SRD 5.2.1 re-verified at Q11 dispatch; the redirect leg spends 1 Focus
+    // Point and forces the DEX save). fixpass#615's retired code-side
+    // 8+WIS+PB default is GONE — no dual reader once the data drives it
+    // (no-legacy); the numeric-saveDc explicit-override pass-through (#615,
+    // pinned) rides inside buildSaveDc.
+    const finalSaveDc = buildSaveDc(auto, playerStats);
 
     return {
         type: 'modal',
@@ -535,14 +616,16 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
             // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the
             // damage text IS the evaluated expression, verbatim — executeRedirect
             // rolls redirectDamageExpression (the row's AUTHORED redirectDamage,
-            // or the default derivation above), so the modal copy can no longer
-            // describe the default "2 × MA-die + DEX" for an authored-expression
-            // row (reactionDamageHandler:1300-1305 / quiveringPalmHandler:200
+            // guaranteed by the save-model gate above), so the modal copy can no
+            // longer describe a row with a hand-composed formula
+            // (reactionDamageHandler:1300-1305 / quiveringPalmHandler:200
             // raw-expression copy idiom; no hand-composed dice + bonus sum).
-            featureDescription: `Target makes a DEX saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpression} ${redirectDamageType} damage.`,
+            // Q11: the save type is likewise the row's AUTHORED redirectSave —
+            // never a hardcoded DEX.
+            featureDescription: `Target makes a ${auto.redirectSave} saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpression} ${redirectDamageType} damage.`,
             description: `You reduced the damage to 0. You expend 1 ${resource.replace('_', ' ')} to redirect the force to a creature.`,
             onTargetSelected: async (targetName) => {
-                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType });
+                await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave: auto.redirectSave });
             },
             onSkip: async () => {
                 await addEntry(campaignName, {
@@ -556,7 +639,7 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
     };
 }
 
-async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType }) {
+async function executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave }) {
     if (!targetName) return;
 
     const cs = await getCombatContext(campaignName);
@@ -582,7 +665,7 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
 
     const { promise } = createSaveListener(campaignName, {
         targetName,
-        saveType: 'DEX',
+        saveType: redirectSave,
         saveDc: finalSaveDc,
         actionName: featureName,
     });
@@ -599,7 +682,7 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} redirected force to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} DEX save (DC ${finalSaveDc}) and took ${damageOnSave} ${redirectDamageType} damage (${rollDisplay}).`,
+        description: `${playerName} redirected force to ${targetName}. ${targetName} ${saveResult.success ? 'succeeded' : 'failed'} ${redirectSave} save (DC ${finalSaveDc}) and took ${damageOnSave} ${redirectDamageType} damage (${rollDisplay}).`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error(`[${featureName}] Error:`, e); });

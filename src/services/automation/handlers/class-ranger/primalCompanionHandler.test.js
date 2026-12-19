@@ -788,6 +788,30 @@ describe('primalCompanionHandler', () => {
             }]]);
         });
 
+        // PP173/#402 Wave 19: the Disengage command stamps the Disengage-action
+        // EVENT — the disengager is the COMPANION (the creature that takes the
+        // action — RAW: "a creature within 5 feet of you takes the Disengage
+        // action"), not the ranger who commanded it. The commit seam is
+        // applyBonusActionCommand (the modal is the chooser — "the row is the
+        // commit"), stamped alongside the command row. The combatData mock
+        // returns undefined → getCombatSummary()?.round ?? 1 → round 1.
+        it('apply: Disengage stamps the campaign lastDisengageAction event with the COMPANION as the disengager', async () => {
+            getRuntimeValue.mockReturnValue('Beast of the Land');
+            const action = trainingAction();
+
+            const result = await applyBonusActionCommand(action, mockPlayerStats, mockCampaignName, 'Disengage', false);
+
+            expect(result.type).toBe('popup');
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', {
+                creatureName: 'Beast of the Land',
+                sourceName: 'Exceptional Training',
+                round: 1,
+                timestamp: FROZEN_NOW,
+            }, mockCampaignName);
+            // The command row still commits (every-automation-logs).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+        });
+
         it('rejects an unknown action name with "No action selected." (full shape)', async () => {
             getRuntimeValue.mockReturnValue('Beast of the Sky');
             const action = trainingAction();
@@ -1072,7 +1096,7 @@ describe('primalCompanionHandler', () => {
                 }]]);
                 expect(res.total).toBe(rollDamage.mock.calls[0][0].total);
                 expect(setRuntimeValue.mock.calls).toEqual([
-                    [companion, BESTIAL_FURY_MARK_LATCH_KEY, 1, mockCampaignName],
+                    [companion, BESTIAL_FURY_MARK_LATCH_KEY, { round: 1, activeCreature: companion }, mockCampaignName],
                 ]);
 
                 const logs = addEntry.mock.calls.map(c => c[1]);
@@ -1095,7 +1119,7 @@ describe('primalCompanionHandler', () => {
             it.each([
                 {
                     label: 'second HIT same turn (once-per-turn latch)',
-                    setup: () => { runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: 1 }; },
+                    setup: () => { runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: { round: 1, activeCreature: companion } }; },
                     target: 'Bandit 1',
                     expectRefused: true,
                 },
@@ -1128,7 +1152,7 @@ describe('primalCompanionHandler', () => {
 
             it('next round re-folds (stale latch)', async () => {
                 seedBoard('Bandit 1');
-                runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: 1 };
+                runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: { round: 1, activeCreature: companion } };
                 currentRound = 2;
 
                 const res = await resolveBestialFuryMarkStrike({ campaignName: mockCampaignName, monsterName: companion, autoDamage: autoHit(), rollDamage });
@@ -1136,7 +1160,7 @@ describe('primalCompanionHandler', () => {
                 expect(res).not.toBeNull();
                 expect(rollDamage).toHaveBeenCalledTimes(1);
                 expect(setRuntimeValue.mock.calls).toEqual([
-                    [companion, BESTIAL_FURY_MARK_LATCH_KEY, 2, mockCampaignName],
+                    [companion, BESTIAL_FURY_MARK_LATCH_KEY, { round: 2, activeCreature: companion }, mockCampaignName],
                 ]);
             });
         });

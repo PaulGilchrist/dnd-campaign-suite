@@ -60,8 +60,8 @@ async function checkGates(action, playerStats, campaignName) {
     const currentRound = getCurrentCombatRound(campaignName);
 
     // Gate 1 — once-per-turn latch (cleared at round wrap in initiative.jsx
-    // + navigationHandlers PLAYER_ROUND_LATCH_KEYS).
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    // + navigationHandlers PLAYER_ROUND_LATCH_KEYS). W11(a) single-shape read.
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return { reason: 'Once per turn — the Dual Wielder extra attack has already been used this round.' };
     }
@@ -101,7 +101,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // CLA-371: serialize the latch — awaited stamp BEFORE the attack resolves
     // so a second same-round click reads the stamped round and is refused.
-    await setRuntimeValue(playerName, USED_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, USED_ROUND_KEY, { round: currentRound, activeCreature: playerName }, campaignName);
 
     await addEntry(campaignName, {
         type: 'ability_use',

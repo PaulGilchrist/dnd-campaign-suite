@@ -284,7 +284,7 @@ describe('psionicStrikeHandler', () => {
             );
             // Spend + round-keyed once-per-turn stamp.
             expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicEnergy', 4, 'test-campaign');
-            expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicStrikeUsedThisTurn', 1, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicStrikeUsedThisTurn', { round: 1, activeCreature: 'Test Fighter' }, 'test-campaign');
             // Popup contract + copy (die wording, remaining pool against the max).
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -362,7 +362,7 @@ describe('psionicStrikeHandler', () => {
 
     describe('once-per-turn latch (round-keyed)', () => {
         it('refuses a second strike in the same round — one already_used_this_turn refusal log', async () => {
-            mockSuccessfulRuntimeValues({ psionicStrikeUsedThisTurn: 1 });
+            mockSuccessfulRuntimeValues({ psionicStrikeUsedThisTurn: { round: 1, activeCreature: 'Test Fighter' } });
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
@@ -379,13 +379,13 @@ describe('psionicStrikeHandler', () => {
         });
 
         it('re-arms on a later round and re-stamps the new round', async () => {
-            mockSuccessfulRuntimeValues({ psionicStrikeUsedThisTurn: 1 });
+            mockSuccessfulRuntimeValues({ psionicStrikeUsedThisTurn: { round: 1, activeCreature: 'Test Fighter' } });
             getCurrentCombatRound.mockReturnValue(2);
 
             const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
 
             expect(result.payload.description).toContain('Dealt');
-            expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicStrikeUsedThisTurn', 2, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicStrikeUsedThisTurn', { round: 2, activeCreature: 'Test Fighter' }, 'test-campaign');
         });
     });
 
@@ -422,14 +422,14 @@ describe('psionicStrikeHandler', () => {
             { label: 'blocked in the stamped round', currentRound: 1, fires: false },
             { label: 're-armed on a later round', currentRound: 2, fires: true },
         ])('thrust round latch: $label', async ({ currentRound, fires }) => {
-            mockSuccessfulRuntimeValues({ telekineticThrustUsedRound: 1 });
+            mockSuccessfulRuntimeValues({ telekineticThrustUsedRound: { round: 1, activeCreature: 'Test Fighter' } });
             getCurrentCombatRound.mockReturnValue(currentRound);
 
             await handle(makeAction(), playerWithThrust, 'test-campaign');
 
             if (fires) {
                 expect(createSaveListener).toHaveBeenCalledTimes(1);
-                expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUsedRound', currentRound, 'test-campaign');
+                expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUsedRound', { round: currentRound, activeCreature: 'Test Fighter' }, 'test-campaign');
             } else {
                 expect(createSaveListener).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUsedRound', expect.anything(), 'test-campaign');

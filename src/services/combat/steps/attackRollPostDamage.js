@@ -55,7 +55,8 @@ async function applyDamageTypeModifiers(ctx, ps, dmgMods) {
   for (const mod of dmgMods) {
     const key = `_${mod.name.replace(/\s+/g, '_')}_usedRound`;
     const round = getCurrentCombatRound(ctx.campaignName);
-    if (mod.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName) === round) continue;
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (mod.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) continue;
     const stored = getRuntimeValue(ps.name, 'empoweredStrikesDamageType', ctx.campaignName);
     if (stored) { ctx.attack.damageType = stored; setRuntimeValue(ps.name, 'empoweredStrikesDamageType', null, ctx.campaignName); return DAMAGE_TYPE_BREAK; }
     if (mod.options?.length > 0) {

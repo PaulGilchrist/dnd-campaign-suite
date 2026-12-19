@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { handle as handleDestructiveStride } from './destructiveStrideHandler.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 function resolveMaxFocus(playerStats) {
     return playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.focus_points || 0;
@@ -75,6 +76,12 @@ export async function handle(action, playerStats, campaignName) {
         addExpiration({ attackerName: playerName, targetName: playerName, effects: [
             { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: playerName },
         ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+        // PP173/#402 Wave 19: the Disengage-action EVENT stamps ALONGSIDE the
+        // state write (the te STAYS — OA enforcement consumes it; the event is
+        // the 2024 Sentinel Guardian disjunct's own read path,
+        // common/disengageEvent.js). The free-Dash face above grants NO
+        // Disengage, so it stamps nothing.
+        stampDisengageActionEvent({ creatureName: playerName, sourceName: action.name, campaignName });
     }
 
     const { description, logDesc } = buildStepOfWindTexts(playerName, action.name, expend, isHeightened, focusRemaining);

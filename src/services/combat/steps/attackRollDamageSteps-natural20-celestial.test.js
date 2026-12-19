@@ -553,7 +553,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
     it('oncePerTurn latch-inert: stamp equals round → empty data, no roll, no stamp', async () => {
       getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
       getCurrentCombatRound.mockReturnValue(2);
-      getRuntimeValue.mockImplementation((_key, prop) => (prop === '_Heavenly_Wings_usedRound' ? 2 : null));
+      getRuntimeValue.mockImplementation((_key, prop) => (prop === '_Heavenly_Wings_usedRound' ? { round: 2, activeCreature: 'TestChar' } : null));
       const r = await steps[13].handler(celCtx([rider()], { targetName: 'Goblin' }));
       expect(r.data).toEqual({});
       expect(rollExpression).not.toHaveBeenCalled();
@@ -583,7 +583,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       expect(rollExpression).toHaveBeenCalledTimes(1);
       expect(rollExpression).toHaveBeenCalledWith('1d8');
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Heavenly_Wings_usedRound', 3, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Heavenly_Wings_usedRound', { round: 3, activeCreature: 'TestChar' }, 'test-campaign');
     });
 
     it('Inner Radiance rolls 1d6 [radiant] and stamps _Inner_Radiance_usedRound (exact acc)', async () => {
@@ -597,7 +597,7 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       // (cla048 exercises Wings + Shroud actives only) — and the per-name latch key,
       // the stamp bytes the automationBonuses #2208 fold cites this leg for.
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Inner_Radiance_usedRound', 1, 'test-campaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Inner_Radiance_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
     });
   });
 });

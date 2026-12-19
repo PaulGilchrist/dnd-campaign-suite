@@ -3,11 +3,10 @@ import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js'
 import { applyHealingToTarget } from '../../services/rules/combat/applyHealing.js'
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js'
 import { executeEmpoweredReroll } from '../../services/rules/spells/empoweredSpellService.js'
-import { getManeuversForRules, getSuperiorityDice } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js'
+import { getManeuversForRules } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js'
 import { loadCombatSummary } from '../../services/encounters/combatData.js'
 import * as storageService from '../../services/ui/storage.js'
 import { addEntry } from '../../services/ui/logService.js'
-import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js'
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
 import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
@@ -109,7 +108,13 @@ function applyIndomitableReroll(playerStats, campaignName, rerollBonus, rollDeta
 // missConverted and explains the honest-original d20/total fields. The Boon
 // twin ("hit instead", not a 20) and 5e stroke ("turn the miss into a hit")
 // never pass it and stay byte-unchanged.
-function persistConvertedAttackHit(playerName, campaignName, popupHtml, convertedBy, convertedNat20 = false) {
+// #763 follow-on (1, owner ruling 2026-12-19 Q3): EXPORTED — the Precision
+// Attack standalone conversion lane (useAttackDamageResolution.js
+// resolveMissManeuverStandalone) calls it on a FLIPPED conversion so a
+// converted precision hit fixes its stale hit:false last-attack records too
+// (the Stunning Strike / cunningStrike sneak-dice gates stop denying a
+// legitimate converted hit — the same denial the two lanes above fix).
+export function persistConvertedAttackHit(playerName, campaignName, popupHtml, convertedBy, convertedNat20 = false) {
     if (popupHtml?.hit !== false) return;
     const conversion = { hit: true, missConverted: true, convertedBy };
     if (convertedNat20) Object.assign(conversion, { convertedNat20: true, isCrit: true, isNatural20: true });
@@ -533,23 +538,48 @@ export async function handleDarkOnesLuck(playerStats, campaignName, popupHtml) {
     if (!playerStats) return;
     const playerName = playerStats.name;
     const usesKey = 'darkOnesLuckUses';
+    // Max uses — ruleset-split onto the rules-true seed (fix#346; the
+    // trackedResources.js addFiendBlessing seed is canonical): the 5e row
+    // ("...until you finish a short or long rest") seeds EXACTLY ONE use —
+    // NO CHA pool; the 2024 row ("Uses = Charisma modifier (minimum once)")
+    // is the ONLY ruleset that scales by CHA.
     const chaMod = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
-    const maxUses = Math.max(1, chaMod);
+    const maxUses = playerStats.rules === '2024' ? Math.max(1, chaMod) : 1;
     const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
     const currentUses = Number(storedUses ?? maxUses);
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, #361 pattern): a corrupt
     // darkOnesLuckUses bucket coerces to NaN through the ?? selector (which only catches
     // null/undefined), and `NaN <= 0` is FALSE — the gate below would PASS and spend
     // NaN−1 into the bucket (the PP130 root-cause shape). Single-operand: the default
-    // leg maxUses = Math.max(1, chaMod) is class-derived and provably finite, so
-    // non-finite can ONLY be a corrupt stored bucket. Refuse loudly naming the defect,
-    // the leg's own no-use shape (identical to the exhausted `return`), ZERO writes, no
-    // W13=A refusal row. Finite faces (numeric strings included) untouched.
+    // leg maxUses (constant 1 on 5e; the `|| 0`-coerced CHA clamp on 2024) is
+    // class-derived and provably finite, so non-finite can ONLY be a corrupt stored
+    // bucket. Refuse loudly naming the defect, console-only, ZERO writes, no
+    // W13=A refusal row (a data hole, not a player-facing rules refusal). Finite
+    // faces (numeric strings included) untouched.
     if (!Number.isFinite(currentUses)) {
         console.error('[CharSheet] Refusing uses spend — stored darkOnesLuckUses bucket is not a finite number:', playerName, storedUses);
         return;
     }
-    if (currentUses <= 0) return;
+    if (currentUses <= 0) {
+        // Q14 (#732 family) W13 alignment: this leg used to `return` SILENTLY —
+        // the luck-row click at zero uses left no trace anywhere, unlike the
+        // handler's own zero-uses face (loud since W13=G12c). Mirror it: one
+        // '<feature>_refused' row with the same reason/why shape (per-ruleset
+        // rest name — the #586 conditional idiom the handler keys on) + the
+        // handler's infoPopup return contract. ZERO writes. Dynamic imports
+        // keep the edit inside this function (the #788 precedent at
+        // handleSuperiorityManeuver).
+        const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
+        const { infoPopup } = await import('../../services/automation/common/infoPopup.js');
+        const restName = playerStats.rules === '2024' ? 'a Long Rest' : 'a Short or Long Rest';
+        logFeatureRefusal(campaignName, {
+            featureName: "Dark One's Own Luck",
+            characterName: playerName,
+            reason: 'no_uses_remaining',
+            why: `no uses remaining (recharges on ${restName}).`,
+        });
+        return infoPopup("Dark One's Own Luck", `Dark One's Own Luck has no uses remaining. Recharges on ${restName}.`);
+    }
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
     const { rollName, d20, bonus, luckValue } = darkOnesLuckRollInfo(popupHtml);
     const originalTotal = d20 + bonus;
@@ -579,17 +609,49 @@ async function adjustInitiativeTrackerForManeuver(campaignName, playerName, newT
     storageService.default.set('combatSummary', cs, campaignName);
 }
 
-export async function handleSuperiorityManeuver({ playerStats, campaignName, setPopupHtml, popupHtml, maneuverName, dieValue }) {
-    if (!playerStats) return;
+// Q12 manual-popup Combat Superiority FULL PARITY (owner ruling 2026-12-19):
+// the manual lane's executor routes through the canonical maneuver-die
+// machinery — checkSuperiorityDice gate (Relentless-aware hasDiceRemaining),
+// rollManeuverDie (the CLA-286 Relentless latch + the level-table die size),
+// expendSuperiorityDie (expendedDie-gated spend) — the no-latch-duplication
+// law: NEVER re-implement the die face here. The retired ad-hoc faces: the
+// client-side Math.random roll (DiceRollResult.handlers.js) and the direct
+// `superiorityDice - 1` decrement below are GONE; the dice-log row lands like
+// the automated lane's (executeSkillCheckManeuver idiom: `Used ${name}.
+// ${dieDescription} ...` with the canonical dieDescription — the Relentless
+// copy rides verbatim). PP107/#337 retroactive-landing leg (DESIGN verdict):
+// the skill-check bonus lands retroactively on the popup check — the display
+// + log carry `oldTotal → newTotal` (the pinned retroactive-lane design); NO
+// pendingSkillCheckBonus write (arming the NEXT check would double-dip a
+// consumed die) and no lane rewrites a logged check total. The honest roll
+// RETURNS so the popup lane's result row lands from one arithmetic source.
+// DYNAMIC import of the canonical utils (the #788 precedent): a STATIC import
+// would drag the utils graph into every suite that mocks the
+// combatSuperiorityHandler re-export layer (collection-time failures —
+// fixpass#770 class); the handler is async and in production the module is
+// already loaded (CharSheet.handlers.js → combatSuperiorityHandler.js →
+// executeManeuver.js → combatSuperiorityUtils.js), so this resolves from the
+// module cache at the one moment the executor needs it.
+export async function handleSuperiorityManeuver({ playerStats, campaignName, setPopupHtml, popupHtml, maneuverName }) {
+    if (!playerStats) return null;
     try {
         const allManeuvers = await getManeuversForRules(playerStats.rules || '2024');
         const maneuver = allManeuvers.find(m => m.name === maneuverName);
-        if (!maneuver) return;
+        if (!maneuver) return null;
 
-        const superiorityDice = getSuperiorityDice(playerStats, campaignName);
-        if (superiorityDice <= 0) return;
+        const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie, buildNoDiceRemainingPopup } =
+            await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
 
-        await setRuntimeValue(playerStats.name, 'superiorityDice', superiorityDice - 1, campaignName);
+        const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+        if (!hasDiceRemaining) {
+            // Canonical refusal face (buildNoDiceRemainingPopup copy — single
+            // source) on the lane's own popup channel; zero writes, zero log.
+            setPopupHtml(buildNoDiceRemainingPopup(maneuverName).payload);
+            return null;
+        }
+
+        const { dieValue, dieDescription, expendedDie, superiorityDieSize } = rollManeuverDie(maneuver, playerStats, campaignName);
+        await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
 
         const ph = popupHtml || {};
         const skillName = ph.name || 'Ability Check';
@@ -608,12 +670,11 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: maneuverName,
-            description: `Used ${maneuverName} on ${skillName} check. Superiority die rolled ${dieValue}. Adjusted total: ${oldTotal} → ${newTotal}.`,
+            description: `Used ${maneuverName} on ${skillName} check. ${dieDescription} Adjusted total: ${oldTotal} → ${newTotal}.`,
         };
 
-        // Show result popup
-        const dieSize = evaluateAutoExpression(maneuver.dieExpression || 'superiority_die', playerStats);
-        const desc = `<b>${maneuverName}</b><br/>Rolled d${dieSize} for ${dieValue}.<br/>${skillName}: ${oldTotal} → <b>${newTotal}</b> (+${dieValue})`;
+        // Show result popup — canonical dieDescription (Relentless copy rides)
+        const desc = `<b>${maneuverName}</b><br/>${dieDescription}<br/>${skillName}: ${oldTotal} → <b>${newTotal}</b> (+${dieValue})`;
         setPopupHtml({
             type: 'automation_info',
             name: maneuverName,
@@ -625,8 +686,11 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
         } catch (e) {
             console.error('[CharSheet] Error logging superiority maneuver:', e);
         }
+
+        return { maneuverName, dieValue, superiorityDieSize, newTotal };
     } catch (e) {
         console.error('[CharSheet] Superiority maneuver execution failed:', e);
+        return null;
     }
 }
 

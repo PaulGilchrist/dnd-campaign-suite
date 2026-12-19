@@ -400,7 +400,12 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
         ])
         // Empty stored conditions -> no condition writes; strip bytes owned by
         // helpers-powerWordHeal.test.js / spellCastService.powerWordHeal.test.js (cited).
-        expect(vi.mocked(runtime.setRuntimeValue).mock.calls).toEqual([['TestCaster', 'lastActionSpellCast', 1, CAMPAIGN]])
+        // PP169/#398 Wave 19: the cast-event record (executeSpellCast's campaign
+        // lastSpellCast stamp) rides the census after the CLA-399 action stamp.
+        expect(vi.mocked(runtime.setRuntimeValue).mock.calls).toEqual([
+          ['TestCaster', 'lastActionSpellCast', 1, CAMPAIGN],
+          ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestCaster', spellName: 'Power Word Heal', round: 1 }), CAMPAIGN],
+        ])
         // fix#121(a): early-chain handled casts MERGE the post-cast block —
         // the lane still resolves undefined, but the self-heal rider now lands
         // exactly once (retired bypass, #1455).

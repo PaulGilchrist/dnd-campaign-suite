@@ -1,7 +1,8 @@
 import { loadSpellData } from '../../../ui/dataLoader.js';
 import { addEntry } from '../../../ui/logService.js';
 import { rollD20, rollExpression } from '../../../dice/diceRoller.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -53,7 +54,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // CLA-381: once-per-turn gate at the row click — refuse before the chooser
     // opens when the attack replacement is already spent this round.
     const currentRound = (await getCombatContext(campaignName))?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.');
     }
@@ -293,7 +294,7 @@ export async function confirmWarMagicCantrip(action, playerStats, campaignName, 
     }
 
     const currentRound = (await getCombatContext(campaignName))?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.');
     }
@@ -311,7 +312,8 @@ export async function confirmWarMagicCantrip(action, playerStats, campaignName, 
 
     // CLA-371 lesson: serialize the latch — awaited stamp at the TRIGGER,
     // before resolution, so a second same-round click reads the stamped round.
-    await setRuntimeValue(playerName, USED_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(action.name, USED_ROUND_KEY, playerStats, campaignName);
 
     await addEntry(campaignName, {
         type: 'ability_use',

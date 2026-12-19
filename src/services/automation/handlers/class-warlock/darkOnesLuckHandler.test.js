@@ -1,8 +1,9 @@
 // @maintained-by-ai 2026-12-11
 // Main lane for darkOnesLuckHandler: owns popup/log description formatting
-// (full-string own-composition pins), the max(1, chaMod) clamp (pinned through
-// the log denominator), rollType branches (check/skill alias, save with
-// uppercased saveType, null-saveType fallback), and the guard refusals
+// (full-string own-composition pins), the ruleset-split maxUses seed (fix#346:
+// 5e constant 1 / 2024 max(1, chaMod), pinned through the log denominator),
+// rollType branches (check/skill alias, save with uppercased saveType, null-
+// saveType fallback), and the guard refusals
 // (uses-zero with the per-ruleset rest-name copy — gated addendum 6 ruling,
 // foreign attacker, non-check/save rollType) with their
 // no-side-effect pins. The real-store seams (absent-key ?? maxUses default,
@@ -126,17 +127,31 @@ describe('darkOnesLuckHandler.handle', () => {
         }));
     });
 
-    it('clamps maxUses to 1 when the CHA modifier is negative', async () => {
-        mockRuntime(1, makeCheck(), -4);
+    // fix#346 ruleset-split (Q14 convergence): the 5e row carries NO CHA pool —
+    // maxUses is the constant 1 and evaluateAutoExpression is never consulted;
+    // the 2024 row scales by CHA with the min-1 clamp. The log denominator IS
+    // the seed.
+    it.each([
+        ['5e', -4],
+        ['5e', 3],
+        ['2024', -4],
+    ])('seeds the rules-true max — %s ruleset, CHA mod %i → denominator 0/1', async (rules, chaMod) => {
+        mockRuntime(1, makeCheck(), chaMod);
         mockDieRoll(5);
 
-        await handle(makeAction(), makePlayerStats(), campaignName);
+        await handle(makeAction(), makePlayerStats({ rules }), campaignName);
 
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
-        // The log denominator IS the clamp: unclamped it would read "Uses remaining: 0/-4."
+        // The log denominator IS the seed: an unclamped 2024 leg would read
+        // "Uses remaining: 0/-4."; 5e never consults CHA at all.
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             description: expect.stringContaining('Uses remaining: 0/1.'),
         }));
+        if (rules === '5e') {
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        } else {
+            expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier', expect.objectContaining({ name: playerName }));
+        }
     });
 
     const staleRollCases = [
@@ -167,11 +182,17 @@ describe('darkOnesLuckHandler.handle', () => {
         }));
     });
 
-    it.each(['check', 'skill'])('enhances a recent %s: spends one use, shows the +1d10, logs the use', async (rollType) => {
+    // fix#346 ruleset-split: the denominator leg is the rules-true seed —
+    // 5e = constant 1 (NO CHA pool), 2024 = max(1, CHA mod) (here 3).
+    it.each([
+        ['check', '5e', '0/1'],
+        ['skill', '5e', '0/1'],
+        ['check', '2024', '0/3'],
+    ])('enhances a recent %s: spends one use, shows the +1d10, logs the %s denominator %s', async (rollType, rules, denominator) => {
         mockRuntime(1, makeCheck({ rollType, checkName: 'Stealth check' }), 3);
         mockDieRoll(10);
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats({ rules }), campaignName);
 
         expect(result.type).toBe('popup');
         // Full-string pin of the popup description template (own composition)
@@ -180,12 +201,13 @@ describe('darkOnesLuckHandler.handle', () => {
             ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>'
         );
         expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
-        // Full-string pin of the log description; the "/3" denominator pins maxUses = CHA modifier
+        // Full-string pin of the log description; the denominator pins the
+        // rules-true seed (the fix#346 split)
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: playerName,
             abilityName: "Dark One's Own Luck",
-            description: "TestWarlock used Dark One's Own Luck: +1d10(10) to ability check/saving throw. Uses remaining: 0/3.",
+            description: `TestWarlock used Dark One's Own Luck: +1d10(10) to ability check/saving throw. Uses remaining: ${denominator}.`,
             timestamp: expect.any(Number),
         }));
     });

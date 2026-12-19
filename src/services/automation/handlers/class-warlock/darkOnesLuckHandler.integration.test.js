@@ -46,7 +46,14 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         vi.clearAllMocks();
     });
 
-    it('should consume a use in the real store and log when enhancing a check', async () => {
+    // fix#346 ruleset-split through the REAL store: currentUses 2 rides from
+    // the player store in both arms; the denominator is the rules-true seed —
+    // 5e = constant 1 (NO CHA pool), 2024 = the real CHA-modifier evaluation
+    // (CHA bonus 2; die roll stays unpinned).
+    it.each([
+        ['5e', '1'],
+        ['2024', '2'],
+    ])('should consume a use in the real store and log the rules-true denominator (%s → 1/%s)', async (rules, denominator) => {
         const store = getStore(playerName);
         store.set('darkOnesLuckUses', 2);
 
@@ -60,7 +67,7 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         };
         campaignStore.set('lastAttack', lastAttack);
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats({ rules }), campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -72,18 +79,22 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(store.get('darkOnesLuckUses')).toBe(1);
         // Campaign store untouched
         expect(campaignStore.get('lastAttack')).toEqual(lastAttack);
-        // Every automation logs its use — denominator proves BOTH real sources
-        // reached the log: currentUses 2 from the player store, maxUses 2 from
-        // the real CHA-modifier evaluation (die roll stays unpinned)
+        // Every automation logs its use — denominator proves the rules-true
+        // seed reached the log alongside the store-seeded currentUses
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: playerName,
             abilityName: "Dark One's Own Luck",
-            description: expect.stringContaining('Uses remaining: 1/2.'),
+            description: expect.stringContaining(`Uses remaining: 1/${denominator}.`),
         }));
     });
 
-    it('should default uses to CHA modifier when the store key was never seeded', async () => {
+    // fix#346 ruleset-split: an absent key falls back to the rules-true seed —
+    // 5e = 1 (consumed to 0), 2024 = the CHA modifier (bonus 2 → consumed to 1).
+    it.each([
+        ['5e', 0],
+        ['2024', 1],
+    ])('should default uses to the rules-true seed when the store key was never seeded (%s → %i after the spend)', async (rules, expectedAfterSpend) => {
         // Real getRuntimeValue returns null for absent keys — handler must apply ?? maxUses
         const store = getStore(playerName);
 
@@ -96,12 +107,11 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
             checkName: 'Stealth check'
         });
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats({ rules }), campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Stealth check');
-        // CHA modifier 2 (from abilities) → maxUses 2 → consumed to 1 in the real store
-        expect(store.get('darkOnesLuckUses')).toBe(1);
+        expect(store.get('darkOnesLuckUses')).toBe(expectedAfterSpend);
     });
 
     it('should reject with zero seeded uses without falling back to maxUses or mutating state', async () => {

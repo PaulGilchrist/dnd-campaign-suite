@@ -13,7 +13,8 @@ async function surgeUsedThisRound(playerStats, campaignName) {
     if (usedThisRound == null) return false;
     const cs = await loadCombatSummary(campaignName);
     const currentRound = cs?.round ?? 1;
-    return Number(usedThisRound) === currentRound;
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    return usedThisRound?.round === currentRound;
 }
 
 function arcaneChargePopup(action, auto, description, automationType) {

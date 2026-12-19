@@ -1,13 +1,16 @@
 // @maintained-by-ai 2026-11-26
 // Lane: BASE ACTIONS ROW rendering/wiring only (CharActions.jsx base-actions map).
-// - Row structure: comma-joined text, clickable spans exactly Hide/Dodge/Grapple,
-//   every other action a plain info span (the Grapple-clickable contract that
+// - Row structure: comma-joined text, clickable spans exactly Hide/Disengage/
+//   Dodge/Grapple (PP173/#402: the base Disengage span gained its click
+//   handler — the 2024 Sentinel Guardian disjunct's event source), every
+//   other action a plain info span (the Grapple-clickable contract that
 //   CharActions.grapple.test.jsx defers to this file).
 // - Tooltip wiring: each span's title resolves via getBaseActionTooltip(name, rules);
 //   the copy itself is pinned in baseActionDescriptions.test.js, ruleset branch for
 //   Dodge covered here at component level (proves playerStats.rules reaches the registry).
-// Click-handler behaviour is owned by CharActions.baseActionsHide.test.jsx (Hide/Dodge)
-// and CharActions.grapple.test.jsx (Grapple) — not re-pinned here.
+// Click-handler behaviour is owned by CharActions.baseActionsHide.test.jsx (Hide/Dodge),
+// CharActions.grapple.test.jsx (Grapple) and useCharActionsDisengageAction.test.js
+// (Disengage — PP173/#402) — not re-pinned here.
 import { render, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharActions from './CharActions.jsx';
@@ -221,16 +224,19 @@ describe('CharActions base actions row', () => {
     _syncedStore.clear();
   });
 
-  it('renders actions comma-joined with clickable spans exactly for Hide, Dodge and Grapple', async () => {
+  it('renders actions comma-joined with clickable spans exactly for Hide, Disengage, Dodge and Grapple', async () => {
     await renderWithActions(['Hide', 'Dash', 'Disengage', 'Dodge', 'Grapple']);
 
     const row = getBaseActionsRow();
     expect(row.textContent).toBe('Base Actions: Hide, Dash, Disengage, Dodge, Grapple');
+    // PP173/#402: the Disengage span is clickable (document order: Hide,
+    // Disengage, Dodge, Grapple) — its click handler stamps the
+    // lastDisengageAction event (useCharActionsDisengageAction.test.js).
     expect(Array.from(row.querySelectorAll('.base-action-clickable')).map((el) => el.textContent))
-      .toEqual(['Hide', 'Dodge', 'Grapple']);
+      .toEqual(['Hide', 'Disengage', 'Dodge', 'Grapple']);
     // Every other action must render as a plain info span, never a click target.
     expect(Array.from(row.querySelectorAll('.base-action-info')).map((el) => el.textContent))
-      .toEqual(['Dash', 'Disengage']);
+      .toEqual(['Dash']);
   });
 
   it('wires every base action title to the description registry for the character ruleset', async () => {

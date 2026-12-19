@@ -240,11 +240,11 @@ describe('superiorHuntersPrey — integration', () => {
     expect(setSecondaryTargetModal.mock.calls.at(-1)[0]).toBeNull();
 
     // Latch stamped at the REAL round-4 seam and persisted via one scoped PATCH.
-    expect(getRuntimeValue('Ranger1', LATCH)).toBe(4);
+    expect(getRuntimeValue('Ranger1', LATCH)).toEqual({ round: 4, activeCreature: 'Ranger1' });
     expect(posts()).toHaveLength(1);
     const [postUrl, postOpts] = posts()[0];
     expect(postUrl).toBe(`/api/campaigns/${CAMPAIGN}/Ranger1`);
-    expect(JSON.parse(postOpts.body)).toEqual({ value: { [LATCH]: 4 } });
+    expect(JSON.parse(postOpts.body)).toEqual({ value: { [LATCH]: { round: 4, activeCreature: 'Ranger1' } } });
 
     // Once-per-turn lives in the REAL store: same-round demand refuses with
     // zero dice and zero writes; the latch is round-scoped, not permanent.
@@ -253,12 +253,12 @@ describe('superiorHuntersPrey — integration', () => {
     expect(denied.setSecondaryTargetModal).not.toHaveBeenCalled();
     expect(rollExpression).toHaveBeenCalledTimes(1); // no second roll
     expect(posts()).toHaveLength(1);                 // no second write
-    expect(getRuntimeValue('Ranger1', LATCH)).toBe(4);
+    expect(getRuntimeValue('Ranger1', LATCH)).toEqual({ round: 4, activeCreature: 'Ranger1' });
 
     // Initiative advances via the real cache seam (as Initiative.jsx does).
     setCombatSummaryCache({ round: 5, creatures: network.cs.creatures }, CAMPAIGN);
     const refired = await open();
     expect(refired.setSecondaryTargetModal).toHaveBeenCalledTimes(1);
-    expect(getRuntimeValue('Ranger1', LATCH)).toBe(4); // offering burns nothing
+    expect(getRuntimeValue('Ranger1', LATCH)).toEqual({ round: 4, activeCreature: 'Ranger1' }); // offering burns nothing
   });
 });

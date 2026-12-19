@@ -174,4 +174,29 @@ describe('campaignsAdmin — admin clears retire armed prompt overlays (backlog 
             expect(echoes).not.toContain('change-test-campaign-savePromptCleared-Bard-pid-9');
         });
     });
+
+    // fixpass#816 (#744-family leg 2): campaign DELETE now rides the SAME
+    // retire-echo seam — a deleted campaign must not leave mounted prompt
+    // overlays or their PRODUCERS (ElementalAttunementModal's pending prompts)
+    // dangling with answerable prompts whose honest answers re-create store
+    // keys and log rows for a campaign that no longer exists.
+    describe('DELETE /api/campaigns/:campaign', () => {
+        it('null-echoes every armed prompt key at the delete seam too — the same convergence as the clear lanes', async () => {
+            const { characterChangeData, publish } = await import('../utils/changeData.js');
+            ensureCampaign('test-campaign');
+            characterChangeData.set('test-campaign', armedStore());
+            const res = await request(createTestApp()).delete('/api/campaigns/test-campaign').set('Host', 'localhost');
+            expect(res.status).toBe(200);
+            const echoes = nullEchoKeys(publish);
+            for (const key of ARMED_ECHO_KEYS) {
+                expect(echoes).toContain(key);
+            }
+            // The decoys stay excluded (dash-anchored prefix list).
+            expect(echoes).not.toContain('change-test-campaign-savePromptCleared-Bard-pid-9');
+            expect(echoes).not.toContain('change-test-campaign-currentHitPoints');
+            // The echoes fired while the store map was still readable (the
+            // helper reads it live) — the purge follows.
+            expect(characterChangeData.has('test-campaign')).toBe(false);
+        });
+    });
 });

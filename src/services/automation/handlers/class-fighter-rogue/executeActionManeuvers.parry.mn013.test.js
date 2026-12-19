@@ -112,7 +112,7 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
         expect(result.payload.description).toContain('Damage reduced by 8 (4 + 4 from STR/DEX modifier).');
         expect(result.payload.description).toContain('HP restored: 89 → 97.');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Parry_usedRound', 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Parry_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'currentHitPoints', 97, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.objectContaining({ parryResolved: true, parriedBy: 'EvasiveFighter' }), 'test-campaign');
         expect(result.logEntries).toHaveLength(1);
@@ -150,7 +150,7 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
     });
 
     it('second press in the SAME round refuses zero-spend with parry_refused (already_used_this_round)', async () => {
-        mockKeys({ _Parry_usedRound: 1 });
+        mockKeys({ _Parry_usedRound: { round: 1, activeCreature: 'EvasiveFighter' } });
 
         const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 
@@ -243,12 +243,12 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
 
     it('re-arms on the next round (latch cleared at round wrap)', async () => {
         getCombatContext.mockResolvedValue({ creatures: [], round: 2, activeCreatureName: 'Wight 1' });
-        mockKeys({ _Parry_usedRound: 1 });
+        mockKeys({ _Parry_usedRound: { round: 1, activeCreature: 'EvasiveFighter' } });
 
         const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 
         expect(result.type).toBe('popup');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Parry_usedRound', 2, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', '_Parry_usedRound', { round: 2, activeCreature: 'EvasiveFighter' }, 'test-campaign');
     });
 
     it('exhaustion refusal rides the canonical no-dice popup and consults no trigger data', async () => {

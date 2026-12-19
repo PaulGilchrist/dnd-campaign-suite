@@ -199,7 +199,7 @@ describe('radianceOfDawnHandler.handle', () => {
     expect(diceRoller.rollExpression.mock.calls).toEqual([]);
   });
 
-  it('consumes exactly one charge and opens the modal with the full payload shape', async () => {
+  it('opens the modal with the full payload shape and spends NOTHING (W10(a) spend-on-confirm)', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     const cs = seedSummary([makeCreature('TestCleric', 'player'), makeCreature('Goblin')]);
     const action = makeAction();
@@ -207,9 +207,10 @@ describe('radianceOfDawnHandler.handle', () => {
 
     const result = await handle(action, ps, campaignName, null);
 
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
-    ]);
+    // W10(a) (artifact-678 rank 88 fleet audit): the picker-open leg is
+    // zero-write — a cancelled pick (onSkip) wastes no charge. The decrement
+    // is pinned in the confirmRadianceOfDawn suite below.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     expect(result).toEqual({
       type: 'modal',
       modalName: 'radianceOfDawn',
@@ -306,16 +307,16 @@ describe('radianceOfDawnHandler.handle', () => {
     }
   });
 
-  it('finite coercion faces are untouched: a numeric-string charge bucket still spends exactly 1 and opens the modal', async () => {
-    // The guard checks FINITENESS, not typeof — '2' coerces finite and spends.
+  it('finite coercion faces are untouched: a numeric-string charge bucket still passes the gate and opens the modal (zero writes — W10(a))', async () => {
+    // The guard checks FINITENESS, not typeof — '2' coerces finite and rides
+    // through the gate to the modal. The spend itself is confirm-side
+    // (W10(a), artifact-678 rank 88): the picker-open leg never writes.
     useRuntimeState.getRuntimeValue.mockReturnValue('2');
     seedSummary([makeCreature('Goblin')]);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
-    ]);
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     expect(result.type).toBe('modal');
   });
 });
@@ -346,6 +347,9 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     expect(fetch.mock.calls).toEqual([]);
     expect(storage.set.mock.calls).toEqual([]);
     expect(dispatchSpy.mock.calls).toEqual([]);
+    // W10(a): the roll-failure refusal precedes the confirm-leg spend —
+    // zero charge writes.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
   });
 
   it('refuses with the exact no-combat popup and commits nothing', async () => {
@@ -367,6 +371,86 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     expect(logService.addEntry.mock.calls).toEqual([]);
     expect(storage.set.mock.calls).toEqual([]);
     expect(dispatchSpy.mock.calls).toEqual([]);
+    // W10(a): a refusal before the spend leg writes no charge.
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+  });
+
+  // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
+  // The ONE charge decrement for the whole press lives in confirm: the
+  // picker-open leg (handle) is zero-write, a cancelled pick wastes nothing,
+  // and a confirmed pick spends exactly once.
+
+  it('spends exactly one Channel Divinity charge at confirm (W10(a) spend-on-confirm)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    Math.random.mockReturnValue(0.01); // every NPC saves raw 1
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
+
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
+    ]);
+    expect(result.type).toBe('popup');
+  });
+
+  it('refuses with the W13=A row, the charges popup, and ZERO spend when charges are 0 at confirm (drained during picker dwell)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(0);
+    Math.random.mockReturnValue(0.01);
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Radiance of the Dawn',
+        description: 'No Channel Divinity charges remaining.',
+        automation: expect.any(Object),
+      },
+    });
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'radiance_of_the_dawn_refused',
+      reason: 'no_channel_divinity_charges',
+      characterName: 'TestCleric',
+    })]]);
+  });
+
+  it('refuses loudly with zero writes and no refusal row when stored charges are corrupt at confirm — NaN-GATE family face', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue('abc');
+    Math.random.mockReturnValue(0.01);
+    seedSummary([makeCreature('Goblin')]);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
+
+      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[radianceOfDawnHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:',
+        'TestCleric',
+      );
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([]);
+      // A corrupt store is NOT a uses-exhausted W13=A row: no refusal row.
+      expect(logService.addEntry.mock.calls).toEqual([]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('FT-046 slice-then-gate: a zero-target confirm spends NOTHING (empty selection never burns the charge)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    Math.random.mockReturnValue(0.01);
+    seedSummary([makeCreature('Goblin')]);
+
+    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, []);
+
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([]);
+    expect(result.type).toBe('popup');
   });
 
   it('rolls the level-resolved expression ONCE, damages every failing NPC in order, and commits the full contract', async () => {
@@ -379,6 +463,11 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
 
     // "cleric level" resolved to 5, whitespace stripped; rolled exactly once.
     expect(diceRoller.rollExpression.mock.calls).toEqual([['6d10+5']]);
+    // W10(a): exactly ONE charge spend for the whole press, on the confirm
+    // leg (the picker-open leg is zero-write).
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+      ['TestCleric', 'channelDivinityCharges', 1, campaignName],
+    ]);
     // Ordered per-target damage commits (real computeDamageAfterSave: a FAILED
     // save pays full raw damage regardless of the 5e 'half' token).
     expect(applyDamage.applyDamageToTarget.mock.calls.map(([, name, dmg]) => [name, dmg])).toEqual([

@@ -168,7 +168,7 @@ describe('crusher', () => {
         },
       ]);
       const latchWrite = runtimeWrites.find((w) => w[1] === LATCH);
-      expect(latchWrite).toEqual(['Barbarian1', LATCH, 7, CAMPAIGN]); // pre-fix: stamped 1
+      expect(latchWrite).toEqual(['Barbarian1', LATCH, { round: 7, activeCreature: 'Barbarian1' }, CAMPAIGN]); // pre-fix: stamped 1
 
       // Same-round follow-up: latch equals the real round — refused, no re-grant.
       runtimeWrites.length = 0;
@@ -179,12 +179,12 @@ describe('crusher', () => {
       // never happened: the production round read was pinned to 1).
       real.setCombatSummaryCache({ round: 8, creatures: [] }, CAMPAIGN);
       await crusher.handler(makeCtx(), PREV);
-      expect(runtimeWrites.find((w) => w[1] === LATCH)).toEqual(['Barbarian1', LATCH, 8, CAMPAIGN]);
+      expect(runtimeWrites.find((w) => w[1] === LATCH)).toEqual(['Barbarian1', LATCH, { round: 8, activeCreature: 'Barbarian1' }, CAMPAIGN]);
 
       // Second campaign: its own cache byte (5), never 7/8, never the 1-fallback.
       runtimeWrites.length = 0;
       await crusher.handler(makeCtx({ campaignName: OFF }), PREV);
-      expect(runtimeWrites.find((w) => w[1] === LATCH)).toEqual(['Barbarian1', LATCH, 5, OFF]);
+      expect(runtimeWrites.find((w) => w[1] === LATCH)).toEqual(['Barbarian1', LATCH, { round: 5, activeCreature: 'Barbarian1' }, OFF]);
       expect(getCurrentCombatRound).toHaveBeenLastCalledWith(OFF);
     } finally {
       real.setCombatSummaryCache(null, CAMPAIGN);
@@ -197,7 +197,7 @@ describe('crusher', () => {
     arm({ round: 4 });
     await crusher.handler(makeCtx(), PREV);
     let latch = runtimeWrites.find((w) => w[1] === LATCH);
-    expect(latch).toEqual(['Barbarian1', LATCH, 4, CAMPAIGN]);
+    expect(latch).toEqual(['Barbarian1', LATCH, { round: 4, activeCreature: 'Barbarian1' }, CAMPAIGN]);
 
     runtimeWrites.length = 0;
     await crusher.handler(makeCtx(), PREV); // same round 4 — refused
@@ -206,7 +206,7 @@ describe('crusher', () => {
     getCurrentCombatRound.mockReturnValue(5); // stale 4 < 5 — re-arms
     await crusher.handler(makeCtx(), PREV);
     latch = runtimeWrites.find((w) => w[1] === LATCH);
-    expect(latch).toEqual(['Barbarian1', LATCH, 5, CAMPAIGN]);
+    expect(latch).toEqual(['Barbarian1', LATCH, { round: 5, activeCreature: 'Barbarian1' }, CAMPAIGN]);
   });
 
   it('gates refuse the move without writes: non-bludgeoning, missing feat, missing oncePerTurn, no target, no options', async () => {

@@ -10,6 +10,10 @@
 // lane into damage — no pipeline ever runs on a miss), the ledger trail
 // (executor spend flush + the conversion entry), and the PP102 die-state gate
 // through the standalone (no fired die → loud refusal, never a re-roll).
+// #763 follow-ons (owner ruling 2026-12-19 Q3): the converted-hit persisted-
+// record rewrite (persistConvertedAttackHit — the Stroke of Luck / Boon of
+// Combat Prowess shape) and the MODE-SELECTED base die (the advantage face,
+// not rolls[0]).
 // Lane ownership (do not duplicate here): the hook lane's precision dispatch +
 // stash/resume semantics → .maneuvers.test.js; the die-math faces themselves
 // (tri-state, equality boundary, effectiveAc authority, #33b/#33b refusal) →
@@ -74,7 +78,7 @@ vi.mock('../../services/rules/spells/postCastRiderService.js', () => ({
 
 import { rollExpression } from '../../services/dice/diceRoller.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js';
-import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue, getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { executeAttackRiderManeuver } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 
@@ -216,5 +220,79 @@ describe('PP103 — resolveMissManeuverStandalone (popup-inline miss-maneuver se
         expect(addEntry).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         errorSpy.mockRestore();
+    });
+
+    // ── #763 follow-on (1): the converted-hit persisted-record rewrite ──────
+    // The roll-time persistence (attackPostProcessing.storeCampaignLastAttack /
+    // storeLastAttackRoll) stamped hit:false before the popup existed; without
+    // the rewrite every "after you hit" rider (Stunning Strike gate,
+    // cunningStrike sneak dice) denies a legitimate converted hit. The landed
+    // Stroke of Luck / Boon of Combat Prowess shape — the seam calls the shared
+    // helper on a FLIPPED conversion only.
+
+    it('a converted hit rewrites the stale hit:false last-attack records — the hit-rider gates stop denying the converted hit', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 5, logEntries: [] });
+        const staleCampaign = { attackerName: CHAR, targetName: 'Goblin', d20: 12, bonus: 3, total: 15, hit: false };
+        const staleRoll = { attackerName: CHAR, targetName: 'Goblin', d20: 12, hit: false };
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return staleCampaign;
+            if (name === CHAR && key === 'lastAttackRoll') return staleRoll;
+            return undefined;
+        });
+        const { result } = runStandalone();
+
+        await result;
+
+        // 12 + 3 + 5 = 20 = AC → flipped hit → both records rewritten with the
+        // exact conversion shape (hit:true + missConverted marker + the
+        // converting feature — the original honest d20/total fields stay).
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', {
+            ...staleCampaign, hit: true, missConverted: true, convertedBy: 'Precision Attack',
+        }, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'lastAttackRoll', {
+            ...staleRoll, hit: true, missConverted: true, convertedBy: 'Precision Attack',
+        }, CAMPAIGN);
+    });
+
+    it('a FAILED conversion keeps the standing miss record — no rewrite on a die that never reaches the AC', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 3, logEntries: [] });
+        // The stale record IS present — the gate must still refuse to launder it
+        // (12 + 3 + 3 = 18 < AC 20: the attack still misses, the record stays honest).
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return { attackerName: CHAR, hit: false };
+            return undefined;
+        });
+        const { result } = runStandalone();
+
+        const resolved = await result;
+
+        expect(resolved.hit).toBe(false);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    // ── #763 follow-on (2): the MODE-SELECTED base die ──────────────────────
+    // The producer stamps BOTH raw dice under advantage/disadvantage
+    // (buildPopupData — rolls: [r1, r2]); rolls[0] can be the discarded one.
+    // The conversion must adjudicate on the same face the popup displays and
+    // recomputes (DiceRollResult.computed.js computeFinalRoll).
+
+    it('reads the MODE-SELECTED d20 — the advantage popup converts on the higher die, not rolls[0]', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 5, logEntries: [] });
+        // rolls[0] = 5 would fabricate 5 + 3 + 5 = 13 and keep a legitimate
+        // converted hit a miss; the mode-selected face is 17 → 17 + 3 + 5 = 25 = AC.
+        const advPopup = { ...MISS_POPUP, rolls: [5, 17], forcedMode: 'advantage', targetAc: 25, effectiveAc: 25 };
+        const { setPopupHtml, result } = runStandalone({ popupHtml: advPopup });
+
+        const resolved = await result;
+
+        expect(resolved).toEqual({
+            formula: null, total: 0, rolls: [],
+            isMissResult: true, hit: true,
+            description: 'Precision Attack: Added 5 to the attack roll (17 + 3 + 5 = 25). The attack now hits!',
+        });
+        expect(setPopupHtml).toHaveBeenCalledWith({
+            ...advPopup, hit: true, total: 25, isNatural20: false,
+            superiorityDieAdded: 5, originalTotal: 20, originalD20: 17,
+        });
     });
 });

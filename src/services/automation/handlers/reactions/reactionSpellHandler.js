@@ -1,5 +1,6 @@
 import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
@@ -71,7 +72,7 @@ export async function handle(action, playerStats, campaignName) {
     // picker opens when this round's Reaction is already spent. Zero spend.
     const cs = await getCombatContext(campaignName);
     const currentRound = cs?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         return refusal(action, playerName, campaignName, 'Once per round — Reactive Spell already used this round.');
     }
@@ -122,7 +123,7 @@ export async function handle(action, playerStats, campaignName) {
 export async function applyWarCasterReaction(targetName, spellName, spellData, playerStats, campaignName) {
     const playerName = playerStats.name;
     const currentRound = (await getCombatContext(campaignName))?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, USED_ROUND_KEY, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
         logRefusal(playerName, campaignName, 'Once per round — Reactive Spell already used this round.');
         return { ok: false, refused: 'Once per round — Reactive Spell already used this round.' };
@@ -140,7 +141,8 @@ export async function applyWarCasterReaction(targetName, spellName, spellData, p
 
     // CLA-371 lesson: serialize the latch — awaited stamp at the trigger,
     // before resolution, so a second same-round click reads the stamped round.
-    await setRuntimeValue(playerName, USED_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn('Reactive Spell', USED_ROUND_KEY, playerStats, campaignName);
 
     const stored = getRuntimeValue('campaign', 'warCasterReactions') || [];
     // CLA-368 lesson: never mutate the runtime array in place — build a new one.

@@ -4,6 +4,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { findLastAttack, rollbackSpellEffects } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
 // fixpass#401: the spell-origin event-class predicate (monsterSpellReflection
@@ -16,16 +17,21 @@ import { spellOriginLastAttack } from '../../../encounters/monsterSpellReflectio
 // popup when this round's Reaction is spent, null otherwise.
 function counterspellRoundRefusal({ playerName, featureName, auto, action, campaignName, currentRound }) {
     const usedRoundKey = '_Counterspell_usedRound';
-    const usedRound = Number(getRuntimeValue(playerName, usedRoundKey, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the markOncePerTurn { round,
+    // activeCreature } record (or absent); the null face keeps the provably
+    // finite 0 default leg.
+    const storedLatch = getRuntimeValue(playerName, usedRoundKey, campaignName);
+    const usedRound = storedLatch == null ? 0 : storedLatch.round;
 
     // fixpass#401: validate-first guard (fixpass⚠#369/#373 NaN-GATE family
     // idiom, landed unanimously 4/4 in the reactionDamage family at
-    // fixpass⚠#399): a corrupt stored latch coerces to NaN/±Infinity through
-    // Number(), and this lane's INVERTED reader (`usedRound !== currentRound`
-    // ⇒ NOT spent) FAILS OPEN on a corrupt bucket — same-round re-use admitted
-    // (the PP140 family class; counterSpellHandler was not in PP140's 8+1
-    // census). The ?? 0 default leg is provably finite, so non-finite can ONLY
-    // be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // fixpass⚠#399): a corrupt stored latch resolves to a non-finite round (a
+    // non-record face has no .round), and this lane's INVERTED reader
+    // (`usedRound !== currentRound` ⇒ NOT spent) FAILS OPEN on a corrupt bucket
+    // — same-round re-use admitted (the PP140 family class; counterSpellHandler
+    // was not in PP140's 8+1 census). The null-leg 0 default is provably finite,
+    // so non-finite can ONLY be a corrupt stored bucket. FAIL CLOSED: loud
+    // console.error +
     // defect-naming popup; the refusal still pays the lane's slot-return canon
     // (the cast path prepaid the slot and the reaction was not used —
     // ledger-neutral, the same refund the already-used refusal returns; the
@@ -125,7 +131,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // against the same lastAttack; re-arms when the round advances.
     const refusal = counterspellRoundRefusal({ playerName, featureName, auto, action, campaignName, currentRound: cs.round || 1 });
     if (refusal) return refusal;
-    setRuntimeValue(playerName, '_Counterspell_usedRound', cs.round || 1, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }) —
+    // fire-and-forget as before (the latch re-arms at the round wrap/roll seams).
+    markOncePerTurn(featureName, '_Counterspell_usedRound', playerStats, campaignName);
 
     const saveDc = buildSaveDc(auto, playerStats);
 

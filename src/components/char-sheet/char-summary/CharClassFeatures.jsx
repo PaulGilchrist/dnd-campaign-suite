@@ -731,7 +731,7 @@ function WarlockPatronFeatures({ playerStats, campaignName, isCelestialPatron, h
                 <TrackedResourceInput label="Steps of the Fey" resourceKey="_Steps_of_the_Fey_freeCastCount" playerName={playerStats.name} getMax={() => Math.max(chaMod, 1)} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
             )}
             {isFiendPatron && (
-                <TrackedResourceInput label="Dark One's Own Luck" resourceKey="darkOnesLuckUses" playerName={playerStats.name} getMax={() => Math.max(1, chaMod)} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
+                <TrackedResourceInput label="Dark One's Own Luck" resourceKey="darkOnesLuckUses" playerName={playerStats.name} getMax={() => (playerStats.rules === '2024' ? Math.max(1, chaMod) : 1)} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
             )}
             {isGreatOldOnePatron && awakenedMindTarget && (
                 <span className="automation-badge"><i className="fa-solid fa-brain"></i> Awakened Mind: {awakenedMindTarget}</span>

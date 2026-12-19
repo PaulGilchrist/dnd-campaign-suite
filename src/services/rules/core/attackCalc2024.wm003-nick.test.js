@@ -78,7 +78,7 @@ describe('attackCalc2024 WM-003 — kind-gate mastery recognition for off-hand r
     });
 
     it('full chosen bucket with latch armed: Nick off-hand row promotes, Vex off-hand row does not', () => {
-        getRuntimeValue.mockImplementation(storeRoute(['Scimitar', 'Shortsword', 'Dagger'], 1));
+        getRuntimeValue.mockImplementation(storeRoute(['Scimitar', 'Shortsword', 'Dagger'], { round: 1, activeCreature: 'EvasiveFighter' }));
 
         expect(offHandRows(getAttacks(EQUIPMENT, [], playerStats()))).toEqual([
             'Shortsword: Bonus Action (Vex)',
@@ -87,7 +87,7 @@ describe('attackCalc2024 WM-003 — kind-gate mastery recognition for off-hand r
     });
 
     it('WM-008 gate falsifier: Nick weapon outside the chosen bucket stays Bonus Action even with the latch armed', () => {
-        getRuntimeValue.mockImplementation(storeRoute(['Shortsword'], 1));
+        getRuntimeValue.mockImplementation(storeRoute(['Shortsword'], { round: 1, activeCreature: 'EvasiveFighter' }));
 
         expect(offHandRows(getAttacks(EQUIPMENT, [], playerStats()))).toEqual([
             'Shortsword: Bonus Action (Vex)',

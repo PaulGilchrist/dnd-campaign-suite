@@ -210,7 +210,7 @@ describe('crusher live 2024 disk row (run2#3474)', () => {
       },
     ]);
     expect(runtimeWrites.find(w => w[1] === '_Push_usedRound')).toEqual(
-      [ATTACKER, '_Push_usedRound', ROUND, CAMPAIGN]
+      [ATTACKER, '_Push_usedRound', { round: ROUND, activeCreature: ATTACKER }, CAMPAIGN]
     );
     // The move leg logs nothing and schedules no expiration (both belong to
     // the enhanced-critical leg, owned by crusher.test.js).

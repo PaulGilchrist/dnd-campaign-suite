@@ -114,7 +114,7 @@ describe('fleetStepService (CLA-405)', () => {
             expect(granted).toBe(true);
             expect(getRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, 3, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, { round: 3, activeCreature: 'Disciplined_Monk' }, campaignName);
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry.mock.calls[0][0]).toBe(campaignName);
             expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
@@ -138,7 +138,7 @@ describe('fleetStepService (CLA-405)', () => {
         });
 
         it('is one-shot: an unconsumed grant for the current round does not re-stamp or re-log', async () => {
-            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? 3 : null));
+            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? { round: 3, activeCreature: 'Disciplined_Monk' } : null));
             expect(await grantFleetStep(openHandMonk(), campaignName, 'Patient Defense', {})).toBe(false);
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('fleetStepService (CLA-405)', () => {
 
     describe('consumeFleetStep', () => {
         it('clears the latch and logs fleet_step_used once when the grant is pending this round', async () => {
-            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? 3 : null));
+            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? { round: 3, activeCreature: 'Disciplined_Monk' } : null));
             expect(await consumeFleetStep(openHandMonk(), campaignName)).toBe(true);
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', FLEET_STEP_GRANT_KEY, null, campaignName);
@@ -166,7 +166,7 @@ describe('fleetStepService (CLA-405)', () => {
             // no grant (null → sentinel -1) and stale grant (round 2 ≠ current 3) share the
             // refuse branch; refusal must never write the latch (no fabricated clear)
             expect(await consumeFleetStep(openHandMonk(), campaignName)).toBe(false);
-            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? 2 : null));
+            vi.mocked(getRuntimeValue).mockImplementation((_n, key) => (key === FLEET_STEP_GRANT_KEY ? { round: 2, activeCreature: 'Disciplined_Monk' } : null));
             expect(await consumeFleetStep(openHandMonk(), campaignName)).toBe(false);
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).toHaveBeenCalledTimes(2);

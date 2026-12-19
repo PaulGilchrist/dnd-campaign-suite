@@ -11,7 +11,10 @@ import { handleOverchannelSelfDamage } from './handleOverchannelSelfDamage.js';
 function reducedAllyResult(creatureName, applyResult, extra) {
     return {
         creatureName,
-        saveSuccess: true,
+        // saveSuccess-unification ruling (Q14, 2026-12-19, #752 family): canonical
+        // saveResult string — this lane rolls NO save (Careful Spell / Soulstitch
+        // auto-pass semantics; the 'auto' roll leg renders downstream).
+        saveResult: 'success',
         saveRoll: null,
         saveBonus: null,
         finalDamage: 0,
@@ -56,7 +59,7 @@ async function processNonSaveCreatures({ combatSummary, affected, isCarefulAlly,
         if (appliedDamage > 0) {
             endInvisibilityOnHostileAction(casterName, campaignName);
         }
-        npcResults.push({ creatureName: creature.name, finalDamage: applyResult?.finalDamage, newHp: applyResult?.newHp, damageReduced: applyResult?.damageReduced, saveSuccess: null });
+        npcResults.push({ creatureName: creature.name, finalDamage: applyResult?.finalDamage, newHp: applyResult?.newHp, damageReduced: applyResult?.damageReduced, saveResult: null });
     }
 
     await applyZeroDamageResults({ combatSummary, creatures: carefulAffected, damageType, campaignName, characters, casterName, results: carefulAllyResults, extra: { carefulSpell: true } });
@@ -78,7 +81,7 @@ function buildPendingSaveEntry({ pp, name, formula, modifier, rolls, context, ad
 function buildAoeResultRow(r) {
     const soulstitchNote = r.soulstitchProtected ? ' <em>(Soulstitch)</em>' : '';
     const carefulNote = r.carefulSpell ? ' <em>(Careful Spell)</em>' : '';
-    const saveInfo = r.saveSuccess === null ? '' : (r.saveSuccess
+    const saveInfo = r.saveResult === null ? '' : (r.saveResult === 'success'
         ? `<span class="aoe-save-success">SAVE ${r.saveRoll !== null ? r.saveRoll + '+' + r.saveBonus : 'auto'} PASS</span>`
         : `<span class="aoe-save-fail">SAVE ${r.saveRoll}+${r.saveBonus} FAIL</span>`);
     const reduced = r.damageReduced ? ' <em>(reduced)</em>' : '';

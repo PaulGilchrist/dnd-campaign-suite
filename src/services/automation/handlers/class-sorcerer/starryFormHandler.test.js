@@ -146,16 +146,24 @@ describe('starryFormHandler', () => {
 
     // The consume gate is `!active || !twinkled`: each disjunct must be
     // sufficient on its own (active-but-below-10, below-10-but-inactive).
+    // W10(a) (artifact-678 rank 88): the spend moved to confirm — the open
+    // leg is zero-write, the decrement lands at applyConstellationOption.
     it.each([
       { label: 'starry form active but player below level 10', buffs: [archerBuff], level: 5 },
       { label: 'starry form not active even at level 10+', buffs: [], level: 10 },
-    ])('consumes a Wild Shape use and opens the modal: $label', async ({ buffs, level }) => {
+    ])('opens the modal with zero writes and spends one Wild Shape use at confirm: $label', async ({ buffs, level }) => {
       mockRuntime({ buffs, uses: 3 });
 
       const result = await handle(makeAction(), makePlayerStats({ level }), campaignName);
 
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('starryFormConstellation');
+      // W10(a): the picker-open leg is zero-write — a cancelled pick wastes
+      // nothing.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+
+      await applyConstellationOption(makeAction(), makePlayerStats({ level }), campaignName, 'Archer');
+
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'wildShapeUses',
@@ -232,15 +240,21 @@ describe('starryFormHandler', () => {
       }
     });
 
-    it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
-      // The guard checks FINITENESS, not typeof — '3' coerces finite and spends.
+    it('finite coercion faces are untouched: a numeric-string uses bucket passes the gate silently at open and spends exactly 1 at confirm', async () => {
+      // The guard checks FINITENESS, not typeof — '3' coerces finite and
+      // rides through the gate to the modal. W10(a): the open leg is
+      // zero-write; the spend lands at confirm.
       mockRuntime({ buffs: [], uses: '3' });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
       expect(result.type).toBe('modal');
-      expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 2, campaignName);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
+
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+
+      expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 2, campaignName);
     });
   });
 
@@ -253,7 +267,7 @@ describe('starryFormHandler', () => {
     // auto.resourceKey. Pinned here on the production envelope shape (this
     // replaces the old synthetic "custom resourceKey" test, whose law is
     // branch-independent: handle() never reads auto.resourceKey).
-    it('decrements wildShapeUses on the production envelope (uses: 0 + resourceKey wildShapeUses)', async () => {
+    it('decrements wildShapeUses at confirm on the production envelope (uses: 0 + resourceKey wildShapeUses)', async () => {
       mockRuntime({ uses: 3 });
 
       const result = await handle(
@@ -263,6 +277,16 @@ describe('starryFormHandler', () => {
       );
 
       expect(result.type).toBe('modal');
+      // W10(a) (artifact-678 rank 88): the open leg is zero-write.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+
+      await applyConstellationOption(
+        makeAction({ uses: 0, resourceKey: 'wildShapeUses' }),
+        makePlayerStats(),
+        campaignName,
+        'Archer',
+      );
+
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'wildShapeUses',
@@ -468,6 +492,74 @@ describe('starryFormHandler', () => {
         [expect.objectContaining({ effect: 'fly_speed_20_hover', constellation: 'Dragon', flySpeed: 20 })],
         campaignName,
       );
+    });
+
+    // ── W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit) ──
+    // The ONE Wild Shape decrement for the whole press lives in confirm:
+    // the picker-open leg (handle) is zero-write, a cancelled pick (onClose)
+    // wastes nothing, and a confirmed pick spends exactly once.
+
+    it('spends exactly one Wild Shape use at confirm (W10(a) spend-on-confirm)', async () => {
+      mockRuntime({ buffs: [], uses: 2 });
+
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+
+      const usesCalls = setRuntimeValue.mock.calls.filter(c => c[1] === 'wildShapeUses');
+      expect(usesCalls).toEqual([[playerName, 'wildShapeUses', 1, campaignName]]);
+    });
+
+    it('refuses at confirm with the W13 row and ZERO writes when uses are exhausted during picker dwell', async () => {
+      mockRuntime({ buffs: [], uses: 0 });
+
+      const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Starry Form',
+          automationType: 'starry_form',
+          description: 'Starry Form has no uses remaining.',
+          automation: expect.any(Object),
+        },
+      });
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      // W13=G12c: exactly one refusal row, nothing spent.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'starry_form_refused',
+        reason: 'no_uses_remaining',
+        description: 'Starry Form refused: no uses remaining. Nothing spent.',
+      }));
+    });
+
+    it('refuses loudly with zero writes and no refusal row when stored uses are corrupt at confirm — NaN-GATE family face', async () => {
+      mockRuntime({ buffs: [], uses: 'abc' });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+
+        expect(result.payload.description).toBe('Starry Form has no uses remaining.');
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[starryForm] Refusing use spend — stored wildShapeUses is not a finite number:',
+          playerName,
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // A corrupt store is NOT a uses-exhausted row: no refusal row.
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it('a twinkled re-choose (form already active at level 10+) spends NOTHING at confirm', async () => {
+      mockRuntime({ buffs: [archerBuff], uses: 2 });
+
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Chalice');
+
+      expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'wildShapeUses')).toEqual([]);
     });
   });
 

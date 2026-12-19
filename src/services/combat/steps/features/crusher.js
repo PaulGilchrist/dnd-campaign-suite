@@ -32,13 +32,15 @@ async function applyCrusherRiderMove(ctx, ps) {
   if (!crusherFeat) return;
   const key = `_${crusherFeat.name.replace(/\s+/g, '_')}_usedRound`;
   const round = getCurrentCombatRound(ctx.campaignName);
-  if (getRuntimeValue(ps.name, key, ctx.campaignName) === round) return;
+  // W11(a) single-shape read: the canonical { round, activeCreature } record.
+  if (getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) return;
   const cs = await getCombatContext(ctx.campaignName);
   const t = cs ? getTargetFromAttacker(cs, ps.name) : null;
   if (!t?.name || !crusherFeat.options?.length) return;
   const effs = getRuntimeValue('campaign', 'targetEffects') || [];
   writeTargetEffectsBucket([...effs, crusherMoveEffect(t.name, crusherFeat)], ctx.campaignName);
-  setRuntimeValue(ps.name, key, round, ctx.campaignName);
+  // W11(a): canonical { round, activeCreature } record shape.
+  setRuntimeValue(ps.name, key, { round, activeCreature: ps.name }, ctx.campaignName);
 }
 
 // Crusher crit effect: advantage on attack rolls until next turn

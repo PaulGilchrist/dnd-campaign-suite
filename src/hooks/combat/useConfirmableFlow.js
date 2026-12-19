@@ -161,7 +161,10 @@ export function useConfirmableFlow(playerStats, campaignName) {
 
   // Ref read closes the same-tick window. The [pendingOps] dep is PRESERVED:
   // useTwoStageHandlers.js:51-67 stage-arming effects ride the churn (pinned by
-  // gate-two-stage.test.js:299) — the trace's [] stability is withdrawn.
+  // gate-two-stage.test.js:299) — the trace's [] stability is withdrawn. The dep
+  // is intentionally UNUSED in the body (the ref is the single read source) —
+  // it exists purely as the churn signal, so the disable below is by design.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const getPending = useCallback((type) => pendingOpsRef.current[type] || null, [pendingOps]);
 
   // options.deferCastLog (PX 2026-11-15 audit-honesty): refund-capable lanes
@@ -234,7 +237,7 @@ export function useConfirmableFlow(playerStats, campaignName) {
 
       // Payment (or free-cast/cantrip exemption) settled — dismiss the chooser.
       // #564: the dismiss advances the ref SYNCHRONOUSLY, so a same-tick second
-      // press sees the cleared record at the :176 guard and cannot re-commit.
+      // press sees the cleared record at the entry guard and cannot re-commit.
       clearPending(type);
 
       const targets = getTargets ? getTargets(pending, result) : null;
@@ -267,7 +270,8 @@ export function useConfirmableFlow(playerStats, campaignName) {
 
       await fireConfirmLaneRider(pending, playerStats, campaignName);
     };
-  }, [playerStats, campaignName]);
+    // #564: clearPending is a stable [] dep — zero identity churn for consumers.
+  }, [playerStats, campaignName, clearPending]);
 
   const createSkipHandler = useCallback((type, getTargets) => {
     return () => {
@@ -308,16 +312,7 @@ export function useConfirmableFlow(playerStats, campaignName) {
       // not the base makePending.spellLevel.
       rollbackSpellSlot(playerStats.name, pending.spellName, pending.spell?.upcastLevel || pending.spellLevel || 0, playerStats, campaignName);
     };
-  }, [playerStats, campaignName]);
-
-  const clearPending = useCallback((type) => {
-    setPendingOps(prev => {
-      if (!(type in prev)) return prev;
-      const next = { ...prev };
-      delete next[type];
-      return next;
-    });
-  }, []);
+  }, [playerStats, campaignName, clearPending]);
 
   return {
     setPending,

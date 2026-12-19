@@ -34,6 +34,10 @@ vi.mock('../../../ui/dataLoader.js', () => ({
 
 vi.mock('../../../../services/encounters/combatData.js', () => ({
     getCurrentCombatRound: vi.fn(() => 1),
+    // PP173/#402: the Disengage-event stamp (common/disengageEvent.js) reads
+    // the SYNC cached board for the record's round — cold cache → null →
+    // round 1 (the documented degradation, pinned in disengageEvent.test.js).
+    getCombatSummary: vi.fn(() => null),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -92,6 +96,15 @@ describe('executeBonusActionManeuver — MN-007 Evasive Footwork', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'baitAndSwitchActive', true, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'baitAndSwitchBonus', 5, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'baitAndSwitchSource', 'Evasive Footwork', 'test-campaign');
+        // PP173/#402: the Disengage-action EVENT — RAW "take the Disengage
+        // action" (the 2024 Sentinel Guardian disjunct's read path), stamped
+        // ALONGSIDE the baitAndSwitch state writes above (common/
+        // disengageEvent.js; cold-cache round 1).
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
+            creatureName: 'EvasiveFighter',
+            sourceName: 'Evasive Footwork',
+            round: 1,
+        }), 'test-campaign');
         expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'EvasiveFighter', targetName: 'EvasiveFighter', effects: [{ type: 'bait_and_switch_clear' }], campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'EvasiveFighter' });
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('You take the Disengage action and gain +5 AC until the start of your next turn.');

@@ -201,7 +201,9 @@ describe('damageHandlers – damage_reduction', () => {
         expect(result.redirect).toBe(false)
         expect(result.redirectCost).toBeNull()
         expect(result.redirectDamage).toBe('')
-        expect(result.redirectSave).toBe('DEX')
+        // Q11/#725: no fabricated 'DEX' default — a row authoring no redirect
+        // save model (the 5e Deflect Missiles shape) passes through as null.
+        expect(result.redirectSave).toBeNull()
         expect(result.cost).toBeNull()
         expect(result.damageTypes).toEqual([])
         expect(result.condition).toBe('')

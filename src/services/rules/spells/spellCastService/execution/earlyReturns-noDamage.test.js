@@ -488,7 +488,10 @@ async function runCast(row) {
     expect(arg.metaCtx).toEqual(meta);
     expect(arg.playerStats).toBe(stats);
     expect(arg.campaignName).toBe(CAMPAIGN);
-    expect(mockCombatSummary).toHaveBeenCalledTimes(0);
+    // PP169/#398 Wave 19: the cast seam's cast-event stamp reads the cached
+    // board once (executeSpellCast's lastSpellCast round source) — the arm's
+    // wrapper itself is still never invoked by the dispatch.
+    expect(mockCombatSummary).toHaveBeenCalledTimes(1);
     expect(arg.getCombatSummary(CAMPAIGN)).toBeNull();
     expect(mockCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
   } else {

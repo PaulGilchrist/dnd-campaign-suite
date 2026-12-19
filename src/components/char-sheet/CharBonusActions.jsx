@@ -493,7 +493,7 @@ function computeShowHordeBreakerRow({ playerStats, huntersPreyChoice, hordeBreak
         && huntersPreyChoice === 'Horde Breaker'
         && !!hordeBreakerReady
         && hordeBreakerReady.round === getCurrentCombatRound()
-        && hordeBreakerUsedRound !== getCurrentCombatRound()
+        && hordeBreakerUsedRound?.round !== getCurrentCombatRound()
         && !cannotAct;
     if (showHordeBreakerRow && !hordeBreakerWeapon) {
         console.error('Horde Breaker: no attack entry found for weapon', hordeBreakerReady.attackName);
@@ -521,7 +521,7 @@ function buildHordeBreakerAttackItem(hordeBreakerMarker, hordeBreakerWeapon) {
 // (e.g. Vex Shortsword) must keep their bonus row.
 function nickConsumedRow(attack, playerStats, campaignName) {
     const nickUsedRound = getRuntimeValue(playerStats.name, '_Nick_UsedRound', campaignName);
-    if (nickUsedRound !== getCurrentCombatRound(campaignName)) return false;
+    if (nickUsedRound?.round !== getCurrentCombatRound(campaignName)) return false;
     if ((attack.mastery || null) !== 'Nick') return false;
     const passives = playerStats.automation?.passives || [];
     const hasKindGate = passives.some(p => p.type === 'weapon_kind_mastery');
@@ -755,7 +755,7 @@ function ExpeditiousRetreatDashRow({ playerStats, campaignName, expeditiousRetre
 function fleetStepRowVisible(playerStats, fleetStepGrantRound, campaignName) {
     return isFleetStepEligible(playerStats)
         && fleetStepGrantRound != null
-        && Number(fleetStepGrantRound) === getCurrentCombatRound(campaignName);
+        && fleetStepGrantRound?.round === getCurrentCombatRound(campaignName);
 }
 
 function FleetStepRow({ playerStats, campaignName, cannotAct, onAutomationAction, setPopupHtml }) {

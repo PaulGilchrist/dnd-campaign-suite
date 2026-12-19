@@ -55,7 +55,7 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
         expect(builder(feature)).toEqual(FULL_ENVELOPE)
     })
 
-    it('reads reaction fields from automation, falling back to disk-row defaults when absent', () => {
+    it('reads reaction fields from automation; a missing reactionEffect rides through undefined to the #748 guard', () => {
         const custom = builder({
             name: 'Maneuver X (Reaction)',
             description: 'custom desc',
@@ -81,14 +81,23 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
             saveAbility: 'WIS',
         })
 
-        // Minimal automation: every default is load-bearing (and CHA matches the
-        // disk row's Charisma save anchor), maneuverName falls back to feature name.
-        expect(builder({ name: MINIMAL_NAME, automation: { type: AUTO.type } })).toEqual({
+        // Minimal automation: the sibling reaction fields still default (and CHA
+        // matches the disk row's Charisma save anchor), maneuverName falls back to
+        // feature name — but reactionEffect has NO builder default (no-fallback law,
+        // Q14 2026-12-19): a missing token rides the routed row through as exactly
+        // undefined so executeActionManeuvers.js's W16(a) guard (`!auto.reactionEffect`
+        // → loud refusal before any pay, pinned in commandingPresenceReaction.mn004.test.js)
+        // refuses the bad row instead of being silently masked as 'disadvantage_next_attack'.
+        const minimal = builder({ name: MINIMAL_NAME, automation: { type: AUTO.type } })
+        expect(minimal).toEqual({
             ...FULL_ENVELOPE,
+            reactionEffect: undefined,
             name: MINIMAL_NAME,
             description: '',
             maneuverName: MINIMAL_NAME,
         })
+        expect('reactionEffect' in minimal).toBe(true)
+        expect(minimal.reactionEffect).toBeUndefined()
     })
 
     it('collector keeps the row, routes it into automation.reactions and nowhere else, envelope intact', () => {

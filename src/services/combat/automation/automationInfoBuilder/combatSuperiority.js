@@ -149,7 +149,10 @@ export const combatSuperiorityHandlers = {
     // (collector `if (!info) continue` dropped the row, so it never rendered in
     // Reactions). maneuverName + reaction fields ride the info; executeCommandingPresenceReaction
     // consumes it. saveDc stays the 'ability' token (MN-020) — buildSaveDc resolves
-    // 8 + CHA + PB at prompt time, not at collect time.
+    // 8 + CHA + PB at prompt time, not at collect time. reactionEffect rides
+    // VERBATIM (no-fallback law, Q14 2026-12-19): a missing token stays undefined so
+    // executeActionManeuvers.js's W16(a) guard refuses the row loudly instead of the
+    // builder silently defaulting it to 'disadvantage_next_attack'.
     'combat_superiority_commanding_presence_reaction': (feature, _playerStats) => {
         const auto = feature.automation
         return {
@@ -158,7 +161,7 @@ export const combatSuperiorityHandlers = {
             description: feature.description || '',
             maneuverName: auto.maneuverName || feature.name,
             reactionSaveType: auto.reactionSaveType || 'WIS',
-            reactionEffect: auto.reactionEffect || 'disadvantage_next_attack',
+            reactionEffect: auto.reactionEffect,
             reactionDuration: auto.reactionDuration || 'until_end_of_next_turn',
             reactionRange: auto.reactionRange || '30_ft',
             saveDc: 'ability',

@@ -5,6 +5,9 @@
 // never roll, log, or write runtime state — every such callee throws a sentinel here.
 // fix#1468(a) faces added 2026-12-14 (#67/#68 census follow-on): the EE signed fold
 // (' - N' row) and the #68 guard mirror (absent passives degrade loud).
+// Q13 faces added 2026-12-19 (owner ruling — signed-CHA-floor class): the BS/EA
+// negative-modifier rows FLIPPED from clamp-to-zero falsifiers to ' - N' signed folds
+// (RAW "add your Wisdom/Charisma modifier" is signed; no "minimum of 0" in either text).
 //
 // directSpellDamageSteps family split (same module, other seams):
 //   directSpellDamageSteps-cla120-empowered-evocation.test.js  pre-baked '[EE]' dedupe guard (CLA-120) — owned there
@@ -186,7 +189,9 @@ describe('spellContext', () => {
       ['Divine Strike-only options are ignored on the spell lane', true, [{ name: 'Wisdom', bonus: 4 }], [{ type: 'damage_bonus', options: ['Divine Strike'] }], '1d10'],
       ['non-cantrips never receive the adder', false, [{ name: 'Wisdom', bonus: 4 }], [POTENT], '1d10'],
       ['zero ability modifier is not appended', true, [{ name: 'Wisdom', bonus: 0 }], [POTENT], '1d10'],
-      ['negative ability modifier clamps to zero (Math.max)', true, [{ name: 'Wisdom', bonus: -2 }], [POTENT], '1d10'],
+      // Q13 signed-fold law (owner ruling 2026-12-19): "Add your Wisdom modifier" is
+      // RAW-SIGNED — a negative WIS folds ' - N' (fix#1468(a) EE twin), never clamps.
+      ['negative WIS modifier folds SIGNED (Q13)', true, [{ name: 'Wisdom', bonus: -2 }], [POTENT], '1d10 - 2 [Blessed Strikes]'],
       ['missing named ability yields no append', true, [{ name: 'Intelligence', bonus: 5 }], [{ ...POTENT, abilityName: 'Charisma' }], '1d10'],
       ['null automation.actions is handled without throwing', true, [{ name: 'Wisdom', bonus: 4 }], null, '1d10'],
     ])('%s', async (_label, isCantrip, abilities, actions, expected) => {
@@ -225,7 +230,9 @@ describe('spellContext', () => {
       ['mismatched damage type is skipped', '8d6', 'Fire', 'Cold', [{ name: 'Charisma', bonus: 3 }], '8d6'],
       ['attack without damageType is skipped', '8d6', 'Fire', undefined, [{ name: 'Charisma', bonus: 3 }], '8d6'],
       ['zero CHA mod is not appended', '6d6', 'Lightning', 'Lightning', [{ name: 'Charisma', bonus: 0 }], '6d6'],
-      ['negative CHA mod clamps to zero (Math.max)', '4d6', 'Acid', 'Acid', [{ name: 'Charisma', bonus: -2 }], '4d6'],
+      // Q13 signed-fold law (owner ruling 2026-12-19): "add your Charisma modifier" is
+      // RAW-SIGNED — a negative CHA folds ' - N' (fix#1468(a) EE twin), never clamps.
+      ['negative CHA mod folds SIGNED (Q13)', '4d6', 'Acid', 'Acid', [{ name: 'Charisma', bonus: -2 }], '4d6 - 2 [Elemental Affinity]'],
       ['missing Charisma ability yields no append', '3d6', 'Poison', 'Poison', [{ name: 'Intelligence', bonus: 3 }], '3d6'],
     ])('%s', async (_label, damage, chosen, damageType, abilities, expected) => {
       vi.mocked(getChosenRuntimeValue).mockReturnValue(chosen);

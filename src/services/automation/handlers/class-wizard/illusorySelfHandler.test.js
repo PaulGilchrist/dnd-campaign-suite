@@ -101,7 +101,7 @@ describe('illusorySelfHandler', () => {
     });
 
     describe('guard clauses', () => {
-        it('returns info popup with no side effects when no recent attack roll exists', async () => {
+        it('logs the fleet refusal row and returns info popup when no recent attack roll exists', async () => {
             const action = makeAction();
 
             const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
@@ -116,10 +116,21 @@ describe('illusorySelfHandler', () => {
                 },
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (Q14 2026-12-19): the popup-only exit now logs the fleet
+            // refusal row — exact bytes, zero game-state writes.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'illusory_self_refused',
+                reason: 'no_recent_attack',
+                characterName: playerName,
+                abilityName: 'Illusory Self',
+                description: 'Illusory Self refused: no recent attack roll against you found. This Reaction can only be used shortly after an attack roll. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
 
-        it('returns info popup with no side effects when the attack already missed', async () => {
+        it('logs the fleet refusal row and returns info popup when the attack already missed', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent({ hit: false }),
                 attackerName: 'Goblin',
@@ -139,7 +150,17 @@ describe('illusorySelfHandler', () => {
             });
             expect(damageRollback.rollbackDamage).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (Q14 2026-12-19): the miss exit logs the fleet refusal row too.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'automation',
+                automationType: 'illusory_self_refused',
+                reason: 'attack_missed',
+                characterName: playerName,
+                abilityName: 'Illusory Self',
+                description: 'Illusory Self refused: the attack already missed — this Reaction has no effect. Nothing spent.',
+                timestamp: expect.any(Number),
+            });
         });
     });
 

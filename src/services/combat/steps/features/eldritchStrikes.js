@@ -26,14 +26,16 @@ export const eldritchStrikes = {
     for (const rider of riders) {
       const key = `_${rider.name.replace(/\s+/g, '_')}_usedRound`;
       const round = getCurrentCombatRound(ctx.campaignName);
-      if (rider.oncePerTurn && getRuntimeValue(ctx.playerStats.name, key, ctx.campaignName) === round) continue;
+      // W11(a) single-shape read: the canonical { round, activeCreature } record.
+      if (rider.oncePerTurn && getRuntimeValue(ctx.playerStats.name, key, ctx.campaignName)?.round === round) continue;
 
       const cs = await getCombatContext(ctx.campaignName);
       const t = cs ? getTargetFromAttacker(cs, ctx.playerStats.name) : null;
       if (t?.name && rider.options?.length > 0) {
         const effs = getRuntimeValue('campaign', 'targetEffects') || [];
         writeTargetEffectsBucket([...effs, buildStrikeTargetEffect(t.name, rider)], ctx.campaignName);
-        if (rider.oncePerTurn) setRuntimeValue(ctx.playerStats.name, key, round, ctx.campaignName);
+        // W11(a): canonical { round, activeCreature } record shape.
+        if (rider.oncePerTurn) setRuntimeValue(ctx.playerStats.name, key, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
         addEntry(ctx.campaignName, { type: 'ability_use', characterName: ctx.playerStats.name, abilityName: rider.name, description: `${ctx.playerStats.name} used ${rider.name} on ${t.name}, imposing Disadvantage on the target's next saving throw.`, targetName: t.name }).catch((e) => { console.error("[eldritchStrikes:log-error]", e); });
       }
     }

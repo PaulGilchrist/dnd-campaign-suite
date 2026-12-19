@@ -249,13 +249,13 @@ describe('CharBonusActions - Edge Cases', () => {
     const kindMasteryPassives = [{ type: 'weapon_kind_mastery', name: 'Weapon Mastery' }];
 
     it.each([
-      { label: 'hides the Nick Light row while the Nick latch matches the current round', nickRound: 1, attacks: [nickDagger], visible: [], hidden: ['Dagger'] },
-      { label: 'keeps the Nick row when the latch belongs to another round', nickRound: 5, attacks: [nickDagger], visible: ['Dagger'], hidden: [] },
-      { label: 'never filters Light rows under 5e rules', rules: '5e', nickRound: 1, attacks: [nickDagger], visible: ['Dagger'], hidden: [] },
-      { label: 'keeps a non-Nick Light row alongside the hidden Nick row', nickRound: 1, attacks: [vexShortsword, nickDagger], visible: ['Shortsword'], hidden: ['Dagger'] },
-      { label: 'keeps a non-Light row even while Nick is latched', nickRound: 1, attacks: [mainGauche], visible: ['Main Gauche'], hidden: [] },
-      { label: 'keeps the Nick row when the kind-mastery bucket excludes it (WM-008 parity)', nickRound: 1, attacks: [nickDagger], chosen: ['Scimitar'], visible: ['Dagger'], hidden: [] },
-      { label: 'hides the Nick row once the kind-mastery bucket includes it', nickRound: 1, attacks: [nickDagger], chosen: ['Scimitar', 'Dagger'], visible: [], hidden: ['Dagger'] },
+      { label: 'hides the Nick Light row while the Nick latch matches the current round', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [nickDagger], visible: [], hidden: ['Dagger'] },
+      { label: 'keeps the Nick row when the latch belongs to another round', nickRound: { round: 5, activeCreature: 'TestCharacter' }, attacks: [nickDagger], visible: ['Dagger'], hidden: [] },
+      { label: 'never filters Light rows under 5e rules', rules: '5e', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [nickDagger], visible: ['Dagger'], hidden: [] },
+      { label: 'keeps a non-Nick Light row alongside the hidden Nick row', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [vexShortsword, nickDagger], visible: ['Shortsword'], hidden: ['Dagger'] },
+      { label: 'keeps a non-Light row even while Nick is latched', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [mainGauche], visible: ['Main Gauche'], hidden: [] },
+      { label: 'keeps the Nick row when the kind-mastery bucket excludes it (WM-008 parity)', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [nickDagger], chosen: ['Scimitar'], visible: ['Dagger'], hidden: [] },
+      { label: 'hides the Nick row once the kind-mastery bucket includes it', nickRound: { round: 1, activeCreature: 'TestCharacter' }, attacks: [nickDagger], chosen: ['Scimitar', 'Dagger'], visible: [], hidden: ['Dagger'] },
     ])('$label', ({ rules = '2024', nickRound, attacks, chosen = null, visible, hidden }) => {
       vi.mocked(getRuntimeValue).mockImplementation((name, key) => {
         if (key === '_Nick_UsedRound') return nickRound;
@@ -366,7 +366,7 @@ describe('CharBonusActions - Edge Cases', () => {
 
     it.each([
       { label: 'no melee weapon hit has readied it', ready: null, visible: [], hidden: ['Horde Breaker', '1d4'] },
-      { label: 'it was already used this round', usedRound: 1, visible: [], hidden: ['Horde Breaker'] },
+      { label: 'it was already used this round', usedRound: { round: 1, activeCreature: 'TestCharacter' }, visible: [], hidden: ['Horde Breaker'] },
       { label: 'the ready state is from a previous round', ready: { round: 99, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: [], hidden: ['Horde Breaker'] },
       { label: 'the Hunter\'s Prey choice is Colossus Slayer', choice: 'Colossus Slayer', visible: [], hidden: ['Horde Breaker'] },
       { label: 'a melee weapon hit this round readied it', visible: ['Horde Breaker', '1d6-1'], hidden: ['1d4'] },

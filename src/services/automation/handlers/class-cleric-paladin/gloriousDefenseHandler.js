@@ -42,11 +42,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto);
     }
 
-    // Read the last attack to determine if it targeted this Paladin
+    // Read the last attack to determine if it targeted this Paladin.
+    // Q14 (owner ruling 2026-12-19): attack-records-only gate — the direct
+    // findLastAttack read refuses non-attack stamps (save, spell-save, check, …)
+    // and is fail-closed on a missing rollType (#689 canonical shape,
+    // damageRollback.js findAttackRollAgainstTarget).
     const lastAttack = await findLastAttack(campaignName) || {};
     const attackEvent = lastAttack.attackEvent;
 
-    if (!attackEvent) {
+    if (!attackEvent || attackEvent.rollType !== 'attack') {
         return infoPopup(featureName, `${featureName}: No recent attack roll found. This reaction must be used in response to an attack.`, auto);
     }
 

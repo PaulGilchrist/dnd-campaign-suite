@@ -36,11 +36,14 @@
  *  Choice-clause verdict: 'Choose up to six CREATURES in a 30-foot-radius
  *  sphere centered on that point.' — no friendly/allies wording, so
  *  hostiles in range are RAW-legal; affiliation is deliberately NOT filtered.
- *  W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
- *  "This spell has no effect on undead or constructs" is enforced in the
- *  shared factory — undead/constructs never enter the lawful pool (type gate
- *  precedes the range seam and the cap slice; pinned in the selection-law
- *  describe below).
+ *  W15(a) ruling (test-maintain-gated.md SESSION 25 :179), as scoped by the
+ *  Q13 item (4) ruling (owner, 2026-12-19): the 5e disk text "This spell has
+ *  no effect on undead or constructs" is enforced in the shared factory for
+ *  5e-context casters only (type gate precedes the range seam and the cap
+ *  slice). The 2024 rows carry NO clause (SRD 5.2.1 / PHB 2024 p.296), so a
+ *  2024 caster's undead/construct targets are RAW-legal candidates — the
+ *  caster-rules-field branch (`rules || '5e'` idiom) is pinned in the
+ *  selection-law describe below (5e / 2024 / unset-default faces).
  *  The disk row carries no automation.maxTargets, so the disk-text default 6
  *  ('up to six creatures') stands; a disk value would win (pinned). The
  *  sphere's point-of-origin selection stays upstream (SaveAttackAoeModal
@@ -880,9 +883,10 @@ describe('massCureWoundsService #1384 selection law', () => {
         expect(result.targets.map(t => t.targetName)).toEqual(['C0', 'C1']); // disk override honored, no hardcode
     });
 
-    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
-    // "This spell has no effect on undead or constructs" is enforced in the
-    // shared factory — the lawful pool excludes them. Carrier-row shape per
+    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179), Q13 item (4)
+    // scope (owner, 2026-12-19): the 5e disk text "This spell has no effect
+    // on undead or constructs" is enforced in the shared factory for 5e-
+    // context casters — the lawful pool excludes them. Carrier-row shape per
     // the fleet census (encounterToInitiative.js:177-178: type:'npc' +
     // monsterType from monsters.json); case faces per the disk vocabulary
     // ('Undead'/'Construct' AND 'undead' — the gate folds consumer-side,
@@ -890,8 +894,9 @@ describe('massCureWoundsService #1384 selection law', () => {
     // (an excluded creature is not a candidate at all — the range census
     // proves it) and precedes the cap slice (no store read, no dice, no
     // maxTargets slot consumed). The Humanoid control falsifies a blanket
-    // npc-rejection misread.
-    it('undead/construct in range are NEVER selected (type gate precedes range + cap); Humanoid control heals', async () => {
+    // npc-rejection misread. The rules branch is EXPLICIT here ('5e'); the
+    // 2024 healed face + the unset-default arm are pinned below.
+    it('5e caster: undead/construct in range are NEVER selected (type gate precedes range + cap); Humanoid control heals', async () => {
         getCombatContext.mockResolvedValue(cs([
             { name: 'Zombie', type: 'npc', monsterType: 'Undead', maxHp: 50 },
             { name: 'Iron Golem', type: 'npc', monsterType: 'Construct', maxHp: 50 },
@@ -905,7 +910,7 @@ describe('massCureWoundsService #1384 selection law', () => {
         // ONE queued roll — the three excluded rows must never reach the dice
         // (a stray second roll would throw past the queue: drift-proof).
         roll('normal', 20, [4, 4, 4, 4, 4]);
-        const result = await trigger(mcw5e, { slotLevel: 5 });
+        const result = await trigger(mcw5e, { slotLevel: 5 }, stats({ rules: '5e' }));
         expect(result.targets.map(t => t.targetName)).toEqual(['Orc']);
         expect(rollExpression).toHaveBeenCalledTimes(1);
         expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
@@ -917,15 +922,78 @@ describe('massCureWoundsService #1384 selection law', () => {
         expect(reads).toEqual(['Orc|currentHitPoints']);
     });
 
-    it('excluded rows consume NO maxTargets slot — 6 lawful Humanoids + an undead still fills the cap-6 pool (filter precedes slice)', async () => {
+    it('5e caster: excluded rows consume NO maxTargets slot — 6 lawful Humanoids + an undead still fills the cap-6 pool (filter precedes slice)', async () => {
         const many = Array.from({ length: 6 }, (_, i) => ({ name: `Ally${i}`, type: 'npc', monsterType: 'Humanoid', maxHp: 100 }));
         many.push({ name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 });
         getCombatContext.mockResolvedValue(cs(many));
         many.forEach(c => seedHp(c.name, 50));
         for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
-        const result = await trigger(mcw5e, { slotLevel: 5 });
+        const result = await trigger(mcw5e, { slotLevel: 5 }, stats({ rules: '5e' }));
         expect(result.targets.map(t => t.targetName)).toEqual(['Ally0', 'Ally1', 'Ally2', 'Ally3', 'Ally4', 'Ally5']);
         expect(rollExpression).toHaveBeenCalledTimes(6); // the undead never rolled; the cap cut nothing lawful
         expect(reads).not.toContain('Wraith|currentHitPoints');
+    });
+
+    // Q13 item (4) ruling (owner, 2026-12-19): the 2024 PHB/SRD 5.2 REMOVED
+    // the "no effect on undead or constructs" clause (SRD 5.2.1 / PHB 2024
+    // p.296 — the 2024 disk row carries no clause), so the W15(a) gate is
+    // 5e-context ONLY: a 2024 caster's undead/construct targets are RAW-legal
+    // candidates — never type-filtered, range-consulted, rolled and healed
+    // like any other creature. The production-coupled face: the 2024 disk row
+    // + the caster's '2024' rules field (dataLoader routes the row by rules).
+    it('2024 caster: undead/construct targets are healed — NO type gate (2024 RAW removed the clause)', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'Zombie', type: 'npc', monsterType: 'Undead', maxHp: 50 },
+            { name: 'Iron Golem', type: 'npc', monsterType: 'Construct', maxHp: 50 },
+            { name: 'Skeleton', type: 'npc', monsterType: 'undead', maxHp: 50 },
+            { name: 'Orc', type: 'npc', monsterType: 'Humanoid', maxHp: 100 },
+        ]));
+        seedHp('Zombie', 10);
+        seedHp('Iron Golem', 10);
+        seedHp('Skeleton', 10);
+        seedHp('Orc', 50);
+        // FOUR queued rolls — every candidate reaches the dice (the 5e pin's
+        // single-roll census above is the excluded face's mirror; a stray type
+        // filter here would throw past the queue: drift-proof).
+        for (let i = 0; i < 4; i++) roll('normal', 20, [4, 4, 4, 4, 4]);
+        const result = await trigger(mcw2024, { slotLevel: 5 }, stats({ rules: '2024' }));
+        expect(result.targets.map(t => t.targetName)).toEqual(['Zombie', 'Iron Golem', 'Skeleton', 'Orc']);
+        expect(result.formula).toBe(mcw2024.heal_at_slot_level[5].replace('MOD', '4'));
+        expect(result.totalHealed).toBe(80);
+        expect(rollExpression).toHaveBeenCalledTimes(4);
+        expect(applyHealingToTarget).toHaveBeenCalledTimes(4);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Zombie', 20, CAMPAIGN);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Iron Golem', 20, CAMPAIGN);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Skeleton', 20, CAMPAIGN);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Orc', 20, CAMPAIGN);
+        // no pre-range type filter: every candidate is range-consulted
+        expect(isWithinRange).toHaveBeenCalledTimes(4);
+        expect(isWithinRange).toHaveBeenCalledWith('Cleric', 'Zombie', 60);
+        expect(reads).toEqual([
+            'Zombie|currentHitPoints',
+            'Iron Golem|currentHitPoints',
+            'Skeleton|currentHitPoints',
+            'Orc|currentHitPoints',
+        ]);
+    });
+
+    // The rulesFactory.js:27 `rules || '5e'` idiom arm: an UNSET caster rules
+    // field defaults to 5e — the W15(a) exclusion stands (fleet precedent:
+    // combatSuperiorityHandler.test.js:484-485 pins its falsy-default arm;
+    // "one pin suffices").
+    it('unset caster rules defaults to 5e: the undead/construct exclusion stands', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 },
+            { name: 'Orc', type: 'npc', monsterType: 'Humanoid', maxHp: 100 },
+        ]));
+        seedHp('Wraith', 10);
+        seedHp('Orc', 50);
+        roll('normal', 20, [4, 4, 4, 4, 4]);
+        const result = await trigger(mcw5e, { slotLevel: 5 }, stats()); // no rules field
+        expect(result.targets.map(t => t.targetName)).toEqual(['Orc']);
+        expect(rollExpression).toHaveBeenCalledTimes(1);
+        expect(isWithinRange).toHaveBeenCalledTimes(1);
+        expect(isWithinRange).toHaveBeenCalledWith('Cleric', 'Orc', 60);
+        expect(reads).toEqual(['Orc|currentHitPoints']);
     });
 });

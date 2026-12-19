@@ -153,7 +153,7 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         await armed();
         expect(saveListenerCalls[0]).toMatchObject({ targetName: 'Bandit', saveType: 'WIS', saveDc: 19 });
-        expect(store[`${PLAYER}.${LATCH_KEY}`]).toBe(1);
+        expect(store[`${PLAYER}.${LATCH_KEY}`]).toEqual({ round: 1, activeCreature: PLAYER });
         resolveSave({ success: true, promptId: 'p1' });
         await promise;
     });
@@ -246,13 +246,13 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
     });
 
     it('second use in the same round refuses with refusal token, zero save prompt, zero stamp', async () => {
-        seedStore({ [`${PLAYER}.${LATCH_KEY}`]: 1 });
+        seedStore({ [`${PLAYER}.${LATCH_KEY}`]: { round: 1, activeCreature: PLAYER } });
         const result = await executeCommandingPresenceReaction(
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         expect(result.type).toBe('popup');
         expect(createSaveListener).not.toHaveBeenCalled();
         // No stamp at any round — exact-key pin with wildcard round catches a mis-stamp.
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(PLAYER, LATCH_KEY, expect.any(Number), CAMPAIGN);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith(PLAYER, LATCH_KEY, expect.anything(), CAMPAIGN);
         const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'commanding_presence_refused');
         expect(refusal).toBeDefined();
         expect(refusal.reason).toBe('already_used_this_round');
@@ -260,13 +260,13 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
 
     it('re-arms at round wrap — round 2 with latch at 1 fires again', async () => {
         getCurrentCombatRound.mockReturnValue(2);
-        seedStore({ [`${PLAYER}.${LATCH_KEY}`]: 1 });
+        seedStore({ [`${PLAYER}.${LATCH_KEY}`]: { round: 1, activeCreature: PLAYER } });
         const promise = executeCommandingPresenceReaction(
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         await armed();
         resolveSave({ success: true, promptId: 'p1' });
         await promise;
-        expect(store[`${PLAYER}.${LATCH_KEY}`]).toBe(2);
+        expect(store[`${PLAYER}.${LATCH_KEY}`]).toEqual({ round: 2, activeCreature: PLAYER });
     });
 
     it('out-of-range target refuses with token, no prompt, no stamp', async () => {
@@ -275,7 +275,7 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         expect(result.type).toBe('popup');
         expect(createSaveListener).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(PLAYER, LATCH_KEY, expect.any(Number), CAMPAIGN);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith(PLAYER, LATCH_KEY, expect.anything(), CAMPAIGN);
         const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'commanding_presence_refused');
         expect(refusal).toBeDefined();
         expect(refusal.reason).toBe('no_target_in_range');

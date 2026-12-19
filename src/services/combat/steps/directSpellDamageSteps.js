@@ -38,10 +38,23 @@ function applyEmpoweredEvocation(formula, ctx, ps) {
   return formula;
 }
 
+// Q13 signed-fold term idiom (owner ruling 2026-12-19): positives render '+ N',
+// negatives ' - N' — diceRoller.js:87 parses [+-]\d+ segments only ('+-N' never
+// rolls). One canonical term for the three fold functions below (also keeps their
+// cyclomatic complexity under the lint ceiling).
+function signedModifierTerm(mod) {
+  return `${mod > 0 ? '+' : '-'} ${Math.abs(mod)}`;
+}
+
+// Q13 signed-fold law (owner ruling 2026-12-19; fix#1468(a) twin above): "add your
+// Wisdom/Charisma modifier" is RAW-SIGNED — the folds below gate on NONZERO, never
+// `> 0`; a negative modifier folds ' - N'. No "minimum of 0" clause exists in any of
+// the three feature texts (2024 PHB Blessed Strikes→Potent Spellcasting / Elemental
+// Affinity / Radiant Soul).
 function blessedStrikesModifier(ps, potentFeature) {
   const spellcastingAbility = potentFeature.abilityName || 'Wisdom';
   const wis = ps.abilities?.find(a => a.name === spellcastingAbility);
-  return Math.max(0, wis?.bonus || 0);
+  return wis?.bonus || 0;
 }
 
 function applyBlessedStrikes(formula, ctx, ps) {
@@ -56,8 +69,8 @@ function applyBlessedStrikes(formula, ctx, ps) {
   if (!chosenSpellcasting && potentFeature.options.length > 1) return formula;
   if (!chosenSpellcasting && potentFeature.options.length !== 1) return formula;
   const spellcastingMod = blessedStrikesModifier(ps, potentFeature);
-  if (spellcastingMod > 0) {
-    return `${formula} + ${spellcastingMod} [Blessed Strikes]`;
+  if (spellcastingMod !== 0) {
+    return `${formula} ${signedModifierTerm(spellcastingMod)} [Blessed Strikes]`;
   }
   return formula;
 }
@@ -68,9 +81,9 @@ function applyElementalAffinity(formula, ctx, ps) {
   const spellDamageType = (ctx.attack?.damageType || '').toLowerCase();
   if (spellDamageType !== elementalAffinityType.toLowerCase()) return formula;
   const charismaAbility = ps.abilities?.find(a => a.name === 'Charisma');
-  const chaMod = Math.max(0, charismaAbility?.bonus || 0);
-  if (chaMod > 0) {
-    return `${formula} + ${chaMod} [Elemental Affinity]`;
+  const chaMod = charismaAbility?.bonus || 0;
+  if (chaMod !== 0) {
+    return `${formula} ${signedModifierTerm(chaMod)} [Elemental Affinity]`;
   }
   return formula;
 }
@@ -86,9 +99,9 @@ function applyRadiantSoul(formula, ctx, ps) {
   const onceUsed = getRuntimeValue(ps.name, oncePerTurnKey, ctx.campaignName);
   if (onceUsed || !damageTypes.includes(spellDamageType)) return formula;
   const charismaAbility = ps.abilities?.find(a => a.name === 'Charisma');
-  const chaMod = Math.max(0, charismaAbility?.bonus || 0);
-  if (chaMod > 0) {
-    return `${formula} + ${chaMod} [Radiant Soul]`;
+  const chaMod = charismaAbility?.bonus || 0;
+  if (chaMod !== 0) {
+    return `${formula} ${signedModifierTerm(chaMod)} [Radiant Soul]`;
   }
   return formula;
 }
@@ -96,12 +109,14 @@ function applyRadiantSoul(formula, ctx, ps) {
 // #1028 latch honesty (mirrors fix#65 attackRollDamageCalc.js markRadiantSoulUsed :45-55
 // applied-flag stamp-if-applied shape): the once-per-turn latch is consumed only when the
 // adder ACTUALLY lands on this roll. Disk law (public/data/2024/classes.json, Warlock →
-// Celestial Patron, level 6): "add Charisma modifier to that spell's damage" — at Cha mod 0
-// nothing is added, so nothing is consumed; the latch stays armed and the next qualifying
-// Radiant/Fire spell rides. Both adder sites feeding the rolled ctx.formula gate on
-// chaMod > 0 (applyRadiantSoul above; execution/damageCalculation.js computeRadiantSoul :94
-// for the pre-baked CLA-279 path), so a '[Radiant Soul]' byte in the rolled formula is the
-// applied-non-zero proof.
+// Celestial Patron, level 6): "add Charisma modifier to that spell's damage" — the
+// modifier is SIGNED (Q13 ruling 2026-12-19), so at Cha mod 0 nothing is added and
+// nothing is consumed; the latch stays armed and the next qualifying Radiant/Fire spell
+// rides. The adder sites feeding the rolled ctx.formula gate on NONZERO chaMod
+// (applyRadiantSoul above, signed ' - N' fold; execution/damageCalculation.js
+// computeRadiantSoul :143 for the pre-baked CLA-279 path — still zero-floored, Q13
+// follow-on), so a '[Radiant Soul]' byte in the rolled formula is the applied-nonzero
+// proof.
 function markRadiantSoulUsed(ctx, ps, formula) {
   if (!ps?.automation?.passives) return;
   const radiantSoulPassive = ps.automation.passives.find(p => p.type === 'radiant_soul');

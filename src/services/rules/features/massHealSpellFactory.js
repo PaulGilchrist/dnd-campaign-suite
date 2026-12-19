@@ -27,10 +27,10 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximization, hasHealingMax
 //                       slotLevel, campaignName, mapName }) => void; CLA-038 rider.
 //                       Omitted for lanes (Mass Healing Word) that must not own it.
 
-// W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
+// W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the 5e disk text
 // "This spell has no effect on undead or constructs" (public/data/spells.json
-// Mass Cure Wounds / Mass Healing Word rows) is service-law for BOTH mass-heal
-// lanes sharing this factory — undead/constructs never enter the lawful pool.
+// Mass Cure Wounds / Mass Healing Word rows) is service-law for 5e-context
+// casts sharing this factory — undead/constructs never enter the lawful pool.
 // The type read mirrors the fleet exclusion idiom (spellGateHelpers.js:37-38
 // isSpareTheDyingTarget — the same "no effect on undead or constructs" spell
 // family): the combatSummary carrier row's monsterType, lowercased
@@ -40,6 +40,22 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximization, hasHealingMax
 function isUndeadOrConstruct(creature) {
     const monsterType = String(creature.monsterType || '').toLowerCase();
     return monsterType.includes('undead') || monsterType.includes('construct');
+}
+
+// Q13 item (4) ruling (owner, 2026-12-19): the W15(a) exclusion is 5e-context
+// ONLY — the #745 follow-on finding. The 2024 PHB/SRD 5.2 REMOVED the "no
+// effect on undead or constructs" clause from both rows this factory serves
+// (verified: SRD 5.2.1 / PHB 2024 p.296 — the 2024 disk rows in
+// public/data/2024/spells.json carry no clause; the 5e rows do), so an
+// unconditional gate made 2024 casters STRICTER than 2024 RAW. Rules-field
+// branch on the CASTER's `rules` — the sleepService is5eCharmContext #704
+// precedent shape; the rulesFactory.js:27 `rules || '5e'` idiom honors an
+// unset field as 5e (fleet twins: bladeWardHandler.js:55,
+// avengingAngelHandler.js:59). Production couples caster-rules to the disk
+// row (dataLoader getDataPath routes the spell JSON by playerStats.rules), so
+// the branch key and the clause's source row always agree.
+function is5eUndeadConstructContext(playerStats) {
+    return (playerStats.rules || '5e') !== '2024';
 }
 
 export function createMassHealSpellTrigger(config) {
@@ -255,15 +271,19 @@ export function createMassHealSpellTrigger(config) {
     // deliberately unfiltered here; each spell's point-of-origin/visibility
     // selection lives upstream. maxTargets reads automation.maxTargets else the
     // config default. Lawful pool keeps combatSummary array order.
-    // W15(a): the undead/construct type gate (isUndeadOrConstruct, above) runs
-    // FIRST — an excluded creature is not a candidate at all: never
-    // range-consulted, and no maxTargets slot consumed before the cap slice.
-    async function selectLawfulTargets(spell, combatSummary, casterName) {
+    // W15(a) → Q13 item (4): the undead/construct type gate
+    // (isUndeadOrConstruct, above) runs FIRST — an excluded creature is not a
+    // candidate at all: never range-consulted, and no maxTargets slot consumed
+    // before the cap slice. The gate is 5e-context ONLY (is5eUndeadConstruct-
+    // Context above): a 2024 caster's undead/construct targets are RAW-legal
+    // candidates — the 2024 rows carry no exclusion clause.
+    async function selectLawfulTargets(spell, combatSummary, casterName, playerStats) {
         const maxTargets = spell.automation?.maxTargets || defaultMaxTargets;
         const rangeFt = rangeToFeet(spell.range);
+        const exclusionApplies = is5eUndeadConstructContext(playerStats);
         const lawful = [];
         for (const creature of requireCreatures(combatSummary)) {
-            if (isUndeadOrConstruct(creature)) continue;
+            if (exclusionApplies && isUndeadOrConstruct(creature)) continue;
             if (await isWithinRange(casterName, creature.name, rangeFt)) {
                 lawful.push(creature);
             }
@@ -299,7 +319,7 @@ export function createMassHealSpellTrigger(config) {
         }
 
         const casterName = playerStats.name;
-        const targets = await selectLawfulTargets(spell, combatSummary, casterName);
+        const targets = await selectLawfulTargets(spell, combatSummary, casterName, playerStats);
 
         if (targets.length === 0) {
             return { noTargets: true };

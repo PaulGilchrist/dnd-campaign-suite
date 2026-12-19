@@ -1,28 +1,26 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { infoPopup } from '../../common/infoPopup.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
-
-    const refuse = (reason) => {
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerName,
-            abilityName: action.name,
-            description: `${playerName} attempted ${action.name} — refused: ${reason}`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[tacticalMind] Error logging refusal:', e); });
-        return infoPopup(action.name, reason, auto);
-    };
 
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     const isAbilityCheck = lastAttack?.rollType === 'check' || lastAttack?.rollType === 'skill';
     const isPlayerRoll = lastAttack?.attackerName === playerName;
 
     if (!isAbilityCheck || !isPlayerRoll) {
-        return refuse(`No recent ability check found for ${playerName}. This feature can only be used shortly after an ability check.`);
+        // W13=A refusal row (Q14 2026-12-19 reclassification, fixpass#684 fleet
+        // idiom): the recency guard is a player-facing refusal (prerequisite
+        // missing) — it logs alongside its popup in the <feature-slug>_refused
+        // class via logFeatureRefusal (twin: darkOnesLuckHandler's
+        // no_recent_check_or_save; Tactical Mind accepts checks only, hence the
+        // check-only token). Nothing spent — all three refusal paths sit before
+        // the Second Wind spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_check', why: 'no recent ability check found. This feature can only be used shortly after an ability check.' });
+        return infoPopup(action.name, `No recent ability check found for ${playerName}. This feature can only be used shortly after an ability check.`, auto);
     }
 
     const { d20, bonus: checkBonus, checkName } = lastAttack;
@@ -31,7 +29,8 @@ async function handle(action, playerStats, campaignName, _mapName) {
     const modifiedTotal = originalTotal + d10Roll;
 
     if (d20 === 20) {
-        return refuse(`${action.name}: Natural 20 — no bonus needed.`);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'natural_20_no_bonus', why: 'natural 20 — no bonus needed.' });
+        return infoPopup(action.name, `${action.name}: Natural 20 — no bonus needed.`, auto);
     }
 
     const description = `<b>${action.name}</b><br/>` +
@@ -42,7 +41,8 @@ async function handle(action, playerStats, campaignName, _mapName) {
     const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? 0);
 
     if (!(currentUses > 0)) {
-        return refuse(`${action.name}: No Second Wind uses remaining.`);
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no Second Wind uses remaining (recharges on a Short or Long Rest).' });
+        return infoPopup(action.name, `${action.name}: No Second Wind uses remaining.`, auto);
     }
 
     await setRuntimeValue(playerName, 'secondWindUses', currentUses - 1, campaignName);

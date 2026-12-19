@@ -7,7 +7,14 @@ function computeIsDamageType(type, rollType) {
     return DAMAGE_ROLL_TYPES.has(type) || DAMAGE_ROLL_TYPES.has(rollType);
 }
 
-function computeFinalRoll(mode, safeRolls) {
+// #763 follow-on (2, owner ruling 2026-12-19 Q3): EXPORTED — the Precision
+// Attack conversion lane (useAttackDamageResolution.js resolvePopupDiceOrigins)
+// must adjudicate on the SAME mode-selected d20 face this popup displays and
+// recomputes (advantage → higher, disadvantage → lower, normal → first), not
+// rolls[0]: under advantage/disadvantage the producer stamps BOTH raw dice
+// (buildPopupData — rolls: [r1, r2]) and rolls[0] can be the discarded one,
+// so the conversion's ledger arithmetic could diverge from the popup's verdict.
+export function computeFinalRoll(mode, safeRolls) {
     const r1 = safeRolls[0] || 0;
     const r2 = safeRolls[1] || 0;
     if (mode === 'advantage') return Math.max(r1, r2);

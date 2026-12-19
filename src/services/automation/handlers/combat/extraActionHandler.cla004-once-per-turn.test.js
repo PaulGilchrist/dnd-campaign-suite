@@ -82,13 +82,13 @@ describe('CLA-004 once-per-turn latch round threading', () => {
 
     expect(result.payload.type).toBe('automation_info');
     expect(loadCombatSummary).toHaveBeenCalledWith(campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', 2, campaignName, true);
+    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', { round: 2, activeCreature: 'EvasiveFighter' }, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUses', 1, campaignName, true);
   });
 
   it('refuses a second surge on the same round with uses unchanged', async () => {
     loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
-    seedStore({ uses: 1, latch: 2 });
+    seedStore({ uses: 1, latch: { round: 2, activeCreature: 'EvasiveFighter' } });
 
     const result = await handle(action, playerStats, campaignName);
 
@@ -100,12 +100,12 @@ describe('CLA-004 once-per-turn latch round threading', () => {
   it('re-arms by round inequality even when the latch was not cleared at wrap, spending the banked 2nd charge', async () => {
     // Belt & braces: stale latch stamp 2 must not block in round 3+.
     loadCombatSummary.mockResolvedValue({ round: 3, creatures: [] });
-    seedStore({ uses: 1, latch: 2 });
+    seedStore({ uses: 1, latch: { round: 2, activeCreature: 'EvasiveFighter' } });
 
     const result = await handle(action, playerStats, campaignName);
 
     expect(result.payload.type).toBe('automation_info');
-    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', 3, campaignName, true);
+    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', { round: 3, activeCreature: 'EvasiveFighter' }, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUses', 0, campaignName, true);
   });
 
@@ -129,7 +129,7 @@ describe('CLA-004 once-per-turn latch round threading', () => {
     const result = await handle(action, playerStats, campaignName);
 
     expect(result.payload.type).toBe('automation_info');
-    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', 1, campaignName, true);
+    expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUsedThisRound', { round: 1, activeCreature: 'EvasiveFighter' }, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUses', 1, campaignName, true);
     expect(spends()).toHaveLength(1);
   });
@@ -153,7 +153,7 @@ describe('CLA-004 logging', () => {
 
   it('logs action_surge_refused with reason on a same-turn refusal', async () => {
     loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
-    seedStore({ uses: 1, latch: 2 });
+    seedStore({ uses: 1, latch: { round: 2, activeCreature: 'EvasiveFighter' } });
 
     await handle(action, playerStats, campaignName);
 

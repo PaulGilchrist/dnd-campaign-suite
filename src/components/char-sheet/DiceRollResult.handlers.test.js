@@ -3,15 +3,17 @@
 //
 // Seam ownership map:
 //   - handlePuncture, handleReroll, handleTacticalMind/Declare, handleDarkOnesLuck,
-//     handleBardicInspiration (all three), handleEmpoweredSpell,
-//     handleSuperiorityManeuver guard — THIS file.
+//     handleBardicInspiration (all three), handleEmpoweredSpell — THIS file.
+//   - handleSuperiorityManeuver Q12 parity lane (guard, maneuver-object dispatch,
+//     result-row mapping from the executor's returned roll, null-refusal inertness)
+//     — THIS file.
 //   - handleSavageAttacker + handleSavageAttackerKeep — DiceRollResult.handlers.savageAttacker.test.js.
-//   - handleSuperiorityManeuver die-size selection — DiceRollResult.superiorityDie.test.jsx;
-//     its console.error throw path — DiceRollResult.toggles.test.jsx.
+//   - the result-row rendering seam (row renders the executor's die size/face/total;
+//     the client never evaluates or rolls) — DiceRollResult.superiorityDie.test.jsx;
+//     the callback-rejection console.error half — DiceRollResult.toggles.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createDiceRollHandlers } from './DiceRollResult.handlers';
-import * as automationExpressions from '../../services/combat/automation/automationExpressions.js';
 
 // Deterministic dice: a constant high Math.random makes every die land its max face.
 const rollMax = () => vi.spyOn(Math, 'random').mockReturnValue(0.999);
@@ -465,9 +467,8 @@ describe('createDiceRollHandlers - handleEmpoweredSpell', () => {
     });
 });
 
-describe('createDiceRollHandlers - handleSuperiorityManeuver guard', () => {
+describe('createDiceRollHandlers - handleSuperiorityManeuver (Q12 parity lane)', () => {
     let state;
-    let evaluateSpy;
 
     beforeEach(() => {
         state = {
@@ -477,21 +478,54 @@ describe('createDiceRollHandlers - handleSuperiorityManeuver guard', () => {
             bonus: 0,
             modifier: 0,
         };
-        evaluateSpy = vi.spyOn(automationExpressions, 'evaluateAutoExpression');
     });
 
-    afterEach(() => {
-        evaluateSpy.mockRestore();
-    });
-
-    it('is inert without an onSuperiorityManeuver callback — no superiority die evaluated', async () => {
+    it('is inert without an onSuperiorityManeuver callback — no dispatch, no result row', async () => {
         const handlers = createDiceRollHandlers(
             { finalRoll: 11, bonus: 0, modifier: 0 },
             state,
         );
         await handlers.handleSuperiorityManeuver({ name: 'Riposte', dieExpression: 'superiority_die' });
 
-        expect(evaluateSpy).not.toHaveBeenCalled();
+        expect(state.setSuperiorityResult).not.toHaveBeenCalled();
+        expect(state.setSuperiorityUsed).not.toHaveBeenCalled();
+    });
+
+    it('dispatches the maneuver object and lands the result row from the executor\'s returned roll', async () => {
+        // Q12 parity: the client never rolls — the maneuver object is the whole
+        // dispatch, and the row renders the canonical executor's honest numbers.
+        const onSuperiorityManeuver = vi.fn().mockResolvedValue({
+            maneuverName: 'Riposte',
+            dieValue: 5,
+            superiorityDieSize: 8,
+            newTotal: 21,
+        });
+        const maneuver = { name: 'Riposte', dieExpression: 'superiority_die' };
+        const handlers = createDiceRollHandlers(
+            { finalRoll: 11, bonus: 0, modifier: 0, onSuperiorityManeuver },
+            state,
+        );
+        await handlers.handleSuperiorityManeuver(maneuver);
+
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith(maneuver);
+        expect(state.setSuperiorityResult).toHaveBeenCalledWith({
+            dieValue: 5,
+            dieSize: 8,
+            maneuverName: 'Riposte',
+            total: 21,
+        });
+        expect(state.setSuperiorityUsed).toHaveBeenCalledWith(true);
+    });
+
+    it('a null executor result is the refusal — no row, nothing marked used, maneuver stays offered', async () => {
+        const onSuperiorityManeuver = vi.fn().mockResolvedValue(null);
+        const handlers = createDiceRollHandlers(
+            { finalRoll: 11, bonus: 0, modifier: 0, onSuperiorityManeuver },
+            state,
+        );
+        await handlers.handleSuperiorityManeuver({ name: 'Riposte' });
+
+        expect(onSuperiorityManeuver).toHaveBeenCalledWith({ name: 'Riposte' });
         expect(state.setSuperiorityResult).not.toHaveBeenCalled();
         expect(state.setSuperiorityUsed).not.toHaveBeenCalled();
     });

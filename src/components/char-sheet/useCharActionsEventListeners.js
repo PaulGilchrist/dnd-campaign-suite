@@ -54,7 +54,10 @@ export default function useCharActionsEventListeners({
                 };
                 rollDamage({ name: name, formula: bonusFormula, total: bonusTotal, rolls: bonusRolls, modifier: 0, context: context });
                 if (usedKey) {
-                    setRuntimeValue(playerName, usedKey, currentRound, campaignName);
+                    // W11(a): canonical { round, activeCreature } record shape —
+                    // the round is the popup-payload round (the attack that earned
+                    // the bonus), stamped at confirm time.
+                    setRuntimeValue(playerName, usedKey, { round: currentRound, activeCreature: playerName }, campaignName);
                 }
                 setPopupHtml(null);
             };

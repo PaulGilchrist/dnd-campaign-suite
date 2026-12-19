@@ -10,6 +10,7 @@ import { applyFrightfulPresenceTurnEnd } from '../../services/rules/features/fri
 import { applyWeakeningBreathTurnEnd } from '../../services/rules/features/weakeningBreathService.js'
 import { applyParalyzingBreathTurnEnd } from '../../services/rules/features/paralyzingBreathService.js'
 import { applyBlindnessDeafnessTurnEnd } from '../../services/rules/features/blindnessDeafnessService.js'
+import { applyHoldTurnEnd } from '../../services/rules/features/holdMonsterService.js'
 import { applyPetrifyingBiteTurnEnd } from '../../services/rules/features/cockatricePetrifyService.js'
 import { applyEyeRaysTurnEnd } from '../../services/rules/features/beholderEyeRayService.js'
 import { applySoulTomeTrapTurnEnd } from '../../services/rules/features/soulTomeTrapService.js'
@@ -307,6 +308,15 @@ function applyOutgoingTurnEndPasses(activeCreatureName, campaignName, characters
     // holder's own turn (dispatchGatedRepeatSaveClick in the same service).
     applyBlindnessDeafnessTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] Blindness/Deafness turn-end repeat save failed:', e) })
+    // Hold Monster/Hold Person (owner ruling 2026-12-19 Q13 item 1 — the #756
+    // B/D template) — the OUTGOING creature repeats its WIS save at the end of
+    // its own turn while a holdRepeatSave-marked paralyzed condition meta
+    // exists (the cast handler stamps the marker on the failed save; the flat
+    // 10-round until:'combat' clock stays as the authored up-to-1-minute
+    // BACKSTOP and CONCENTRATION remains the primary ender — the repeat save
+    // is the RAW escape mechanism, holdMonsterService.applyHoldTurnEnd).
+    applyHoldTurnEnd(campaignName, activeCreatureName)
+        .catch((e) => { console.error('[navigationHandlers] Hold repeat save turn-end failed:', e) })
     // MA-0501: Petrifying Bite (Cockatrice) — the OUTGOING Restrained target
     // repeats its CON save at the end of its own staged turn; success sheds
     // Restrained and retires the ladder, a failure is the second failure →

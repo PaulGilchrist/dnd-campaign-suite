@@ -190,7 +190,7 @@ describe('extraActionHandler.handle', () => {
       // Message precedence: with both flags set, a latched turn must report
       // the turn refusal, not the combat one. Discriminating round seeds
       // (null / == / stale) live in the cla004 once-per-turn lane.
-      seedStore({ actionSurgeUses: 1, actionSurgeUsedThisRound: 1 });
+      seedStore({ actionSurgeUses: 1, actionSurgeUsedThisRound: { round: 1, activeCreature: 'TestHero' } });
 
       const result = await handle(
         makeAction({ oncePerCombat: true, oncePerTurn: true, uses: 1 }), playerStats, campaignName,

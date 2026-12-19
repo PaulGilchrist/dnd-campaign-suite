@@ -207,19 +207,20 @@ describe('superiorHuntersPrey', () => {
     });
   });
 
-  it('once-per-round latch is strict ===: same-round blocks, and the 0-byte blocks too (a truthiness guard would wrongly re-fire)', async () => {
+  it('once-per-round latch is strict ===: same-round blocks, and the round-0 record blocks too (a truthiness guard would wrongly re-fire)', async () => {
     // Round 3 with latch 3 → blocked.
     armOffer({ round: 3 });
-    rt.set(`Ranger1.${LATCH}`, 3);
+    rt.set(`Ranger1.${LATCH}`, { round: 3, activeCreature: 'Ranger1' });
     const blocked = await open();
     denied(blocked.result, blocked.setSecondaryTargetModal, 'same-round 3/3');
 
-    // Round 0 with latch 0 → still blocked: strict === pins the 0-byte; a
-    // truthiness guard would wrongly re-fire (integration cannot run round 0).
+    // Round 0 with latch round 0 → still blocked: strict === pins the round-0
+    // record; a truthiness guard would wrongly re-fire (integration cannot run
+    // round 0).
     armOffer({ round: 0 });
-    rt.set(`Ranger1.${LATCH}`, 0);
+    rt.set(`Ranger1.${LATCH}`, { round: 0, activeCreature: 'Ranger1' });
     const zero = await open();
-    denied(zero.result, zero.setSecondaryTargetModal, 'round-0 0-byte');
+    denied(zero.result, zero.setSecondaryTargetModal, 'round-0 record');
   });
 
   // Upgrade ladder — owner of the bytes colossusSlayer.test.js cites.
@@ -261,7 +262,7 @@ describe('superiorHuntersPrey', () => {
       expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Goblin1', 4, ['Force'], {
         campaignName: CAMPAIGN, characters: [{ name: 'Ranger1' }], ignoreResistance: false, attackerName: 'Ranger1',
       });
-      expect(setRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, 4, CAMPAIGN);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, { round: 4, activeCreature: 'Ranger1' }, CAMPAIGN);
       expect(setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
       // Mapless campaign never consults rangeCheck (:101 branch skipped).
       expect(isWithinRange).not.toHaveBeenCalled();
@@ -320,7 +321,7 @@ describe('superiorHuntersPrey', () => {
         formula: '1d6 [Superior Hunters Prey]', rolls: [4], total: 4, modifier: 0, damageType: 'Force',
         targetName: 'Goblin1', finalDamage: undefined,
       });
-      expect(setRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, 4, CAMPAIGN);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, { round: 4, activeCreature: 'Ranger1' }, CAMPAIGN);
       expect(setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
     });
   });

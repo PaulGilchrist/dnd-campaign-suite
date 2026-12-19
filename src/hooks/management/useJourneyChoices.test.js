@@ -98,6 +98,26 @@ describe('useJourneyChoices — live convergence via the campaigns-list event', 
     expect(result.current.journeyChoices).toBe(true);
   });
 
+  it('on campaign switch: unsubscribes the old lane and a late response from the campaign you LEFT never paints over the new one', async () => {
+    let resolveA;
+    loadMeta.mockImplementation((name) => name === 'a'
+      ? new Promise((resolve) => { resolveA = resolve; })
+      : Promise.resolve({ journeyChoices: false }));
+    const { result, rerender } = renderHook(
+      ({ name }) => useJourneyChoices(name),
+      { initialProps: { name: 'a' } },
+    );
+    await waitFor(() => expect(sseHandlers.has('a')).toBe(true));
+    rerender({ name: 'b' });
+    await waitFor(() => expect(sseHandlers.has('a')).toBe(false));
+    expect(sseHandlers.has('b')).toBe(true);
+    await waitFor(() => expect(result.current.journeyChoices).toBe(false));
+
+    // Campaign 'a''s first read resolves late — it must not overwrite 'b'.
+    await act(async () => { resolveA({ journeyChoices: true }); });
+    expect(result.current.journeyChoices).toBe(false);
+  });
+
   // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
   // generation counter): campaignRef discriminates campaign IDENTITY, but
   // two overlapping reads for the SAME campaign (back-to-back 'updated'

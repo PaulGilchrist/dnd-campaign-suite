@@ -14,6 +14,7 @@ import { clauseDurationClock } from '../../../services/rules/effects/zoneDuratio
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { loadMapData } from '../../../services/maps/mapsService.js';
 import CreatureSelectionModal from './shared/CreatureSelectionModal.jsx';
+import Subscriber from '../../common/Subscriber.jsx';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
 const ELEMENT_DATA = {
@@ -431,6 +432,14 @@ function resolveFailureNoteText(failure) {
     if (failure.status === 'noCombat') {
         return 'The combat state was unavailable when the resolution began — combat may have ended or been cleared. No saves were rolled.';
     }
+    if (failure.status === 'clearedExternally') {
+        // fixpass#816 (#744-family leg 2): the campaign state was wiped under
+        // an in-flight prompt — the note states the external cause, the
+        // refusal outcome (the rows below render "Save refused — no effect"),
+        // and the terminal posture. Honest-copy law: no retry promise, no
+        // fabricated completeness.
+        return 'The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect. The manifestation did not complete — no summary is shown and no attunement flags or duration clock were stamped.';
+    }
     let note = 'An error interrupted the resolution.';
     if (failure.resolvedCount > 0) {
         note += ' Saves resolved before the failure stand — the campaign log records them.';
@@ -562,6 +571,15 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     // application + duplicate result rows). Declared at component level so the
     // claim survives the effect's re-registration on every pendingPrompts drain.
     const claimedPromptIdsRef = useRef(new Set());
+    // fixpass#816 (#744-family leg 2): once-per-face gate for the
+    // external-clear failure face. Multiple orphaned prompts drain one
+    // prompt-retire echo at a time, but the terminal face + the aggregate
+    // disclosure row raise EXACTLY ONCE. The ref mutation is synchronous, so
+    // two echoes inside one flush cannot double the face either (the
+    // claimedPromptIdsRef same-flush doctrine). Never needs a reset: the face
+    // is Cancel-only (no Retry re-entry path) and the ref dies with the
+    // component on close.
+    const clearedExternallyRaisedRef = useRef(false);
 
     // W10(a) owner ruling (2026-12-18) — stranding faces 2+3 exits. mapLoadError/
     // mapLoadAttempt drive the map-load ERROR SCREEN (Retry re-runs the load effect
@@ -711,6 +729,66 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
             promptCount: outcome.prompts.length,
         });
     }, [campaignName, playerStats.name, action.name, chosenElement]);
+
+    // fixpass#816 (#744-family leg 2) — admin-clear external stranding honest
+    // exit. The admin-clear lane null-echoes every live savePrompt-* key
+    // BEFORE the wipe (campaigns-admin.js publishPromptRetireEchoes — the
+    // 2026-12-01 retire seam; clear-change-data + full-reset), and campaign
+    // DELETE now rides the same seam. SavePromptModal retires its queued
+    // prompt on that echo SILENTLY (no save-result / save-dismissed dispatch
+    // reaches the producer — SavePromptModal.jsx:824-840), so pendingPrompts
+    // used to strand forever on "Waiting for save roll..." with NO exit
+    // (selectedTargets > 0 hides the dead-end Cancel; no resolveFailure means
+    // no failure exits). That is the external-clear face of the #744
+    // stranding family — a GM clear/delete landing mid-prompt left the player
+    // a prompt whose underlying state was gone.
+    // Detection: a null echo naming a key this modal still waits on = the
+    // prompt's server-side state is gone. A normal resolve/dismiss can NEVER
+    // false-positive: the drain (save-result / save-dismissed listener) runs
+    // synchronously on the window event BEFORE SavePromptModal's clearPrompt
+    // DELETE publishes the cleared-key echo (submitResultAndClear dispatches
+    // :375 → clearPrompt :393), so the promptId is already out of
+    // pendingPrompts when the echo arrives.
+    // Honest exit (mirror #744): refuse-drain the orphaned prompt (refusal
+    // row + per-prompt log row — a refused prompt never strands), raise the
+    // TERMINAL failure face (the summary gate is blocked — no attunement
+    // flags/clock for an incomplete manifestation), Cancel-only (progress
+    // exists — promptCount ≥ 1 gates the Retry off, the landed zero-progress
+    // Retry doctrine: a retry could re-apply damage or re-send prompts).
+    const handlePromptRetireEcho = useCallback((event) => {
+        if (!event || event.data !== null || event.key == null) return;
+        const prefix = `change-${campaignName}-savePrompt-`;
+        if (!event.key.startsWith(prefix)) return;
+        const keySuffix = event.key.slice(prefix.length);
+        // The per-promptId key shape is the ONLY shape this modal produces
+        // (queuePlayerSavePrompt always generates a promptId) — the bare
+        // legacy target-only key belongs to another writer's lane and is
+        // never matched here (no-legacy: one canonical shape).
+        const orphaned = pendingPrompts.find(p => `${p.targetName}-${p.promptId}` === keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[ElementalAttunementModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        refusePlayerSaveResolution({
+            campaignName, targetName: orphaned.targetName, promptId: orphaned.promptId,
+            reason: 'the campaign state was cleared or deleted externally while the save prompt was in flight — the prompt can no longer be answered',
+            playerStatsName: playerStats.name, actionName: action.name, chosenElement, saveType, saveDc,
+            setResults, setPendingPrompts,
+        });
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the failure face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `Elemental Attunement (${chosenElement}) — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No summary was committed and no attunement flags or duration clock were stamped.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[ElementalAttunementModal] Error logging external-clear refusal:', e); });
+            setResolveFailure({ status: 'clearedExternally', resolvedCount: results.length, promptCount: pendingPrompts.length });
+        }
+    }, [pendingPrompts, results, campaignName, playerStats.name, action.name, chosenElement, saveType, saveDc]);
 
     useEffect(() => {
         if (phase === 'targets') {
@@ -1157,6 +1235,14 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                     )}
                     <ElementalResolveFailureActions failure={resolveFailure} pendingCount={pendingPrompts.length} onRetry={handleResolveRetry} onCancel={handleSkip} />
                 </div>
+                {/* fixpass#816 (#744-family leg 2): the prompt-retire-echo
+                    detection lane is live exactly while prompts can be
+                    outstanding — pendingPrompts only ever populates in
+                    'processing' (the resolve effect runs here; the summary
+                    gate drains it before any other phase renders). Subscriber
+                    reuses the ONE shared campaign SSE connection (sseClient
+                    multiplexes; never a second EventSource). */}
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
             </div>
         );
     }

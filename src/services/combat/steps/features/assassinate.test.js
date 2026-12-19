@@ -148,7 +148,7 @@ describe('assassinate', () => {
       expect(result.data.total).toBe(65);
       expect(result.data.rolls).toEqual([4, 3, 6]); // flat bonus contributes no dice
       expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
-      expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toBe(1);
+      expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toEqual({ round: 1, activeCreature: 'AasimarTest' });
       expect(addEntry).toHaveBeenCalledWith('test-campaign', {
         type: 'ability_use',
         characterName: 'AasimarTest',
@@ -163,7 +163,7 @@ describe('assassinate', () => {
       expect((await assassinate.handler(makeCtx(), makePrevData())).data.total).toBe(65);
       expect(await assassinate.handler(makeCtx(), makePrevData())).toBeNull();
       expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toBe(1);
+      expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toEqual({ round: 1, activeCreature: 'AasimarTest' });
     });
 
     it('still applies when the attacker token is not on the combat tracker, defaulting the damage type', async () => {
@@ -174,7 +174,7 @@ describe('assassinate', () => {
       const result = await assassinate.handler(ctx, { formula: '1d8+1 [slashing] + 3d6 [Sneak Attack]', total: 21, rolls: [6] });
       expect(result.data.formula).toBe('1d8+1 [slashing] + 3d6 [Sneak Attack] + 6 [Sneak Attack]');
       expect(result.data.total).toBe(27);
-      expect(runtimeStore[`test-campaign:Rogue Two:${LATCH}`]).toBe(1);
+      expect(runtimeStore[`test-campaign:Rogue Two:${LATCH}`]).toEqual({ round: 1, activeCreature: 'Rogue Two' });
     });
 
     it('a resolved-zero bonus grants nothing and never stamps the latch', async () => {

@@ -62,7 +62,7 @@ function applyHuntersPreyHousekeeping(ctx, isBonus) {
   if (ctx.attack?.name === 'Horde Breaker' && isBonus) {
     const choice = getRuntimeValue(ctx.playerStats.name, "_Hunter's_Prey_choice", ctx.campaignName);
     if (choice === 'Horde Breaker') {
-      setRuntimeValue(ctx.playerStats.name, '_Hunters_Prey_HordeBreaker_UsedRound', getCurrentCombatRound(), ctx.campaignName);
+      setRuntimeValue(ctx.playerStats.name, '_Hunters_Prey_HordeBreaker_UsedRound', { round: getCurrentCombatRound(), activeCreature: ctx.playerStats.name }, ctx.campaignName);
     }
     return;
   }

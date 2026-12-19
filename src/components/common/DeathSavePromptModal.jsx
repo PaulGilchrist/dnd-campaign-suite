@@ -329,7 +329,26 @@ function DeathSavePromptModal({ campaignName, characters }) {
     // Key ownership: this modal remains the sole producer of death-save
     // counter ACCUMULATION (interactive rolls); relentlessRageService writes
     // only its one-shot coherent reset at rage activation.
-    const liveHp = Number(getRuntimeValue(current.targetName, 'currentHitPoints', campaignName)) || 0;
+    // Validate-first guard (fixpass⚠#710 NaN-GATE next-wave census REAL DEFECT,
+    // 2026-12-19 — the same HP→0 shape as the #710-fixed Healing Illusion fold):
+    // `Number(corrupt) || 0` folded a corrupt bucket to 0, the `liveHp > 0`
+    // void guard MISSED, and a stale death save proceeded against a possibly-
+    // lifted creature. This file's own mount-seam law (useDeathSaveStaleReVerdict)
+    // already treats a non-numeric HP bucket as NOT evidence of revival — the
+    // prompt stays, zero writes. At the ROLL seam that means FAIL CLOSED: loud
+    // console.error, the roll is REFUSED (no counter write, no server POST, no
+    // prompt DELETE), the prompt stays queued, and the in-flight lock is
+    // released so a retry after the GM repairs the bucket re-reads honestly.
+    // UNSET (null/undefined) is the rules-true 0 baseline — preserved (the
+    // default face of every roll in this file's suite). Finiteness, not typeof.
+    const storedHp = getRuntimeValue(current.targetName, 'currentHitPoints', campaignName);
+    const parsedHp = Number(storedHp);
+    if (storedHp != null && !Number.isFinite(parsedHp)) {
+        console.error('[DeathSavePromptModal] Refusing death save roll — stored currentHitPoints is not a finite number:', current.targetName, storedHp);
+        rollingPromptIdsRef.current.delete(current.promptId);
+        return;
+    }
+    const liveHp = parsedHp || 0;
     if (liveHp > 0) {
       rollingPromptIdsRef.current.delete(current.promptId);
       clearDeathSavePrompt(campaignName, current.targetName);

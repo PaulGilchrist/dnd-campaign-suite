@@ -12,9 +12,11 @@
 //   built automation.reactions, pinned via one it.each), scaling/alsoInflicts
 //   on save outcome, the awaited applyDamageToTarget read (finalDamage≠raw
 //   divergence pinned inside the save-success test), the hasFlurryHealingHarm
-//   feature gate, and is the SOLE writer pin of the runtime key
-//   'flurryHealingHarmUses' decrement (single 7→6 and multi-strike 2→1→0
-//   order — absorbed from the main file's embedded
+//   feature gate, the Owner Q13 (2026-12-19) healer-frame fix (heal-target
+//   max resolution: PC bucket leg / monster row leg / unresolvable refusal —
+//   the old `|| playerStats` healer-frame tail), and is the SOLE writer pin
+//   of the runtime key 'flurryHealingHarmUses' decrement (single 7→6 and
+//   multi-strike 2→1→0 order — absorbed from the main file's embedded
 //   describe('Flurry of Healing and Harm integration') so that block in
 //   bonusAttacksHandler.test.js can be dropped without losing coverage).
 //   The mid-flurry heal→harm lane switch stays in the main file.
@@ -141,12 +143,24 @@ function makeMercyMonk(overrides = {}) {
 }
 
 function makeCombatSummary() {
-  return { creatures: [{ name: 'Bandit 1', currentHp: 80, maxHp: 80, ac: 12 }] };
+  return {
+    creatures: [
+      { name: 'Bandit 1', currentHp: 80, maxHp: 80, ac: 12 },
+      // Owner Q13 heal-target shape: a PC ally rides the cs row as a 1/1
+      // placeholder (campaign-select re-seed — healingHandler.js
+      // resolveTargetMaxHp comment); the player max is the runtime
+      // 'hitPoints' bucket seeded by usesCounter below.
+      { name: 'AasimarTest', type: 'player', currentHp: 25, maxHp: 1, ac: 15 },
+    ],
+  };
 }
 
 function usesCounter(n) {
   getRuntimeValue.mockImplementation((key, field, _cn) => {
     if (key === 'Disciplined_Monk' && field === 'flurryHealingHarmUses') return n;
+    // Owner Q13: AasimarTest's PC max lives in the runtime 'hitPoints'
+    // bucket (its cs row is the 1/1 placeholder) — the canonical PC leg.
+    if (key === 'AasimarTest' && field === 'hitPoints') return 40;
     return null;
   });
 }
@@ -167,7 +181,9 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     getCombatSummary.mockReturnValue(makeCombatSummary());
     getTargetFromAttacker.mockReturnValue({ name: 'Bandit 1' });
     rollD20.mockReturnValue(18);
-    applyHealingDirectly.mockReturnValue({ newHp: 30, actualHeal: 15 });
+    // Heal-target frame (Owner Q13): AasimarTest at 25/40 — a 15 heal lands
+    // exactly at the bucket cap (newHp 40).
+    applyHealingDirectly.mockReturnValue({ newHp: 40, actualHeal: 15 });
     applyDamageToTarget.mockResolvedValue({ finalDamage: 15, newHp: 65 });
     usesCounter(7);
   });
@@ -184,13 +200,18 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     // '1d12 + WIS modifier + 7' (unresolved token + double append).
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(rollExpression).toHaveBeenCalledWith('1d12 + 7');
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName);
+    // Owner Q13 (PC leg): the 5th arg is the TARGET's own max — the runtime
+    // 'hitPoints' bucket (40), never the healer's frame, never the 1/1
+    // placeholder row.
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName, 40);
     const healRoll = addEntry.mock.calls.find(c => c[1].type === 'roll' && c[1].name === 'Hand of Healing');
     expect(healRoll[1].formula).toBe('1d12 + 7');
     expect(healRoll[1].total).toBe(15);
     const healHp = addEntry.mock.calls.find(c => c[1].type === 'hp_change' && c[1].isHealing === true);
     expect(healHp[1].delta).toBe(15);
     expect(healHp[1].note).toContain('Hand of Healing');
+    // The hp_change row stamps the target's OWN ceiling (Owner Q13).
+    expect(healHp[1].maxHp).toBe(40);
     // The ONLY runtime write is the single decrement.
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', 'flurryHealingHarmUses', 6, campaignName);
@@ -225,7 +246,7 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     // ...the sign-aware fold delivers '1d12-1' — rollable (modifier -1).
     expect(rollExpression).toHaveBeenCalledWith('1d12-1');
     // The heal lands: die face 8 + modifier -1 = 7, non-zero.
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 7, campaignName);
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 7, campaignName, 40);
     const healRoll = addEntry.mock.calls.find(c => c[1].type === 'roll' && c[1].name === 'Hand of Healing');
     expect(healRoll[1].formula).toBe('1d12-1');
     expect(healRoll[1].total).toBe(7);
@@ -253,7 +274,7 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
 
     expect(rollExpression).not.toHaveBeenCalledWith('1d12+-1');
     expect(rollExpression).toHaveBeenCalledWith('1d12-1');
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 7, campaignName);
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 7, campaignName, 40);
   });
 
   // Audit hygiene (2026-11-14 MM, healingRoll.js:88 sign-stamp law): a HoH
@@ -261,7 +282,7 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
   // but must NEVER stamp isHealing:true. The use still burns.
   it('stamps isHealing:false on the hp_change row when the rider heal clamps to 0', async () => {
     rollExpression.mockImplementation(f => (/^\d+d\d+ [+-] \d+$/.test(f) ? { total: 15, rolls: [8], modifier: 7 } : null));
-    applyHealingDirectly.mockReturnValue({ newHp: 30, actualHeal: 0 }); // target already at max
+    applyHealingDirectly.mockReturnValue({ newHp: 40, actualHeal: 0 }); // target already at the 40 bucket cap
 
     await applyFlurryOfBlows({
       action: flurryAction, playerStats: makeMercyMonk(), campaignName,
@@ -287,7 +308,7 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     });
 
     expect(applyHealingDirectly).toHaveBeenCalledTimes(2);
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName);
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName, 40);
     // Healing strikes never take the damage lane.
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     // The ONLY runtime writes are the threaded decrement, in strict order.
@@ -305,7 +326,61 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     });
 
     expect(rollExpression).toHaveBeenCalledWith('1d12 + 7');
-    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName);
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'AasimarTest', 15, campaignName, 40);
+  });
+
+  // Owner Q13 (2026-12-19) healer-frame fix — monster leg: the target max
+  // rides the combatSummary row (Bandit 1: 80). RAW (2024 PHB p.104,
+  // Warrior of Mercy): Hand of Healing restores the TOUCHED CREATURE's Hit
+  // Points — the ceiling is the target's own max, never the healer's frame
+  // (the old `|| playerStats` tail fabricated it). Bandit 1 sits at full
+  // (80/80), so the heal clamps to 0 against its own row max.
+  it('heals a monster target against the combatSummary row max — never the healer frame', async () => {
+    rollExpression.mockImplementation(f => (/^\d+d\d+ [+-] \d+$/.test(f) ? { total: 15, rolls: [8], modifier: 7 } : null));
+    applyHealingDirectly.mockReturnValue({ newHp: 80, actualHeal: 0 });
+
+    await applyFlurryOfBlows({
+      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'Bandit 1',
+    });
+
+    // The 5th arg is the row max (80) — the canonical monster leg.
+    expect(applyHealingDirectly).toHaveBeenCalledWith(expect.any(Object), 'Bandit 1', 15, campaignName, 80);
+    // The hp_change row stamps the target's own ceiling (80) + the honest
+    // delta-0 / isHealing:false faces at the cap.
+    const healHp = addEntry.mock.calls.find(c => c[1].type === 'hp_change' && String(c[1].note).includes('Hand of Healing'));
+    expect(healHp[1].maxHp).toBe(80);
+    expect(healHp[1].delta).toBe(0);
+    expect(healHp[1].isHealing).toBe(false);
+  });
+
+  // Owner Q13 (2026-12-19) healer-frame fix — unresolvable face: a heal
+  // target with neither a combatSummary row max nor a runtime 'hitPoints'
+  // bucket REFUSES the heal leg loudly (massHeal fixpass#397 no-fabrication
+  // law): zero application, no heal roll, no writes, the use NOT consumed.
+  // The old code silently fabricated the healer's frame as the ceiling here.
+  it('unresolvable heal-target max: refuses the heal leg loudly — zero application, use not consumed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    rollExpression.mockImplementation(f => (/^\d+d\d+ [+-] \d+$/.test(f) ? { total: 15, rolls: [8], modifier: 7 } : null));
+    usesCounter(3);
+
+    const result = await applyFlurryOfBlows({
+      action: flurryAction, playerStats: makeMercyMonk(), campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'PhantomAlly',
+    });
+
+    // Loud refusal naming the defect.
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unresolvable target maxHp'));
+    // Zero application: no heal roll, no heal write, no hp_change row, no
+    // uses decrement (nothing spent — the replaced strike applied nothing).
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(applyHealingDirectly).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry.mock.calls.filter(c => c[1].type === 'hp_change')).toHaveLength(0);
+    // The strike still rolled/logged as an attack (the established
+    // heal-strike design), but applied nothing.
+    expect(result.payload.description).toContain('No damage');
+    errSpy.mockRestore();
   });
 
   // Absorbed from main bonusAttacksHandler.test.js integration block: the

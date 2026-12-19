@@ -247,7 +247,7 @@ describe('useAttackDamageResolution - class features', () => {
                 targetName: 'Goblin',
                 description: 'Assassinate: +7 [Sneak Attack] extra damage to Goblin (first-round sneak attack hit)',
             }));
-            expect(store['_assassinate_usedRound']).toBe(1);
+            expect(store['_assassinate_usedRound']).toEqual({ round: 1, activeCreature: 'TestRogue' });
 
             // second attack in the same round: latch blocks the bonus,
             // sneak dice still flow (positive leg proves detector works)
@@ -262,7 +262,7 @@ describe('useAttackDamageResolution - class features', () => {
                 modifier: 5,
                 context: expect.objectContaining({ targetName: 'Goblin' }),
             });
-            expect(store['_assassinate_usedRound']).toBe(1);
+            expect(store['_assassinate_usedRound']).toEqual({ round: 1, activeCreature: 'TestRogue' });
         });
         // Zero-sneak-dice gate (CLA-016 threading) is byte-owned by
         // steps/features/assassinate.test.js "returns null when sneak attack
@@ -446,7 +446,7 @@ describe('useAttackDamageResolution - class features', () => {
             }));
             // exactly one latch write, value = current round (offer alone burns nothing)
             expect(callsForKey('_Superior_Hunters_Prey_UsedRound')).toEqual([
-                ['TestRogue', '_Superior_Hunters_Prey_UsedRound', 1, 'test-campaign'],
+                ['TestRogue', '_Superior_Hunters_Prey_UsedRound', { round: 1, activeCreature: 'TestRogue' }, 'test-campaign'],
             ]);
             expect(mockSetModalState).toHaveBeenCalledWith({ secondaryTargetModal: null });
             // exact resolved popup bytes from the faithful async applyDamage mock
@@ -506,7 +506,7 @@ describe('useAttackDamageResolution - class features', () => {
                     effect: 'impose_disadvantage',
                 }),
             ], 'test-campaign');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', '_Eldritch_Strike_usedRound', 1, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', '_Eldritch_Strike_usedRound', { round: 1, activeCreature: 'TestRogue' }, 'test-campaign');
             expect(mockRollDamage).toHaveBeenCalledTimes(1);
         });
     });

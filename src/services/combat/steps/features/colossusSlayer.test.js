@@ -155,7 +155,7 @@ describe('colossusSlayer', () => {
     expect(runtimeStore).toEqual({}); // nothing stamped before sideEffects runs
     expect(addEntry).not.toHaveBeenCalled(); // the trigger log is deferred to sideEffects too
     await result.sideEffects();
-    expect(runtimeStore[LATCH_KEY]).toBe(3);
+    expect(runtimeStore[LATCH_KEY]).toEqual({ round: 3, activeCreature: 'Fighter1' });
     // #1050 fix pin: the round read carries ctx.campaignName (never no-arg —
     // a no-arg read resolves the cache miss and stamps a constant 1).
     expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
@@ -170,14 +170,14 @@ describe('colossusSlayer', () => {
     const first = await colossusSlayer.handler(makeCtx(), prevData);
     expect(first.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
     await first.sideEffects();
-    expect(runtimeStore[LATCH_KEY]).toBe(1);
+    expect(runtimeStore[LATCH_KEY]).toEqual({ round: 1, activeCreature: 'Fighter1' });
     expect(addEntry).toHaveBeenCalledTimes(1); // one honest log per applied trigger
     expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
 
     // Second hit, same round: latch byte equals current round — no dice, no reforged formula, no log.
     expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
     expect(rollExpression).toHaveBeenCalledTimes(1);
-    expect(runtimeStore[LATCH_KEY]).toBe(1);
+    expect(runtimeStore[LATCH_KEY]).toEqual({ round: 1, activeCreature: 'Fighter1' });
     expect(addEntry).toHaveBeenCalledTimes(1); // latch refusal burns nothing and says nothing
 
     // Round 2 re-arms; currentHp 0 still counts as below max (falsifies a truthiness guard).
@@ -186,7 +186,7 @@ describe('colossusSlayer', () => {
     const second = await colossusSlayer.handler(makeCtx(), prevData);
     expect(second.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
     await second.sideEffects();
-    expect(runtimeStore[LATCH_KEY]).toBe(2);
+    expect(runtimeStore[LATCH_KEY]).toEqual({ round: 2, activeCreature: 'Fighter1' });
     expect(rollExpression).toHaveBeenCalledTimes(2);
     expect(addEntry).toHaveBeenCalledTimes(2); // second trigger logs again, with 0/10 gate bytes
     expect(addEntry).toHaveBeenLastCalledWith('test-campaign', triggerLog({ currentHp: 0, maxHp: 10 }));

@@ -206,7 +206,9 @@ describe('processAoeNpcs', () => {
 
     expect(result).toEqual([{
       creatureName: 'Orc',
-      saveSuccess: true,
+      // saveSuccess-unification ruling (Q14, 2026-12-19, #752 family): the row
+      // carries the canonical saveResult string; the boolean key survives nowhere.
+      saveResult: 'success',
       saveRoll: 18,
       saveBonus: 3,
       finalDamage: 3,
@@ -214,6 +216,7 @@ describe('processAoeNpcs', () => {
       damageReduced: false,
       soulstitchProtected: false,
     }]);
+    expect(result[0]).not.toHaveProperty('saveSuccess');
     // disadvantage=corona/te (cold), advantage=circleOfPower (cold store)
     expect(rollSaveForCreature).toHaveBeenCalledWith(npc, 'dexterity', 15, false, false);
     expect(computeDamageAfterEvasion).toHaveBeenCalledWith(6, true, 'half', false);
@@ -251,7 +254,7 @@ describe('processAoeNpcs', () => {
 
     expect(await processAoeNpcs(npcArgs(goblin))).toEqual([{
       creatureName: 'Goblin',
-      saveSuccess: false,
+      saveResult: 'failure',
       saveRoll: 5,
       saveBonus: 0,
       finalDamage: 6,
@@ -278,7 +281,7 @@ describe('processAoeNpcs', () => {
     const r3 = await processAoeNpcs(npcArgs(golem, { rawDamage: 10 }));
     expect(r3).toEqual([{
       creatureName: 'Golem',
-      saveSuccess: true,
+      saveResult: 'success',
       saveRoll: 20,
       saveBonus: 5,
       finalDamage: undefined,
@@ -340,8 +343,8 @@ describe('processAoeNpcs', () => {
     }));
 
     expect(result).toEqual([
-      { creatureName: 'Goblin 1', saveSuccess: true, saveRoll: 15, saveBonus: 2, finalDamage: 3, newHp: 17, damageReduced: true, soulstitchProtected: false },
-      { creatureName: 'Goblin 2', saveSuccess: false, saveRoll: 3, saveBonus: -1, finalDamage: 8, newHp: 7, damageReduced: undefined, soulstitchProtected: false },
+      { creatureName: 'Goblin 1', saveResult: 'success', saveRoll: 15, saveBonus: 2, finalDamage: 3, newHp: 17, damageReduced: true, soulstitchProtected: false },
+      { creatureName: 'Goblin 2', saveResult: 'failure', saveRoll: 3, saveBonus: -1, finalDamage: 8, newHp: 7, damageReduced: undefined, soulstitchProtected: false },
     ]);
     expect(rollSaveForCreature.mock.calls.map(([c]) => c.name)).toEqual(['Goblin 1', 'Goblin 2']);
   });
@@ -354,7 +357,7 @@ describe('processAoeNpcs', () => {
     applyDamageToTarget.mockResolvedValue({ finalDamage: 0, newHp: 20 });
     expect(await processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }))).toEqual([{
       creatureName: 'Ally',
-      saveSuccess: true,
+      saveResult: 'success',
       saveRoll: 5,
       saveBonus: 0,
       finalDamage: 0,
@@ -370,7 +373,7 @@ describe('processAoeNpcs', () => {
     applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 14 });
     const r2 = await processAoeNpcs(npcArgs(ally, { attackerName: 'Nemesis' }));
     expect(r2[0].soulstitchProtected).toBe(false);
-    expect(r2[0].saveSuccess).toBe(false);
+    expect(r2[0].saveResult).toBe('failure');
     expect(r2[0].finalDamage).toBe(6);
   });
 

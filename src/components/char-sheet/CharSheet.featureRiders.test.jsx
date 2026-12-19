@@ -65,7 +65,27 @@ vi.mock('../../services/rules/spells/empoweredSpellService.js', () => ({
 
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
   getManeuversForRules: vi.fn().mockResolvedValue([]),
-  getSuperiorityDice: vi.fn().mockReturnValue(0),
+}));
+
+// Q12 manual-popup parity: the executor routes its die machinery through the
+// canonical utils via a DYNAMIC import inside handleSuperiorityManeuver (the
+// #788 graph-drag precedent). Mocked here so the lane pins the DELEGATION
+// (gate → roll → expend), not the canonical internals (pinned in
+// combatSuperiorityUtils.test.js). buildNoDiceRemainingPopup mirrors the
+// canonical refusal shape — the lane asserts the pass-through, the copy itself
+// is pinned on the utils side.
+vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js', () => ({
+  checkSuperiorityDice: vi.fn(),
+  rollManeuverDie: vi.fn(),
+  expendSuperiorityDie: vi.fn().mockResolvedValue(undefined),
+  buildNoDiceRemainingPopup: vi.fn((maneuverName) => ({
+    type: 'popup',
+    payload: {
+      type: 'automation_info',
+      name: maneuverName,
+      description: `${maneuverName}: No Superiority Dice remaining. Recharges on a Short or Long Rest.`,
+    },
+  })),
 }));
 
 vi.mock('../../services/ui/storage.js', () => ({
@@ -352,40 +372,109 @@ describe('handleSuperiorityManeuver', () => {
     mockStore.clear();
   });
 
-  it('spends one superiority die, logs the maneuver, and shows the adjusted-total popup', async () => {
+  it('routes through the canonical die lane — checkSuperiorityDice gate, rollManeuverDie roll, expendSuperiorityDie spend — logs the canonical dice row, and shows the adjusted-total popup', async () => {
     const { addEntry } = await import('../../services/ui/logService.js');
-    const { getManeuversForRules, getSuperiorityDice } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
     getManeuversForRules.mockResolvedValue([{ name: 'Tripping Attack' }]);
-    getSuperiorityDice.mockReturnValue(3);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 3, hasDiceRemaining: true });
+    rollManeuverDie.mockReturnValue({ dieValue: 8, dieDescription: 'Rolled d8 for 8.', expendedDie: true, superiorityDieSize: 8 });
 
+    const stats = createPlayerStats({ rules: '2024' });
     const setPopupHtml = vi.fn();
-    await handleSuperiorityManeuver({
-      playerStats: createPlayerStats({ rules: '2024' }),
+    const result = await handleSuperiorityManeuver({
+      playerStats: stats,
       campaignName,
       setPopupHtml,
       popupHtml: { name: 'Athletics Check', rolls: [15], bonus: 3 },
       maneuverName: 'Tripping Attack',
-      dieValue: 8,
     });
 
-    expect(mockStore.get('Test Character:superiorityDice')).toBe(2);
+    // Q12: canonical delegation — the executor never decrements the pool itself
+    // (the direct-decrement face is retired; expendSuperiorityDie owns the write).
+    expect(checkSuperiorityDice).toHaveBeenCalledWith(stats, campaignName);
+    expect(rollManeuverDie).toHaveBeenCalledWith({ name: 'Tripping Attack' }, stats, campaignName);
+    expect(expendSuperiorityDie).toHaveBeenCalledWith(stats, campaignName, true, 3);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(mockStore.get('Test Character:superiorityDice')).toBeUndefined();
+
+    // The dice-log row lands like the automated lane's: the canonical
+    // dieDescription inside the ability_use description.
     const entry = addEntry.mock.calls[0][1];
     expect(entry.abilityName).toBe('Tripping Attack');
+    expect(entry.description).toContain('Rolled d8 for 8.');
     expect(entry.description).toContain('18 → 26');
+
+    // The honest roll returns so the popup lane's result row lands from it.
+    expect(result).toEqual({ maneuverName: 'Tripping Attack', dieValue: 8, superiorityDieSize: 8, newTotal: 26 });
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
       type: 'automation_info',
       name: 'Tripping Attack',
     }));
   });
 
+  it('CLA-286 Relentless: the canonical roll returns expendedDie=false and the executor passes the flag through — the spend gate decides, the pool is untouched', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
+    getManeuversForRules.mockResolvedValue([{ name: 'Commanding Presence' }]);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 0, hasDiceRemaining: true });
+    rollManeuverDie.mockReturnValue({ dieValue: 8, dieDescription: 'Rolled d8 for 8 (Relentless).', expendedDie: false, superiorityDieSize: 8 });
+
+    await handleSuperiorityManeuver({
+      playerStats: createPlayerStats({ rules: '2024' }),
+      campaignName,
+      setPopupHtml: vi.fn(),
+      popupHtml: { name: 'Athletics Check', rolls: [15], bonus: 3 },
+      maneuverName: 'Commanding Presence',
+    });
+
+    expect(expendSuperiorityDie).toHaveBeenCalledWith(expect.anything(), campaignName, false, 0);
+    const entry = addEntry.mock.calls[0][1];
+    expect(entry.description).toContain('Rolled d8 for 8 (Relentless).');
+  });
+
+  it('refuses with the canonical no-dice face when checkSuperiorityDice reports no dice — no roll, no spend, no log, null result (maneuver stays offered)', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie, buildNoDiceRemainingPopup } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
+    getManeuversForRules.mockResolvedValue([{ name: 'Pushing Attack' }]);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 0, hasDiceRemaining: false });
+
+    const setPopupHtml = vi.fn();
+    const result = await handleSuperiorityManeuver({
+      playerStats: createPlayerStats({ rules: '2024' }),
+      campaignName,
+      setPopupHtml,
+      popupHtml: { name: 'Athletics Check', rolls: [15], bonus: 3 },
+      maneuverName: 'Pushing Attack',
+    });
+
+    expect(buildNoDiceRemainingPopup).toHaveBeenCalledWith('Pushing Attack');
+    expect(setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Pushing Attack',
+      description: 'Pushing Attack: No Superiority Dice remaining. Recharges on a Short or Long Rest.',
+    });
+    expect(rollManeuverDie).not.toHaveBeenCalled();
+    expect(expendSuperiorityDie).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(result).toBeNull();
+  });
+
   it('on an initiative roll, rewrites the tracker initiative, persists the summary, and broadcasts initiative-rolled', async () => {
     const { loadCombatSummary } = await import('../../services/encounters/combatData.js');
     const storage = await import('../../services/ui/storage.js');
-    const { getManeuversForRules, getSuperiorityDice } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
     const cs = { creatures: [{ type: 'player', name: 'Test Character', initiative: '10' }] };
     loadCombatSummary.mockResolvedValue(cs);
     getManeuversForRules.mockResolvedValue([{ name: 'Tripping Attack' }]);
-    getSuperiorityDice.mockReturnValue(3);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 3, hasDiceRemaining: true });
+    rollManeuverDie.mockReturnValue({ dieValue: 8, dieDescription: 'Rolled d8 for 8.', expendedDie: true, superiorityDieSize: 8 });
 
     const initiativeEvent = vi.fn();
     window.addEventListener('initiative-rolled', initiativeEvent);
@@ -396,7 +485,6 @@ describe('handleSuperiorityManeuver', () => {
         setPopupHtml: vi.fn(),
         popupHtml: { name: 'Initiative', rolls: [15], bonus: 3 },
         maneuverName: 'Tripping Attack',
-        dieValue: 8,
       });
     } finally {
       window.removeEventListener('initiative-rolled', initiativeEvent);
@@ -420,11 +508,11 @@ describe('handleDarkOnesLuck', () => {
     mockStore.clear();
   });
 
-  it('spends one use and logs the d10 boost with uses remaining against the Cha-derived max', async () => {
+  it('spends one use and logs the d10 boost with uses remaining against the 2024 Cha-derived max', async () => {
     const { addEntry } = await import('../../services/ui/logService.js');
     mockStore.set('Test Character:darkOnesLuckUses', 3);
 
-    const stats = createPlayerStats({ abilities: [{ name: 'Charisma', bonus: 3 }] });
+    const stats = createPlayerStats({ rules: '2024', abilities: [{ name: 'Charisma', bonus: 3 }] });
     await handleDarkOnesLuck(stats, campaignName, { name: 'Persuasion Check', rolls: [12], bonus: 3, darkOnesLuckValue: 7 });
 
     expect(mockStore.get('Test Character:darkOnesLuckUses')).toBe(2);
@@ -433,5 +521,19 @@ describe('handleDarkOnesLuck', () => {
     expect(entry.description).toContain('+1d10(7)');
     expect(entry.description).toContain('d20 12 + 3 = 15 → 22');
     expect(entry.description).toContain('Uses remaining: 2/3');
+  });
+
+  // fix#346 ruleset-split (Q14 convergence): the 5e row carries NO CHA pool —
+  // an absent bucket defaults to the rules-true seed of 1, and the log
+  // denominator is 1 even though the character's CHA is +3.
+  it('defaults the 5e seed to 1 (no CHA pool) and logs the denominator against it', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+
+    const stats = createPlayerStats({ abilities: [{ name: 'Charisma', bonus: 3 }] });
+    await handleDarkOnesLuck(stats, campaignName, { name: 'Persuasion Check', rolls: [12], bonus: 3, darkOnesLuckValue: 7 });
+
+    expect(mockStore.get('Test Character:darkOnesLuckUses')).toBe(0);
+    const entry = addEntry.mock.calls[0][1];
+    expect(entry.description).toContain('Uses remaining: 0/1');
   });
 });

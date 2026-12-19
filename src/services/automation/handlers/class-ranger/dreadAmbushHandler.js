@@ -55,8 +55,11 @@ function checkAmbushUses(auto, playerStats, playerName, featureName, campaignNam
 
 function checkAmbushOncePerTurn(auto, playerName, featureName, campaignName) {
     if (!auto.oncePerTurn) return null;
+    // W11(a) single-shape read: the stamp is the canonical { round, activeCreature }
+    // record (or absent — the record read of a non-record face is undefined, which
+    // never equals the current round, exactly as the old null face did).
     const storedRound = getRuntimeValue(playerName, DREAD_AMBUSH_USED_THIS_TURN_KEY);
-    if (storedRound === getCurrentCombatRound(campaignName)) {
+    if (storedRound?.round === getCurrentCombatRound(campaignName)) {
         // W13=A closure sweep (unlogged-refusal residue part (iii)): the once-per-turn
         // latch denial was popup-only while the zero-uses gate above logs — mirror the
         // in-file logged idiom + the fleet turn-latch token 'already_used_this_turn'
@@ -134,10 +137,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         await setRuntimeValue(playerName, DREAD_AMBUSH_USES_KEY, currentUses - 1, campaignName);
     }
 
-    // Mark oncePerTurn
+    // Mark oncePerTurn — W11(a): canonical { round, activeCreature } record shape.
     if (auto.oncePerTurn) {
         const currentRound = getCurrentCombatRound(campaignName);
-        await setRuntimeValue(playerName, DREAD_AMBUSH_USED_THIS_TURN_KEY, currentRound, campaignName);
+        await setRuntimeValue(playerName, DREAD_AMBUSH_USED_THIS_TURN_KEY, { round: currentRound, activeCreature: playerName }, campaignName);
     }
 
     // Log to campaign log

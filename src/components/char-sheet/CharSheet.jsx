@@ -244,8 +244,13 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
         await activateWildShape(stats.name, beast, stats, campName);
     }, []);
 
+    // Q14 (#696 family, 2026-12-19): the service's {ok:false, reason:'no_target'}
+    // settle must SURFACE — the transform stays unexecuted and the player learns
+    // why. Same refusal idiom as handleObjectTransformConfirm below (Grapple's
+    // no-target popup, useCharActionsBaseActions.js:451); the copy only states
+    // what happened.
     const handlePolymorphConfirm = React.useCallback(async (beast, popupData) => {
-        await confirmPolymorphTransform({
+        const result = await confirmPolymorphTransform({
             targetName: popupData.targetName,
             beast,
             casterName: popupData.casterName,
@@ -254,10 +259,22 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
             playerStats,
             campaignName: popupData.campaignName,
         });
-    }, [playerStats]);
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'Polymorph',
+                description: `${popupData.targetName} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`,
+            });
+        }
+    }, [playerStats, setPopupHtml]);
 
+    // Q14 (#696 family): the service's {ok:false} settles must SURFACE — the
+    // transform stays unexecuted and the player learns why. Two refusal reasons,
+    // each with honest copy: no_target (the shared not-in-combat copy) and
+    // not_shapechanged (a form change at a target that is not transformed —
+    // never the combat claim over that cause).
     const handleShapechangeConfirm = React.useCallback(async (form, popupData) => {
-        await confirmShapechangeTransform({
+        const result = await confirmShapechangeTransform({
             targetName: popupData.targetName,
             form,
             casterName: popupData.casterName,
@@ -267,21 +284,49 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
             campaignName: popupData.campaignName,
             formChange: !!popupData.formChange,
         });
-    }, [playerStats]);
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'Shapechange',
+                description: result.reason === 'not_shapechanged'
+                    ? `${popupData.targetName} is not transformed — the form change was not applied. Cast Shapechange on them first.`
+                    : `${popupData.targetName} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`,
+            });
+        }
+    }, [playerStats, setPopupHtml]);
 
+    // Q14 (#696 family): the service's {ok:false} settles must SURFACE — nothing
+    // transformed, and the player learns why. Two refusal shapes: no_targets (no
+    // ally map arrived) and the aggregate refuse ({ok:false, results} — one or
+    // more targets refused; the underlying per-target cause is no_target, so the
+    // remedial mirrors the shared not-in-combat step).
     const handleAnimalShapesBeastConfirm = React.useCallback(async (targetBeastMap) => {
         setPopupHtml(null);
-        await applyAnimalShapes({
+        const result = await applyAnimalShapes({
             targetBeastMap,
             casterName: playerStats.name,
             spell: { name: 'Animal Shapes', level: 8 },
             playerStats,
             campaignName,
         });
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'Animal Shapes',
+                description: result.reason === 'no_targets'
+                    ? 'No allies were selected — the transformation was not applied. Choose at least one ally to transform.'
+                    : 'One or more allies could not be transformed. Add them to the initiative tracker first.',
+            });
+        }
     }, [playerStats, campaignName, setPopupHtml]);
 
+    // Q14 (#696 family): the service's {ok:false} settles must SURFACE — the
+    // transform stays unexecuted and the player learns why. Three refusal
+    // shapes: no_target (main path, the shared not-in-combat copy) and the
+    // object_into_creature summon leg's no_combat / no_monster (the contract is
+    // closed at these three; the summon copy never claims a transform).
     const handleTruePolymorphConfirm = React.useCallback(async (creature, popupData) => {
-        await confirmTruePolymorphTransform({
+        const result = await confirmTruePolymorphTransform({
             targetName: popupData.targetName,
             creature,
             casterName: popupData.casterName,
@@ -291,7 +336,18 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
             campaignName: popupData.campaignName,
             mode: popupData.mode || 'creature_to_creature',
         });
-    }, [playerStats]);
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'True Polymorph',
+                description: result.reason === 'no_target'
+                    ? `${popupData.targetName} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`
+                    : result.reason === 'no_combat'
+                        ? 'No combat is active — the creature was not summoned. Start combat first.'
+                        : 'The chosen creature form could not be found — the creature was not summoned. Choose a different form.',
+            });
+        }
+    }, [playerStats, setPopupHtml]);
 
     const handleObjectTransformConfirm = React.useCallback(async (objectType, popupData) => {
         const targetName = popupData.targetName || popupData.casterName;
@@ -579,8 +635,13 @@ function CharSheetContent({
         await handleDarkOnesLuck(playerStats, campaignName, { ...popupHtml, darkOnesLuckValue: dieValue });
     }, [playerStats, campaignName, popupHtml]);
 
-    const handleSuperiorityManeuverWrapped = React.useCallback(async (maneuverName, dieValue) => {
-        await handleSuperiorityManeuver({ playerStats, campaignName, setPopupHtml, popupHtml, maneuverName, dieValue });
+    // Q12 manual-popup parity (owner ruling 2026-12-19): the popup lane hands
+    // the maneuver to the canonical executor — it rolls + expends through
+    // rollManeuverDie/checkSuperiorityDice (no client-side die face) — and the
+    // executor's honest result flows back so the popup's result row lands from
+    // it (one arithmetic source).
+    const handleSuperiorityManeuverWrapped = React.useCallback(async (maneuver) => {
+        return await handleSuperiorityManeuver({ playerStats, campaignName, setPopupHtml, popupHtml, maneuverName: maneuver.name });
     }, [playerStats, campaignName, setPopupHtml, popupHtml]);
 
     const handlePsiBolsteredKnackWrapped = React.useCallback(async ({ dieValue, dieSize, success }) => {

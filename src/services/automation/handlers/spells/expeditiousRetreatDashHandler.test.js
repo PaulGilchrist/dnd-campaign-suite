@@ -104,7 +104,7 @@ describe('expeditiousRetreatDashHandler (SP-128)', () => {
         expect(buffIdx).toBeGreaterThanOrEqual(0);
         expect(latchIdx).toBeLessThan(buffIdx);
 
-        expect(store.get(key(CASTER, LATCH))).toBe(4);
+        expect(store.get(key(CASTER, LATCH))).toEqual({ round: 4, activeCreature: CASTER });
         expect(store.get(key(CASTER, 'activeBuffs'))).toEqual([stampBuffEntry(bonus)]);
 
         expect(addExpiration).toHaveBeenCalledTimes(1);
@@ -148,7 +148,7 @@ describe('expeditiousRetreatDashHandler (SP-128)', () => {
 
         expect(result.type).toBe('popup');
         expect(logCalls('expeditious_retreat_dash_refused')).toHaveLength(0);
-        expect(store.get(key(CASTER, LATCH))).toBe(5);
+        expect(store.get(key(CASTER, LATCH))).toEqual({ round: 5, activeCreature: CASTER });
         expect(store.get(key(CASTER, 'activeBuffs'))).toEqual([stampBuffEntry(30)]);
     });
 

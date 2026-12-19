@@ -1,19 +1,33 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-19
 // damageReductionHandler — REDIRECT lane of the damageReduction quint.
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates (requiresShield / requiresShieldOrWeapon) -> damageReductionHandler.test.js
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal logs  -> damageReductionHandler.normal.test.js
-//   - THIS FILE: handleRedirect / executeRedirect / redirectSaveDc (the Focus-DC
-//     lane — fixpass#615 replaced the fabricated 8+DEX+monkLevel+PB fallback with
-//     the rules-authorized Monk's Focus DC, 8 + WIS + PB; getMonkLevel died with it).
+//   - THIS FILE: handleRedirect / executeRedirect (the redirect-save lane —
+//     fixpass#615 replaced the fabricated 8+DEX+monkLevel+PB fallback with the
+//     rules-authorized Monk's Focus DC, 8 + WIS + PB. Q11 (owner ruling
+//     2026-12-19, D=Y) made the DC DATA-DRIVEN: the 2024 Deflect Attacks /
+//     Deflect Energy rows author saveDc:'ability' + saveAbility:'WIS' (the
+//     Quivering-Palm/CLA-277 contract shape), resolved by the REAL buildSaveDc
+//     (partial-mock idiom — the CLA-277 sibling file), and the code-side
+//     8+WIS+PB default is retired (no dual reader). #725/Q11 5e branch: a
+//     redirect row authoring NO save model (the 5e Deflect Missiles row — the
+//     2014 ki→ranged-attack mechanic has no saving throw) declines the modal
+//     with nothing spent.)
 //     fixpass#623: the redirect damage TYPE now threads from the triggering attack
 //     (lastAttack.primaryDamageType) — the hardcoded ['Force'] is gone.
+//     Q14 corrupt-face extension (owner ruling 2026-12-19): handleRedirect's
+//     resource-cost gate is validate-first — the #708/PP143 {ok:false,
+//     corrupt:true} idiom; a non-finite stored bucket FAILS CLOSED with a
+//     defect-naming popup, zero writes, zero campaign rows.
 // Full-string pins here own deflectRedirect modal + executeRedirect log composition.
 // Turn-based only; no game timers.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
@@ -47,7 +61,12 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
   applyHealingToTarget: vi.fn(),
 }));
 
-vi.mock('../../common/savePrompt.js', () => ({
+// Q11 partial mock (the CLA-277 quiveringPalmHandler.saveDc.test.js idiom):
+// createSaveListener is stubbed (interactive lane), buildSaveDc stays REAL so
+// the redirect DC under test comes from the actual resolver + the row's
+// authored contract — never a re-implemented mock arithmetic.
+vi.mock('../../common/savePrompt.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   createSaveListener: vi.fn(),
 }));
 
@@ -74,7 +93,9 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 const campaignName = 'test-campaign';
 
 // Monk 5 (+1 Rogue), Dex +2, Wis +4, proficiency +3
-// → redirectSaveDc Focus DC = 8 + 4 (WIS) + 3 (PB) = 15; martial arts die defaults to 4.
+// → Q11: the redirect DC is DATA-DRIVEN — the row's authored Monk's Focus
+//   contract (saveDc:'ability' + saveAbility:'WIS') resolves through the REAL
+//   buildSaveDc to 8 + 4 (WIS) + 3 (PB) = 15.
 function makeMonkPlayerStats(overrides = {}) {
   return {
     name: 'MonkHero',
@@ -95,6 +116,10 @@ function makeMonkPlayerStats(overrides = {}) {
 }
 
 // Redirect automations share a base shape; overrides MERGE, never replace.
+// Q11: the base carries the 2024 row's AUTHORED save model (redirectSave +
+// redirectDamage + the Monk's Focus DC contract) — the handler's save-model
+// gate requires redirectSave + redirectDamage, and the DC resolves through
+// the real buildSaveDc off the row's contract (never a code default).
 function makeRedirectAction(overrides = {}) {
   return {
     name: 'Deflect Attacks',
@@ -103,6 +128,10 @@ function makeRedirectAction(overrides = {}) {
       reductionExpression: '2d10',
       redirect: true,
       redirectCost: { amount: 1, resource: 'focus_points' },
+      redirectSave: 'DEX',
+      redirectDamage: '2 * martial_arts_die + DEX modifier',
+      saveDc: 'ability',
+      saveAbility: 'WIS',
       ...overrides,
     },
   };
@@ -165,8 +194,11 @@ describe('damageReductionHandler - redirect flow', () => {
       );
     });
 
+    // Q11: the code-side redirectDamage default ('2 * MA-die + DEX modifier')
+    // is RETIRED — the save-model gate requires the row to author it, so only
+    // the authored-expression face remains (the no-save-model face is pinned
+    // against the REAL 5e disk row in the Q11 describes below).
     const exprCases = [
-      { label: 'default', redirectDamage: undefined, expectedExpr: '2 * 4 + DEX modifier' },
       { label: 'authored redirectDamage', redirectDamage: '2d6 + DEX modifier', expectedExpr: '2d6 + DEX modifier' },
     ];
     for (const ec of exprCases) {
@@ -188,10 +220,12 @@ describe('damageReductionHandler - redirect flow', () => {
     // fixpass SESSION-23-artifact-632 EASY head #1 (the #414 class): the modal
     // copy IS the evaluated expression, verbatim — the authored row's expression
     // rides into featureDescription exactly as executeRedirect rolls it.
-    // Mutant-discriminating: reverting featureDescription to the hand-composed
-    // "2 × MA-die + Dexterity modifier" copy goes RED here (the authored
-    // expression vanishes from the copy while the roll still uses it).
-    it('modal copy carries the AUTHORED redirectDamage expression verbatim, never the default 2×MA-die copy', async () => {
+    // Mutant-discriminating: a hand-composed "2 × MA-die + Dexterity modifier"
+    // copy goes RED here (the authored expression vanishes from the copy while
+    // the roll still uses it). Q11: the save type likewise rides the row's
+    // authored redirectSave ('DEX' on this fixture — the CON discriminator pin
+    // below goes RED on a hardcoded 'DEX').
+    it('modal copy carries the AUTHORED redirectDamage expression verbatim', async () => {
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
 
       const result = await handle(makeRedirectAction({ redirectDamage: '3d6 + DEX modifier' }), makeMonkPlayerStats(), campaignName, null);
@@ -210,11 +244,13 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(result.payload.featureDescription).toContain('DC 17');
     });
 
-    // fixpass#615 mutant guard: the Focus DC is Wisdom-based (Monk's Focus law),
-    // NOT the target-save DEX and NOT level-scaled. Both operands varied against
-    // the base fixture (Dex 6 / Wis 1) so every wrong formula prints a distinct
-    // number: DEX-driven 8+6+3=17, old fabricated 8+6+5+3=22 — only 8+1+3=12 is
-    // the rules-authorized Focus DC.
+    // fixpass#615 mutant guard (Q11: now through the row's AUTHORED ability
+    // contract — saveAbility:'WIS' — resolved by the REAL buildSaveDc): the
+    // Focus DC is Wisdom-based (Monk's Focus law), NOT the target-save DEX and
+    // NOT level-scaled. Both operands varied against the base fixture (Dex 6 /
+    // Wis 1) so every wrong formula prints a distinct number: DEX-driven
+    // 8+6+3=17, old fabricated 8+6+5+3=22 — only 8+1+3=12 is the
+    // rules-authorized Focus DC.
     it('derives the Focus DC from Wisdom, not the DEX save ability (Monk Focus law)', async () => {
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       const ps = makeMonkPlayerStats({ abilities: [{ name: 'Dexterity', bonus: 6 }, { name: 'Wisdom', bonus: 1 }] });
@@ -276,6 +312,57 @@ describe('damageReductionHandler - redirect flow', () => {
         characterName: 'MonkHero',
         description: 'Deflect Attacks refused: you need 2 focus points to redirect force. You only have 0. Nothing spent.',
       }));
+    });
+  });
+
+  // Q14 corrupt-face extension (owner ruling 2026-12-19): the resource-cost
+  // gate's validate-first NaN guard — the #708/PP143 {ok:false, corrupt:true}
+  // idiom. Pre-fix the inline `currentResource < cost` gate FAILED OPEN on a
+  // corrupt bucket: NaN < cost is false, the comparison passed, and the spend
+  // wrote NaN−cost into the runtime store. Post-fix: FAILS CLOSED — loud
+  // console.error, defect-naming popup, zero writes, zero campaign rows (a
+  // corrupt store is NOT an exhaustion face: no resource_cost_unavailable row,
+  // never a fabricated "You only have NaN" row).
+  describe('redirect - corrupt resource bucket (validate-first, fails closed)', () => {
+    it.each([
+      ['focus_points', 'focus points'],
+      ['ki_points', 'ki points'],
+    ])('a non-finite stored %s bucket refuses with the defect named for that resource', async (resource, humanized) => {
+      // Only the resource bucket is corrupt; every other runtime read (the
+      // heal-log HP truth) stays finite so the flow reaches the cost gate.
+      runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === resource ? 'not-a-number' : 3));
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const action = makeRedirectAction({ redirectCost: { amount: 1, resource } });
+        const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Deflect Attacks');
+        expect(result.payload.automation).toBe(action.automation);
+        expect(result.payload.description).toBe(
+          `Deflect Attacks could not be used — its stored ${humanized} counter is invalid. Nothing was spent.`,
+        );
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          `[damageReductionHandler] Refusing redirect spend — stored ${resource} is not a finite number:`,
+          'MonkHero', 'not-a-number',
+        );
+        // Face-D: zero writes — the NaN−cost spend never runs.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // Zero refusal rows: the corrupt face is console-only (PP143 family
+        // law). The reduction's own hp_change heal row (applyDeflectHeal ran
+        // before the redirect gate) is a separate entry type and stays out of
+        // this census.
+        const refusalRows = logService.addEntry.mock.calls
+          .map(([, entry]) => entry)
+          .filter(e => e.type === 'automation');
+        expect(refusalRows).toHaveLength(0);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 
@@ -387,7 +474,7 @@ describe('damageReductionHandler - redirect flow', () => {
           characterName: 'MonkHero',
           abilityName: 'Deflect Attacks',
           targetName: 'Goblin',
-          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Slashing damage (2 * 4 + DEX modifier = 20).',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Slashing damage (2 * martial_arts_die + DEX modifier = 20).',
         }),
       );
     });
@@ -433,7 +520,7 @@ describe('damageReductionHandler - redirect flow', () => {
         expect.objectContaining({
           type: 'ability_use',
           abilityName: 'Deflect Attacks',
-          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Fire damage (2 * 4 + DEX modifier = 20).',
+          description: 'MonkHero redirected force to Goblin. Goblin failed DEX save (DC 15) and took 10 Fire damage (2 * martial_arts_die + DEX modifier = 20).',
         }),
       );
     });
@@ -557,8 +644,10 @@ describe('damageReductionHandler - redirect flow', () => {
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
       armRedirectExecution({ success: true, damageOnSave: 10 });
 
-      // The Focus DC (8 + WIS + PB) has no level term — a missing class_levels
-      // cannot perturb it (the retired fallback's getMonkLevel leg is gone).
+      // The Focus DC has no level term — Q11: it comes from the row's authored
+      // ability contract (8 + WIS + PB via the real buildSaveDc), so a missing
+      // class_levels cannot perturb it (the retired fallback's getMonkLevel leg
+      // is gone; the code-side derivation died with Q11).
       const ps = makeMonkPlayerStats({ class: {} });
       const result = await handle(makeRedirectAction(), ps, campaignName, null);
 
@@ -572,6 +661,112 @@ describe('damageReductionHandler - redirect flow', () => {
         ['Slashing'],
         { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: 'MonkHero' },
       );
+    });
+  });
+
+  // ── Q11 (owner ruling 2026-12-19, D=Y): the data-driven DC face + the 5e
+  // branch face — disk-anchored (the CLA-277 quiveringPalmHandler.saveDc.test.js
+  // idiom): the real rows ride through the real buildSaveDc end-to-end. ──
+
+  describe('Q11 data-driven DC — the real 2024 disk rows', () => {
+    const classes2024 = JSON.parse(
+      readFileSync(resolve(__dirname, '../../../../../public/data/2024/classes.json'), 'utf8')
+    );
+    const monk2024 = classes2024.find(c => c.name === 'Monk');
+    const deflectAttacks2024 = monk2024.class_levels.flatMap(l => l.features).find(f => f.name === 'Deflect Attacks');
+    const deflectEnergy2024 = monk2024.class_levels.flatMap(l => l.features).find(f => f.name === 'Deflect Energy');
+
+    it('both Deflect rows author the ability DC contract (saveDc ability + saveAbility WIS)', () => {
+      expect(deflectAttacks2024.automation.saveDc).toBe('ability');
+      expect(deflectAttacks2024.automation.saveAbility).toBe('WIS');
+      expect(deflectEnergy2024.automation.saveDc).toBe('ability');
+      expect(deflectEnergy2024.automation.saveAbility).toBe('WIS');
+    });
+
+    it('the real buildSaveDc resolves the disk contract to 8 + WIS + PB (15)', () => {
+      const ps = makeMonkPlayerStats();
+      expect(savePrompt.buildSaveDc(deflectAttacks2024.automation, ps)).toBe(15);
+      expect(savePrompt.buildSaveDc(deflectEnergy2024.automation, ps)).toBe(15);
+    });
+
+    it('end-to-end: the disk Deflect Attacks row rides the modal at DC 15 into the save listener', async () => {
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution();
+
+      const action = { name: 'Deflect Attacks', automation: deflectAttacks2024.automation };
+      const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('modal');
+      expect(result.payload.featureDescription).toContain('DC 15');
+      await result.payload.onTargetSelected('Goblin');
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'Goblin',
+        saveType: 'DEX',
+        saveDc: 15,
+      }));
+    });
+  });
+
+  describe('Q11 5e branch — a redirect row authoring no save model declines (nothing spent)', () => {
+    const classes5e = JSON.parse(
+      readFileSync(resolve(__dirname, '../../../../../public/data/classes.json'), 'utf8')
+    );
+    const deflectMissiles5e = classes5e.find(c => c.name === 'Monk').class_levels
+      .flatMap(l => l.features).find(f => f.name === 'Deflect Missiles');
+
+    it('the disk 5e row carries the 2014 ki-to-ranged-attack shape — NO redirect save model', () => {
+      expect(deflectMissiles5e.automation.redirect).toBe(true);
+      expect(deflectMissiles5e.automation.redirectCost).toEqual({ resource: 'ki_points', amount: 1 });
+      expect(deflectMissiles5e.automation.redirectSave).toBeUndefined();
+      expect(deflectMissiles5e.automation.redirectDamage).toBeUndefined();
+      expect(deflectMissiles5e.automation.saveDc).toBeUndefined();
+    });
+
+    it('reduced to 0: the plain reduced-to-0 popup stands — no modal, no ki spend, no save listener, the use logged', async () => {
+      // The 5e trigger is ranged_weapon_attack_hit — the stamp must carry
+      // weaponType 'ranged' (matchesTrigger).
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: { targetName: 'MonkHero', weaponType: 'ranged' },
+        targetName: 'MonkHero',
+        totalDamage: 10,
+        damageTypes: ['Piercing'],
+        primaryDamageType: 'Piercing',
+      });
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+      const action = { name: 'Deflect Missiles', automation: deflectMissiles5e.automation };
+      const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('Damage reduced to 0');
+      expect(result.modalName).toBeUndefined();
+      // Face-D: the gate sits before the ki spend — nothing spent.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      // Every automation logs the terminal resolution.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        abilityName: 'Deflect Missiles',
+        description: 'MonkHero used Deflect Missiles to reduce damage to 0.',
+      }));
+    });
+  });
+
+  describe('Q11 save-type data-driven face — the row redirectSave, never a hardcoded DEX', () => {
+    it('a CON-save row composes CON into the modal copy, the save listener, and the log', async () => {
+      runtimeState.getRuntimeValue.mockReturnValue(1);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution({ success: false, damageOnSave: 10 });
+
+      const result = await handle(makeRedirectAction({ redirectSave: 'CON' }), makeMonkPlayerStats(), campaignName, null);
+
+      expect(result.payload.featureDescription).toContain('CON saving throw');
+      await result.payload.onTargetSelected('Goblin');
+      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveType: 'CON' }));
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        description: expect.stringContaining('failed CON save (DC 15)'),
+      }));
     });
   });
 });

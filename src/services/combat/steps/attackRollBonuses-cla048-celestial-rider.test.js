@@ -190,7 +190,7 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
     expect(getRuntimeValue).toHaveBeenCalledTimes(1);
     expect(getRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound');
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', 4, CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Heavenly_Wings_usedRound', { round: 4, activeCreature: OWNER }, CAMPAIGN);
 
     // This lane schedules NO expiration, writes NO log, and touches NO sibling
     // collaborator (CLA-044/brutalStrike owns te+clock; celestialRevelationHandler
@@ -228,7 +228,7 @@ describe('CLA-048 buildCelestialRevelationStep — proficiency_bonus resolve-fir
       rolls: [4],
     });
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Necrotic_Shroud_usedRound', 1, CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, '_Necrotic_Shroud_usedRound', { round: 1, activeCreature: OWNER }, CAMPAIGN);
     expect(latch.has('_Heavenly_Wings_usedRound')).toBe(false);
   });
 });

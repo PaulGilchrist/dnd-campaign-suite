@@ -487,7 +487,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
       });
       it('oncePerTurn skip: usedRound === round skips and re-stamps nothing (exact bytes)', async () => {
-        gvImpl((_, p) => p === '_TB_usedRound' ? 1 : null);
+        gvImpl((_, p) => p === '_TB_usedRound' ? { round: 1, activeCreature: 'TestChar' } : null);
         const r = await steps[11].handler(ctxWith([rider({ oncePerTurn: true })]));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -544,7 +544,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         const r = await steps[11].handler(ctxWith([rider({ name: 'OB', oncePerTurn: true })]));
         expect(r.data).toEqual({ formula: '1d8+3 + 1d4 [cold]', total: 14, rolls: [8, 3, 3] });
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_OB_usedRound', 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_OB_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
       });
     });
   });

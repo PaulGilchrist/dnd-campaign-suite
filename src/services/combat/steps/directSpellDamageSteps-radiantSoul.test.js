@@ -7,9 +7,11 @@
 // spellRollDamage (idx 2) owns consumption: stamps "_radiantSoul_<name_with_underscores>
 // _oncePerTurn" campaign-keyed, gated on passive + damage-type match AND the applied
 // proof byte ('[Radiant Soul]' in the rolled ctx.formula — stamp-if-applied, #1028,
-// mirroring fix#65 attackRollDamageCalc.js markRadiantSoulUsed shape). Both adder sites
-// gate on chaMod > 0 (applyRadiantSoul here; execution/damageCalculation.js
-// computeRadiantSoul :135 for the pre-baked path), so the proof byte is applied-non-zero.
+// mirroring fix#65 attackRollDamageCalc.js markRadiantSoulUsed shape). The adder sites
+// gate on NONZERO chaMod — Q13 signed-fold law (owner ruling 2026-12-19, #751 twin):
+// applyRadiantSoul here folds a negative CHA as ' - N'; execution/damageCalculation.js
+// computeRadiantSoul :143 (pre-baked path, still zero-floored — Q13 follow-on) — so the
+// proof byte is applied-nonzero either way.
 //
 // Family split (radiant_soul):
 //   attackRollDamageCalc-radiantSoul.test.js   attack-pipeline rollBaseDamage adder+latch — owned there
@@ -35,6 +37,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const ROLL_TABLE = {
   '2d6+3': { total: 10, rolls: [2, 5], modifier: 3 }, // 2+5 = 7 dice + 3 CHA adder
   '2d6': { total: 7, rolls: [2, 5], modifier: 0 },
+  '2d6-2': { total: 5, rolls: [2, 5], modifier: -2 }, // Q13 signed fold: 2+5 = 7 dice − 2 CHA
   '1d10+3': { total: 8, rolls: [5], modifier: 3 }, // pre-baked CHA, not re-appended
   '3d8': { total: 12, rolls: [3, 4, 5], modifier: 0 },
 };
@@ -177,8 +180,8 @@ describe('directSpellDamageSteps — CLA-279 Radiant Soul single-source adder (s
     expect(outsider.data.formula.match(/\[Radiant Soul\]/g)).toBeNull();
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
 
-    // Append gate 2 — zero-CHA holder: without the chaMod > 0 guard the formula would
-    // carry "+ 0 [Radiant Soul]".
+    // Append gate 2 — zero-CHA holder: without the NONZERO gate (Q13 signed fold —
+    // `chaMod !== 0`, never `> 0`) the formula would carry "+ 0 [Radiant Soul]".
     const zeroCtx = makeCtx({ attack: { damage: '2d6', damageType: 'Fire' }, playerStats: makeHolderStats(0) });
     const zeroCtxResult = await steps[1].handler(zeroCtx);
     expect(zeroCtxResult.data.formula).toBe('2d6');
@@ -202,5 +205,24 @@ describe('directSpellDamageSteps — CLA-279 Radiant Soul single-source adder (s
     const appliedRoll = await steps[2].handler({ ...zeroCtx, formula: '1d10 + 3 [Radiant Soul]' });
     expect(appliedRoll.data.total).toBe(8); // d10 roll of 5 + 3 pre-baked CHA, derived once
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
+  });
+
+  it('Q13 signed fold: a negative-CHA holder appends " - N" and the applied proof byte consumes the latch', async () => {
+    // RAW (2024 PHB Celestial Patron lv6, public/data/2024/classes.json:12306): "add
+    // Charisma modifier to that spell's damage" — the modifier is SIGNED (owner ruling
+    // 2026-12-19); a negative CHA SUBTRACTS. ' - N' rendering is load-bearing:
+    // diceRoller.js:87 parses [+-]\d+ segments only ('+-2' never rolls).
+    const ctx = makeCtx({ attack: { damage: '2d6', damageType: 'Fire' }, playerStats: makeHolderStats(-2) });
+    const appended = await steps[1].handler(ctx);
+    expect(appended.data.formula).toBe('2d6 - 2 [Radiant Soul]');
+    expect(appended.data.formula.match(/\[Radiant Soul\]/g)).toHaveLength(1);
+
+    // The adder LANDED, so the once-per-turn latch burns (#1028 stamp-if-applied holds
+    // for negative folds — the feature fired, the modifier it added is negative).
+    const rolled = await steps[2].handler({ ...ctx, formula: appended.data.formula });
+    expect(rollExpression).toHaveBeenCalledWith('2d6 - 2 [Radiant Soul]');
+    expect(rolled.data.total).toBe(5); // 2+5 dice − 2 CHA, derived once
+    expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
+    expect(runtimeRef.store[LATCH_KEY]).toBe(true);
   });
 });

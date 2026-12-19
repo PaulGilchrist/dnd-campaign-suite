@@ -136,7 +136,12 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     // a W13=A exhaustion row). Finite faces untouched — finiteness, not typeof.
     if (storedCharges != null && !Number.isFinite(currentCharges)) {
         console.error('[autoRerollHandler] Refusing Channel Divinity spend — stored channelDivinityCharges is not a finite number:', playerStats.name, storedCharges);
-        return infoPopup(playerStats.name, 'No Channel Divinity charges remaining.', auto);
+        // Q14 corrupt-face extension (owner ruling 2026-12-19): the popup
+        // names the DEFECT, not exhaustion — the #708/PP143 copy shape
+        // ('could not be used — its stored X counter is invalid. Nothing was
+        // spent.'). A corrupt store must never masquerade as the zero-charge
+        // face below.
+        return infoPopup(playerStats.name, 'Channel Divinity could not be used — its stored channelDivinityCharges counter is invalid. Nothing was spent.', auto);
     }
 
     if (currentCharges <= 0) {
@@ -162,7 +167,10 @@ async function consumeFocusPoints(action, auto, playerStats, campaignName) {
     // untouched — finiteness, not typeof.
     if (storedFocus != null && !Number.isFinite(currentFocus)) {
         console.error('[autoRerollHandler] Refusing Focus Points spend — stored focusPoints is not a finite number:', playerStats.name, storedFocus);
-        return infoPopup(playerStats.name, 'No Focus Points remaining.', auto);
+        // Q14 corrupt-face extension (owner ruling 2026-12-19): the same
+        // defect-naming copy as the Channel Divinity guard above — a corrupt
+        // store must never masquerade as the zero-pool face below.
+        return infoPopup(playerStats.name, 'Focus Points could not be used — its stored focusPoints counter is invalid. Nothing was spent.', auto);
     }
 
     if (currentFocus <= 0) {

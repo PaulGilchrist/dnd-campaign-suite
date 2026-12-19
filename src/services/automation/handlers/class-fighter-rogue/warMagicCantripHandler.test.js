@@ -276,7 +276,7 @@ describe('warMagicCantripHandler', () => {
 
         it('refuses the row click once the latch is stamped this round, before touching spell data', async () => {
             const m = await mods()
-            m.getRuntimeValue.mockImplementation((_key, subKey) => (subKey === '_War_Magic_usedRound' ? 1 : null))
+            m.getRuntimeValue.mockImplementation((_key, subKey) => (subKey === '_War_Magic_usedRound' ? { round: 1, activeCreature: 'TestFighter' } : null))
 
             const result = await handle(makeAction(), makePlayerStats(), mockCampaignName)
 
@@ -319,7 +319,7 @@ describe('warMagicCantripHandler', () => {
             },
             {
                 label: 'a second use in the same round',
-                setup: { latchRound: 1 },
+                setup: { latchRound: { round: 1, activeCreature: 'TestFighter' } },
                 known: ['Fire Bolt'],
                 spellName: 'Fire Bolt',
                 description: 'War Magic — Once per turn — attack already replaced with a cantrip this turn.',

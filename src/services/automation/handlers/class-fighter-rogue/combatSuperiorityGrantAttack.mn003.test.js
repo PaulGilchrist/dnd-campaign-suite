@@ -148,7 +148,7 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         expect(result.payload.dieValue).toBe(7);
         expect(result.payload.options.map(o => o.value)).toEqual(['Bandit', 'Goblin']);
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].description).toContain('30 feet');
     });
@@ -203,7 +203,7 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
     });
 
     it('re-arms next round (latch round < current round)', async () => {
-        seedStore({ [`EvasiveFighter.${LATCH_KEY}`]: 1 });
+        seedStore({ [`EvasiveFighter.${LATCH_KEY}`]: { round: 1, activeCreature: 'EvasiveFighter' } });
         // fresh round
         const combatData = await import('../../../../services/encounters/combatData.js');
         combatData.getCurrentCombatRound.mockReturnValue(2);
@@ -262,7 +262,7 @@ describe('MN-003 executeManeuver funnels grant_attack through the gated executor
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commanderStrikeChoice');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 3, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
     });
 });
 

@@ -154,7 +154,11 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                             type: 'combat_superiority_commanding_presence_reaction',
                             maneuverName: m.name,
                             reactionSaveType: m.reactionSaveType,
-                            reactionEffect: m.reactionEffect || 'disadvantage_next_attack',
+                            // No-fallback law (Q14, 2026-12-19): no builder default — a data
+                            // row missing the token rides reactionEffect through as undefined
+                            // so executeActionManeuvers.js's W16(a) guard refuses the row
+                            // loudly instead of the default silently masking bad data.
+                            reactionEffect: m.reactionEffect,
                             reactionDuration: m.reactionDuration || 'until_end_of_next_turn',
                             reactionRange: m.reactionRange || '30_ft',
                             saveDc: 'ability',

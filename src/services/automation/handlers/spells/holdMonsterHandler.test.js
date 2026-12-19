@@ -2,10 +2,15 @@
 /**
  * Behavioral lane for holdMonsterHandler.handle (save execution / paralysis of
  * the Hold Monster + Hold Person twins). Sibling coverage, NOT duplicated here:
- *   • holdMonsterService.test.js — producer-side envelope builder (triggerHoldMonster);
+ *   • holdMonsterService.test.js — producer-side envelope builder (triggerHoldMonster)
+ *     AND the turn-END repeat-save consumer (applyHoldTurnEnd — owner ruling
+ *     2026-12-19 Q13 item 1, #756 B/D template);
  *   • concentrationBackstopDrainMatrix.test.js — clauseDurationClock parsing of the
  *     'Up to 1 minute' backstop duration (this file pins only that the handler ARMS
  *     that clock with the right attacker/target/effects shape).
+ * 2026-12-19 Q13 pass: the failed-save meta pin now carries the holdRepeatSave
+ * lane marker (HOLD_REPEAT_SAVE_MARKER — the turn-end consumer's key; the
+ * consumer's adjudication pins live in holdMonsterService.test.js).
  * 2026-12-11 pass: consolidated twins/conditions/meta/success/senses/immunity into
  * parameterized rows; added the Heightened-Spell disadvantage mapping and the
  * petrified-condition immunity branch; dropped the addConcentration per-target
@@ -50,7 +55,7 @@ vi.mock('../../common/damageRollback.js', () => ({
   addTargetResult: vi.fn(),
 }));
 
-import { handle } from './holdMonsterHandler.js';
+import { handle, HOLD_REPEAT_SAVE_MARKER } from './holdMonsterHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
@@ -178,7 +183,7 @@ describe('holdMonsterHandler.handle', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName,
         'activeConditionMeta',
-        { paralyzed: { dc: 15, ability: 'wis' } },
+        { paralyzed: { dc: 15, ability: 'wis', [HOLD_REPEAT_SAVE_MARKER]: { source: casterName, featureName: 'Hold Monster' } } },
         campaignName,
       );
     });
@@ -223,13 +228,13 @@ describe('holdMonsterHandler.handle', () => {
     it.each([
       { label: 'explicit saveType', automation: { saveDc: 17 } },
       { label: 'missing saveType defaults to WIS', automation: { saveType: undefined, saveDc: 17 } },
-    ])('records repeat-save meta with exact DC and lowercased WIS ability ($label)', async ({ automation }) => {
+    ])('records repeat-save meta with exact DC, lowercased WIS ability and the turn-end lane marker ($label)', async ({ automation }) => {
       await handleFailedSave(automation);
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
         targetName,
         'activeConditionMeta',
-        { paralyzed: { dc: 17, ability: 'wis' } },
+        { paralyzed: { dc: 17, ability: 'wis', [HOLD_REPEAT_SAVE_MARKER]: { source: casterName, featureName: 'Hold Monster' } } },
         campaignName,
       );
     });
@@ -250,7 +255,7 @@ describe('holdMonsterHandler.handle', () => {
         'activeConditionMeta',
         {
           stunned: { dc: 12, ability: 'con' },
-          paralyzed: { dc: 15, ability: 'wis', source: 'earlier' },
+          paralyzed: { dc: 15, ability: 'wis', source: 'earlier', [HOLD_REPEAT_SAVE_MARKER]: { source: casterName, featureName: 'Hold Monster' } },
         },
         campaignName,
       );

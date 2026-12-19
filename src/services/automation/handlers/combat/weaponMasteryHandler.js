@@ -186,8 +186,9 @@ export async function applyMasteryEffect(masteryName, playerStats, campaignName,
         if (skip) return skip;
     }
 
-    // Nick: once per turn, writes a plain round number the row consumers
-    // (attackCalc2024 / CharBonusActions) compare against getCurrentCombatRound().
+    // Nick: once per turn, writes the canonical { round, activeCreature } round
+    // stamp (W11(a) single-shape law) the row consumers (attackCalc2024 /
+    // attackCalc / CharBonusActions) compare against getCurrentCombatRound().
     // It is a self-mode flag, so no targetEffect is written.
     if (mastery.oncePerTurn && masteryName === 'Nick') {
         return await applyNickMastery(playerStats, campaignName, targetName);
@@ -238,7 +239,7 @@ export async function applyMasteryEffect(masteryName, playerStats, campaignName,
 
 async function applyNickMastery(playerStats, campaignName, targetName) {
     const currentRound = getCurrentCombatRound(campaignName);
-    if (getRuntimeValue(playerStats.name, '_Nick_UsedRound', campaignName) === currentRound) {
+    if (getRuntimeValue(playerStats.name, '_Nick_UsedRound', campaignName)?.round === currentRound) {
         addEntry(campaignName, {
             type: 'automation',
             automationType: 'nick_refused',
@@ -256,7 +257,7 @@ async function applyNickMastery(playerStats, campaignName, targetName) {
             },
         };
     }
-    setRuntimeValue(playerStats.name, '_Nick_UsedRound', currentRound, campaignName);
+    setRuntimeValue(playerStats.name, '_Nick_UsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,

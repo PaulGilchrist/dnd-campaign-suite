@@ -470,5 +470,31 @@ describe('useCharActionsModalHandlers - buffs', () => {
       });
       expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
     });
+
+    it('a rejected log write is caught by the #572 fire-and-forget idiom — the lane still completes (Q14/#731)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        // Mutant (no .catch on the addEntry): the rejection goes unhandled —
+        // an unhandled promise rejection, console.error never fires. The
+        // same-file #572 idiom (the inline Inspiring Smite lane,
+        // `[useCharActionsModalHandlers:log-error]`) is the parity target.
+        addEntry.mockRejectedValueOnce(new Error('log-down'));
+        toggleBuff.mockReturnValue({ wasActive: false });
+        const { handlers, setPopupHtml, setModalState } = mount(blessingModal({ name: 'Blessing of the Trickster', automation: auto }));
+
+        await handlers.handleTricksterBlessingConfirm('Ally1');
+        // Let the rejected promise settle so the .catch leg runs.
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(errorSpy).toHaveBeenCalledWith('[useCharActionsModalHandlers:log-error]', expect.any(Error));
+        // Fire-and-forget: the log failure never wedges the lane — the buff
+        // toggle already ran, and the popup + clear still fire.
+        expect(toggleBuff).toHaveBeenCalledTimes(1);
+        expect(setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
   });
 });

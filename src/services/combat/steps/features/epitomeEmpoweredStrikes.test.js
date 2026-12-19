@@ -181,7 +181,7 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(addEntry).not.toHaveBeenCalled();
 
     await first.sideEffects();
-    expect(runtimeWrites).toEqual([['Monk1', LATCH, 4, CAMPAIGN]]);
+    expect(runtimeWrites).toEqual([['Monk1', LATCH, { round: 4, activeCreature: 'Monk1' }, CAMPAIGN]]);
     expect(addEntry).toHaveBeenCalledTimes(1);
 
     // Same-round follow-up: exact prevData pass-through, no sideEffects, no reroll.
@@ -196,7 +196,7 @@ describe('epitomeEmpoweredStrikes', () => {
     const third = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
     expect(third.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
     await third.sideEffects();
-    expect(runtimeWrites[1]).toEqual(['Monk1', LATCH, 5, CAMPAIGN]);
+    expect(runtimeWrites[1]).toEqual(['Monk1', LATCH, { round: 5, activeCreature: 'Monk1' }, CAMPAIGN]);
 
     // Campaign pass-through: ctx.campaignName rides the round read AND the
     // latch write — a second campaign reads its own round and pins its own
@@ -205,17 +205,17 @@ describe('epitomeEmpoweredStrikes', () => {
     const other = await epitomeEmpoweredStrikes.handler(makeCtx({ campaignName: 'other-campaign' }), PREV);
     expect(getCurrentCombatRound).toHaveBeenLastCalledWith('other-campaign');
     await other.sideEffects();
-    expect(runtimeWrites[2]).toEqual(['Monk1', LATCH, 6, 'other-campaign']);
+    expect(runtimeWrites[2]).toEqual(['Monk1', LATCH, { round: 6, activeCreature: 'Monk1' }, 'other-campaign']);
   });
 
-  it('latch compares strictly: a 0-byte latch refuses its own round but never blocks a later round', async () => {
+  it('latch compares strictly: a round-0 record latch refuses its own round but never blocks a later round', async () => {
     getCurrentCombatRound.mockReturnValue(0);
-    runtimeStore[`Monk1:${LATCH}`] = 0;
+    runtimeStore[`Monk1:${LATCH}`] = { round: 0, activeCreature: 'Monk1' };
     expect(await epitomeEmpoweredStrikes.handler(makeCtx(), PREV)).toEqual({ data: PREV });
     expect(rollExpression).not.toHaveBeenCalled();
     expect(runtimeWrites).toEqual([]);
 
-    // Stale 0-byte vs round 1: strict === arms; an "any stamp blocks" or
+    // Stale round-0 record vs round 1: strict === arms; an "any stamp blocks" or
     // >= gate would refuse here.
     getCurrentCombatRound.mockReturnValue(1);
     const result = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
@@ -270,7 +270,7 @@ describe('epitomeEmpoweredStrikes', () => {
     addEntry.mockRejectedValueOnce(new Error('network failure'));
     const ok = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
     await expect(ok.sideEffects()).resolves.toBeUndefined();
-    expect(runtimeWrites).toEqual([['Monk1', LATCH, 1, CAMPAIGN]]);
+    expect(runtimeWrites).toEqual([['Monk1', LATCH, { round: 1, activeCreature: 'Monk1' }, CAMPAIGN]]);
     expect(errSpy).toHaveBeenCalledWith('[epitomeEmpoweredStrikes:log-error]', expect.any(Error));
 
     // Store rejection (no .catch on the setRuntimeValue call): propagates and

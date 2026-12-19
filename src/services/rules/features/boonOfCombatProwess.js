@@ -15,11 +15,13 @@ export const BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY = '_Boon_of_Combat_Prowess_us
 export function boonOfCombatProwessLocked(characterName, campaignName) {
     const stored = getRuntimeValue(characterName, BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, campaignName);
     if (!stored) return false;
-    return Number(stored) === Number(getCurrentCombatRound(campaignName) ?? 1);
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    return stored?.round === Number(getCurrentCombatRound(campaignName) ?? 1);
 }
 
 export async function markBoonOfCombatProwessUsed(characterName, campaignName) {
     const round = Number(getCurrentCombatRound(campaignName) ?? 0);
-    await setRuntimeValue(characterName, BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, round, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(characterName, BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, { round, activeCreature: characterName }, campaignName);
     return round;
 }

@@ -276,7 +276,7 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
   });
 
   it('refuses a second trigger in the same round (reaction-spent latch) and returns the paid slot', async () => {
-    armHappyPath({ usedRound: 1 });
+    armHappyPath({ usedRound: { round: 1, activeCreature: 'TestCaster' } });
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -294,7 +294,7 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
   });
 
   it('returns the upcast-level slot on a refused second trigger, not base level 3', async () => {
-    armHappyPath({ usedRound: 2, round: 2, slots: 1 });
+    armHappyPath({ usedRound: { round: 2, activeCreature: 'TestCaster' }, round: 2, slots: 1 });
 
     const action = makeAction({ spell: { level: 3, isUpcast: true, upcastLevel: 7 } });
     const result = await handle(action, makePlayerStats(), campaignName, null);
@@ -307,7 +307,7 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
   });
 
   it('does not return a slot for a refused free cast', async () => {
-    armHappyPath({ usedRound: 1 });
+    armHappyPath({ usedRound: { round: 1, activeCreature: 'TestCaster' } });
 
     const action = makeAction({ spell: { freeCastAuthorized: true } });
     const result = await handle(action, makePlayerStats(), campaignName, null);
@@ -317,7 +317,7 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     expect(result.payload.description).toContain('Reaction already used this round');
     expect(saveSlotCalls()).toHaveLength(0);
     expect(setRuntimeValue).not.toHaveBeenCalledWith(
-      'TestCaster', LATCH_KEY, expect.any(Number), campaignName);
+      'TestCaster', LATCH_KEY, expect.anything(), campaignName);
     expect(createSaveListener).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
@@ -328,7 +328,7 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
     const { result, savedCallback, addEventListenerSpy, removeEventListenerSpy } =
       await armListener(makeAction(), makePlayerStats());
 
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, 4, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, { round: 4, activeCreature: 'TestCaster' }, campaignName);
     expect(createSaveListener).toHaveBeenCalled();
     // Fresh trigger pays no refund — ledger untouched, popup is the prompt
     expect(result.type).toBe('popup');
@@ -341,17 +341,17 @@ describe('counterSpellHandler — Spell Breaker refund + latch (CLA-322)', () =>
   });
 
   it('re-arms when the round advances past the stamped round (turn-based latch, never a clock)', async () => {
-    armHappyPath({ usedRound: 3, round: 4 });
+    armHappyPath({ usedRound: { round: 3, activeCreature: 'TestCaster' }, round: 4 });
 
     const { savedCallback, addEventListenerSpy, removeEventListenerSpy } =
       await armListener(makeAction(), makePlayerStats());
 
     // Round 3 spent does not refuse round 4: latch re-stamped to current,
     // new CON save prompt armed
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, 4, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestCaster', LATCH_KEY, { round: 4, activeCreature: 'TestCaster' }, campaignName);
     expect(createSaveListener).toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalledWith(
-      'TestCaster', LATCH_KEY, 3, campaignName);
+      'TestCaster', LATCH_KEY, expect.objectContaining({ round: 3 }), campaignName);
 
     // Unresolved save — de-arm so the listener can't fire into the next test
     window.removeEventListener('save-result', savedCallback);

@@ -120,7 +120,11 @@ export const damageHandlers = {
             redirect: auto.redirect || false,
             redirectCost: auto.redirectCost || null,
             redirectDamage: auto.redirectDamage || '',
-            redirectSave: auto.redirectSave || 'DEX',
+            // Q11/#725: pass the row's authored redirect save type through —
+            // never fabricate 'DEX' for a row that authors no save model (the
+            // 5e Deflect Missiles row, reverted to the 2014 ki→ranged-attack
+            // mechanic by #725, has no saving throw).
+            redirectSave: auto.redirectSave || null,
             cost: auto.cost || null,
             damageTypes: auto.damageTypes || [],
             condition: auto.condition || '',

@@ -553,7 +553,7 @@ describe('polymorphService.revertPolymorph', () => {
     expect(cs.creatures[0].speed).toBe('40 ft.');
   });
 
-  it('is an idempotent no-op for an unpolymorphed target (log still fires)', () => {
+  it('is an idempotent no-op for an unpolymorphed target — the reversion log stays SILENT (gated on changed)', () => {
     vi.clearAllMocks();
     getCombatSummary.mockReturnValue({ creatures: [makeTargetCreature()] });
     getRuntimeValue.mockImplementation(() => undefined);
@@ -563,11 +563,11 @@ describe('polymorphService.revertPolymorph', () => {
     expect(changed).toBe(false);
     expect(storage.set).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: targetName,
-      abilityName: 'Polymorph',
-      description: 'Goblin reverts to their normal form.',
-    });
+    // FLIPPED same-change (owner ruling Q14 2026-12-19): the former pin
+    // ('log still fires') pinned the UNCONDITIONAL reversion log — a false
+    // "Goblin reverts to their normal form." row for a creature that was
+    // never transformed. The honest-copy law (shapechangeService twin) gates
+    // the claim on `changed`; the no-op face emits no claim.
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

@@ -29,6 +29,9 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 //   ability_use logging.
 // - HealingPoolModal.pool-clamp-hints.test.jsx — typed-over-pool and
 //   exhausted-pool inline notes.
+// - HealingPoolModal.full-hp-cue.test.jsx — the armed picker vacancy cue
+//   (Q13/#686 HoH precedent: informs, never gates) + the canonical
+//   reanchorTargetsToLiveBoard producer fold.
 // - HealingPoolModal.{live-hp,live-conditions}-echo.test.jsx — the display
 //   echo subscriptions (useRuntimeValue calls are never pinned here).
 // - HealingPoolModal.dialog-semantics.test.jsx — role/aria dialog contract.

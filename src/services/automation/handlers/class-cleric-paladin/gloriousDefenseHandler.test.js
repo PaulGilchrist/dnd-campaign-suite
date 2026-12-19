@@ -76,9 +76,11 @@ function mockRuntime(overrides = {}) {
 }
 
 // Default attack event: d20(9) + 7 = 16 vs AC 16 → hit; with CHA +3 (new AC 19) → miss.
+// rollType: 'attack' is the canonical attack-lane stamp (attackPostProcessing.js) —
+// the Q14 gate refuses anything else, so the fixture must carry it.
 function mockLastAttack({ d20 = 9, bonus = 7, targetAc = 16, effectiveAc, hit = true, attackerName = 'Goblin', targetName = playerName, totalDamage = 10 } = {}) {
     findLastAttack.mockResolvedValue({
-        attackEvent: { timestamp: 1700000000000, d20, bonus, targetAc, effectiveAc, hit },
+        attackEvent: { timestamp: 1700000000000, rollType: 'attack', d20, bonus, targetAc, effectiveAc, hit },
         attackerName,
         targetName,
         primaryDamage: totalDamage,
@@ -132,6 +134,30 @@ describe('gloriousDefenseHandler.handle — guards', () => {
             const result = await handle(action, makePlayerStats(), campaignName, null);
 
             expect(result).toEqual(popupFor('Glorious Defense', 'Glorious Defense: No recent attack roll found. This reaction must be used in response to an attack.', action.automation));
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        }
+    });
+
+    it('denies non-attack lastAttack records — the Q14 rollType gate refuses save/spell-save/check stamps and is fail-closed on a missing rollType', async () => {
+        const action = makeAction();
+        // Each record carries every field that would make it look like a valid
+        // attack (hit, target, damage) — only the rollType gate can refuse it.
+        // Exact refusal popup, zero rollback, zero writes on every face.
+        for (const rollType of ['save', 'spell-save', 'check', undefined]) {
+            findLastAttack.mockResolvedValue({
+                attackEvent: { timestamp: 1700000000000, rollType, d20: 9, bonus: 7, targetAc: 16, effectiveAc: undefined, hit: true },
+                attackerName: 'Goblin',
+                targetName: playerName,
+                primaryDamage: 10,
+                secondaryDamage: 0,
+                totalDamage: 10,
+                damageTypes: ['slashing'],
+            });
+
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual(popupFor('Glorious Defense', 'Glorious Defense: No recent attack roll found. This reaction must be used in response to an attack.', action.automation));
+            expect(rollbackDamage).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
         }
     });

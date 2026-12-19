@@ -249,19 +249,46 @@ export async function confirmBolsteringPerformance(action, playerStats, campaign
     };
 }
 
-export async function handleMantleOfInspiration(action, playerStats, campaignName, _mapName) {
+// Shared uses gate for Mantle of Inspiration (handle + confirm) — the
+// celestialRevelationGates idiom under W10(a) SPEND ON CONFIRM (artifact-678
+// rank 88 fleet audit): handle() passes consumeUses=false (gate only — the
+// picker-open leg is zero-write, a cancelled pick wastes nothing);
+// confirmMantleOfInspiration() passes consumeUses=true (gate + decrement at
+// confirm, the ONE spend leg for the whole press). W1(a) minimum-1 floor
+// (owner ruling, SESSION 20): uses = max(1, CHA modifier). The former raw-
+// modifier gate made the uses check itself conditional — at CHA≤0 the check
+// was silently skipped and Mantle of Inspiration had unlimited uses. The
+// disk row spends one Bardic Inspiration use per activation, and every bard
+// has at least one. Returns a refusal popup, or null when the use may be
+// spent (decremented when consumeUses).
+async function mantleUsesGate(action, playerStats, campaignName, consumeUses) {
     const auto = action.automation;
     const playerName = playerStats.name;
-
-    const bardicDieSize = getBardicDieSize(playerStats);
-    // W1(a) minimum-1 floor (owner ruling, SESSION 20): uses = max(1, CHA
-    // modifier). The former raw-modifier gate made the uses check itself
-    // conditional — at CHA≤0 the check was silently skipped and Mantle of
-    // Inspiration had unlimited uses. The disk row spends one Bardic
-    // Inspiration use per activation, and every bard has at least one.
     const usesMax = Math.max(1, getAbilityModifier(playerStats, 'Charisma'));
 
     const currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
+
+    // NaN-GATE validate-first guard (fixpass#18 family idiom, radianceOfDawn/
+    // zealousPresence siblings): the resolver coerces a non-numeric
+    // bardicInspirationUses bucket to NaN through Number(), and `NaN <= 0` is
+    // FALSE — the gate below would PASS and the spend would write NaN−1. The
+    // default leg is provably finite (max(1, CHA mod)), so non-finite can
+    // ONLY be a corrupt stored bucket. Refuse loudly naming the defect with
+    // the leg's own popup, ZERO writes, no refusal-log row (a corrupt store
+    // is NOT a uses-exhausted row). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[mantleOfInspiration] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:', playerName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} has no uses remaining. Recharges on a Long Rest.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-Bardic-uses
         // refusal was popup-only; log before the popup (nothing spent).
@@ -276,6 +303,24 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
             },
         };
     }
+
+    if (consumeUses) {
+        await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
+    }
+    return null;
+}
+
+export async function handleMantleOfInspiration(action, playerStats, campaignName, _mapName) {
+    const auto = action.automation;
+
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the
+    // picker-open leg GATES ONLY — zero writes. The decrement lives in
+    // confirmMantleOfInspiration (mantleUsesGate consumeUses=true), so a
+    // cancelled pick (onSkip) wastes nothing.
+    const refusal = await mantleUsesGate(action, playerStats, campaignName, false);
+    if (refusal) return refusal;
+
+    const bardicDieSize = getBardicDieSize(playerStats);
     // Owner ruling 2026-12-19 Q4 (FIELD-AWARE, #758 class): the row's
     // tempHpExpression ('2 * bardic_inspiration_die') is the ONE canonical
     // amount shape — the former hardcoded 2*dieRoll yields to the row. The
@@ -301,7 +346,9 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
         };
     }
 
-    await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): NO spend
+    // here — the picker-open leg is zero-write. The decrement lives in
+    // confirmMantleOfInspiration (mantleUsesGate consumeUses=true).
 
     const chaMod = getAbilityModifier(playerStats, 'Charisma');
     const maxTargets = Math.max(1, chaMod);
@@ -332,6 +379,20 @@ export async function confirmMantleOfInspiration({ action, playerStats, campaign
     const auto = action.automation;
     const playerName = playerStats.name;
     const finalTargets = (selectedTargets || []).slice(0, Math.max(1, getAbilityModifier(playerStats, 'Charisma')));
+
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): this is
+    // the ONE spend leg for the whole press — handleMantleOfInspiration
+    // gates only, so a cancelled pick wastes nothing. FT-046 slice-then-gate
+    // (owner ruling 2026-12-17; siblings confirmZealousPresence /
+    // confirmEncouragingSong / activateNaturesSanctuary): the spend AND the
+    // per-target grants gate on a NON-EMPTY target slice — a zero-target
+    // confirm spends no Bardic Inspiration use. The gate re-reads the bucket
+    // fresh at confirm (the picker dwell may have drained it — the
+    // confirmVitalityOfTheTree re-gate precedent).
+    if (finalTargets.length > 0) {
+        const refusal = await mantleUsesGate(action, playerStats, campaignName, true);
+        if (refusal) return refusal;
+    }
 
     for (const targetName of finalTargets) {
         setTempHp(targetName, tempHp, campaignName);

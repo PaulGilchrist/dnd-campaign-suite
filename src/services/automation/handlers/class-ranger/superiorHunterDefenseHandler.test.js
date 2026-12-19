@@ -647,7 +647,7 @@ describe('superiorHunterDefenseHandler', () => {
             await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
             const second = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
 
-            expect(store._Superior_Hunters_Defense_usedRound).toBe(1);
+            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 1, activeCreature: 'Test Ranger' });
             expect(second.payload.description).toContain('already used Uncanny Dodge this round');
             // first click: hp_change + ability_use; second click: refusal only
             expect(addEntry).toHaveBeenCalledTimes(3);
@@ -663,19 +663,19 @@ describe('superiorHunterDefenseHandler', () => {
 
         it('re-arms next round: hit + cleared latch spends again and stamps the fresh-context round', async () => {
             const store = await armedRuntime(3);
-            store._Superior_Hunters_Defense_usedRound = 2;
+            store._Superior_Hunters_Defense_usedRound = { round: 2, activeCreature: 'Test Ranger' };
             applyHealingToTarget.mockResolvedValue({ actualHeal: 3, oldHp: 97, newHp: 100 });
             damageRollback.findLastAttack.mockResolvedValue(hitAttack(7));
 
             const result = await handle(uncannyAction(), makePlayerStats(), 'test-campaign');
 
             expect(result.payload.description).toContain('Resistance to Bludgeoning damage');
-            expect(store._Superior_Hunters_Defense_usedRound).toBe(3);
+            expect(store._Superior_Hunters_Defense_usedRound).toEqual({ round: 3, activeCreature: 'Test Ranger' });
             // CLA-345 pin: latch round comes from the FRESH getCombatContext (3), not the stale latch (2)
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'Test Ranger',
                 '_Superior_Hunters_Defense_usedRound',
-                3,
+                { round: 3, activeCreature: 'Test Ranger' },
                 'test-campaign'
             );
         });

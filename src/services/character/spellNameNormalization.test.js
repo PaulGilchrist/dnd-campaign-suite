@@ -17,6 +17,15 @@
 // passthrough, never-invent, one-load-per-call, fail-safe on a degraded
 // master list), plus the shape-tolerance refusal: a field in a NON-canonical
 // shape passes through untouched (the normalizer acts on names, never shapes).
+//
+// The Q14 block (owner ruling 2026-12-19 — fixpass#700 follow-on, batch item
+// 6) closes the same gap for the remaining feat-granted fields, one per
+// shape class: `feyTouchedSpell` (the EXACT string-field twin of
+// shadowTouchedSpell) and `magicInitiateInstances` (the nested-OBJECT shape
+// class — an ARRAY of `{ class, cantrips: [name|null, name|null],
+// level1Spell }` instance objects; the element-map pins cantrips via the
+// array leg + level1Spell via the single-name leg, every other key — `class`
+// included — untouched, absent nested fields never invented).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../ui/dataLoader.js', () => ({
@@ -28,6 +37,7 @@ import {
   buildSpellCanonicalIndex,
   normalizeSpellName,
   normalizeSpellNames,
+  normalizeMagicInitiateInstances,
   normalizeCharacterSpellList,
 } from './spellNameNormalization.js';
 
@@ -211,6 +221,56 @@ describe('spellNameNormalization.js', () => {
     });
   });
 
+  describe('normalizeMagicInitiateInstances — the nested-object element-map (Q14)', () => {
+    it('census instance shape: cantrips ride the array leg, level1Spell the single-name leg; every other key (class) is untouched', () => {
+      const index = index5e();
+      const out = normalizeMagicInitiateInstances(
+        [{ class: 'Wizard', cantrips: ['fire bolt', null], level1Spell: '  mage   hand ' }],
+        index,
+      );
+      expect(out).toEqual([{ class: 'Wizard', cantrips: ['Fire Bolt', null], level1Spell: 'Mage Hand' }]);
+      // An empty instances array normalizes to an empty array.
+      expect(normalizeMagicInitiateInstances([], index)).toEqual([]);
+    });
+
+    it('non-array input passes through untouched — absence is not a list to normalize', () => {
+      const index = index5e();
+      expect(normalizeMagicInitiateInstances(undefined, index)).toBeUndefined();
+      expect(normalizeMagicInitiateInstances(null, index)).toBeNull();
+      expect(normalizeMagicInitiateInstances('firebolt', index)).toBe('firebolt');
+    });
+
+    it('non-object elements pass through BYTE-IDENTICAL — the normalizer acts on names, never shapes', () => {
+      const index = index5e();
+      const entered = ['fireball', null, 42, ['mage hand']];
+      const out = normalizeMagicInitiateInstances(entered, index);
+      expect(out).toEqual(entered);
+      entered.forEach((inst, i) => expect(out[i]).toBe(inst));
+    });
+
+    it('absent nested fields stay absent — never fabricated', () => {
+      const index = index5e();
+      const [out] = normalizeMagicInitiateInstances([{ class: 'Cleric' }], index);
+      expect(out).toEqual({ class: 'Cleric' });
+      expect('cantrips' in out).toBe(false);
+      expect('level1Spell' in out).toBe(false);
+    });
+
+    it('non-canonical nested values pass through BYTE-IDENTICAL — non-array cantrips, non-string level1Spell (null slot, junk)', () => {
+      const index = index5e();
+      const [shapeDrift, slotDrift] = normalizeMagicInitiateInstances(
+        [
+          { class: 'Cleric', cantrips: 'fire bolt', level1Spell: null },
+          { class: 'Cleric', cantrips: ['fire bolt'], level1Spell: 42 },
+        ],
+        index,
+      );
+      expect(shapeDrift).toEqual({ class: 'Cleric', cantrips: 'fire bolt', level1Spell: null });
+      // The cantrips ARRAY leg still maps element-wise at any length.
+      expect(slotDrift).toEqual({ class: 'Cleric', cantrips: ['Fire Bolt'], level1Spell: 42 });
+    });
+  });
+
   describe('W19(a) — feat-granted spell fields at the ingest seam (shadowTouchedSpell + ritualMasterSpells)', () => {
     it('shadowTouchedSpell is a SINGLE STRING (the census shape): drift canonicalizes like ONE name, not a list', async () => {
       const character = { name: 'CelestialWarlock', rules: '5e', shadowTouchedSpell: '  mage   hand ' };
@@ -310,6 +370,137 @@ describe('spellNameNormalization.js', () => {
       });
       expect(out.shadowTouchedSpell).toBe('mage hand');
       expect(out.ritualMasterSpells).toEqual(['fire bolt']);
+    });
+  });
+
+  describe('Q14 — feat-granted spell fields, second wave (feyTouchedSpell + magicInitiateInstances)', () => {
+    it('feyTouchedSpell is a SINGLE STRING (the census shape): drift canonicalizes like ONE name, not a list', async () => {
+      // Census: Testing G1/elarielle.json carries "Detect Evil and Good" —
+      // the fixture list stands in for the master-list lookup.
+      const character = { name: 'Elarielle', rules: '5e', feyTouchedSpell: '  mage   hand ' };
+      const out = await normalizeCharacterSpellList(character);
+      expect(out).not.toBe(character);
+      expect(out.feyTouchedSpell).toBe('Mage Hand');
+      // The input is never mutated (the seam payload stays honest).
+      expect(character.feyTouchedSpell).toBe('  mage   hand ');
+    });
+
+    it('feyTouchedSpell unknown/homebrew and already-canonical names pass through BYTE-IDENTICAL', async () => {
+      const homebrew = await normalizeCharacterSpellList({ rules: '5e', feyTouchedSpell: 'Boom Dagger' });
+      expect(homebrew.feyTouchedSpell).toBe('Boom Dagger');
+      const canonical = await normalizeCharacterSpellList({ rules: '5e', feyTouchedSpell: 'Fireball' });
+      expect(canonical.feyTouchedSpell).toBe('Fireball');
+    });
+
+    it('feyTouchedSpell in a NON-STRING shape passes through untouched — no element-wise map, no coercion', async () => {
+      const drifted = { rules: '5e', feyTouchedSpell: ['fireball'] };
+      const out = await normalizeCharacterSpellList(drifted);
+      expect(out.feyTouchedSpell).toEqual(['fireball']);
+    });
+
+    it('feyTouchedSpell fires the loader WITHOUT a spells array — and never invents one', async () => {
+      const out = await normalizeCharacterSpellList({ rules: '5e', feyTouchedSpell: 'mage  hand' });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(out.feyTouchedSpell).toBe('Mage Hand');
+      expect('spells' in out).toBe(false);
+    });
+
+    it('a character whose ONLY field is a malformed feyTouchedSpell gets the no-op law (SAME object, ZERO loads)', async () => {
+      const malformed = { name: 'Merry', rules: '5e', feyTouchedSpell: ['fireball'] };
+      expect(await normalizeCharacterSpellList(malformed)).toBe(malformed);
+      expect(loadSpells).not.toHaveBeenCalled();
+    });
+
+    it('magicInitiateInstances is an ARRAY of instance objects (the census shape): nested cantrips[0..1] + level1Spell canonicalize, every other key untouched', async () => {
+      const entered = [
+        { class: 'Wizard', cantrips: ['fire bolt', null], level1Spell: '  mage   hand ' },
+        { class: 'Cleric', cantrips: ['BOOM DAGGER', 'light'], level1Spell: 'Fireball' },
+      ];
+      const character = { name: 'Liora', rules: '5e', magicInitiateInstances: entered };
+      const out = await normalizeCharacterSpellList(character);
+      expect(out).not.toBe(character);
+      expect(out.magicInitiateInstances).toEqual([
+        { class: 'Wizard', cantrips: ['Fire Bolt', null], level1Spell: 'Mage Hand' },
+        // 'BOOM DAGGER' + 'light' are unknown/homebrew to the fixture list —
+        // BYTE-IDENTICAL passthrough INSIDE the nested cantrips array.
+        { class: 'Cleric', cantrips: ['BOOM DAGGER', 'light'], level1Spell: 'Fireball' },
+      ]);
+      // The input is never mutated (the seam payload stays honest).
+      expect(character.magicInitiateInstances).toEqual(entered);
+    });
+
+    it('magicInitiateInstances in a NON-ARRAY shape passes through untouched — no coercion, no normalization', async () => {
+      const drifted = { rules: '5e', magicInitiateInstances: 'Cleric' };
+      const out = await normalizeCharacterSpellList(drifted);
+      // Shape repair is not normalization: the string stays a drifted string.
+      expect(out.magicInitiateInstances).toBe('Cleric');
+      expect(Array.isArray(out.magicInitiateInstances)).toBe(false);
+    });
+
+    it('magicInitiateInstances fires the loader WITHOUT a spells array — and never invents one', async () => {
+      const out = await normalizeCharacterSpellList({
+        rules: '5e',
+        magicInitiateInstances: [{ class: 'Wizard', cantrips: ['mage hand', 'fire bolt'], level1Spell: 'fireball' }],
+      });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(out.magicInitiateInstances).toEqual([
+        { class: 'Wizard', cantrips: ['Mage Hand', 'Fire Bolt'], level1Spell: 'Fireball' },
+      ]);
+      expect('spells' in out).toBe(false);
+    });
+
+    it('a character whose ONLY field is a malformed magicInitiateInstances gets the no-op law (SAME object, ZERO loads)', async () => {
+      const malformed = { name: 'Grommok', rules: '5e', magicInitiateInstances: 'fire bolt' };
+      expect(await normalizeCharacterSpellList(malformed)).toBe(malformed);
+      expect(loadSpells).not.toHaveBeenCalled();
+    });
+
+    it('the Q14 fields normalize against the character\'s OWN ruleset list (2024-only name; 5e passes it through)', async () => {
+      const out2024 = await normalizeCharacterSpellList({
+        rules: '2024',
+        feyTouchedSpell: 'aura of vitality',
+        magicInitiateInstances: [{ class: 'Wizard', cantrips: ['aura of vitality', null], level1Spell: 'aura of vitality' }],
+      });
+      expect(out2024.feyTouchedSpell).toBe('Aura of Vitality');
+      expect(out2024.magicInitiateInstances).toEqual([
+        { class: 'Wizard', cantrips: ['Aura of Vitality', null], level1Spell: 'Aura of Vitality' },
+      ]);
+
+      const out5e = await normalizeCharacterSpellList({
+        rules: '5e',
+        feyTouchedSpell: 'aura of vitality',
+        magicInitiateInstances: [{ class: 'Wizard', cantrips: ['aura of vitality', null], level1Spell: 'aura of vitality' }],
+      });
+      expect(out5e.feyTouchedSpell).toBe('aura of vitality');
+      expect(out5e.magicInitiateInstances).toEqual([
+        { class: 'Wizard', cantrips: ['aura of vitality', null], level1Spell: 'aura of vitality' },
+      ]);
+    });
+
+    it('all five fields normalize against ONE master-list load (the index builds once per call, never per field)', async () => {
+      await normalizeCharacterSpellList({
+        rules: '5e',
+        spells: ['fireball'],
+        shadowTouchedSpell: 'mage hand',
+        ritualMasterSpells: ['fire bolt'],
+        feyTouchedSpell: 'fire bolt',
+        magicInitiateInstances: [{ class: 'Wizard', cantrips: ['mage hand', null], level1Spell: 'fireball' }],
+      });
+      expect(loadSpells).toHaveBeenCalledTimes(1);
+      expect(loadSpells).toHaveBeenLastCalledWith('5e');
+    });
+
+    it('a degraded master-list load ([]) fails safe on the Q14 fields too', async () => {
+      loadSpells.mockResolvedValueOnce([]);
+      const out = await normalizeCharacterSpellList({
+        rules: '5e',
+        feyTouchedSpell: 'mage hand',
+        magicInitiateInstances: [{ class: 'Wizard', cantrips: ['fire bolt', null], level1Spell: 'mage hand' }],
+      });
+      expect(out.feyTouchedSpell).toBe('mage hand');
+      expect(out.magicInitiateInstances).toEqual([
+        { class: 'Wizard', cantrips: ['fire bolt', null], level1Spell: 'mage hand' },
+      ]);
     });
   });
 });

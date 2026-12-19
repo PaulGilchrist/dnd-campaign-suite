@@ -111,6 +111,16 @@ describe('stepOfTheWindHandler — FP upgrade (spend 1 FP → Disengage + Dash)'
             { target: 'Goblin', source: 'Someone', effect: 'next_attack_advantage' },
             { target: 'TestMonk', source: 'Step of the Wind', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
         ]);
+        // PP173/#402: the Disengage-action EVENT stamps ALONGSIDE the te on
+        // the upgrade face (the te STAYS — OA enforcement consumes it; the
+        // event is the 2024 Sentinel Guardian disjunct's own read path,
+        // common/disengageEvent.js; real combatData cache is cold → round 1).
+        // The free-Dash face stamps NOTHING (its zero-write pin above).
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'lastDisengageAction',
+            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Step of the Wind', round: 1 }),
+            campaignName,
+        );
     });
 
     it('registers remove_target_effect expiration on the monk at turn start', async () => {

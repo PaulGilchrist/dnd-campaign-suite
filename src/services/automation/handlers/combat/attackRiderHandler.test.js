@@ -367,6 +367,29 @@ describe('attackRiderHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith('TestHero', '_Cunning_Strike_option', expect.anything(), 'campaign');
         });
 
+        // PP173/#402 Wave 19: the Withdraw face (the no-OA movement option —
+        // `effect: 'no_opportunity_attacks'` + `movement`) grants the
+        // Disengage action's effect, so it stamps the Disengage-action EVENT
+        // alongside the te write (the te STAYS — OA enforcement consumes it;
+        // the event is the 2024 Sentinel Guardian disjunct's own read path,
+        // common/disengageEvent.js).
+        it('Withdraw stamps the Disengage-action EVENT alongside the te — the disengager is the rider USER, not the attack target', async () => {
+            mockTargetEffects();
+            const result = await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', ['Withdraw']);
+
+            expect(result.type).toBe('popup');
+            // The te STAYS (pre-existing buildRiderEffect shape — target is
+            // the attack's target).
+            expect(teWrites()).toHaveLength(1);
+            // The EVENT: creatureName is the rider USER (the creature that
+            // moves without provoking — RAW Withdraw), NOT the attack's
+            // target; sourceName is the feature row; real combatData cache is
+            // cold → round 1.
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction',
+                expect.objectContaining({ creatureName: 'TestHero', sourceName: 'Cunning Strike', round: 1 }),
+                'campaign');
+        });
+
         it('should stamp VT and Stalker\'s Flurry secondary targets (full shape) when Trip and Sudden Strike applied with the passive', async () => {
             mockTargetEffects();
             vi.mocked(isWithinRange).mockResolvedValue(true);

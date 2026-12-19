@@ -32,6 +32,13 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(async () => ({ round: combatRound.current, creatures: [] })),
     getTargetFromAttacker: vi.fn(),
 }));
+// W11(a) one-writer-per-key: the latch stamp rides markOncePerTurn (canonical
+// { round, activeCreature } writer) — mocked module-idiom (CharActions.automation
+// .test.jsx precedent); the stamp's byte contract is owned by oncePerTurn.test.js.
+vi.mock('../../services/automation/common/oncePerTurn.js', () => ({
+    markOncePerTurn: vi.fn(() => Promise.resolve({})),
+}));
+import { markOncePerTurn } from '../../services/automation/common/oncePerTurn.js';
 // The gate's target-validity leg resolves the armed target with the SAME helper
 // saveOnlyHandler's resolveTarget wraps — configured per-test. vi.clearAllMocks
 // preserves mockReturnValue implementations, so beforeEach mockReset()s it back
@@ -106,6 +113,7 @@ describe('CLA-342 Stunning Strike row gate (own melee hit, once per turn)', () =
         // The refusal sits BEFORE the Focus pre-spend: the injected setter has no
         // calls at all — no focusPoints write, no latch stamp.
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(markOncePerTurn).not.toHaveBeenCalled();
         expect(hooks.executeHandler).not.toHaveBeenCalled();
     });
 
@@ -127,10 +135,15 @@ describe('CLA-342 Stunning Strike row gate (own melee hit, once per turn)', () =
 
         await useCharActionsAutomation(hooks).handleAutomationAction(SS_ACTION);
 
-        // Write seam byte-exact and ordered: FP spend (4→3) lands before the latch stamp.
-        expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+        // Write seam byte-exact and ordered: FP spend (4→3) lands before the
+        // latch stamp (now the canonical markOncePerTurn writer — W11(a)
+        // one-writer-per-key; the direct object literal it replaced wrote the
+        // same { round, activeCreature } bytes).
+        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'TestFighter', 'focusPoints', 3, campaignName);
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'TestFighter', '_StunningStrike_usedRound', { round: 7, activeCreature: 'TestFighter' }, campaignName);
+        expect(markOncePerTurn).toHaveBeenCalledTimes(1);
+        expect(markOncePerTurn).toHaveBeenCalledWith('Stunning Strike', '_StunningStrike_usedRound', expect.objectContaining({ name: 'TestFighter' }), campaignName);
+        expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(markOncePerTurn.mock.invocationCallOrder[0]);
         // Save-dispatch seam: the exact row + live stats reach the handler registry.
         expect(hooks.executeHandler).toHaveBeenCalledWith(SS_ACTION, hooks.playerStats, campaignName, 'test-map', []);
         expect(hooks.addEntry).toHaveBeenCalledTimes(1);

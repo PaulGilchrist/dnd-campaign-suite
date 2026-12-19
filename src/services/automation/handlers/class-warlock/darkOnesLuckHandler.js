@@ -13,13 +13,22 @@ function buildDescription(action, d20, bonus, label, dieRoll) {
         ` → Modified: d20(${d20}) + ${bonus} + 1d10(${dieRoll}) = <b>${modifiedTotal}</b>`;
 }
 
+// Max uses — ruleset-split per the disk BY-name rows (fix#346; the
+// trackedResources.js addFiendBlessing seed is the canonical source):
+// the 5e row ("...until you finish a short or long rest") seeds EXACTLY
+// ONE use — NO CHA pool; the 2024 row ("Uses = Charisma modifier
+// (minimum once)") is the ONLY ruleset that scales by CHA.
+function resolveMaxUses(playerStats) {
+    return playerStats.rules === '2024'
+        ? Math.max(1, evaluateAutoExpression('CHA modifier', playerStats))
+        : 1;
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
 
-    // Calculate max uses: CHA modifier (minimum 1)
-    const chaMod = evaluateAutoExpression('CHA modifier', playerStats);
-    const maxUses = Math.max(1, chaMod);
+    const maxUses = resolveMaxUses(playerStats);
 
     // Check remaining uses
     const currentUses = Number(getRuntimeValue(playerName, 'darkOnesLuckUses', campaignName) ?? maxUses);

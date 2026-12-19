@@ -93,7 +93,7 @@ async function resolveThrustChain(action, playerStats, campaignName, targetName)
     // Strike that actually dealt damage, and respects its own oncePerTurn latch.
     const currentRound = getCurrentCombatRound(campaignName);
     const thrustUsedRound = getRuntimeValue(playerStats.name, 'telekineticThrustUsedRound', campaignName);
-    if (thrustAutomation.oncePerTurn && thrustUsedRound != null && Number(thrustUsedRound) === currentRound) {
+    if (thrustAutomation.oncePerTurn && thrustUsedRound != null && thrustUsedRound.round === currentRound) {
         return null;
     }
 
@@ -115,7 +115,8 @@ async function resolveThrustChain(action, playerStats, campaignName, targetName)
     // strike that passes the uses gate — a refused (zero-uses) strike must NOT burn
     // the round latch (old bytes stamped at :71 BEFORE this refusal).
     if (thrustAutomation.oncePerTurn) {
-        setRuntimeValue(playerStats.name, 'telekineticThrustUsedRound', currentRound, campaignName);
+        // W11(a): canonical { round, activeCreature } record shape.
+        setRuntimeValue(playerStats.name, 'telekineticThrustUsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
     }
     await setRuntimeValue(playerStats.name, 'telekineticThrustUses', thrustUses - 1, campaignName);
 
@@ -188,7 +189,7 @@ function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentR
     // never-written 'currentTurn'/'unknown' sentinel so later turns re-arm properly.
     if (auto.oncePerTurn) {
         const usedRound = getRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', campaignName);
-        if (usedRound != null && Number(usedRound) === currentRound) {
+        if (usedRound != null && usedRound.round === currentRound) {
             // W13=A refusal row (popup kept): 'already_used_this_turn' — the
             // fleet TURN-latch token (executeActionManeuvers.js commander-Strike
             // lane, pinned at combatSuperiorityGrantAttack.mn003.test.js); the
@@ -263,7 +264,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
 
     if (auto.oncePerTurn) {
-        await setRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', currentRound, campaignName);
+        // W11(a): canonical { round, activeCreature } record shape.
+        await setRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', { round: currentRound, activeCreature: playerName }, campaignName);
     }
 
     const thrustResult = await resolveThrustChain(action, playerStats, campaignName, targetName);

@@ -21,9 +21,14 @@ export function isCunningStrikeFeatureName(name) {
  * rider-step offer gate (attackRollRiders.js) and the chooser-host close
  * latch (CharActionModals.jsx handleAttackRiderClose) so both read the same
  * round-stamp shape.
+ *
+ * Single-shape law (W11(a) numeric-latch convergence): the stamp is ALWAYS
+ * the { round, activeCreature } record or absent — the legacy bare-number
+ * face tolerance is gone (no dual readers). A non-record face resolves to
+ * null (absent), never to a usable round.
  */
 export function resolveRoundStamp(raw) {
-    return raw && typeof raw === 'object' ? raw.round : raw;
+    return raw?.round ?? null;
 }
 
 function hasRequiredToolOrItem(option, playerStats) {

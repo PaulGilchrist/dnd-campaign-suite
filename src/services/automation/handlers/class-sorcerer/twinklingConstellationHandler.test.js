@@ -192,7 +192,7 @@ describe('twinklingConstellationHandler', () => {
     });
 
     it('refuses a second press in the same round (turn latch)', async () => {
-      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch: 3 });
+      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch: { round: 3, activeCreature: playerName } });
       getCombatSummary.mockReturnValue({ round: 3, activeCreatureName: playerName });
       getCurrentCombatRound.mockReturnValue(3);
 
@@ -209,7 +209,7 @@ describe('twinklingConstellationHandler', () => {
     // (re-arm law — the latch is a round comparison, not a presence check).
     it.each([
       { label: 'never pressed (latch null)', latch: null },
-      { label: 're-arms on a later round (stale latch < round)', latch: 3 },
+      { label: 're-arms on a later round (stale latch < round)', latch: { round: 3, activeCreature: 'TestSorcerer' } },
     ])('stamps the press latch at the current round: $label', async ({ latch }) => {
       runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch });
       getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
@@ -221,7 +221,7 @@ describe('twinklingConstellationHandler', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         '_Twinkling_Constellations_usedRound',
-        4,
+        { round: 4, activeCreature: playerName },
         campaignName,
       );
     });

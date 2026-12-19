@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-19
 // hold monster/monster-person TWIN lane, PRODUCER-side envelope builder (there is NO separate
 // holdPersonService.js — grep-confirmed 2026-10-20: one service serves both twins, so this
 // single lane owns BOTH name-gate halves; #1344 family verdict 'each charm service keeps its own
@@ -6,6 +6,11 @@
 // exercises the real triggerHoldMonster — every hook consumer (useComplexSpellHandlers.js:70/75,
 // useSimpleSpellHandlers.js:332-333, triggerSpells.js:4) MOCKS the service, and the target
 // resolution / save execution / paralysis live in holdMonsterHandler.test.js.
+// 2026-12-19 Q13 item 1 pass (owner ruling — #756 B/D template): this file ALSO owns the
+// turn-END repeat-save consumer pins (applyHoldTurnEnd — blindnessDeafnessService.test.js is
+// the shape precedent: stateful store fake, strict argument pins, dice mock). The producer-side
+// marker stamp (holdRepeatSave on the failed-save meta) is pinned in holdMonsterHandler.test.js;
+// the seam registration runs harmlessly unseeded in the navigationHandlers lane.
 // LOCAL chain copies, pin them mutually-distinguishable (#1348 method):
 //   DC   : metaCtx.spellSaveDc || stats.spellAbilities.saveDc || 8+(proficiency || 2)  :9
 //          NOTE the coercion quirk `|| 2` (charm family CLA-219 uses `|| 0`): prof=0 => DC 10,
@@ -32,8 +37,36 @@ vi.mock('../../automation/index.js', () => ({
     executeHandler: vi.fn(),
 }));
 
+// Consumer-lane collaborators (applyHoldTurnEnd). useRuntimeState/logService/
+// savePrompt are ALSO imported by the handler module — loaded here for the
+// HOLD_REPEAT_SAVE_MARKER constant — so every named export the handler pulls
+// from a mocked module must ride the factory (savePrompt: buildSaveDc +
+// createSaveListener).
+vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    getRuntimeValue: vi.fn(),
+    setRuntimeValue: vi.fn(),
+}));
+
+vi.mock('../../ui/logService.js', () => ({
+    addEntry: vi.fn(),
+}));
+
+vi.mock('../../encounters/combatData.js', () => ({
+    getCombatSummary: vi.fn(),
+}));
+
+vi.mock('../../automation/common/savePrompt.js', () => ({
+    createSaveListener: vi.fn(),
+    buildSaveDc: vi.fn(),
+}));
+
 import { executeHandler } from '../../automation/index.js';
-import { triggerHoldMonster } from './holdMonsterService.js';
+import { triggerHoldMonster, applyHoldTurnEnd } from './holdMonsterService.js';
+import { HOLD_REPEAT_SAVE_MARKER } from '../../automation/handlers/spells/holdMonsterHandler.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../ui/logService.js';
+import { getCombatSummary } from '../../encounters/combatData.js';
+import { createSaveListener } from '../../automation/common/savePrompt.js';
 
 const campaignName = 'TestCampaign';
 const mapName = 'testMap';
@@ -194,5 +227,291 @@ describe('holdMonsterService.triggerHoldMonster', () => {
         ).rejects.toThrow(TypeError);
 
         expect(executeHandler).toHaveBeenCalledTimes(0);
+    });
+});
+
+// ── applyHoldTurnEnd — the turn-END repeat-save consumer (owner ruling
+// 2026-12-19 Q13 item 1 — #756 B/D template; blindnessDeafnessService.test.js
+// is the shape precedent). Stateful store fake: reads return structural
+// clones, writes land in the store (reads-after-writes are honest) and are
+// budget-recorded. The producer-side marker stamp is pinned in
+// holdMonsterHandler.test.js; the exact save_result/arm/removed row bytes,
+// the NPC-inline vs PC-queued shapes, the loud incomplete-marker refusal and
+// the B/D-lane isolation own this block.
+describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', () => {
+    const CASTER = 'TestCaster';
+    const T1 = 'Goblin';
+    const PC = 'Elf Mage';
+
+    let store, cs, writes, logs, listenerSeeds;
+
+    const jclone = (v) => JSON.parse(JSON.stringify(v));
+
+    function seedTarget(name, bucket) {
+        store[name] = jclone(bucket);
+    }
+
+    function markerMeta(overrides = {}) {
+        return {
+            dc: 15,
+            ability: 'wis',
+            [HOLD_REPEAT_SAVE_MARKER]: { source: CASTER, featureName: 'Hold Monster' },
+            ...overrides,
+        };
+    }
+
+    beforeEach(() => {
+        vi.resetAllMocks();
+        store = {};
+        cs = { creatures: [], activeCreatureName: null };
+        writes = [];
+        logs = [];
+        listenerSeeds = [];
+
+        getRuntimeValue.mockImplementation((owner, key) => {
+            const bucket = store[owner];
+            return bucket && bucket[key] !== undefined ? jclone(bucket[key]) : null;
+        });
+        setRuntimeValue.mockImplementation((owner, key, value) => {
+            if (!store[owner]) store[owner] = {};
+            store[owner][key] = jclone(value);
+            writes.push({ owner, key, value: jclone(value) });
+            return Promise.resolve();
+        });
+        addEntry.mockImplementation((campaign, entry) => {
+            if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on addEntry`);
+            logs.push(jclone(entry));
+            return Promise.resolve();
+        });
+        getCombatSummary.mockImplementation((campaign) => {
+            if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on getCombatSummary`);
+            return cs;
+        });
+        // Player legs must seed their prompt outcome explicitly — an unseeded
+        // repeat-save prompt is a test bug, so THROW instead of hang.
+        createSaveListener.mockImplementation(() => {
+            const seed = listenerSeeds.shift();
+            if (!seed) throw new Error('[test-fake] unexpected save prompt — seed createSaveListener first');
+            return seed;
+        });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks(); // always release Math.random + console spies
+    });
+
+    const dice = (x) => vi.spyOn(Math, 'random').mockReturnValue(x); // roll = floor(x*20)+1
+    const tuples = () => writes.map(w => [w.owner, w.key, w.value]);
+
+    // ── Consumer discovery ──
+
+    it('returns handled:false with zero writes/logs/prompts when no holdRepeatSave marker exists', async () => {
+        // The pre-fix producer shape: condition + {dc, ability} meta, NO marker
+        // — the consumer must not adjudicate (other paralyzed sources — e.g.
+        // flesh-to-stone's meta stamp — stay out of this lane).
+        seedTarget(T1, { activeConditions: ['paralyzed'], activeConditionMeta: { paralyzed: { dc: 15, ability: 'wis' } } });
+
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(createSaveListener).not.toHaveBeenCalled();
+    });
+
+    it('returns handled:false for an unseeded target — the navigationHandlers seam runs harmlessly (null store reads)', async () => {
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(getCombatSummary).not.toHaveBeenCalled();
+    });
+
+    it('returns handled:false when the marker exists but the condition is not in the bucket (wholesale-removal lanes stay clean)', async () => {
+        seedTarget(T1, { activeConditions: [], activeConditionMeta: { paralyzed: markerMeta() } });
+
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+    });
+
+    // ── NPC auto-inline leg ──
+
+    it('NPC repeat consumes saveBonuses.wis; a FAILED repeat is write-inert with the exact save_result row', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 4 } }];
+        seedTarget(T1, { activeConditions: ['paralyzed'], activeConditionMeta: { paralyzed: markerMeta() } });
+
+        // rolled 9: 9 + WIS 4 = 13 < 15 fails.
+        dice(0.4);
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: true, results: [{ condition: 'paralyzed', source: CASTER, success: false, roll: 9, total: 13 }] });
+        expect(writes).toHaveLength(0);
+        expect(logs).toEqual([
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-hold-repeat',
+                targetName: T1,
+                saveDc: 15,
+                saveType: 'wis',
+                success: false,
+                roll: 9,
+                total: 13,
+                saveBonus: 4,
+                description: `${T1} failed its repeat Wisdom save (DC 15, rolled 9 + 4 = 13) — remains Paralyzed (Hold Monster lasts up to 1 minute — 10 rounds at 1 round = 6 seconds — and ends early if the caster loses concentration; a new combat or a rest ends it earlier).`,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    it('NPC repeat SUCCESS strips the condition AND its meta wholesale and logs the removal (canonical 3-letter saveBonuses key)', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 9 } }];
+        seedTarget(T1, {
+            activeConditions: ['paralyzed', 'prone'],
+            activeConditionMeta: { paralyzed: markerMeta(), prone: { dc: 10 } },
+        });
+
+        // rolled 6: 6 + wis 9 = 15 >= 15 succeeds (>= tie boundary; the
+        // canonical 3-letter saveBonuses key is consumed — the B/D/family read).
+        dice(0.25);
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: true, results: [{ condition: 'paralyzed', source: CASTER, success: true, roll: 6, total: 15 }] });
+        expect(tuples()).toEqual([
+            [T1, 'activeConditions', ['prone']],
+            [T1, 'activeConditionMeta', { prone: { dc: 10 } }],
+        ]);
+        expect(logs).toEqual([
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-hold-repeat',
+                targetName: T1,
+                saveDc: 15,
+                saveType: 'wis',
+                success: true,
+                roll: 6,
+                total: 15,
+                saveBonus: 9,
+                description: `${T1} succeeded on its repeat Wisdom save (DC 15, rolled 6 + 9 = 15) — Hold Monster ends.`,
+                timestamp: expect.any(Number),
+            },
+            {
+                type: 'condition',
+                action: 'removed',
+                characterName: T1,
+                condition: 'Paralyzed',
+                reason: 'Hold Monster ends (repeat save succeeded)',
+                sourceName: CASTER,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    it('adjudicates ONLY the holdRepeatSave-marked condition (a B/D repeatSave-marked blinded meta in the same bucket stays out of this lane)', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 0 } }];
+        seedTarget(T1, {
+            activeConditions: ['paralyzed', 'blinded'],
+            activeConditionMeta: {
+                paralyzed: markerMeta(),
+                blinded: { dc: 14, ability: 'CON', repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' } },
+            },
+        });
+
+        dice(0.4); // rolled 9: 9 + 0 = 9 < 15 fails
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: true, results: [{ condition: 'paralyzed', source: CASTER, success: false, roll: 9, total: 9 }] });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(1);
+        expect(logs[0].type).toBe('save_result');
+    });
+
+    // ── PC queued-prompt leg ──
+
+    it('PC repeat arms the exact queued prompt (suppressOutcomeLog family idiom) + the arm row, and a resolved success ends the spell (Hold Person twin naming)', async () => {
+        cs.creatures = [{ name: PC, type: 'player' }];
+        seedTarget(PC, {
+            activeConditions: ['paralyzed'],
+            activeConditionMeta: { paralyzed: markerMeta({ [HOLD_REPEAT_SAVE_MARKER]: { source: CASTER, featureName: 'Hold Person' } }) },
+        });
+        listenerSeeds.push({
+            promptId: 'prompt-1',
+            promise: Promise.resolve({ roll: 12, saveBonus: 2, success: true }),
+        });
+
+        const result = await applyHoldTurnEnd(campaignName, PC);
+
+        expect(createSaveListener).toHaveBeenCalledTimes(1);
+        expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+            targetName: PC,
+            saveType: 'WIS',
+            saveDc: 15,
+            dcSuccess: 'none',
+            sourceName: CASTER,
+            condition: 'Hold Person (repeat save)',
+            suppressOutcomeLog: true,
+        });
+        expect(result).toEqual({ handled: true, results: [{ condition: 'paralyzed', source: CASTER, success: true, roll: 12, total: 14 }] });
+        expect(tuples()).toEqual([
+            [PC, 'activeConditions', []],
+            [PC, 'activeConditionMeta', {}],
+        ]);
+        expect(logs).toEqual([
+            {
+                type: 'ability_use',
+                characterName: CASTER,
+                abilityName: 'Hold Person',
+                description: `${PC} repeats its Wisdom save (DC 15) at the end of its turn.`,
+                promptId: 'prompt-1',
+            },
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-hold-repeat',
+                targetName: PC,
+                saveDc: 15,
+                saveType: 'wis',
+                success: true,
+                roll: 12,
+                total: 14,
+                saveBonus: 2,
+                description: `${PC} succeeded on its repeat Wisdom save (DC 15, rolled 12 + 2 = 14) — Hold Person ends.`,
+                timestamp: expect.any(Number),
+            },
+            {
+                type: 'condition',
+                action: 'removed',
+                characterName: PC,
+                condition: 'Paralyzed',
+                reason: 'Hold Person ends (repeat save succeeded)',
+                sourceName: CASTER,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    // ── Producer data holes refuse loudly (no-fallbacks law) ──
+
+    it.each([
+        { label: 'no dc', meta: { ability: 'wis', [HOLD_REPEAT_SAVE_MARKER]: { source: CASTER, featureName: 'Hold Monster' } } },
+        { label: 'no marker source', meta: { dc: 15, ability: 'wis', [HOLD_REPEAT_SAVE_MARKER]: { featureName: 'Hold Monster' } } },
+        { label: 'no marker featureName', meta: { dc: 15, ability: 'wis', [HOLD_REPEAT_SAVE_MARKER]: { source: CASTER } } },
+    ])('refuses LOUDLY a marker with $label (zero writes/logs/prompts)', async ({ meta }) => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 4 } }];
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedTarget(T1, { activeConditions: ['paralyzed'], activeConditionMeta: { paralyzed: meta } });
+
+        const result = await applyHoldTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(errorSpy).toHaveBeenCalledTimes(1);
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(createSaveListener).not.toHaveBeenCalled();
     });
 });

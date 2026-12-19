@@ -372,8 +372,12 @@ describe('executeSpellCast — hub AoE picker routing & generic-heal branches (d
       spellLevel: 7, castingTime: '1 hour', damageType: null, damageFormula: null,
       saveDC: null, concentration: false, description: spell.description.join(' '),
     }])
-    // '1 hour' casting time never arms the Battle Magic flag.
-    expect(runtime.setRuntimeValue.mock.calls).toEqual([])
+    // '1 hour' casting time never arms the Battle Magic flag. PP169/#398
+    // Wave 19: the cast-event record (executeSpellCast's campaign
+    // lastSpellCast stamp) is the ONLY write on this lane now.
+    expect(runtime.setRuntimeValue.mock.calls).toEqual([
+      ['campaign', 'lastSpellCast', expect.objectContaining({ casterName: 'TestWizard', spellName: 'Resurrection', round: 1 }), CAMPAIGN],
+    ])
     expect(consoleError).not.toHaveBeenCalled()
   })
 

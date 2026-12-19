@@ -256,6 +256,15 @@ router.delete('/api/campaigns/:campaign', asyncHandler((req, res) => {
     // Remove the entire campaign directory
     fs.rmSync(dir, { recursive: true, force: true });
 
+    // Adjudication-prompt retire echoes — the SAME convergence as the clear
+    // lanes (publishPromptRetireEchoes above): a deleted campaign must not
+    // leave mounted prompt overlays (SavePrompt/Concentration/DeathSave) or
+    // their PRODUCERS (e.g. ElementalAttunementModal's pending prompts,
+    // fixpass#816) dangling with answerable prompts whose honest answers
+    // re-create store keys and log rows for a campaign that no longer
+    // exists. Read the store map BEFORE the purge (the helper reads it live).
+    publishPromptRetireEchoes(campaign);
+
     // Purge in-memory maps so saveFile() sweeps cannot resurrect the deleted campaign
     characterChangeData.delete(campaign);
     spellOverlayData.delete(campaign);

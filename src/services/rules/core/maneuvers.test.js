@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { processManeuvers } from './maneuvers.js';
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { clearDataCache } from '../../ui/dataLoader.js';
 import maneuversData from '../../../../public/data/2024/maneuvers.json';
 
 // Serve the real disk-backed 2024 maneuvers at the network boundary so the
@@ -103,6 +104,42 @@ describe('processManeuvers', () => {
             saveAbility: 'CHA',
             hasAutomation: true,
         });
+    });
+
+    // No-fallback law pin (Q14, 2026-12-19): the companion builder no longer
+    // defaults a missing reactionEffect to 'disadvantage_next_attack'. A data row
+    // carrying reactionSaveType but no token must ride reactionEffect through as
+    // EXACTLY undefined so executeActionManeuvers.js's W16(a) guard
+    // (`!auto.reactionEffect` → loud refusal before any pay) catches the bad row
+    // at execution time instead of the default silently masking it.
+    it('a data row missing reactionEffect rides undefined through — no builder default', async () => {
+        const f = makeFixtures();
+        // URL-aware mock: only the maneuvers.json GET serves the synthetic
+        // token-less row; the selection POST (setRuntimeValue) and any other
+        // fetch keep the real-data shape. (A once-queue would be consumed by
+        // the selection POST — order-fragile.)
+        fetchMock.mockImplementation(async (url) => String(url).includes('maneuvers')
+            ? { ok: true, json: async () => [{ name: 'Broken Presence', actionType: 'skill_check', description: 'd', reactionSaveType: 'WIS' }] }
+            : { ok: true, json: async () => maneuversData });
+        clearDataCache();
+        try {
+            await runWith(f, ['Broken Presence']);
+
+            expect(f.allFeatures.map(a => a.name)).toEqual(['Broken Presence', 'Broken Presence (Reaction)']);
+            const companion = f.allFeatures[1].automation;
+            expect(companion.type).toBe('combat_superiority_commanding_presence_reaction');
+            // The key exists with an undefined value — the canonical pass-through
+            // shape that reaches the downstream `!auto.reactionEffect` refusal.
+            expect('reactionEffect' in companion).toBe(true);
+            expect(companion.reactionEffect).toBeUndefined();
+            // Sibling fields keep their own defaults (out of Q14's scope — only
+            // reactionEffect's default was retired).
+            expect(companion.reactionDuration).toBe('until_end_of_next_turn');
+            expect(companion.reactionRange).toBe('30_ft');
+        } finally {
+            fetchMock.mockImplementation(async () => ({ ok: true, json: async () => maneuversData }));
+            clearDataCache();
+        }
     });
 
     it('attack_rider maneuvers are not surfaced here (handled by the attack pipeline)', async () => {

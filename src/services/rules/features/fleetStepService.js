@@ -40,9 +40,12 @@ export async function grantFleetStep(playerStats, campaignName, triggerName, aut
     if (!isFleetStepEligible(playerStats)) return false;
     if (isStepOfTheWindTrigger(triggerName, auto)) return false;
     const currentRound = getCurrentCombatRound(campaignName);
-    const pending = Number(getRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, campaignName) ?? -1);
+    // W11(a) single-shape read: the grant is the canonical { round, activeCreature }
+    // record (or absent — the null face keeps the provably finite -1 default).
+    const storedGrant = getRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, campaignName);
+    const pending = storedGrant == null ? -1 : storedGrant?.round;
     if (pending === currentRound) return false;
-    await setRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, currentRound, campaignName);
+    await setRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
     await addEntry(campaignName, {
         type: 'automation',
         characterName: playerStats.name,
@@ -56,7 +59,8 @@ export async function grantFleetStep(playerStats, campaignName, triggerName, aut
 
 export async function consumeFleetStep(playerStats, campaignName) {
     const currentRound = getCurrentCombatRound(campaignName);
-    const pending = Number(getRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, campaignName) ?? -1);
+    const storedGrant = getRuntimeValue(playerStats.name, FLEET_STEP_GRANT_KEY, campaignName);
+    const pending = storedGrant == null ? -1 : storedGrant?.round;
     if (pending !== currentRound) {
         await addEntry(campaignName, {
             type: 'automation',

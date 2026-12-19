@@ -409,7 +409,7 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
   // Round 1, event timestamp FROZEN_NOW ⇒ identity String(FROZEN_NOW);
   // bardic channel max 4, stored undefined ⇒ current 4 ⇒ stamp 3.
   const G2_STAMP = {
-    _Cutting_Words_usedRound: 1,
+    _Cutting_Words_usedRound: { round: 1, activeCreature: 'Bard' },
     _Cutting_Words_appliedAttack: String(FROZEN_NOW),
     bardicInspirationUses: 3,
   };

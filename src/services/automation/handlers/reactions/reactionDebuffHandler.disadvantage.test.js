@@ -216,7 +216,7 @@ const flareTe = {
 
 const SPEND_WRITES = [
   ['campaign', 'targetEffects', [flareTe], campaignName],
-  [PLAYER, LATCH_KEY, 1, campaignName],
+  [PLAYER, LATCH_KEY, { round: 1, activeCreature: PLAYER }, campaignName],
   [PLAYER, 'wardingFlareUses', USES_STORED - 1, campaignName],
 ];
 

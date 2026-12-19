@@ -8,6 +8,7 @@ const AUTOMATION_CHARGEABLE_RESULTS = new Set(['roll', 'attack_roll'])
 import { confirmTelepathicSpeech } from '../../services/automation/handlers/buffs/buffHandler.js'
 import { executeSpellCast } from '../../services/rules/spells/spellCastService.js'
 import { getCombatContext, getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js'
+import { markOncePerTurn } from '../../services/automation/common/oncePerTurn.js'
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js'
 import { getClassFeatures } from '../../services/character/classFeatures.js'
 import { grantFleetStep } from '../../services/rules/features/fleetStepService.js'
@@ -95,8 +96,11 @@ function resolveCurrentFocusPoints(playerStats, campaignName, getRuntimeValue) {
     return storedFP != null ? Number(storedFP) : (playerStats._trackedResources?.focusPoints?.current ?? maxFP);
 }
 
-async function markStunningStrikeUsed({ playerStats, playerName, campaignName, action, stunningStrikeRound, setRuntimeValue, addEntry, getRuntimeValue }) {
-    await setRuntimeValue(playerStats.name, '_StunningStrike_usedRound', { round: stunningStrikeRound, activeCreature: playerName }, campaignName);
+async function markStunningStrikeUsed({ playerStats, playerName, campaignName, action, addEntry, getRuntimeValue }) {
+    // W11(a) one-writer-per-key uniformity: the latch stamp rides the canonical
+    // markOncePerTurn writer ({ round, activeCreature }) instead of a direct
+    // object literal — byte-identical stamp, canonical writer.
+    await markOncePerTurn(action.name, '_StunningStrike_usedRound', playerStats, campaignName);
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
@@ -105,7 +109,7 @@ async function markStunningStrikeUsed({ playerStats, playerName, campaignName, a
     }).catch((e) => { console.error("[useCharActionsAutomation:log-error]", e); });
 }
 
-async function spendMonkFocusPoint({ action, auto, playerStats, playerName, campaignName, cloakActive, hasFlurryHealingHarm, stunningStrikeArmed, stunningStrikeRound, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry }) {
+async function spendMonkFocusPoint({ action, auto, playerStats, playerName, campaignName, cloakActive, hasFlurryHealingHarm, stunningStrikeArmed, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry }) {
     // Spend 1 focus point for monk Ki features before dispatching
     // Skip pre-spend for 2024 patient_defense: patientDefenseHandler is the sole FP
     // writer (focus mode spends 1 FP, plain Disengage spends none) — pre-spending here
@@ -137,7 +141,7 @@ async function spendMonkFocusPoint({ action, auto, playerStats, playerName, camp
     await setRuntimeValue(playerStats.name, 'focusPoints', currentFP - 1, campaignName);
     window.dispatchEvent(new CustomEvent('focus-points-updated'));
     if (stunningStrikeArmed) {
-        await markStunningStrikeUsed({ playerStats, playerName, campaignName, action, stunningStrikeRound, setRuntimeValue, addEntry, getRuntimeValue });
+        await markStunningStrikeUsed({ playerStats, playerName, campaignName, action, addEntry, getRuntimeValue });
     }
     return true;
 }
@@ -485,7 +489,6 @@ export default function useCharActionsAutomation({
         const ssGate = await gateStunningStrike({ action, auto, playerStats, playerName, campaignName, getRuntimeValue, addEntry, setPopupHtml });
         if (ssGate.blocked) return;
         const stunningStrikeArmed = ssGate.armed;
-        const stunningStrikeRound = ssGate.round;
 
         if (gateFeatureOptionChoice({ auto, action, playerStats, campaignName, getRuntimeValue, setModalState })) return;
 
@@ -495,7 +498,7 @@ export default function useCharActionsAutomation({
         const triggerProceed = await gateTriggerRequirement({ auto, action, playerStats, campaignName, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry });
         if (!triggerProceed) return;
 
-        const fpProceed = await spendMonkFocusPoint({ action, auto, playerStats, playerName, campaignName, cloakActive, hasFlurryHealingHarm: HAS_FLURRY_HEALING_HARM, stunningStrikeArmed, stunningStrikeRound, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry });
+        const fpProceed = await spendMonkFocusPoint({ action, auto, playerStats, playerName, campaignName, cloakActive, hasFlurryHealingHarm: HAS_FLURRY_HEALING_HARM, stunningStrikeArmed, getRuntimeValue, setRuntimeValue, setPopupHtml, addEntry });
         if (!fpProceed) return;
 
         const result = await executeHandler(action, playerStats, campaignName, mapName, characters);

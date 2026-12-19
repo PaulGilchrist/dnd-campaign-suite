@@ -7,6 +7,7 @@ import { loadMonsters } from '../../../ui/dataLoader.js';
 import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative.js';
 import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 export const BESTIAL_FURY_STRIKES_KEY = 'bestialFuryStrikes';
 export const BESTIAL_FURY_MARK_LATCH_KEY = '_BestialFury_markBonusRound';
@@ -517,8 +518,9 @@ export async function resolveBestialFuryMarkStrike({ campaignName, monsterName, 
         timestamp: Date.now(),
     }).catch((e) => { console.error('[primalCompanionHandler:trigger-log-error]', e); });
 
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
     const usedRound = getRuntimeValue(monsterName, BESTIAL_FURY_MARK_LATCH_KEY, campaignName);
-    if (Number(usedRound) === round) {
+    if (usedRound?.round === round) {
         await addEntry(campaignName, {
             type: 'automation',
             automationType: 'bestial_fury_refused',
@@ -549,7 +551,8 @@ export async function resolveBestialFuryMarkStrike({ campaignName, monsterName, 
         context: { damageType, targetName, attackerName: monsterName },
     });
     // Latch stamp awaited BEFORE the next rider read consumes it (§40).
-    await setRuntimeValue(monsterName, BESTIAL_FURY_MARK_LATCH_KEY, round, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape (holder = the companion).
+    await setRuntimeValue(monsterName, BESTIAL_FURY_MARK_LATCH_KEY, { round, activeCreature: monsterName }, campaignName);
 
     await addEntry(campaignName, {
         type: 'automation',
@@ -674,6 +677,17 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
     let message = `${action.name}: Commanded ${companionType} to take a ${selectedAction} action as a Bonus Action.`;
     if (forceDamage) {
         message += ` Companion deals Force damage instead of its normal damage type.`;
+    }
+
+    // PP173/#402 Wave 19: the Disengage command stamps the Disengage-action
+    // EVENT (common/disengageEvent.js — the 2024 Sentinel Guardian disjunct's
+    // read path). The disengager is the COMPANION (the creature that takes the
+    // action — RAW: "a creature within 5 feet of you takes the Disengage
+    // action"), not the ranger who commanded it. This is the lane's commit
+    // seam (the modal is the chooser; "the row is the commit" — the modal's
+    // own #481-family comment), stamped alongside the command row below.
+    if (selectedAction === 'Disengage') {
+        stampDisengageActionEvent({ creatureName: companionType, sourceName: action.name, campaignName });
     }
 
     // Every-automation-logs: the applied command (chosen in the modal) commits

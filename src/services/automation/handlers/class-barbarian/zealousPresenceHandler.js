@@ -24,7 +24,12 @@ function infoPopup(action, auto, description) {
 
 // Handle uses and rage expenditure (same pattern as saveAttackHandler.js).
 // Returns an info-popup when exhausted, or null when a use was consumed.
-async function expendUseOrRage(action, auto, playerStats, campaignName) {
+// W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the
+// celestialRevelationGates idiom — handle() passes consumeUses=false (gate
+// only; the picker-open leg is zero-write so a cancelled pick wastes
+// nothing), confirmZealousPresence() passes consumeUses=true (gate + spend
+// at confirm, the ONE spend leg for the whole press).
+async function expendUseOrRage(action, auto, playerStats, campaignName, consumeUses) {
     const playerName = playerStats.name;
     const maxUses = auto.usesMax ?? auto.uses ?? 0;
     if (maxUses <= 0) return null;
@@ -33,17 +38,31 @@ async function expendUseOrRage(action, auto, playerStats, campaignName) {
     const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
     const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? maxUses);
     if (currentUses > 0) {
-        await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+        if (consumeUses) {
+            await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
+        }
         return null;
     }
 
+    return expendRageOrRefuse({ action, auto, playerStats, campaignName, usedUpPopup, consumeUses });
+}
+
+// The uses-exhausted leg: the plain refusal when the row carries no
+// rage-payment recharge, else the rage-point payment (validate-first NaN
+// guard, W13=A compound refusal row). EXTRACTED from expendUseOrRage to keep
+// that function decision-neutral under the complexity ratchet (#295 law) —
+// the W10(a) consumeUses parameter added the payment branch the ratchet-capped
+// parent cannot carry inline. Behaviour-preserving: the spend and both refusal
+// legs are verbatim from the inline form.
+async function expendRageOrRefuse({ action, auto, playerStats, campaignName, usedUpPopup, consumeUses }) {
     if (auto.recharge !== 'long_rest_or_expend_rage') {
         // W13=A refusal row (popup kept): uses-exhausted leg. Before any
         // decrement/payment — "Nothing spent." stays honest on both legs.
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return usedUpPopup;
     }
 
+    const playerName = playerStats.name;
     const storedRage = getRuntimeValue(playerName, 'ragePoints', campaignName);
     const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
@@ -66,7 +85,9 @@ async function expendUseOrRage(action, auto, playerStats, campaignName) {
         return usedUpPopup;
     }
 
-    await setRuntimeValue(playerName, 'ragePoints', currentRage - 1, campaignName);
+    if (consumeUses) {
+        await setRuntimeValue(playerName, 'ragePoints', currentRage - 1, campaignName);
+    }
     return null;
 }
 
@@ -80,7 +101,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return infoPopup(action, auto, `${action.name} is already active.`);
     }
 
-    const exhausted = await expendUseOrRage(action, auto, playerStats, campaignName);
+    // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): the
+    // picker-open leg GATES ONLY — zero writes. The decrement lives in
+    // confirmZealousPresence (expendUseOrRage consumeUses=true), so a
+    // cancelled pick (onSkip) wastes nothing.
+    const exhausted = await expendUseOrRage(action, auto, playerStats, campaignName, false);
     if (exhausted) return exhausted;
 
     // CLA-394: Gather creature targets from combat context (exclude self),
@@ -126,6 +151,18 @@ export async function confirmZealousPresence(action, playerStats, campaignName, 
     // STUCK TRUE forever and the handle() already-active gate blocked every
     // future use. Only the honest ability_use row + popup commit on empty.
     if (finalTargets.length > 0) {
+        // W10(a) SPEND ON CONFIRM (artifact-678 rank 88 fleet audit): this
+        // is the ONE spend leg for the whole press — handle() gates only,
+        // so a cancelled pick wastes nothing. FT-046 slice-then-gate (owner
+        // ruling 2026-12-17; siblings confirmEncouragingSong /
+        // confirmPsychicWhispers / activateNaturesSanctuary): the spend AND
+        // the activation commit gate on a NON-EMPTY target slice. The gate
+        // re-reads the bucket fresh at confirm (the picker dwell may have
+        // drained it — the confirmVitalityOfTheTree re-gate precedent);
+        // exhaustion refuses with the W13=A row and ZERO commit.
+        const exhausted = await expendUseOrRage(action, auto, playerStats, campaignName, true);
+        if (exhausted) return exhausted;
+
         // Activate the Zealous Presence marker
         await setRuntimeValue(playerName, ZEALOUS_PRESENCE_KEY, true, campaignName);
 

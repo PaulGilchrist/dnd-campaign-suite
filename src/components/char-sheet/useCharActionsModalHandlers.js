@@ -455,7 +455,7 @@ export default function useCharActionsModalHandlers({
                 characterName: playerStats.name,
                 abilityName: featureName,
                 description: `Blessing granted to ${resolvedTarget} with advantage on Stealth checks.`,
-            });
+            }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
         }
 
         setPopupHtml({

@@ -54,10 +54,11 @@ describe('FT-007 Boon of Combat Prowess round latch', () => {
         expect(getRuntimeValue).toHaveBeenCalledWith(
             'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, 'camp');
 
-        // Spent this round → locked (the store may echo the stamp back as a
-        // string through server JSON — the latch must still read it as locked).
+        // Spent this round → locked (the canonical { round, activeCreature }
+        // record — W11(a) single-shape law; the legacy string/number echo faces
+        // retired with the numeric shape, no dual readers).
         getCurrentCombatRound.mockReturnValue(4);
-        store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, '4');
+        store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, { round: 4, activeCreature: 'Monk' });
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(true);
 
         // Round advanced → re-armed (round-wrap/initiative clears covered in the
@@ -68,7 +69,7 @@ describe('FT-007 Boon of Combat Prowess round latch', () => {
         // Missing round source consults as round 1 — the same default the real
         // combatData.getCurrentCombatRound returns, so stamp/consult agree.
         getCurrentCombatRound.mockReturnValue(undefined);
-        store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, 1);
+        store.set(`Monk:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`, { round: 1, activeCreature: 'Monk' });
         expect(boonOfCombatProwessLocked('Monk', 'camp')).toBe(true);
     });
 
@@ -80,7 +81,7 @@ describe('FT-007 Boon of Combat Prowess round latch', () => {
         // skipSync exists on the setRuntimeValue route (useRuntimeState.js:78),
         // and this is a player-initiated self-cast — it must POST and broadcast.
         expect(setRuntimeValue).toHaveBeenCalledWith(
-            'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, 7, 'camp');
+            'Monk', BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY, { round: 7, activeCreature: 'Monk' }, 'camp');
 
         // Round-trip against the store: locked for the rest of round 7,
         // re-armed at round 8.

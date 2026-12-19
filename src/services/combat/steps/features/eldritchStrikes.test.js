@@ -197,21 +197,21 @@ describe('eldritchStrikes', () => {
 
     expect(runtimeWrites).toEqual([
       ['campaign', TE, [te()], CAMPAIGN],
-      ['EvasiveFighter', LATCH, 1, CAMPAIGN],
+      ['EvasiveFighter', LATCH, { round: 1, activeCreature: 'EvasiveFighter' }, CAMPAIGN],
     ]);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, logEntry());
   });
 
-  it('latches strictly once per round: old/stale/zero bytes, same-round refusal, and exact re-arm at round 2 (CLA-109)', async () => {
+  it('latches strictly once per round: stale record, round-0 record, same-round refusal, and exact re-arm at round 2 (CLA-109)', async () => {
     // Stale latch (old round) arms — falsifies a truthiness gate.
     arm({ round: 8 });
-    runtimeStore[`EvasiveFighter:${LATCH}`] = 7;
+    runtimeStore[`EvasiveFighter:${LATCH}`] = { round: 7, activeCreature: 'EvasiveFighter' };
     expect(await eldritchStrikes.handler(makeCtx(), {})).toEqual({ data: {} });
     expect(teWrites()).toHaveLength(1);
 
-    // Same round: strict === blocks, even at the 0 byte (not truthiness).
+    // Same round: strict === blocks, even at the round-0 record (not truthiness).
     arm({ round: 0 });
-    runtimeStore[`EvasiveFighter:${LATCH}`] = 0;
+    runtimeStore[`EvasiveFighter:${LATCH}`] = { round: 0, activeCreature: 'EvasiveFighter' };
     const prevData = { prev: true };
     expect(await eldritchStrikes.handler(makeCtx(), prevData)).toEqual({ data: prevData });
     expect(teWrites()).toHaveLength(1);
@@ -224,14 +224,14 @@ describe('eldritchStrikes', () => {
       ['campaign', TE, [te()], CAMPAIGN],
       ['campaign', TE, [te(), te()], CAMPAIGN],
     ]);
-    expect(runtimeWrites).toContainEqual(['EvasiveFighter', LATCH, 2, CAMPAIGN]);
+    expect(runtimeWrites).toContainEqual(['EvasiveFighter', LATCH, { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN]);
     expect(addEntry).toHaveBeenCalledTimes(2);
     expect(addEntry).toHaveBeenLastCalledWith(CAMPAIGN, logEntry());
   });
 
   it('oncePerTurn pairs: a fresh named rider is armed by its own underscore-converted latch while a latched rider refuses', async () => {
     arm({ round: 1 });
-    runtimeStore['EvasiveFighter:_Eldritch_Strike_usedRound'] = 1;
+    runtimeStore['EvasiveFighter:_Eldritch_Strike_usedRound'] = { round: 1, activeCreature: 'EvasiveFighter' };
     const prevData = { prev: true };
     const fresh = { name: 'Hex Strike', effect: 'disadvantage_on_next_save' };
 
@@ -253,7 +253,7 @@ describe('eldritchStrikes', () => {
     expect(teWrites()).toEqual([
       ['campaign', TE, [te('Zombie 1', 'Hex Strike')], CAMPAIGN],
     ]);
-    expect(runtimeWrites).toContainEqual(['EvasiveFighter', '_Hex_Strike_usedRound', 1, CAMPAIGN]);
+    expect(runtimeWrites).toContainEqual(['EvasiveFighter', '_Hex_Strike_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, CAMPAIGN]);
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ abilityName: 'Hex Strike' }));
   });

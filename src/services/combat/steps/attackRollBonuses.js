@@ -309,7 +309,8 @@ function weaponHitChoiceSkips(ctx, bonus) {
 }
 
 function weaponHitBonusSpent(ctx, bonus, usedKey, round) {
-  if (bonus.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey, ctx.campaignName) === round) return true;
+  // W11(a) single-shape read: the canonical { round, activeCreature } record.
+  if (bonus.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey, ctx.campaignName)?.round === round) return true;
   if (bonus.uses_expression && bonus.recharge) {
     const usesKey = `_${underscored(bonus.name)}_uses`;
     const cur = Number(getRuntimeValue(ctx.playerStats.name, usesKey, ctx.campaignName) ?? bonus.usesMax);
@@ -319,7 +320,8 @@ function weaponHitBonusSpent(ctx, bonus, usedKey, round) {
 }
 
 function consumeWeaponHitUses(ctx, bonus, usedKey, round) {
-  if (bonus.oncePerTurn) setRuntimeValue(ctx.playerStats.name, usedKey, round, ctx.campaignName);
+  // W11(a): canonical { round, activeCreature } record shape.
+  if (bonus.oncePerTurn) setRuntimeValue(ctx.playerStats.name, usedKey, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
   if (bonus.uses_expression && bonus.recharge) {
     const usesKey = `_${underscored(bonus.name)}_uses`;
     const stored = getRuntimeValue(ctx.playerStats.name, usesKey, ctx.campaignName);
@@ -510,6 +512,13 @@ export function buildNatural20BonusesStep() {
   };
 }
 
+// W11(a) single-shape read: the canonical { round, activeCreature } record —
+// hoisted out of the step handler's condition to keep its complexity budget
+// (the null-safe record read is one branch the handler cannot spare).
+function celestialLatchSpentThisRound(characterName, usedKey, round) {
+  return getRuntimeValue(characterName, usedKey)?.round === round;
+}
+
 export function buildCelestialRevelationStep() {
   return {
     name: 'celestialRevelation',
@@ -533,7 +542,8 @@ export function buildCelestialRevelationStep() {
 
       const usedKey = `_${rider.name.replace(/\s+/g, '_')}_usedRound`;
       const round = getCurrentCombatRound(ctx.campaignName);
-      if (rider.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey) === round) return { data: {} };
+      // W11(a) single-shape read: the canonical { round, activeCreature } record.
+      if (rider.oncePerTurn && celestialLatchSpentThisRound(ctx.playerStats.name, usedKey, round)) return { data: {} };
 
       // CLA-048: rider tokens ('proficiency_bonus') are unrollable raw by
       // diceRoller (NdM/constants only) — resolve first via automation token
@@ -551,7 +561,8 @@ export function buildCelestialRevelationStep() {
       const formula = `${ctx.formula} + ${resolvedExpr} [${dt}]`;
       const total = ctx.total + bonusValue;
       const rolls = [...(ctx.rolls || []), ...(r ? r.rolls : [])];
-      if (rider.oncePerTurn) setRuntimeValue(ctx.playerStats.name, usedKey, round, ctx.campaignName);
+      // W11(a): canonical { round, activeCreature } record shape.
+      if (rider.oncePerTurn) setRuntimeValue(ctx.playerStats.name, usedKey, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
       return { data: { formula, total, rolls } };
     },
   };

@@ -176,25 +176,107 @@ describe('wrathOfTheSeaHandler', () => {
 
             expect(rollExpression).toHaveBeenCalledWith('3d6');
             expect(result.type).toBe('popup');
-            expect(result.payload.results[0].saveSuccess).toBe(false);
+            // saveSuccess-unification ruling (Q14, 2026-12-19, #752 family): the
+            // result row carries the canonical saveResult string; the boolean
+            // saveSuccess key survives nowhere.
+            expect(result.payload.results[0].saveResult).toBe('failure');
+            expect(result.payload.results[0]).not.toHaveProperty('saveSuccess');
             expect(result.payload.description).toContain('DC 13');
             expect(result.payload.results[0].damage).toBe(18);
             expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(playerName, campaignName);
         });
 
-        it('falls back to WisMod of 1 and DC of 0 when stored values are missing', async () => {
+        // NaN-GATE next-wave census (#710 REAL DEFECT, 2026-12-19): this test
+        // PINNED the fabrication face pre-fix — a missing stored grant folded
+        // to `|| 1` / `|| 0` (invented WIS mod + DC 0 = AUTOMATIC SAVE
+        // SUCCESS). The ally branch is store-only and cannot compute a
+        // rules-true fallback → FAIL CLOSED: loud console.error +
+        // defect-naming popup, ZERO writes (no damage roll, no latch stamp,
+        // no save prompt), NO refusal-log row. Finiteness, not typeof.
+        it('refuses loudly with zero writes when the stored ally grant is missing', async () => {
             getRuntimeValue.mockReturnValue(undefined);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Wrath of the Sea',
+                        automationType: 'wrath_of_the_sea',
+                        description: "Wrath of the Sea: the stored ally save DC / Wisdom modifier is invalid — the attack could not be made. Nothing spent.",
+                        automation: { type: 'wrath_of_the_sea', allyAttack: true },
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing ally Wrath of the Sea attack — stored wrathOfTheSeaWisMod/wrathOfTheSeaDc not finite:',
+                    playerName,
+                    { storedWisMod: undefined, storedDc: undefined },
+                );
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+                expect(sendSavePrompt).not.toHaveBeenCalled();
+                expect(registerPendingSavePrompt).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('corrupt ally grant (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaWisMod') return stored;
+                if (name === playerName && key === 'wrathOfTheSeaDc') return stored;
+                return undefined;
+            });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('stored ally save DC / Wisdom modifier is invalid');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[wrathOfTheSeaHandler] Refusing ally Wrath of the Sea attack — stored wrathOfTheSeaWisMod/wrathOfTheSeaDc not finite:',
+                    playerName,
+                    { storedWisMod: stored, storedDc: stored },
+                );
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(applyDamageToTarget).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // The guard checks finiteness, not typeof: a numeric-string grant (the
+        // fleet's finite-coercion face) still attacks with the stored dice.
+        it('finite coercion faces are untouched: a numeric-string ally grant still rolls its stored dice', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaWisMod') return '3';
+                if (name === playerName && key === 'wrathOfTheSeaDc') return '13';
+                return undefined;
+            });
             rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
             loadCombatSummary.mockResolvedValue({
                 creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
             });
             getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
+            applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 10 });
             rollD20.mockReturnValue(5);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
-            expect(rollExpression).toHaveBeenCalledWith('1d6');
-            expect(result.payload.description).toContain('DC 0');
+            // '3' coerces finite → 3d6 (guard checks finiteness, not typeof).
+            expect(rollExpression).toHaveBeenCalledWith('3d6');
+            expect(result.payload.description).toContain('DC 13');
         });
 
         it('deals no damage on a successful NPC save, keeps invisibility, and renders Passed/no', async () => {
@@ -202,7 +284,10 @@ describe('wrathOfTheSeaHandler', () => {
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
-            expect(result.payload.results[0].saveSuccess).toBe(true);
+            // saveSuccess-unification ruling (Q14, 2026-12-19): canonical
+            // saveResult string — the boolean key survives nowhere.
+            expect(result.payload.results[0].saveResult).toBe('success');
+            expect(result.payload.results[0]).not.toHaveProperty('saveSuccess');
             expect(result.payload.results[0].damage).toBe(0);
             expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
             expect(result.payload.description).toContain('Passed');
@@ -227,12 +312,12 @@ describe('wrathOfTheSeaHandler', () => {
         });
 
         it('skips storage save and dispatch when combatSummary is null', async () => {
-            getRuntimeValue.mockReturnValue(undefined);
-            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+            // #710: the ally grant keys must be FINITE for the attack to reach
+            // the combatSummary-null path at all (a missing/corrupt grant now
+            // refuses at the resolver — pinned above). Seed the finite grant,
+            // keep this test's actual subject: the null-summary leg.
+            setupSavePath();
             loadCombatSummary.mockResolvedValue(null);
-            getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
-            applyDamageToTarget.mockResolvedValue({ finalDamage: 6, newHp: 10 });
-            rollD20.mockReturnValue(5);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
@@ -526,7 +611,7 @@ describe('wrathOfTheSeaHandler', () => {
     describe('CLA-393 gated attack leg + push', () => {
         const LATCH_KEY = '_Wrath_of_the_Sea_usedRound';
 
-        function setupArmedAttack(latchRound = 0) {
+        function setupArmedAttack(latchRound = null) {
             getRuntimeValue.mockImplementation((name, key) => {
                 if (name === playerName && key === 'wrathOfTheSeaActive') return true;
                 if (name === playerName && key === LATCH_KEY) return latchRound;
@@ -546,7 +631,7 @@ describe('wrathOfTheSeaHandler', () => {
         }
 
         it('refuses a same-round second attack with zero save, damage, push or spend', async () => {
-            setupArmedAttack(1);
+            setupArmedAttack({ round: 1, activeCreature: playerName });
 
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
@@ -578,7 +663,7 @@ describe('wrathOfTheSeaHandler', () => {
         // popup shape, ZERO writes, NO wrath_of_the_sea_refused row (a corrupt
         // store is NOT an already-used row — same law as this file's
         // wildShapeUses guard). The finite spent-face pin above stays
-        // byte-identical.
+        // record-shaped (W11(a) single-shape law).
         it.each([
             ['a non-numeric string', 'abc'],
             ['an object', {}],
@@ -627,7 +712,7 @@ describe('wrathOfTheSeaHandler', () => {
             }));
             expect(rollD20).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.any(Number), campaignName);
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.anything(), campaignName);
         });
 
         it('refuses a target outside the 5-foot Emanation and does not stamp the latch', async () => {
@@ -651,7 +736,7 @@ describe('wrathOfTheSeaHandler', () => {
                 description: 'Wrath of the Sea refused: Thug 1 is outside the 5-foot Emanation. Nothing spent.',
             }));
             expect(applyDamageToTarget).not.toHaveBeenCalled();
-            expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.any(Number), campaignName);
+            expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.anything(), campaignName);
         });
 
         it('stamps the round latch at the trigger BEFORE damage is applied', async () => {
@@ -659,21 +744,21 @@ describe('wrathOfTheSeaHandler', () => {
 
             await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, 1, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, { round: 1, activeCreature: playerName }, campaignName);
             // CLA-371: the awaited stamp must land before any save/damage write
             // so a second same-round click reads the stamped round.
             expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(applyDamageToTarget.mock.invocationCallOrder[0]);
         });
 
         it('fires again on the next round once the latch round differs', async () => {
-            setupArmedAttack(1);
+            setupArmedAttack({ round: 1, activeCreature: playerName });
             getCombatContext.mockResolvedValue({ round: 2, activeCreatureName: playerName, creatures: [] });
 
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.results[0].damage).toBe(12);
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, 2, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, { round: 2, activeCreature: playerName }, campaignName);
         });
 
         it('registers a push target effect on a failed NPC save and logs the push', async () => {

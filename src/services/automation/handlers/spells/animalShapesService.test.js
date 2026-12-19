@@ -435,6 +435,30 @@ describe('animalShapesService', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(setRuntimeObject).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
+      // Honest-copy law (owner ruling Q14 2026-12-19 — shapechangeService
+      // twin): the reversion claim is gated on `changed`; a never-transformed
+      // face emits no "reverts to their normal form" row.
+      expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('missing polymorphOriginal snapshot wipes NOTHING — all three restores are undefined-guarded (current stats kept)', () => {
+      // Owner ruling Q14 2026-12-19 twin of the polymorphService guard pin:
+      // pre-fix the unguarded maxHp/ac assigns wiped these to undefined on a
+      // missing/partial snapshot; the truePolymorphService
+      // revertObjectTruePolymorph idiom now keeps the current values.
+      const creature = makeCreature({
+        maxHp: 13, ac: 11, speed: { walk: 40 },
+        animalShapesSource: casterName,
+        beastName: 'Wolf',
+      });
+      mockState({ creatures: [creature] });
+
+      const result = revertAnimalShapes(targetName, campaignName);
+
+      expect(result).toBe(true);
+      expect(creature.maxHp).toBe(13); // snapshot absent → current value kept, never undefined
+      expect(creature.ac).toBe(11);
+      expect(creature.speed).toEqual({ walk: 40 });
     });
 
     it('finds caster from targetEffect when creature lacks animalShapesSource and still removes the effect', () => {

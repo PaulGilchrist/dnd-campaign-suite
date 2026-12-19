@@ -129,7 +129,7 @@ const FROZEN_NOW = 1735689600000;
 // pass (key semantics owned by .cuttingWords.latch — reused here only as the
 // census envelope around the uses key this lane owns).
 const STAMP_BASE = {
-  _Cutting_Words_usedRound: 1,
+  _Cutting_Words_usedRound: { round: 1, activeCreature: 'Bard' },
   _Cutting_Words_appliedAttack: String(FROZEN_NOW),
 };
 

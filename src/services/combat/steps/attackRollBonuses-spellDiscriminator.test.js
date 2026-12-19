@@ -205,7 +205,7 @@ describe('SP-112: weaponHitBonuses spell/weapon discriminator (isSpellAttackCont
             // strict stateful store proves here the ONLY write that happened is it.
             expect(rollExpression, label).toHaveBeenCalledTimes(1);
             expect(rollExpression, label).toHaveBeenCalledWith('2d8');
-            expect(store, label).toEqual({ _Divine_Strike_usedRound: 1 });
+            expect(store, label).toEqual({ _Divine_Strike_usedRound: { round: 1, activeCreature: OWNER } });
 
             // This step never logs — weapon riders' log lane lives elsewhere.
             expect(addEntry, label).not.toHaveBeenCalled();

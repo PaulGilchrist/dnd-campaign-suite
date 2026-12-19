@@ -1,4 +1,5 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { markOncePerTurn } from '../../common/oncePerTurn.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
@@ -191,7 +192,7 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRoundKey = '_Stones_Endurance_usedRound';
-    const usedRound = Number(getRuntimeValue(playerStats.name, usedRoundKey, campaignName) ?? 0);
+    const usedRound = getRuntimeValue(playerStats.name, usedRoundKey, campaignName)?.round;
     if (usedRound === currentRound) {
         return stonesEnduranceRoundRefusal(campaignName, playerStats, optName, action.automation);
     }
@@ -202,7 +203,8 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const rawHeal = Math.min(totalHeal, totalDamage);
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
-    await setRuntimeValue(playerStats.name, usedRoundKey, currentRound, campaignName);
+    // W11(a): canonical markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(optName, usedRoundKey, playerStats, campaignName);
 
     const cs = await getCombatContext(campaignName);
     const healResult = applyHealingToTarget(cs, playerStats.name, rawHeal, campaignName);

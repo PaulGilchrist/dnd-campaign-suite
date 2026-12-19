@@ -26,11 +26,28 @@ export function buildRuntimeConditions(creature, lookupName) {
     })
 }
 
+// Warding Bond AC: MAX single-bond read — owner ruling 2026-12-18 (gated
+// addendum 11, verbatim): "They do not sum or take first. The highest AC
+// is used from any single warding bond." Mirrors getWardingBondAcBonus
+// (loggedDiceRollUtils.js, fixpass#739) exactly: truthy gate preserved
+// (zero stays hidden), Number||0 coercion per row, negatives compare
+// honestly. Was: first-truthy .find — display/roll divergence whenever a
+// store held more than one bonded stamp (defense-only shape).
+function resolveWardingBondAcBonus(activeBuffs) {
+    if (!Array.isArray(activeBuffs)) return 0
+    let highest = null
+    for (const buff of activeBuffs) {
+        if (buff.effect !== 'warding_bond' || !buff.acBonus) continue
+        const bonus = Number(buff.acBonus) || 0
+        if (highest === null || bonus > highest) highest = bonus
+    }
+    return highest === null ? 0 : highest
+}
+
 function computePlayerAc(creature, stats, lookupName) {
     const activeBuffs = getRuntimeValue(lookupName, 'activeBuffs') || []
     const shieldOfFaithBonus = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'shield_of_faith') ? 2 : 0
-    const wardingBondBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b.effect === 'warding_bond' && b.acBonus) : null
-    const wardingBondBonus = wardingBondBuff ? Number(wardingBondBuff.acBonus) || 0 : 0
+    const wardingBondBonus = resolveWardingBondAcBonus(activeBuffs)
     const barkskinActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'barkskin')
     const circleFormsAC = creature.wildShapeSource ? (getRuntimeValue(creature.name, 'circleFormsAC') ?? null) : null
     return circleFormsAC ?? (barkskinActive ? 17 : (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus)

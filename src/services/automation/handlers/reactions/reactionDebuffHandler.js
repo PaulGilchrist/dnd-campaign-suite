@@ -290,7 +290,8 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
     // (navigationHandlers.js) + Initiative.jsx clear.
     const latchKey = '_' + featureName.replace(/\s+/g, '_') + '_usedRound';
     const currentRound = combatSummary?.round ?? getCurrentCombatRound(campaignName);
-    if (getRuntimeValue(playerName, latchKey) === currentRound) {
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (getRuntimeValue(playerName, latchKey)?.round === currentRound) {
         return refuse(`${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`, 'reaction_spent');
     }
 
@@ -322,7 +323,8 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
 
     // Reaction is spent when the save prompt is committed — stamp the latch
     // awaited BEFORE consumers re-read (§39).
-    await setRuntimeValue(playerName, latchKey, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, latchKey, { round: currentRound, activeCreature: playerName }, campaignName);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -437,7 +439,8 @@ const applied = (response, attackerName = null, extra = null) => ({ refused: fal
 // single channel so racing full-store POSTs (§39) cannot resurrect stale values.
 function buildBardicStampPatch({ gate, auto, playerStats, playerName, featureName }) {
     const patch = {};
-    patch[gate.latchKey] = gate.currentRound;
+    // W11(a): the latch rides the canonical { round, activeCreature } record.
+    patch[gate.latchKey] = { round: gate.currentRound, activeCreature: playerName };
     patch[gate.appliedAttackKey] = gate.attackIdentity;
     const budget = resolveUsesBudget(auto, playerStats, featureName);
     if (budget.effectiveUsesMax > 0) {
@@ -592,7 +595,8 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     if (rangeRefusal) return refuse(rangeRefusal);
 
     const latchKey = '_' + featureName.replace(/\s+/g, '_') + '_usedRound';
-    if (getRuntimeValue(playerName, latchKey) === currentRound) {
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (getRuntimeValue(playerName, latchKey)?.round === currentRound) {
         return refuse(`${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`);
     }
 
@@ -615,7 +619,8 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     }
     await writeTargetEffectsBucket(flareEffects, campaignName);
 
-    await setRuntimeValue(playerName, latchKey, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, latchKey, { round: currentRound, activeCreature: playerName }, campaignName);
 
     addExpiration({ attackerName: playerName, targetName: attackAttackerName, effects: [
         { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: playerName },
@@ -673,7 +678,8 @@ function gateBardicReaction({ attackEvent, attackResult, attackerName, campaignN
     const latchKey = '_' + featureName.replace(/\s+/g, '_') + '_usedRound';
     const appliedAttackKey = '_' + featureName.replace(/\s+/g, '_') + '_appliedAttack';
     const currentRound = combatSummary.round || 1;
-    if (Number(getRuntimeValue(playerName, latchKey, campaignName) ?? 0) === currentRound) {
+    // W11(a) single-shape read: the canonical { round, activeCreature } record.
+    if (getRuntimeValue(playerName, latchKey, campaignName)?.round === currentRound) {
         return { refusal: `${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`, reason: 'reaction_spent' };
     }
     const attackIdentity = bardicAttackIdentity(attackEvent, attackerName);

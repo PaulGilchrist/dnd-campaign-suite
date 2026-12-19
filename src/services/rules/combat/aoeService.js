@@ -84,7 +84,11 @@ export async function processAoeNpcs({ combatSummary, affected, rawDamage, damag
     const applyResult = await applyDamageToTarget(combatSummary, creature.name, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: attackerName });
     results.push({
       creatureName: creature.name,
-      saveSuccess: isSoulstitchProtected ? true : saveResult.success,
+      // saveSuccess-unification ruling (Q14, 2026-12-19, #752 family): the row
+      // carries the canonical saveResult string (fleet idiom — handleNpcSaveDamage.js
+      // buildSaveLogData); soulstitch folds to 'success' — the row's own
+      // soulstitchProtected field carries that leg.
+      saveResult: isSoulstitchProtected ? 'success' : (saveResult.success ? 'success' : 'failure'),
       saveRoll: saveResult.roll,
       saveBonus: saveResult.bonus,
       finalDamage: applyResult?.finalDamage,

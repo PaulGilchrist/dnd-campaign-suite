@@ -14,8 +14,23 @@ import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js
 // concentration:true) / 2024 'Concentration, up to 1 minute' ⇒ canonical parser
 // ×10 ⇒ {rounds:10, until:'combat'}. BACKSTOP ONLY — CONCENTRATION remains the
 // primary ender (clearPendingExpirations, concentrationService.js:289,
-// untouched), and the repeat-WIS-save end lane is untouched; first seam wins.
+// untouched); the repeat-WIS-save end lane is ENGAGED since owner ruling
+// 2026-12-19 Q13 item 1 (the #756 B/D template — this handler stamps the
+// holdRepeatSave marker below and holdMonsterService.applyHoldTurnEnd
+// adjudicates it at the turn-end seam); first seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
+
+// Q13 item 1 (owner ruling 2026-12-19 — #756 B/D template): the lane marker
+// this handler stamps into the condition meta (applyParalyzedOnFail) and the
+// turn-end consumer (holdMonsterService.applyHoldTurnEnd) keys on — stamped
+// ONLY when the condition actually lands (the immunity/invisible skips never
+// reach the stamp — never-fabricate). The field is 'holdRepeatSave', NOT the
+// B/D 'repeatSave' ON PURPOSE: applyBlindnessDeafnessTurnEnd scans EVERY
+// repeatSave-marked condition and its copy hardcodes Constitution — a Hold
+// 'repeatSave' marker would double-adjudicate (two saves per turn) and
+// mislabel the WIS save. The handler owns the constant (single source); the
+// consumer imports it.
+export const HOLD_REPEAT_SAVE_MARKER = 'holdRepeatSave';
 
 
 function isImmuneToParalysis(targetCreature, targetConditions) {
@@ -39,7 +54,10 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
     const filtered = conditions.filter(c => String(c).toLowerCase() !== 'paralyzed');
     setRuntimeValue(targetName, 'activeConditions', [...filtered, 'paralyzed'], campaignName);
 
-    // Store condition metadata with DC and ability for recurring save (Hold Person/Monster repeat the WIS save)
+    // Store condition metadata with DC and ability for the recurring save
+    // (Hold Person/Monster repeat the WIS save) + the #756-template lane
+    // marker (HOLD_REPEAT_SAVE_MARKER) the turn-end consumer keys on — the
+    // RAW turn-END repeat save (owner ruling 2026-12-19 Q13 item 1).
     const repeatSaveAbility = String(auto.saveType || 'WIS').toLowerCase();
     const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
     setRuntimeValue(targetName, 'activeConditionMeta', {
@@ -48,6 +66,7 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
             ...(existingMeta.paralyzed || {}),
             dc,
             ability: repeatSaveAbility,
+            [HOLD_REPEAT_SAVE_MARKER]: { source: casterName, featureName: action.name },
         },
     }, campaignName);
 

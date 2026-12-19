@@ -216,11 +216,21 @@ function PendingActionModalsHost({
                 />
             )}
             {modalState.secondaryTargetModal && (
+                // Q14/#731 (E1+E2): the seam FULFILLS the config — skipLabel +
+                // onDismiss ride through to the DOM, the same face the sibling
+                // SecondaryTargetModals host fulfills via spread. Before, the
+                // config carried them (potent-spellcasting `Grant to self` +
+                // zero-write Cancel, owner ruling W4(A) E2) but this render
+                // dropped both: the Skip face read the raw `Skip` and Escape
+                // fell through to the onSkip COMMIT — the picker's Escape =
+                // Cancel law broken at the seam.
                 <SecondaryTargetModal
                     title={modalState.secondaryTargetModal.title}
                     targets={modalState.secondaryTargetModal.targets}
                     onTargetSelected={modalState.secondaryTargetModal.onTargetSelected}
                     onSkip={modalState.secondaryTargetModal.onSkip}
+                    skipLabel={modalState.secondaryTargetModal.skipLabel}
+                    onDismiss={modalState.secondaryTargetModal.onDismiss}
                     featureDescription={modalState.secondaryTargetModal.featureDescription}
                     description={modalState.secondaryTargetModal.description}
                     confirmLabel={modalState.secondaryTargetModal.confirmLabel}
@@ -541,11 +551,12 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
         return () => window.removeEventListener('moonlight-step-restore', handleMoonlightStepRestore);
     }, [handleAutomationAction, playerStats]);
 
-    // Base actions (Hide, Dodge, Grapple) extracted to hook
+    // Base actions (Hide, Dodge, Grapple, Disengage) extracted to hook
     const {
         handleHideAction,
         handleDodgeAction,
         handleGrappleAction,
+        handleDisengageAction,
     } = useCharActionsBaseActions({
         cannotAct,
         getRuntimeValue,
@@ -872,6 +883,17 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                     }
                     if (actionName === 'Grapple') {
                         return <React.Fragment key={idx}>{idx > 0 && ', '}<span className="base-action-clickable" title={tooltip} onClick={handleGrappleAction}>{actionName}</span></React.Fragment>;
+                    }
+                    // PP173/#402 Wave 19: the base Disengage action was
+                    // tooltip-only (base-action-info) — the 2024 Sentinel
+                    // Guardian disjunct had no event source. The click stamps
+                    // the campaign-level lastDisengageAction event (the
+                    // handler lives in useCharActionsBaseActions — the
+                    // Hide/Dodge/Grapple sibling shape; event-only per the
+                    // ruling's literal mandate, the no_opportunity_attacks
+                    // state write is the QUEUED owner-rider).
+                    if (actionName === 'Disengage') {
+                        return <React.Fragment key={idx}>{idx > 0 && ', '}<span className="base-action-clickable" title={tooltip} onClick={handleDisengageAction}>{actionName}</span></React.Fragment>;
                     }
                     return <React.Fragment key={idx}>{idx > 0 && ', '}<span className="base-action-info" title={tooltip}>{actionName}</span></React.Fragment>;
                 })}</div>

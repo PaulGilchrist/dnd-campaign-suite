@@ -6,7 +6,7 @@ import { addEntry } from '../../../../services/ui/logService.js'
 import { getCombatContext } from '../../../../services/rules/combat/damageUtils.js'
 import { applyHealingToTarget } from '../../../../services/rules/combat/applyHealing.js'
 import { healTargetIsDead } from '../../../../services/shared/hpModifier.js'
-import { markDeadHealTargets } from '../../../../services/automation/handlers/healing/liveTargetHp.js'
+import { reanchorTargetsToLiveBoard } from '../../../../services/automation/handlers/healing/liveTargetHp.js'
 import { CONDITIONS } from '../../../../services/combat/conditions/conditionUtils.js'
 import utils from '../../../../services/ui/utils.js'
 import SecondaryTargetModal from '../shared/SecondaryTargetModal.jsx'
@@ -856,10 +856,24 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
                     aria-modal="true"
                     aria-labelledby="healing-pool-target-modal-title"
                 >
+                    {/* Heal-lane vacancy cue (owner ruling Q13 2026-12-19, the
+                        #686 HoH precedent): arm fullHpCue like EVERY sibling
+                        heal picker (HandOfHealingModal/TargetSpellPopups/
+                        CharBonusActions/MassCureWoundsModal) — this modal's
+                        commit lane refuses at full HP (the amount-clamp gate
+                        + `already at full HP. No pool spent.` refusal note),
+                        exactly the contract SecondaryTargetModal's cue names.
+                        The cue INFORMS ONLY (chip + aria segment on full-HP
+                        rows); rows, CTA and the refusal behavior are
+                        untouched. Producer folded onto the canonical
+                        reanchorTargetsToLiveBoard (a strict superset of
+                        markDeadHealTargets — it folds the dead stamp in AND
+                        re-anchors each candidate's HP pair bucket-first, so
+                        the cue can never contradict the live board). */}
                     <SecondaryTargetModal
                         title={`Choose target for ${featureName}`}
                         titleId="healing-pool-target-modal-title"
-                        targets={markDeadHealTargets(creatureTargets, campaignName)}
+                        targets={reanchorTargetsToLiveBoard(creatureTargets, campaignName)}
                         onTargetSelected={handleTargetSelected}
                         onSkip={handleTargetSkip}
                         featureDescription={`Choose a creature within range to heal with ${featureName}.`}
@@ -867,6 +881,7 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
                         confirmIcon="fa-hand-holding-heart"
                         showHp={true}
                         liveHp={true}
+                        fullHpCue={true}
                         campaignName={campaignName}
                     />
                 </div>

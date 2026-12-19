@@ -7,10 +7,11 @@
 // via the once-per-turn key "_radiantSoul_<name_with_underscores>_oncePerTurn".
 // Per #1027/#1028 (fix#63 shape, 2026-10-22): the only setRuntimeValue stamp in this
 // handler is this radiant-soul guard, gated on passive + damage-type match AND the
-// rolled formula carrying the '[Radiant Soul]' byte (stamp-if-applied — both append
-// sites gate on chaMod > 0: applyRadiantSoulBonus here / computeRadiantSoul in
-// execution/damageCalculation.js), so a zero-CHA attack no longer burns the
-// once-per-turn latch with zero bonus applied.
+// rolled formula carrying the '[Radiant Soul]' byte (stamp-if-applied — the append
+// sites gate on NONZERO chaMod, Q13 signed-fold law owner ruling 2026-12-19:
+// applyRadiantSoulBonus here folds a negative CHA as ' - N'; computeRadiantSoul in
+// execution/damageCalculation.js is still zero-floored — Q13 follow-on), so a zero-CHA
+// attack no longer burns the once-per-turn latch with zero bonus applied.
 //
 // Family split (radiant_soul):
 //   attackRollDamageSteps-damageRolling.test.js          same handler: generic EE append/skip + crit dispatch — owned there
@@ -38,6 +39,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const ROLL_TABLE = {
   '2d8+4': { total: 15, rolls: [6, 5], modifier: 4 }, // 6+5 = 11 dice + 4 CHA adder
   '2d8': { total: 9, rolls: [5, 4], modifier: 0 },
+  '2d8-2': { total: 9, rolls: [6, 5], modifier: -2 }, // Q13 signed fold: 6+5 = 11 dice − 2 CHA
   '1d10+4': { total: 12, rolls: [8], modifier: 4 },
   '3d6+4': { total: 16, rolls: [4, 4, 4], modifier: 4 },
   '3d8': { total: 11, rolls: [2, 4, 5], modifier: 0 },
@@ -191,8 +193,9 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(runtime.getRuntimeValue).not.toHaveBeenCalled();
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
 
-    // Zero-CHA falsifier: without the append-side chaMod<=0 guard the formula would
-    // carry "+ 0 [Radiant Soul]". #1028 pin FLIPPED (fix#63 stamp-if-applied shape):
+    // Zero-CHA falsifier: without the append-side NONZERO gate (Q13 signed fold —
+    // `chaMod === 0` skips, never `> 0`) the formula would carry "+ 0 [Radiant Soul]".
+    // #1028 pin FLIPPED (fix#63 stamp-if-applied shape):
     // markRadiantSoulUsed now refuses when the rolled formula carries no
     // '[Radiant Soul]' byte — zero bonus landed, so nothing is consumed. Disk law
     // (public/data/2024/classes.json, Warlock → Celestial Patron lv6): "add Charisma
@@ -212,6 +215,25 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(retry.data.formula).toBe('4d6 [fire] + 4 [Radiant Soul]');
     expect(retry.data.total).toBe(14); // 1+2+3+4 dice + 4 CHA, derived once
     expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
+    expect(runtimeRef.store[LATCH_KEY]).toBe(true);
+  });
+
+  it('Q13 signed fold: a negative-CHA holder appends " - N" and burns the latch (the adder landed)', async () => {
+    // RAW (2024 PHB Celestial Patron lv6, public/data/2024/classes.json:12306): "add
+    // Charisma modifier to that spell's damage" — the modifier is SIGNED (owner ruling
+    // 2026-12-19); a negative CHA SUBTRACTS. ' - N' rendering is load-bearing:
+    // diceRoller.js:87 parses [+-]\d+ segments only ('+-2' never rolls).
+    const ctx = makeCtx({ attack: { damage: '2d8', damageType: 'Fire' }, playerStats: makeHolderStats(-2) });
+    const first = await step.handler(ctx);
+    // '[fire]' tag byte-order pinned BEFORE the appended adder (#1027 shape).
+    expect(first.data.formula).toBe('2d8 [fire] - 2 [Radiant Soul]');
+    expect(first.data.total).toBe(9); // 6+5 dice − 2 CHA, derived once
+    expect(first.data.rolls).toEqual([6, 5]);
+    expect(first.data.modifier).toBe(-2);
+    expect(rollExpression).toHaveBeenCalledWith('2d8 [fire] - 2 [Radiant Soul]');
+    // The adder LANDED, so the once-per-turn latch burns (#1028 stamp-if-applied holds
+    // for negative folds — the feature fired; the modifier it added is negative).
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
     expect(runtimeRef.store[LATCH_KEY]).toBe(true);
   });

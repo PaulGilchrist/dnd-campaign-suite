@@ -40,7 +40,40 @@ function resolveHealingStrikeFormula(handOfHealingAuto, playerStats) {
     return { resolved, wisBonus };
 }
 
+// Owner Q13 (2026-12-19) healer-frame fix — canonical target-max resolution
+// (bug-heal-ally-lane-healer-frame-clamp class; mirrors healingHandler.js
+// resolveTargetMaxHp + massHealHandler.js resolveTargetMaxHp — same HP-truth
+// order): a MONSTER's max rides the combatSummary row; a PC's max is the
+// runtime 'hitPoints' bucket (a PC's cs row is a 1/1 placeholder —
+// campaign-select re-seed), with the row's maxHp as fallback. Unresolvable
+// returns undefined — the no-fabrication tail (massHealHandler fixpass#397):
+// never the HEALER's frame.
+function resolveHealTargetMaxHp(healingTarget, campaignName) {
+    const row = getCombatSummary(campaignName)?.creatures?.find(c => c.name === healingTarget);
+    const rowMax = row?.maxHp != null ? Number(row.maxHp) : NaN;
+    if (row && row.type !== 'player' && Number.isFinite(rowMax)) return rowMax;
+    const storedMax = getRuntimeValue(healingTarget, 'hitPoints', campaignName);
+    if (storedMax != null && storedMax !== '' && Number.isFinite(Number(storedMax))) return Number(storedMax);
+    if (Number.isFinite(rowMax)) return rowMax;
+    return undefined;
+}
+
 async function applyHealingStrike({ featureName, playerName, playerStats, campaignName, healingTarget, handOfHealingAuto, flurryHealingHarmUses }) {
+    // Owner Q13 (2026-12-19): the old `characters`-bucket lookup with a
+    // `|| playerStats` tail fabricated the HEALER's frame as the heal ceiling
+    // — a monster (or any off-bucket) target clamped against the monk's max
+    // (over/under-clamped writes + lying hp_change rows). RAW (2024 PHB
+    // p.104, Warrior of Mercy — Hand of Healing): "touch a creature and
+    // restore a number of Hit Points" — the ceiling is the touched creature's
+    // OWN maximum, never the healer's. Unresolvable target max REFUSES the
+    // heal leg loudly BEFORE any roll — zero writes, unconsumed use
+    // (massHeal fixpass#397 no-fabrication law; constitution no-fallback rule).
+    const healTargetMax = resolveHealTargetMaxHp(healingTarget, campaignName);
+    if (healTargetMax == null) {
+        console.error(`[bonusAttacksHandler:heal] refusing Hand of Healing strike on ${healingTarget} — unresolvable target maxHp (no combatSummary row max, no runtime 'hitPoints' bucket). No heal, no writes, flurryHealingHarmUses not consumed.`);
+        return { flurryHealingHarmUses, damageResult: null };
+    }
+
     const { resolved: resolvedHealFormula, wisBonus } = resolveHealingStrikeFormula(handOfHealingAuto, playerStats);
     const healResult = rollExpression(resolvedHealFormula);
     const healAmount = healResult?.total || 0;
@@ -48,17 +81,16 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
         console.error('[bonusAttacksHandler:heal] rollExpression returned null for fully numeric formula — no heal applied:', { resolvedHealFormula, playerName, healingTarget });
     }
 
-    const healTargetStats = getRuntimeValue('characters', 'characters', campaignName)
-        ?.find(c => c.name === healingTarget) || playerStats;
-
-    const { newHp, actualHeal } = applyHealingDirectly(healTargetStats, healingTarget, healAmount, campaignName);
+    const { newHp, actualHeal } = applyHealingDirectly(playerStats, healingTarget, healAmount, campaignName, healTargetMax);
 
     addEntry(campaignName, {
         type: 'hp_change',
         targetName: healingTarget,
         delta: actualHeal,
         currentHp: newHp,
-        maxHp: healTargetStats.hitPoints || healTargetStats.maxHitPoints || newHp,
+        // The target's OWN ceiling — the resolved max just applied, never the
+        // healer's frame (Owner Q13).
+        maxHp: healTargetMax,
         // Sign-stamp law (healingRoll.js:88, 2026-11-14 MM): a HoH rider whose
         // heal clamps to 0 at the target's cap must not stamp isHealing:true.
         isHealing: actualHeal > 0,
