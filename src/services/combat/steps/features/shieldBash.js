@@ -2,10 +2,11 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { parseMagicItemName } from '../../../rules/core/attackCalc.js';
 import { addEntry } from '../../../ui/logService.js';
-import { buildSaveDc, createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
+import { createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
 import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { evaluateAutoExpression } from '../../automation/automationExpressions.js';
 
 // FT-082 collateral restore — implementation lives in the useRuntimeState-only
 // leaf (shared with the consumerless-save resolution seam); re-exported here
@@ -34,8 +35,22 @@ function resolveShieldBashSaveDc(passives, hasNewStyle, playerStats) {
     ? passives.find(p => p.type === 'attack_rider' && p.effect === 'push_or_prone')
     : passives.find(p => p.type === 'attack_rider' && p.trigger === 'melee_hit_with_shield_equipped');
 
-  if (shieldBashPassive?.automation) {
-    return buildSaveDc(shieldBashPassive.automation, playerStats);
+  // Data-driven save DC (gated ruling SESSION 23 addendum 13b — the baked
+  // family evaluates saveDcExpression): the row's own expression drives the
+  // DC through the real expression engine. The 2024 Shield Master row authors
+  // '8 + STR modifier + proficiency_bonus' — the same value the retired
+  // hardcoded formula computed (2024 PHB Shield Master: "DC 8 plus your
+  // Strength modifier and Proficiency Bonus"), so the data-driven result
+  // stays rules-correct. The 8+STR+PB fallback stays for rows that genuinely
+  // author no expression (no repo-data row reaches this resolver without one;
+  // only a custom character-authored rider could). The former
+  // buildSaveDc(passive.automation) branch is gone: the collector never emits
+  // an .automation sub-object on attack_rider rows, so it was unreachable
+  // from collected data.
+  if (shieldBashPassive?.saveDcExpression) {
+    const dc = evaluateAutoExpression(shieldBashPassive.saveDcExpression, playerStats);
+    if (typeof dc === 'number') return dc;
+    console.error('[shieldBash] saveDcExpression did not resolve to a number:', shieldBashPassive.saveDcExpression);
   }
   return 8 + (playerStats.abilities?.find(a => a.name === 'Strength')?.bonus || 0) + (playerStats.proficiency || 0);
 }
@@ -100,7 +115,7 @@ export const shieldBash = {
     const skipResult = await checkOncePerTurnWithSkip('Shield Bash', usedKey, skipKey, ctx.playerStats, ctx.campaignName);
     if (skipResult) return { data: prevData };
 
-    // Build save DC: 8 + STR modifier + proficiency bonus
+    // Build save DC from the row's saveDcExpression (data-driven, ruling 13b)
     const saveDc = resolveShieldBashSaveDc(passives, hasNewStyle, ctx.playerStats);
 
     // FT-082 collateral: resolving the bash save overwrites campaign lastAttack

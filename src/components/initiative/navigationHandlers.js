@@ -9,6 +9,7 @@ import { applySleepTurnEnd } from '../../services/rules/features/sleepService.js
 import { applyFrightfulPresenceTurnEnd } from '../../services/rules/features/frightfulPresenceService.js'
 import { applyWeakeningBreathTurnEnd } from '../../services/rules/features/weakeningBreathService.js'
 import { applyParalyzingBreathTurnEnd } from '../../services/rules/features/paralyzingBreathService.js'
+import { applyBlindnessDeafnessTurnEnd } from '../../services/rules/features/blindnessDeafnessService.js'
 import { applyPetrifyingBiteTurnEnd } from '../../services/rules/features/cockatricePetrifyService.js'
 import { applyEyeRaysTurnEnd } from '../../services/rules/features/beholderEyeRayService.js'
 import { applySoulTomeTrapTurnEnd } from '../../services/rules/features/soulTomeTrapService.js'
@@ -297,6 +298,15 @@ function applyOutgoingTurnEndPasses(activeCreatureName, campaignName, characters
     // a success (paralyzingBreathService MA-0068/MA-0102 shapes).
     applyParalyzingBreathTurnEnd(campaignName, activeCreatureName)
         .catch((e) => { console.error('[navigationHandlers] MA-0248 paralyzing breath turn-end save failed:', e) })
+    // Blindness/Deafness (owner ruling 2026-12-18) — the OUTGOING creature
+    // repeats its CON save at the end of its own turn while a repeatSave-marked
+    // blinded/deafened condition meta exists (the cast lane stamps the marker;
+    // the flat 10-round until:'combat' clock stays as the authored 1-minute
+    // BACKSTOP — the repeat save is the primary RAW ender, paralyzingBreath
+    // ladder+clock precedent). The manual badge-click retry is gated to the
+    // holder's own turn (dispatchGatedRepeatSaveClick in the same service).
+    applyBlindnessDeafnessTurnEnd(campaignName, activeCreatureName)
+        .catch((e) => { console.error('[navigationHandlers] Blindness/Deafness turn-end repeat save failed:', e) })
     // MA-0501: Petrifying Bite (Cockatrice) — the OUTGOING Restrained target
     // repeats its CON save at the end of its own staged turn; success sheds
     // Restrained and retires the ladder, a failure is the second failure →

@@ -231,11 +231,11 @@ describe('makeSaveContext stamping', () => {
       conditionEffects: { saveAdvantageAbilities: ['STR'] },
       context: { forcedMode: 'advantage', autoFail: undefined },
     },
-    {
-      name: 'restoreBalance normalizes the roll mode',
-      conditionEffects: { restoreBalance: true },
-      context: { forcedMode: 'normal', autoFail: undefined },
-    },
+    // Retired (owner ruling 2026-12-19 Q1): 'restoreBalance normalizes the roll
+    // mode' pinned the deleted dead-counter leg in resolveSaveForcedMode (flag
+    // true → forcedMode 'normal'). The counter-free face it covered — no
+    // disadvantage/advantage source leaves the save unforced — is pinned by
+    // 'saveDisadvantage scoped to another ability leaves STR unforced' below.
     {
       name: 'autoReroll claims the single feature-extra slot, excluding later builders',
       conditionEffects: {

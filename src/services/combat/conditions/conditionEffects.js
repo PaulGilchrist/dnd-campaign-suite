@@ -76,7 +76,6 @@ function buildBaseEffects() {
     modifyD20RollDice: null,
     modifyD20RollCanBeBonusOrPenalty: false,
     dexJump: false,
-    restoreBalance: false,
     d20Floor10: false,
     noAdvantageAgainst: false,
     darkOnesLuck: false,
@@ -845,11 +844,7 @@ function computeConditionEffects(options = {}) {
   return effects
 }
 
-function getNetAttackMode(attackAdvantageCount, attackDisadvantageCount, restoreBalance) {
-  if (restoreBalance) {
-    if (attackAdvantageCount > 0) attackAdvantageCount--
-    if (attackDisadvantageCount > 0) attackDisadvantageCount--
-  }
+function getNetAttackMode(attackAdvantageCount, attackDisadvantageCount) {
   if (attackAdvantageCount > attackDisadvantageCount) return 'advantage'
   if (attackDisadvantageCount > attackAdvantageCount) return 'disadvantage'
   return 'normal'
@@ -882,7 +877,7 @@ function combineAttackModes(attackerEffects, targetEffects, attackRange, targetN
     adv = 0
   }
 
-  return getNetAttackMode(adv, dis, attackerEffects.restoreBalance || targetEffects.restoreBalance)
+  return getNetAttackMode(adv, dis)
 }
 
 function hasSaveAbilityAdvantage(abilities, saveType) {
@@ -890,11 +885,10 @@ function hasSaveAbilityAdvantage(abilities, saveType) {
   return abilities.includes(saveType.substring(0, 3).toUpperCase());
 }
 
-function hasSaveAdvantage(effects, saveType, restoreBalance) {
+function hasSaveAdvantage(effects, saveType) {
   if (!effects) return false;
-  if (effects.saveAdvantage?.includes('against_spell')) return !restoreBalance;
+  if (effects.saveAdvantage?.includes('against_spell')) return true;
   const advCount = effects.saveAdvantageCount || 0;
-  if (restoreBalance) return advCount - 1 > 0;
   if (advCount > 0) return true;
   if (saveType && effects.saveAdvantage?.includes(saveType)) return true;
   return hasSaveAbilityAdvantage(effects.saveAdvantageAbilities, saveType);

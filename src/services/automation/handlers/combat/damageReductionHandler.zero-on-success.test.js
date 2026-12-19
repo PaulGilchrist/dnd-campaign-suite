@@ -52,6 +52,8 @@ import * as logService from '../../../ui/logService.js';
 import * as damageRollback from '../../common/damageRollback.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
+import { readFileSync } from 'node:fs';
+import { collectAutomationFromFeatures } from '../../../combat/automation/automationCollector.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -286,5 +288,68 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
       expect(result.payload.type).toBe('automation_info');
       expect(logService.addEntry).toHaveBeenCalledTimes(2);
     });
+  });
+});
+
+// ── PP60 row 7 (fixpass#755) — the 5e Shield Master DISK ROW: data→collector→
+// handler drill. The handler lane above is ruleset-agnostic (handle() dispatches
+// on auto.effect === 'zero_on_success'; the interveneShieldTriggerRefusal gate
+// table reads the SAVE record — rollType/saveType/saveResult — never the row),
+// so this drill proves the 5e row's authored automation — mirroring the 2024
+// Intervene Shield shape (2024/feats.json) — collects into the reactions bucket
+// and is consumed by the SAME handle() path end-to-end. The retained benefit-2
+// row (shield_bonus_to_saves / shield_ac_bonus — inert pending an equipped-
+// shield AC lookup, which has no token precedent) must still collect unchanged.
+describe('5e Shield Master disk row — zero_on_success consumption (PP60 row 7)', () => {
+  const feats5e = JSON.parse(readFileSync('public/data/feats.json', 'utf8'));
+  const shieldMaster = feats5e.find(f => f.index === 'shield-master');
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    logService.addEntry.mockResolvedValue({});
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+    // Pass-through heal (the main suite's idiom): pins exercise the real
+    // floor(rawDamage / 2) arithmetic.
+    applyHealing.applyHealingToTarget.mockImplementation((_cs, _name, amount) =>
+      Promise.resolve({ actualHeal: amount }),
+    );
+    damageRollback.findLastAttack.mockResolvedValue({ attackEvent: validSaveEvent() });
+  });
+
+  it('the row authors the zero_on_success automation mirroring the 2024 Intervene Shield shape', () => {
+    const entries = Array.isArray(shieldMaster.automation) ? shieldMaster.automation : [shieldMaster.automation];
+    expect(entries.find(a => a.effect === 'zero_on_success')).toMatchObject({
+      type: 'damage_reduction',
+      trigger: 'dex_save_for_half_damage_with_shield',
+      effect: 'zero_on_success',
+      reaction: true,
+      saveType: 'DEX',
+      requiresShield: true,
+      casting_time: '1 reaction',
+    });
+  });
+
+  it('collects the reaction entry + the retained passive, and handle() heals through the shared lane', async () => {
+    const collected = collectAutomationFromFeatures([shieldMaster], shieldHolder());
+
+    const zeroAction = collected.reactions.find(r => r.effect === 'zero_on_success');
+    expect(zeroAction).toBeDefined();
+    expect(zeroAction).toMatchObject({
+      type: 'damage_reduction',
+      trigger: 'dex_save_for_half_damage_with_shield',
+      reaction: true,
+      requiresShield: true,
+    });
+
+    // The array shape did not disturb the retained benefit-2 entry.
+    const savesPassive = collected.passives.find(p => p.effect === 'shield_bonus_to_saves');
+    expect(savesPassive).toBeDefined();
+    expect(savesPassive.bonusExpression).toBe('shield_ac_bonus');
+
+    armSave({ rawDamage: 20 });
+    const result = await handle({ name: 'Shield Master', automation: zeroAction }, shieldHolder(), campaignName, null);
+
+    expect(result.payload.description).toBe('Shield Master: You interpose your shield and heal for 10 HP!');
+    expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'TestHero', 10, campaignName);
   });
 });

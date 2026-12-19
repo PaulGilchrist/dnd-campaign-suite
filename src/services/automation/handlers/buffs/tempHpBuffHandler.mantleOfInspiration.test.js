@@ -1,15 +1,22 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-19
 // Deterministic contract tests for the Mantle of Inspiration lane: handle() route
 // detection, handleMantleOfInspiration (exhausted-uses refusal, CHA≤0 minimum-1
-// uses floor, modal payload),
+// uses floor, modal payload, FIELD-AWARE amount),
 // confirmMantleOfInspiration (per-target side effects, clamp, logging). Fully mocked —
 // no wall clock, no network; Math.random is pinned wherever a Bardic Inspiration die
 // is rolled. Fixtures mirror the real data row (public/data/2024/classes.json:
 // "Mantle of Inspiration", tempHpExpression '2 * bardic_inspiration_die', targets up
-// to CHA modifier minimum 1, temp HP = 2× the die, Reaction movement without OA).
-// Generic-lane copy (`Could not calculate temp HP`, `No temp HP expression defined`)
-// is owned solely by tempHpBuffHandler.handle.test.js — the negative route guards
-// here pin dispatch shape only.
+// to CHA modifier minimum 1, temp HP = the row's expression resolved against the
+// ROLLED die, Reaction movement without OA).
+// Owner ruling 2026-12-19 Q4 (FIELD-AWARE, #758 class): the lane resolves the row's
+// OWN tempHpExpression — the hardcoded 2*dieRoll yields to the row. The expression
+// engine is REAL (not a stub): the field-aware pins' whole point is that the row's
+// bytes resolve through resolveDiceExpression's extraTokens binding (the rolled die
+// face) → evaluateAutoExpression to the granted amount (#758 template precedent:
+// multiTargetAlly.5eBuffExpression.test.js).
+// Generic-lane copy (`No temp HP expression defined`) is owned solely by
+// tempHpBuffHandler.handle.test.js — the negative route guards here pin dispatch
+// shape only; the Mantle lane's OWN calculation refusal is pinned in the Q4 block.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -17,9 +24,16 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../../../combat/automation/automationService.js', () => ({
-  evaluateAutoExpression: vi.fn(),
-}));
+// Real expression engine — NOT a stub (fixpass#758 template): the field-aware pins
+// test that the row's tempHpExpression resolves through resolveDiceExpression's
+// extraTokens binding (the rolled die face) → evaluateAutoExpression to the amount.
+vi.mock('../../../combat/automation/automationService.js', async () => {
+  const real = await import('../../../combat/automation/automationExpressions.js');
+  return {
+    evaluateAutoExpression: real.evaluateAutoExpression,
+    resolveDiceExpression: real.resolveDiceExpression,
+  };
+});
 
 vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue({}),
@@ -35,16 +49,15 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 
 import { handle, confirmMantleOfInspiration } from './tempHpBuffHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
-import * as automationService from '../../../combat/automation/automationService.js';
 import * as logService from '../../../ui/logService.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import { campaignName, makePlayerStats, makeAction } from './tempHpBuff.test-utils.js';
+import classes2024 from '../../../../../public/data/2024/classes.json';
 
 function resetMocks() {
   useRuntimeState.getRuntimeValue.mockClear().mockReset();
   useRuntimeState.setRuntimeValue.mockClear().mockResolvedValue(undefined);
-  automationService.evaluateAutoExpression.mockClear().mockReset();
   logService.addEntry.mockClear().mockResolvedValue({});
   damageUtils.getCombatContext.mockClear().mockReset();
   expirations.addExpiration.mockClear().mockReset();
@@ -275,6 +288,101 @@ describe('handleMantleOfInspiration — modal payload', () => {
     expect(result.payload.bardicDieSize).toBe(8);
     expect(result.payload.dieRoll).toBe(5);
     expect(result.payload.tempHp).toBe(10);
+  });
+});
+
+// ────────────────────────────────────────────────────────────────
+// Owner ruling 2026-12-19 Q4 (FIELD-AWARE, #758 class): the lane resolves the
+// row's OWN tempHpExpression — the hardcoded 2*dieRoll yields to the row.
+// Census + discriminating faces on the REAL engine (#758 template).
+// ────────────────────────────────────────────────────────────────
+
+// Disk-row census (same finder discipline as multiTargetAlly.5eBuffExpression.test.js):
+// the 2024 Mantle row is the ONLY feature named "Mantle of Inspiration" — it lives
+// under Bard → College of Glamour and routes NATURALLY (bonusMovement: true — no
+// marker synthesis needed, unlike the #758 5e IL row).
+const mantleRow = classes2024
+  .find(c => c.name === 'Bard')
+  .majors.find(m => m.name === 'College of Glamour')
+  .features.find(f => f.name === 'Mantle of Inspiration');
+
+describe('Mantle lane — FIELD-AWARE amount (owner ruling 2026-12-19 Q4)', () => {
+  beforeEach(() => resetMocks());
+
+  it('census: the 2024 disk row carries tempHpExpression "2 * bardic_inspiration_die" and the bonusMovement route marker', () => {
+    expect(mantleRow).toBeDefined();
+    expect(mantleRow.automation.type).toBe('temp_hp_buff');
+    expect(mantleRow.automation.tempHpExpression).toBe('2 * bardic_inspiration_die');
+    expect(mantleRow.automation.bonusMovement).toBe(true);
+  });
+
+  it('grants exactly 2× the rolled die from the DISK row\'s own bytes — real engine, pinned roll', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // rollDie(8) → floor(0.5 × 8) + 1 = 5
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Ally1' }] });
+
+    const level5Bard = makePlayerStats({
+      level: 5,
+      name: 'Bard',
+      class: {
+        name: 'Bard',
+        class_levels: [1, 2, 3, 4, 5].map(l => ({ level: l, bardic_die: l <= 4 ? 6 : 8 })),
+      },
+      abilities: [{ name: 'Charisma', score: 16 }],
+    });
+
+    const result = await handle(
+      { name: mantleRow.name, automation: { ...mantleRow.automation } },
+      level5Bard,
+      campaignName,
+    );
+
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe('mantleOfInspirationTarget');
+    expect(result.payload.bardicDieSize).toBe(8);
+    expect(result.payload.dieRoll).toBe(5);
+    // 2 × 5 — the row's tempHpExpression resolved against the ROLLED face.
+    expect(result.payload.tempHp).toBe(10);
+  });
+
+  it('the multiplier comes from the row\'s field, not code: a "3 * bardic_inspiration_die" row grants 3× the roll (15), NOT the hardcoded 2× (10)', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // rollDie(8) → 5
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+
+    const result = await handle(
+      makeAction(
+        { bonusMovement: true, tempHpExpression: '3 * bardic_inspiration_die' },
+        { name: 'Mantle of Inspiration' }
+      ),
+      makeBardStats({ level: 5, die: 8 }),
+      campaignName,
+    );
+
+    expect(result.payload.dieRoll).toBe(5);
+    expect(result.payload.tempHp).toBe(15); // 3 × 5 — the ROW decides the multiplier
+  });
+
+  it('refuses loudly with nothing spent when the row\'s expression does not resolve — NO hardcoded fallback amount', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+
+    const result = await handle(
+      makeAction(
+        { bonusMovement: true, tempHpExpression: 'bardic_inspiration_die and friends' },
+        { name: 'Mantle of Inspiration' }
+      ),
+      makeBardStats(),
+      campaignName,
+    );
+
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toContain('Could not calculate temp HP');
+    // The spend sits AFTER resolution: a broken row consumes nothing.
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
   });
 });
 

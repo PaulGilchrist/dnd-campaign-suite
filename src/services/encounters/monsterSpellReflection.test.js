@@ -171,7 +171,9 @@ describe('MA-1488 press flow', () => {
     const { store, call, createSaveListener, applyDamageToTarget } = resolveCall();
     const result = await call(spellAttackMiss());
     expect(result.ok).toBe(true);
-    expect(result.saveSuccess).toBe(false);
+    // saveSuccess return field removed (saveSuccess-unification ruling): the
+    // save outcome is carried by the damage log row + lastAttack stamp.
+    expect(result).not.toHaveProperty('saveSuccess');
     expect(result.finalDamage).toBe(11);
     expect(result.remaining).toBe(998);
 
@@ -193,7 +195,9 @@ describe('MA-1488 press flow', () => {
     const top = resolveCall();
     const r1 = await top.call(spellSaveSuccess(), { saveSuccess: true });
     expect(r1.ok).toBe(true);
-    expect(r1.saveSuccess).toBe(true);
+    // saveSuccess return field removed (saveSuccess-unification ruling): the
+    // save outcome is carried by the damage log row + lastAttack stamp.
+    expect(r1).not.toHaveProperty('saveSuccess');
     expect(r1.finalDamage).toBe(0);
     expect(top.applyDamageToTarget).not.toHaveBeenCalled();
     expect(top.store.uses[SPECTATOR].spell_reflection).toBe(1);

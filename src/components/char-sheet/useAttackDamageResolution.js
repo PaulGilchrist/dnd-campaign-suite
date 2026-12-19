@@ -1,6 +1,4 @@
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
-import { rollExpression } from '../../services/dice/diceRoller.js';
-import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../services/rules/spells/postCastRiderService.js';
 import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
@@ -231,12 +229,23 @@ export function normalizeAutoDamage(autoDamage, isCrit, playerStats) {
     return { attack, ctx };
 }
 
-// MN-014: prefer the die the executor already rolled + expended — never
-// re-roll (a second roll would invent a value the ledger never spent).
-function precisionMissDieValue(result, dieExpr, playerStats) {
-    const spent = Number(result?.dieValue);
-    if (spent > 0) return spent;
-    return rollExpression(dieExpr)?.total || evaluateAutoExpression(dieExpr, playerStats);
+// MN-014 + PP103 (owner ruling 2026-12-17 — REVIVE): the conversion die is
+// ONLY the die the executor already rolled + expended — the PP102 die-state
+// gate (the applyRiderDieBonusToFormula conjunction idiom: fired popup result,
+// not refused, finite die > 0; PP101 census — every fired result stamps a
+// finite die ≥ 1, no production false positives). The retired fallback chain
+// (rollExpression(dieExpr) → evaluateAutoExpression) was the PP103 fabrication:
+// with the registry token 'superiority_die' (2024/maneuvers.json) the roll leg
+// is null and evaluateAutoExpression resolves the TOKEN TO THE DIE SIZE
+// (automationExpressions.js — superiorityDie), so an unevaluated d8 face (8)
+// rode the miss-conversion total + a bogus 'Precision Attack: Added N' ledger
+// entry — with AC 24 the fabricated face could flip a standing MISS into a HIT
+// and resume the pipeline at zero dice. No future-row defense either: the GATE
+// is the contract (the #341 law) — a result without a fired die is refused
+// loudly by the caller, never re-rolled.
+function precisionMissDieValue(result) {
+    if (!(result?.type === 'popup' && !result.refused && Number.isFinite(result.dieValue) && result.dieValue > 0)) return null;
+    return Number(result.dieValue);
 }
 
 // fixpass#25 face 3 (tri-state copy): no HIT/MISS claim when AC is unknown —
@@ -247,36 +256,62 @@ function precisionVerdictCopy(newHit) {
     return newHit ? 'The attack now hits!' : 'The attack still misses.';
 }
 
-async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaignName, currentFormula, currentTotal, currentRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline }) {
+// #33b (dice-not-AC family — the PP39 `targetAc || 10` fabrication's dice twin):
+// the popup-dice gate. `rolls?.[0] ?? 0` / `bonus || 0` FABRICATED a d20 of 0 /
+// bonus of 0 on a dice-less popup, then compared the fabricated total against the
+// AC — a KNOWN-AC popup claimed a fake verdict (and a possible pipeline RESUME
+// into damage), and the ledger printed the invented "(0 + 0 + N)" arithmetic.
+// Unreachable from the real popup producers (buildPopupData always stamps numeric
+// rolls/bonus), so the no-fallback ending is the loud refusal — null IS the
+// refusal signal (the caller logs + preserves the standing outcome). The fix#167
+// in-file Number.isFinite idiom.
+function resolvePopupDiceOrigins(popupHtml) {
+    const origD20 = popupHtml.rolls?.[0];
+    const origBonus = popupHtml.bonus;
+    if (!(Number.isFinite(origD20) && Number.isFinite(origBonus))) return null;
+    return { origD20, origBonus };
+}
+
+// PP103/#33b: the loud-refusal ending shared by both refusal faces — the die,
+// where it was already spent, is spent (the MN-014 flush owns the spend trail),
+// the standing miss is preserved, and nothing fabricated reaches the popup, the
+// stash, the ledger, or the pipeline.
+function precisionRefusalResult({ currentFormula, currentTotal, currentRolls, popupHtml, description }) {
+    return {
+        formula: currentFormula,
+        total: currentTotal,
+        rolls: currentRolls,
+        isMissResult: true,
+        hit: popupHtml.hit,
+        description,
+    };
+}
+
+async function handlePrecisionAttackMiss({ popupHtml, result, campaignName, currentFormula, currentTotal, currentRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline }) {
     // MN-014: the executor already rolled + expended the die — flush its
     // spend log ("Rolled dN for X (Relentless) / Expend 1 Superiority Die")
     // so the miss conversion leaves a full ledger trail.
     await flushRiderManeuverLogEntries(result, campaignName);
-    const dieValue = precisionMissDieValue(result, maneuver.dieExpression || 'superiority_die', playerStats);
-    const origD20 = popupHtml.rolls?.[0];
-    const origBonus = popupHtml.bonus;
-    // #33b (dice-not-AC family — the PP39 `targetAc || 10` fabrication's dice twin):
-    // `rolls?.[0] ?? 0` / `bonus || 0` FABRICATED a d20 of 0 / bonus of 0 on a
-    // dice-less popup, then compared the fabricated total against the AC — a
-    // KNOWN-AC popup claimed a fake verdict (and a possible pipeline RESUME into
-    // damage), and the ledger printed the invented "(0 + 0 + N)" arithmetic.
-    // Unreachable from the real popup producers (buildPopupData always stamps
-    // numeric rolls/bonus), so the no-fallback ending is the loud refusal: the
-    // die is already spent (the MN-014 flush above owns the spend trail), the
-    // standing miss is preserved, and nothing fabricated reaches the popup, the
-    // stash, the ledger, or the pipeline (the fix#167 in-file Number.isFinite idiom).
-    if (!(Number.isFinite(origD20) && Number.isFinite(origBonus))) {
+    // PP103/PP102: the die-state gate BEFORE any arithmetic — a result without
+    // a fired die (the not-found / no-dice / size-gate refusals, or a future
+    // producer change) refuses the conversion loudly; the standing miss is
+    // preserved and nothing fabricated reaches the popup, the stash, the
+    // ledger, or the pipeline (the #33b no-dice refusal below is the popup-dice
+    // twin of this gate).
+    const dieValue = precisionMissDieValue(result);
+    if (dieValue == null) {
+        console.error(`[precisionAttackMiss] executor result carries no expended superiority die (type: ${result?.type}, dieValue: ${JSON.stringify(result?.dieValue)}) — conversion refused, standing outcome preserved`);
+        setModalState({ attackRiderManeuverPrompt: null });
+        return precisionRefusalResult({ currentFormula, currentTotal, currentRolls, popupHtml, description: 'Precision Attack: the maneuver result carries no expended superiority die — no conversion was computed; the standing outcome is preserved.' });
+    }
+    // #33b: the popup-dice gate — see resolvePopupDiceOrigins.
+    const diceOrigins = resolvePopupDiceOrigins(popupHtml);
+    if (diceOrigins == null) {
         console.error(`[precisionAttackMiss] miss popup carries no numeric d20/bonus (rolls: ${JSON.stringify(popupHtml.rolls)}, bonus: ${JSON.stringify(popupHtml.bonus)}) — conversion refused, standing outcome preserved`);
         setModalState({ attackRiderManeuverPrompt: null });
-        return {
-            formula: currentFormula,
-            total: currentTotal,
-            rolls: currentRolls,
-            isMissResult: true,
-            hit: popupHtml.hit,
-            description: 'Precision Attack: the attack roll carries no d20/bonus — no conversion was computed; the standing outcome is preserved.',
-        };
+        return precisionRefusalResult({ currentFormula, currentTotal, currentRolls, popupHtml, description: 'Precision Attack: the attack roll carries no d20/bonus — no conversion was computed; the standing outcome is preserved.' });
     }
+    const { origD20, origBonus } = diceOrigins;
     const origTotal = origD20 + origBonus;
     const newTotal = origTotal + dieValue;
     // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): tri-state discipline, the
@@ -284,7 +319,14 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
     // `newTotal >= undefined` would coerce to a fabricated miss, and a fallback AC
     // would fabricate a verdict against an invented number. null preserves the
     // standing outcome (this lane only ever runs on a miss popup).
-    const targetAC = popupHtml.targetAc;
+    // PP103: the conversion adjudicates against the popup's AUTHORITATIVE AC —
+    // effectiveAc (the resolver's adjudicated AC: targetAc + cover/shield/parry/
+    // warding/bait/slow, hitResolution.js computeEffectiveAc) with the targetAc
+    // fallback — the same law DiceRollResult.computed.js computeComputedHit
+    // applies, so the conversion verdict and the popup's recomputed verdict can
+    // never disagree (the CLA-320 agreement law). The retired raw-targetAc read
+    // let the die "beat" the circumstance AC the attack had to clear.
+    const targetAC = popupHtml.effectiveAc ?? popupHtml.targetAc;
     const newHit = targetAC != null ? (newTotal >= targetAC) : null;
     const isNatural20 = origD20 === 20;
     const wasCrit = popupHtml.isCrit;
@@ -334,6 +376,49 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
         hit: newHit ?? popupHtml.hit,
         description: dieDesc,
     };
+}
+
+// PP103 (owner ruling 2026-12-17 — REVIVE): the popup-inline miss-maneuver
+// adjudication seam — the standalone twin of the hook lane's precision branch,
+// for the miss POPUP itself (the ruling's (b) shape: the popup-inline offer —
+// NO pipeline ever runs on a miss; the miss stays a miss). The offer button
+// (DiceRollResult FeatureTriggerButtons) commits through AttackResultPopup's
+// handleMissManeuver: the executor rolls + expends the superiority die through
+// the real lane, the conversion adjudicates on the popup's own dice, and the
+// popup updates in place. A standing miss stays a miss; a converted hit (honest
+// arithmetic — real expended die + original total vs the popup's authoritative
+// AC) flips the popup to HIT, where the EXISTING Done-commit lane applies
+// damage — the app's established miss→hit conversion precedent (Stroke of Luck /
+// Boon of Combat Prowess: CharSheet.handlers.js persistConvertedAttackHit
+// "apply damage AS A HIT"). Guards run BEFORE the executor so a refused face
+// never expends a die: the step's own miss idiom (attackRollRiders.js:34 —
+// hit===false && isCrit!==true) + the isAutoMiss exclusion (an auto-miss face
+// has NO adjudicated attack roll — out of range / full cover — so an AC
+// comparison there would fabricate a verdict) + the attack_roll_bonus effect
+// gate (the only miss effect this lane adjudicates; the offer seam filters to
+// the same set, so the refusal is defense-in-depth, never a silent eat).
+export async function resolveMissManeuverStandalone({ maneuver, popupHtml, playerStats, campaignName, setPopupHtml }) {
+    if (!(popupHtml?.hit === false && popupHtml?.isCrit !== true && popupHtml?.isAutoMiss !== true)) return null;
+    if (maneuver?.effect !== 'attack_roll_bonus') {
+        console.error(`[missManeuverStandalone] no inline conversion adjudication for effect '${maneuver?.effect ?? 'unknown'}' — nothing expended, standing outcome preserved`);
+        return null;
+    }
+    const attackInfo = { targetName: popupHtml.targetName || null, hit: false };
+    const action = buildCombatSuperiorityAction(playerStats);
+    const result = await executeAttackRiderManeuverService(action, playerStats, campaignName, maneuver.name, attackInfo);
+    // The popup-inline lane has no paused pipeline: the stash/resume legs of
+    // handlePrecisionAttackMiss stay inert (null resumeRef, no-op setters) —
+    // the conversion lands on the popup + ledger only; a flipped popup commits
+    // damage through its own Done button.
+    return handlePrecisionAttackMiss({
+        popupHtml, result, campaignName,
+        currentFormula: null, currentTotal: 0, currentRolls: [],
+        playerStats,
+        resumeRef: { current: null },
+        setModalState: () => {},
+        setPopupHtml,
+        resumeAttackPipeline: async () => {},
+    });
 }
 
 async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml }) {
@@ -701,16 +786,28 @@ export default function useAttackDamageResolution({
         // THIS action's popup payload. Provenance: AttackRiderManeuverPrompt invokes
         // onUse(maneuver, attack, popupHtml) where its popupHtml prop is
         // modalState.attackRiderManeuverPrompt.popupHtml, set by attackRollRiders.js :29/:42
-        // verbatim from the pausing attack's ctx.popupHtml (rolls/bonus/targetAc/isCrit/isMiss).
-        // The popupHtml hook prop (useDiceRollPopup global UI state) is the WRONG carrier:
-        // it is null whenever no popup is currently open — the old `&& popupHtml` conjunct
-        // silently routed a precision miss into the hit post-resolution path there (die spent
-        // by the executor, no conversion, no Precision Attack ledger entry) — and it can go
-        // stale (a different popup opened after the pause), converting the wrong dice.
-        // Misses with non-precision maneuvers now fall through to post-resolution too:
-        // prompt closes, pipeline resumes, ctx.hit stays false so damage lands safely.
-        if (popupHtmlData?.isMiss && maneuver && maneuver.effect === 'attack_roll_bonus') {
-            return await handlePrecisionAttackMiss({ popupHtml: popupHtmlData, maneuver, result, campaignName, currentFormula: updatedFormula, currentTotal: updatedTotal, currentRolls: updatedRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline });
+        // verbatim from the pausing attack's ctx.popupHtml. PP103 correction (owner
+        // ruling 2026-12-17 — REVIVE): this comment's old tail claimed the popup carries
+        // `isMiss` — FALSE: NO producer ever stamped it (git pickaxe — the popup carries
+        // rolls/bonus/targetAc/isCrit/hit/isAutoMiss; the only isMiss write rides the
+        // PROMPT payload, consumed by prompt text only). The `popupHtmlData?.isMiss`
+        // gate was therefore unsatisfiable and the precision lane doubly dead (Leg A:
+        // the pipeline never runs on a miss popup). The ruling's re-gate replaces it
+        // with the step's own miss idiom (attackRollRiders.js:34 — hit===false &&
+        // isCrit!==true), plus the isAutoMiss exclusion the trace demands: an auto-miss
+        // face has NO adjudicated attack roll (out of range / full cover — "auto-miss
+        // (no d20 rolled)"), so an AC comparison there fabricates a verdict (and, in
+        // this pipeline twin, out-of-range damage via the resume leg). The popupHtml
+        // hook prop (useDiceRollPopup global UI state) remains the WRONG carrier: it is
+        // null whenever no popup is currently open — the old `&& popupHtml` conjunct
+        // silently routed a precision miss into the hit post-resolution path there (die
+        // spent by the executor, no conversion, no Precision Attack ledger entry) — and
+        // it can go stale (a different popup opened after the pause), converting the
+        // wrong dice. Misses with non-precision maneuvers fall through to
+        // post-resolution too: prompt closes, pipeline resumes, ctx.hit stays false so
+        // damage lands safely.
+        if (popupHtmlData?.hit === false && popupHtmlData?.isCrit !== true && popupHtmlData?.isAutoMiss !== true && maneuver && maneuver.effect === 'attack_roll_bonus') {
+            return await handlePrecisionAttackMiss({ popupHtml: popupHtmlData, result, campaignName, currentFormula: updatedFormula, currentTotal: updatedTotal, currentRolls: updatedRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline });
         }
         return await applyRiderManeuverPostResolution({ result, maneuver, attack, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml, updatedFormula, updatedTotal, updatedRolls, resumeAttackPipeline });
     };

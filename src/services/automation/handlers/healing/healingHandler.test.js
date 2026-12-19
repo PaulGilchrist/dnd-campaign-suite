@@ -87,6 +87,12 @@
 //     by the hit-die allow-path's plain rollExpression census. Bloodied
 //     boundary name fixed: 7+5=12 ≤ 15 never clamped ("clamping the heal
 //     honestly" was false).
+//   - 2026-12-19 (owner ruling Q6 EXTEND): hit-die lane Durable floor — 3 new
+//     pins after the allow path (the row floors the base up, a 3×CON row
+//     proves the value rides the ROW not a hardcode, an unresolvable row
+//     refuses LOUDLY and the base stands). The #755 machinery
+//     (computeDurableHitDieFloor) moved to restRules-constants.js and is
+//     imported UNMOCKED here — the pins ride the REAL evaluator end-to-end.
 //
 // PROD FLAGS (test-only task, prod untouched):
 //   - healingHandler.js exports only `handle` — no dead exports on this
@@ -507,6 +513,103 @@ describe('healingHandler self_healing', () => {
       ['TestHealer', 'shortRestHitDice', 2, campaignName, true],
     ]);
     expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 7 HP (2 hit dice remaining).');
+  });
+
+  // ── Hit die roll: Durable floor (PP60 row 6 / owner ruling Q6 2026-12-19) ──
+
+  // The feat text "When you roll a Hit Die to regain hit points" covers EVERY
+  // hit-die healing lane, so this self lane gets the same row-driven floor the
+  // short-rest modal applies (#755) — through the SAME shared machinery
+  // (restRules-constants.computeDurableHitDieFloor; single source of truth, no
+  // duplicated floor logic). That module is NOT mocked here (healingHandler
+  // imports it directly), so these pins ride the REAL evaluator: the
+  // collector-built passive envelope's own bonusExpression decides the floor
+  // value. The refusal tag '[ShortRestModal]' is FROZEN by the #755 pin —
+  // asserted as-is. The allow-path pin above stays the without-the-feat twin
+  // (no automation key → machinery null → base stands).
+  const DURABLE_PASSIVE = {
+    // The collected Durable passive exactly as the collector builds it (the
+    // passive_buff envelope carries the feats.json row's bonusExpression
+    // verbatim) — same shape as ShortRestModal.durableFloor.test.jsx.
+    type: 'passive_buff',
+    name: 'Durable',
+    effect: 'min_hp_recovery_hit_die',
+    bonusExpression: '2 * CON modifier_min_2',
+    hasAutomation: true,
+  };
+
+  it('hit_die_roll lane applies the Durable floor: CON 2 → the row floors 4, lifting the base recovery (mocked 2) to 4', async () => {
+    runtimeMap({ shortRestHitDice: 3 });
+    restRules.getHitDieSize.mockReturnValue(10);
+    restRules.computeHitDieRecovery.mockReturnValue(2);
+    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+
+    const ps = makePlayerStats({
+      abilities: [{ name: 'Constitution', bonus: 2 }],
+      automation: { passives: [DURABLE_PASSIVE], actions: [] },
+    });
+    const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(restRules.computeHitDieRecovery.mock.calls).toEqual([[6, 2]]);
+    expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+      [ps, 'TestHealer', 4, campaignName],
+    ]);
+    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 4 HP (2 hit dice remaining).');
+  });
+
+  it('the floor rides the ROW expression, not a hardcode: a 3×CON row floors higher (CON 3 → 9 over base 2)', async () => {
+    runtimeMap({ shortRestHitDice: 3 });
+    restRules.getHitDieSize.mockReturnValue(10);
+    restRules.computeHitDieRecovery.mockReturnValue(2);
+    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+
+    const ps = makePlayerStats({
+      abilities: [{ name: 'Constitution', bonus: 3 }],
+      automation: {
+        passives: [{ ...DURABLE_PASSIVE, bonusExpression: '3 * CON modifier_min_2' }],
+        actions: [],
+      },
+    });
+    const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+      [ps, 'TestHealer', 9, campaignName],
+    ]);
+    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 9 HP (2 hit dice remaining).');
+  });
+
+  it('an unresolvable row expression refuses the floor LOUDLY (console.error, never a silent NaN): the base recovery stands', async () => {
+    runtimeMap({ shortRestHitDice: 3 });
+    restRules.getHitDieSize.mockReturnValue(10);
+    restRules.computeHitDieRecovery.mockReturnValue(2);
+    diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
+
+    const ps = makePlayerStats({
+      abilities: [{ name: 'Constitution', bonus: 2 }],
+      automation: {
+        passives: [{ ...DURABLE_PASSIVE, bonusExpression: 'abc' }],
+        actions: [],
+      },
+    });
+    const action = makeAction({ healExpression: 'hit_die_roll', hitDiceCost: 1 });
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, ps, campaignName, null);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[ShortRestModal] Durable floor expression could not be resolved:', 'abc',
+      );
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+        [ps, 'TestHealer', 2, campaignName],
+      ]);
+      expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 2 HP (2 hit dice remaining).');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 
   // ── Bloodied only: allow boundary ──────────────────────────

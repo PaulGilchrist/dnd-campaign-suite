@@ -13,6 +13,7 @@ import {
   STRING_SENTINEL_EXPRESSIONS,
 } from './automationExpressions.js'
 import { canRollExpression, rollExpression } from '../../dice/diceRoller.js'
+import classes5e from '../../../../public/data/classes.json'
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -379,6 +380,33 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('1d6 + 4 + healer_kit + proficiency_bonus', makePlayerStats(), 1, { healerKit: 3 })).toBe('1d6 + 4 + 3 + 4')
   })
 
+  // Q7 owner ruling 2026-12-19 (fixpass#780): 'spell_level' is the cast-context
+  // token — the level the spell is cast AT, read from the cast context (the
+  // spell data's own level field: cantrips are level 0 in public/data/spells.json
+  // + 2024/spells.json). The Evocation Sculpt Spells count row needs the
+  // cantrip face: 1 + 0 = 1, which 'spell_slot_level' cannot give (slotLevel
+  // || 1 coerces the slotless cantrip to 1 — #755 residual). Caller-supplied
+  // via extraTokens, the healerKit idiom: unbound → verbatim → the caller's
+  // loud refusal fires (never a fabricated value).
+  it('resolves spell_level only through the caller-supplied cast-context binding (extraTokens)', () => {
+    const stats = makePlayerStats()
+    expect(resolveDiceExpression('1 + spell_level', stats, undefined, { spellLevel: 0 })).toBe('1 + 0')
+    expect(resolveDiceExpression('1 + spell_level', stats, undefined, { spellLevel: 3 })).toBe('1 + 3')
+    expect(resolveDiceExpression('1 + spell_level', stats)).toBe('1 + spell_level')
+    expect(resolveDiceExpression('1 + spell_level', stats, 1, {})).toBe('1 + spell_level')
+    expect(resolveDiceExpression('1 + spell_level', stats, 1, { spellLevel: null })).toBe('1 + spell_level')
+    expect(resolveDiceExpression('1 + spell_level', stats, 1, { spellLevel: NaN })).toBe('1 + spell_level')
+    expect(resolveDiceExpression('1 + spell_level', stats, 1, { spellLevel: undefined })).toBe('1 + spell_level')
+  })
+
+  it('keeps spell_level distinct from spell_slot_level and the generic level token', () => {
+    const stats = makePlayerStats()
+    // The slot token's own contract is unchanged (slotLevel arg, default 1).
+    expect(resolveDiceExpression('1 + spell_slot_level', stats, 3)).toBe('1 + 3')
+    // One expression, three level tokens — each resolves to its own source.
+    expect(resolveDiceExpression('spell_level + spell_slot_level + level', stats, 2, { spellLevel: 0 })).toBe('0 + 2 + 5')
+  })
+
   it('returns falsy expressions unchanged', () => {
     expect(resolveDiceExpression(null, makePlayerStats(), 1)).toBe(null)
     expect(resolveDiceExpression('', makePlayerStats(), 1)).toBe('')
@@ -457,6 +485,40 @@ describe('evaluateAutoExpression', () => {
 
   it('fully evaluates token arithmetic with no dice present', () => {
     expect(evaluateAutoExpression('ally_hit_die + proficiency_bonus', makePlayerStats({ level: 5 }), 1)).toBe(8)
+  })
+
+  // Q7 end-to-end count face: the two-step caller idiom (tempHpBuffHandler
+  // Q4 2026-12-19 precedent) — resolveDiceExpression binds the cast context,
+  // evaluateAutoExpression folds the arithmetic. Book: '1 + the spell's level'
+  // (PHB p.117); cantrips are level 0 → 1 creature; 3rd-level slot → 4.
+  it('evaluates the Sculpt Spells count cantrip-accurately end-to-end', () => {
+    const stats = makePlayerStats()
+    const cantripCount = evaluateAutoExpression(resolveDiceExpression('1 + spell_level', stats, undefined, { spellLevel: 0 }), stats)
+    expect(cantripCount).toBe(1)
+    const leveledCount = evaluateAutoExpression(resolveDiceExpression('1 + spell_level', stats, undefined, { spellLevel: 3 }), stats)
+    expect(leveledCount).toBe(4)
+  })
+})
+
+// ── Sculpt Spells count_expression disk row (Q7 ruling 2026-12-19) ──
+// The #755 interim shape '1 + spell_slot_level' is retired by the Q7
+// vocabulary extension — ONE canonical shape post-fix (no-legacy: no dual
+// readers, no alias tolerance). The disk row is pinned verbatim + the
+// cantrip face evaluated exactly (strongest form).
+
+describe('Sculpt Spells count_expression disk row', () => {
+  it('pins the disk row to the cantrip-accurate shape and evaluates the cantrip face exactly', () => {
+    const sculptSpells = classes5e
+      .find(c => c.name === 'Wizard')
+      ?.subclasses?.find(sc => sc.index === 'evocation')
+      ?.class_levels?.flatMap(cl => cl.features ?? [])
+      .find(f => f.name === 'Sculpt Spells')
+    expect(sculptSpells, '5e Evocation Sculpt Spells row exists on disk').toBeDefined()
+    expect(sculptSpells.automation.count_expression).toBe('1 + spell_level')
+    // Cantrip face, exact value: the spell data's level 0 → 1 + 0 = 1 creature.
+    const stats = makePlayerStats()
+    const resolved = resolveDiceExpression(sculptSpells.automation.count_expression, stats, undefined, { spellLevel: 0 })
+    expect(evaluateAutoExpression(resolved, stats)).toBe(1)
   })
 })
 

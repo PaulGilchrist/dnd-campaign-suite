@@ -154,7 +154,6 @@ function saveBonusTokenChips(conditionEffects) {
 
 function resolveSaveForcedMode(conditionEffects, abbr, autoFail) {
     const ce = conditionEffects || {};
-    if (ce.restoreBalance) return 'normal';
     if (autoFail) return undefined;
     if (ce.saveDisadvantage?.includes(abbr)) return 'disadvantage';
     if ((ce.saveAdvantageCount || 0) > 0) return 'advantage';
@@ -431,7 +430,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
                           const checkBonus = getAbilityCheckBonus(ability, conditionEffects);
                           rollAbilityCheck(ability.name, checkBonus - exhaustionPenalty, checkCtx);
                         }}>{signFormatter.format(getAbilityCheckBonus(ability, conditionEffects) - exhaustionPenalty)}</div>
-                       <div className={'clickable' + (exhaustionPenalty > 0 || autoFailSave || conditionEffects?.saveDisadvantage?.length > 0 ? ' stat--penalized' : '') + (hasSaveAdvantage(conditionEffects, ability.name, conditionEffects?.restoreBalance) ? ' stat--buffed' : '')} aria-label={`${ability.name} saving throw`} onClick={() => {
+                       <div className={'clickable' + (exhaustionPenalty > 0 || autoFailSave || conditionEffects?.saveDisadvantage?.length > 0 ? ' stat--penalized' : '') + (hasSaveAdvantage(conditionEffects, ability.name) ? ' stat--buffed' : '')} aria-label={`${ability.name} saving throw`} onClick={() => {
                            if (!autoFailSave) {
                              const saveCtx = { ...saveContext };
                              const biDie = getRuntimeValue(playerStats.name, 'bardicInspirationDie', campaignName);
@@ -442,7 +441,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
                              const saveBonus = getSaveBonus(ability.name);
                               rollSavingThrow(ability.name, ability.save + saveBonus - exhaustionPenalty, saveCtx);
                             }
-                          }} title={getSaveAdvantageSource()}>{autoFailSave ? 'AUTO FAIL' : signFormatter.format(ability.save + getSaveBonus(ability.name) - exhaustionPenalty)}{hasSaveAdvantage(conditionEffects, ability.name, conditionEffects?.restoreBalance) ? ' (Adv)' : ''}</div>
+                          }} title={getSaveAdvantageSource()}>{autoFailSave ? 'AUTO FAIL' : signFormatter.format(ability.save + getSaveBonus(ability.name) - exhaustionPenalty)}{hasSaveAdvantage(conditionEffects, ability.name) ? ' (Adv)' : ''}</div>
                       <div className='left'>{(() => {
                             const allSkills = ability.skills;
                             const toolList = equipmentLoaded

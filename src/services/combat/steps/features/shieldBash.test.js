@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-18
 // shieldBash step lane map (owner cites):
 //  - THIS file owns src/services/combat/steps/features/shieldBash.js:
 //    condition gate (FT-103), handler gate table, save-DC resolution
-//    (new/old-style + fallback), STR save prompt + exact modal build,
+//    (data-driven saveDcExpression + authors-nothing fallback, ruling 13b),
+//    STR save prompt + exact modal build,
 //    Push/Prone/skip effects, oncePerTurn latch stamp (FT-074),
 //    restoreBaseAttackAfterBash (FT-082).
 //  - Rider dispatch → attackRiderHandler*.test.js · Modal UI →
@@ -15,11 +16,15 @@
 // tightened from toContain fragments to exact full objects. 2026-11-28 pass:
 // success-path outcome row folded into the success test's full-literal pins,
 // outcome table shed to the lone zero-bonus `1d20` formula branch, and the
-// two dismiss legs merged into one promptId-keyed scenario.
+// two dismiss legs merged into one promptId-keyed scenario. 2026-12-18 pass
+// (ruling 13b): the dead buildSaveDc(.automation) branch pins replaced — the
+// collector never emitted an .automation sub-object, so the helpers carry the
+// ACTUAL collector shape (flat row + saveDcExpression) and the DC resolves
+// through the REAL expression engine (no mock — end-to-end).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Mocks (all 8 are imported by shieldBash.js — verified, no dead mocks) ──
+// ── Mocks (all 7 are imported by shieldBash.js — verified, no dead mocks) ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -39,7 +44,6 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 vi.mock('../../../automation/common/savePrompt.js', () => ({
-  buildSaveDc: vi.fn(),
   createSaveListener: vi.fn(),
   logSaveDismissed: vi.fn(() => Promise.resolve()),
 }));
@@ -64,7 +68,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { parseMagicItemName } from '../../../rules/core/attackCalc.js';
 import { addEntry } from '../../../ui/logService.js';
-import { buildSaveDc, createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
+import { createSaveListener, logSaveDismissed } from '../../../automation/common/savePrompt.js';
 import { checkOncePerTurnWithSkip } from '../../../automation/common/oncePerTurn.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
@@ -76,12 +80,16 @@ const PREV_DATA = { formula: '1d8+3' };
 const LAST_ATTACK = { attackName: 'Longsword', hit: true, attackerName: 'Fighter1', weaponType: 'melee', targetName: 'Goblin1' };
 const BASE_ATTACK = { attackName: 'Scimitar', hit: true, damageType: 'Slashing', attackerName: 'Fighter1', targetName: 'Zombie 1' };
 
+// The ACTUAL collector shape (automationInfoBuilder attack_rider output):
+// flat fields, NO .automation sub-object — the DC rides the row's own
+// saveDcExpression (the 2024 Shield Master row authors exactly this
+// expression), evaluated through the real expression engine.
 function oldPassive(options = {}) {
   return {
     type: 'attack_rider',
     trigger: 'melee_hit_with_shield_equipped',
     options: ['push', 'prone'],
-    automation: { saveDc: 'ability', saveAbility: 'STR' },
+    saveDcExpression: '8 + STR modifier + proficiency_bonus',
     ...options,
   };
 }
@@ -91,7 +99,7 @@ function newPassive(options = {}) {
     type: 'attack_rider',
     effect: 'push_or_prone',
     oncePerTurn: true,
-    automation: { saveDc: 'ability', saveAbility: 'STR' },
+    saveDcExpression: '8 + STR modifier + proficiency_bonus',
     ...options,
   };
 }
@@ -101,6 +109,11 @@ function makeCtx(passives = [oldPassive()], playerStatsOverrides = {}) {
     campaignName: CAMPAIGN,
     playerStats: {
       name: 'Fighter1',
+      // STR +6 (22-23) + PB +3 (levels 5-8): the row's
+      // '8 + STR modifier + proficiency_bonus' evaluates to 17 — the DC the
+      // save-prompt-flow pins below expect.
+      abilities: [{ name: 'Strength', bonus: 6 }],
+      proficiency: 3,
       automation: { passives },
       inventory: { equipped: ['Shield'] },
       equipment: [{ name: 'Shield', armor_category: 'Shield' }],
@@ -214,41 +227,75 @@ describe('shieldBash', () => {
     });
   });
 
-  describe('save DC resolution', () => {
-    // byte-source-swap: distinguishable automation objects prove WHICH
-    // passive was consulted, not just that a DC appeared.
-    it('new-style passive wins when both styles exist; its automation computes the DC', async () => {
-      const oldAuto = { saveDc: 'ability', saveAbility: 'STR' };
-      const newAuto = { saveDc: 'spell', saveAbility: 'CON' };
+  describe('save DC resolution (data-driven saveDcExpression, ruling 13b)', () => {
+    // The collector's flat attack_rider row carries the row's own
+    // saveDcExpression (attack.js passthrough); the resolver evaluates it
+    // through the REAL expression engine (automationExpressions is NOT
+    // mocked — end-to-end). The former buildSaveDc(.automation) branch is
+    // gone: the collector never emitted an .automation sub-object, so it was
+    // unreachable from collected data.
+
+    it('new-style passive wins when both styles exist; its saveDcExpression drives the DC', async () => {
+      // byte-source-swap: distinguishable expressions prove WHICH passive was
+      // consulted — the old-style row would give 8+6+3=17, the new-style
+      // '10 + DEX modifier' gives 10+3=13.
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
-      buildSaveDc.mockImplementation((auto) => (auto === newAuto ? 17 : 14));
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
-      const ctx = makeCtx([oldPassive({ automation: oldAuto }), newPassive({ automation: newAuto })]);
+      const ctx = makeCtx(
+        [oldPassive({ saveDcExpression: '8 + STR modifier + proficiency_bonus' }),
+         newPassive({ saveDcExpression: '10 + DEX modifier' })],
+        { abilities: [{ name: 'Strength', bonus: 6 }, { name: 'Dexterity', bonus: 3 }], proficiency: 3 },
+      );
 
       const result = await shieldBash.handler(ctx, PREV_DATA);
 
-      expect(buildSaveDc).toHaveBeenCalledTimes(1);
-      expect(buildSaveDc.mock.calls[0][0]).toBe(newAuto);
-      expect(result.modal.props.saveDc).toBe(17);
+      expect(result.modal.props.saveDc).toBe(13);
     });
 
-    it('old-style automation computes the DC when it is the only style', async () => {
-      const oldAuto = { saveDc: 'ability', saveAbility: 'STR' };
+    it('old-style saveDcExpression drives the DC when it is the only style', async () => {
+      // 9+6+3=18 — discriminates the data-driven path from the retired
+      // hardcoded 8+STR+PB (17): a silent fallback revert would give 17.
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
-      buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
-      const ctx = makeCtx([oldPassive({ automation: oldAuto })]);
+      const ctx = makeCtx([oldPassive({ saveDcExpression: '9 + STR modifier + proficiency_bonus' })]);
 
       await shieldBash.handler(ctx, PREV_DATA);
 
-      expect(buildSaveDc).toHaveBeenCalledWith(oldAuto, ctx.playerStats);
+      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: 18 }));
+    });
+
+    it('the real 2024 row expression resolves rules-correct end-to-end (8+STR+PB = 17)', async () => {
+      // The driving row (2024 Shield Master "Shield Bash" benefit) authors
+      // '8 + STR modifier + proficiency_bonus' — the data-driven result MUST
+      // equal the rules-correct DC (the row text: "DC 8 plus your Strength
+      // modifier and Proficiency Bonus"). STR +6 + PB +3 → 17.
+      stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
+      const ctx = makeCtx();
+
+      await shieldBash.handler(ctx, PREV_DATA);
+
+      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: 17 }));
+    });
+
+    it('a malformed saveDcExpression logs loudly and falls to the rules-correct family default', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
+      createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
+      const ctx = makeCtx([oldPassive({ saveDcExpression: 'not an expression' })]);
+
+      await shieldBash.handler(ctx, PREV_DATA);
+
+      expect(errSpy).toHaveBeenCalled();
+      expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: 17 }));
+      errSpy.mockRestore();
     });
 
     it.each([
       ['STR bonus + proficiency → 8+4+2', [{ name: 'Strength', bonus: 4 }], 2, 14],
       ['STR missing → bonus 0, 8+0+2', [{ name: 'Dexterity', bonus: 3 }], 2, 10],
       ['proficiency missing → 8+4+0', [{ name: 'Strength', bonus: 4 }], undefined, 12],
-    ])('fallback DC without passive automation: %s', async (_label, abilities, proficiency, expectedDc) => {
+    ])('authors-nothing fallback (row carries no saveDcExpression): %s', async (_label, abilities, proficiency, expectedDc) => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 5, roll: 5, saveBonus: 0 }) });
       const ctx = makeCtx(
@@ -258,7 +305,6 @@ describe('shieldBash', () => {
 
       await shieldBash.handler(ctx, PREV_DATA);
 
-      expect(buildSaveDc).not.toHaveBeenCalled();
       expect(createSaveListener).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ saveDc: expectedDc }));
     });
   });
@@ -268,7 +314,6 @@ describe('shieldBash', () => {
       const target = 'Ogrillion';
       const lastAttack = { ...LAST_ATTACK, targetName: target };
       stubStore({ 'campaign.lastAttack': lastAttack });
-      buildSaveDc.mockReturnValue(17);
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 8, roll: 6, saveBonus: 2 }) });
       const ctx = makeCtx();
 
@@ -317,7 +362,6 @@ describe('shieldBash', () => {
       const lastAttack = { ...LAST_ATTACK };
       // model the stash write having landed: same reference under the stash key
       stubStore({ 'campaign.lastAttack': lastAttack, 'Fighter1._shieldBashBaseAttack': lastAttack });
-      buildSaveDc.mockReturnValue(17);
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: true, total: 18, roll: 13, saveBonus: 5 }) });
       const ctx = makeCtx();
 
@@ -342,7 +386,6 @@ describe('shieldBash', () => {
 
     it('outcome log — zero save bonus: formula is bare "1d20" (no +0 suffix)', async () => {
       stubStore({ 'campaign.lastAttack': { ...LAST_ATTACK } });
-      buildSaveDc.mockReturnValue(15);
       createSaveListener.mockReturnValue({ promise: Promise.resolve({ success: false, total: 13, roll: 13, saveBonus: 0 }) });
 
       await shieldBash.handler(makeCtx(), PREV_DATA);
@@ -363,7 +406,6 @@ describe('shieldBash', () => {
     it('dismissal is promptId-keyed: a foreign promptId leaves the bash armed; the real Dismiss restores the FT-082 stash, logs the refusal, and never opens the chooser', async () => {
       const lastAttack = { ...LAST_ATTACK };
       stubStore({ 'campaign.lastAttack': lastAttack, 'Fighter1._shieldBashBaseAttack': lastAttack });
-      buildSaveDc.mockReturnValue(17);
       createSaveListener.mockReturnValue({ promptId: 'prompt-1', promise: new Promise(() => {}) });
       const ctx = makeCtx();
 

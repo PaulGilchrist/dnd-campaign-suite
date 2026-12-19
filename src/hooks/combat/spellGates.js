@@ -95,7 +95,39 @@ function gateHoldMonster({ spell, campaignName, cfSetPending, playerStats }) {
   return false;
 }
 
-async function gateHoldPerson({ spell, campaignName, cfSetPending, playerStats }) {
+// Owner ruling 2026-12-18 (W17a — async-gate refusal drop, run2#2387): an
+// async gate's no-target face REFUSES — it never returns false into a floating
+// Promise (the old silent cast-drop: no pending, no fallthrough, no
+// refuse-log/popup). The refusal face is the SP-080/SP-125 family idiom the
+// gate map already carries (gateRevivify zero-corpse / gateAnimalFriendship
+// zero-beast): automation_info refusal popup naming the blocker + "No spell
+// slot was expended." + one <spell>_refused audit row (refuse-must-log law).
+// The row is the sole server write — the picker never opens, so no slot is
+// reached. The humanoid twins (Hold Person / Charm Person) share one face;
+// the caller (gateMetamagic) AWAITS the gate's honest boolean.
+function refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml, popupType, refusedType }) {
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spell.name,
+      automationType: popupType,
+      description: `No Humanoid targets available for ${spell.name}. The spell needs a Humanoid on the board. No spell slot was expended.`,
+    });
+  }
+  addEntry(campaignName, {
+    type: 'automation',
+    automationType: refusedType,
+    reason: 'no_humanoid',
+    characterName: playerStats?.name,
+    abilityName: spell.name,
+    spellName: spell.name,
+    description: `${spell.name} refused: no Humanoid targets are available. Nothing spent.`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error(`[refuseNoHumanoidTarget:${refusedType}]`, e); });
+  return true;
+}
+
+async function gateHoldPerson({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
   const targets = await resolveHumanoids(campaignName, playerStats.name);
   if (targets.length > 0) {
     cfSetPending('holdPerson', makePending('holdPerson', spell, {
@@ -105,7 +137,7 @@ async function gateHoldPerson({ spell, campaignName, cfSetPending, playerStats }
     }));
     return true;
   }
-  return false;
+  return refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml, popupType: 'holdPerson', refusedType: 'hold_person_refused' });
 }
 
 function gatePolymorph({ spell, campaignName, cfSetPending, characters }) {
@@ -170,7 +202,7 @@ function gateTruePolymorph({ spell, campaignName, cfSetPending }) {
   return false;
 }
 
-async function gateCharmPerson({ spell, campaignName, cfSetPending, playerStats, characters }) {
+async function gateCharmPerson({ spell, campaignName, cfSetPending, playerStats, characters, setPopupHtml }) {
   const targets = await resolveHumanoids(campaignName, playerStats.name);
   if (targets.length > 0) {
     cfSetPending('charmPerson', makePending('charmPerson', spell, {
@@ -181,7 +213,7 @@ async function gateCharmPerson({ spell, campaignName, cfSetPending, playerStats,
     }));
     return true;
   }
-  return false;
+  return refuseNoHumanoidTarget({ spell, playerStats, campaignName, setPopupHtml, popupType: 'charmPerson', refusedType: 'charm_person_refused' });
 }
 
 function gateCharmMonster({ spell, campaignName, cfSetPending, playerStats, characters }) {
@@ -666,14 +698,15 @@ function gateSleetStorm({ spell, campaignName, cfSetPending, metaCtx }) {
   return false;
 }
 
-// An empty beast board returns true (handled, refused) — the async gate's
-// Promise is already truthy at the caller (gateMetamagic `if (handled) return`),
-// so a silent false resolved into a dropped Promise was a swallowed cast with
-// zero feedback (bug-animal-friendship-no-beast-cast-silent-noop). The clean
-// denial mirrors gateRevivify's zero-corpse face: automation_info refusal popup
-// naming the blocker + "No spell slot was expended." (gateMageArmor copy family)
-// + one animal_friendship_refused audit row (refuse-must-log law), and the row
-// is the sole server write — the picker never opens, so no slot is reached.
+// An empty beast board returns true (handled, refused) — owner ruling 2026-12-18
+// (W17a — async-gate refusal drop): gateMetamagic AWAITS this gate's honest
+// boolean, so the clean denial is the SP-080/SP-125 family face gateRevivify
+// already carries: automation_info refusal popup naming the blocker +
+// "No spell slot was expended." (gateMageArmor copy family) + one
+// animal_friendship_refused audit row (refuse-must-log law), and the row is the
+// sole server write — the picker never opens, so no slot is reached. Before the
+// await (bug-animal-friendship-no-beast-cast-silent-noop) the floating Promise
+// made even a resolved false a swallowed cast with zero feedback.
 async function gateAnimalFriendship({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
   const beastTargets = await resolveBeasts(campaignName);
   if (beastTargets.length > 0) {
@@ -776,7 +809,7 @@ function gateRevivify({ spell, campaignName, cfSetPending, playerStats, setPopup
   return true;
 }
 
-async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats }) {
+async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats, setPopupHtml }) {
   // SP-008: aura is a 30-ft Emanation over the party — picker cap = party
   // membership (selected allies chip, lenient party fallback), no numeric
   // cap, gridless-lenient (no distance gate). The summary cache can be cold
@@ -787,7 +820,29 @@ async function gateAuraOfLife({ spell, campaignName, cfSetPending, playerStats }
     cfSetPending('auraOfLife', makePending('auraOfLife', spell, { range: spell.range || '30 feet', creatureTargets }));
     return true;
   }
-  return false;
+  // Owner ruling 2026-12-18 (W17a — async-gate refusal drop): the no-party
+  // face REFUSES (never drops) — SP-080/SP-125 family idiom (gateRevivify /
+  // gateAnimalFriendship): refusal popup naming the blocker + one
+  // aura_of_life_refused audit row (refuse-must-log law), nothing spent.
+  if (setPopupHtml) {
+    setPopupHtml({
+      type: 'automation_info',
+      name: spell.name,
+      automationType: 'auraOfLife',
+      description: `No party members available for ${spell.name}. The spell needs party members on the board. No spell slot was expended.`,
+    });
+  }
+  addEntry(campaignName, {
+    type: 'automation',
+    automationType: 'aura_of_life_refused',
+    reason: 'no_party',
+    characterName: playerStats?.name,
+    abilityName: spell.name,
+    spellName: spell.name,
+    description: `${spell.name} refused: no party members are available. Nothing spent.`,
+    timestamp: Date.now(),
+  }).catch((e) => { console.error('[gateAuraOfLife:aura_of_life_refused]', e); });
+  return true;
 }
 
 function gateAuraOfPurity({ spell, campaignName, cfSetPending }) {
@@ -946,6 +1001,15 @@ export function getGateSpellNames() {
   return Object.keys(spellGateMap);
 }
 
+// Returns the handler's RAW result: a boolean for the sync gates, a Promise for
+// the four async gates (gateHoldPerson / gateCharmPerson / gateAnimalFriendship /
+// gateAuraOfLife). Owner ruling 2026-12-18 (W17a — async-gate refusal drop,
+// run2#2387): callers MUST await the Promise face — treating the floating
+// Promise itself as "handled" silently dropped an async-gate refusal (no
+// pending, no fallthrough, no refuse-log/popup). The sole production caller
+// (useSpellMetamagicGates.js gateMetamagic) awaits it; the async gates' own
+// no-target faces refuse per the SP-080/SP-125 family, so an awaited `true` is
+// always a real handled face (picker armed or cast refused).
 export function tryGateSpell(spellName, campaignName, cfSetPending, extra = {}) {
   const normalized = (spellName || '').toLowerCase();
   const handler = spellGateMap[normalized];

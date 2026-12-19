@@ -87,7 +87,10 @@ function renderAutomationBadges(action, badgeSaveDc) {
     if (!hasAutomation(action)) return null;
     const auto = action.automation || {};
     const badges = [];
-    if (auto.type === 'save_attack' && badgeSaveDc) badges.push(<span key="save-dc" className="automation-badge"> DC {badgeSaveDc} {auto.saveType}</span>);
+    // Save-vocabulary badge: 'save_attack' (generic save rows) + 'warping_implosion'
+    // (the dedicated Aberrant capstone type) — two distinct live canonical types,
+    // not a legacy dual-read; the CLA-384 fingerprint workaround is retired.
+    if ((auto.type === 'save_attack' || auto.type === 'warping_implosion') && badgeSaveDc) badges.push(<span key="save-dc" className="automation-badge"> DC {badgeSaveDc} {auto.saveType}</span>);
     if (auto.type === 'healing_pool') badges.push(<span key="pool" className="automation-badge"> Pool: {auto.pool} HP</span>);
     if (auto.damage) badges.push(<span key="damage" className="automation-badge"> {auto.damage} {auto.damageType}</span>);
     return badges;

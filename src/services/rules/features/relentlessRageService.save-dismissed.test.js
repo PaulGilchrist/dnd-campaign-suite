@@ -268,7 +268,7 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
         saveBonus: 3,
         saveTotal: 22,
         saveDc: 10,
-        saveSuccess: true,
+        saveResult: 'success',
         hpGained: 22,
         source: 'Relentless Rage',
       }],

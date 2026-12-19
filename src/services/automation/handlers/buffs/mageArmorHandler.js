@@ -21,8 +21,9 @@ function getMageArmorDuration(spell) {
 // wardingBondHandler SP-125
 // remove_active_buff twin). The 2026-10 rounds: Infinity sentinel is RETIRED
 // — never emitted or shadowed here. Sub-minute "N rounds" stays finite;
-// unparseable durations stay Infinity-defaulted reads (undefined rounds —
-// designed-immortal, honest path).
+// unparseable durations arm NO clock (designed-immortal dead-hold ruling,
+// backlog :367 / fixpass#30 — no hold entry is written at all; the buff
+// stands until manual removal).
 function parseMageArmorDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
@@ -98,9 +99,15 @@ export async function applyMageArmor(action, playerStats, campaignName, _mapName
             // (≥1 h <24 h rung, lane C fix#43 reclass — this comment line
             // carried the stale pre-ladder 'combat' claim until the G12a
             // relabel 2026-11-30; an initiative roll never drains it).
-            addExpiration({ attackerName: playerStats.name, targetName, effects: [
-                { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
-            ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
+            // Designed-immortal dead-hold ruling (backlog :367 /
+            // fixpass#30): unparseable/missing duration ⇒ NO expiry entry —
+            // the dead Infinity hold is never written; the buff still stands
+            // until manual removal.
+            if (expiry) {
+                addExpiration({ attackerName: playerStats.name, targetName, effects: [
+                    { type: 'remove_active_buff', buffName: MAGE_ARMOR_BUFF_NAME }
+                ], campaignName, rounds: expiry.rounds, until: expiry.until });
+            }
         }
 
         addEntry(campaignName, {

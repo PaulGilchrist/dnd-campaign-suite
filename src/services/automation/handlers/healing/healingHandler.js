@@ -13,6 +13,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getHitDieSize, computeHitDieRecovery } from '../../../rules/effects/restRules.js';
+import { computeDurableHitDieFloor } from '../../../rules/effects/restRules-constants.js';
 import { resolveDiceExpression, evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { characterFileName } from '../../../campaign/characterFileName.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
@@ -711,6 +712,14 @@ function resolveSelfHealingRoll({ action, auto, playerStats, campaignName, slotL
     if (isHitDieRoll) {
         const conBonus = playerStats.abilities?.find(a => a.name === 'Constitution')?.bonus || 0;
         healAmount = computeHitDieRecovery(rollResult.total, conBonus);
+        // Q6 2026-12-19 (EXTEND): the Durable feat's floor covers EVERY "roll a
+        // Hit Die to regain hit points" lane — the same row-driven lift the
+        // short-rest modal applies (#755), through the same shared machinery
+        // (restRules-constants.computeDurableHitDieFloor; no duplicated floor
+        // logic). Null floor (no feat, or a loudly-refused malformed row) leaves
+        // the base recovery standing — never a fabricated number.
+        const durableFloor = computeDurableHitDieFloor(playerStats);
+        if (durableFloor != null) healAmount = Math.max(healAmount, durableFloor);
     } else {
         const { totalBonus, details } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
         bonusDetails = details;

@@ -22,6 +22,11 @@
 //      (or a vanished combatSummary's undefined-return destructure TypeError)
 //      wedged the lane on the "Resolving..." face forever (renderActions null:
 //      no apply, no Cancel) beside an unhandled rejection.
+//   5. ruling W19(a) (fixpass#757, #538 follow-on unification): the overlay
+//      apply button rides the base's latched ctx.handleApply — a second apply
+//      while the page-wide applyBusy flag is armed by another consumer is
+//      REFUSED, and the freed-latch retry re-arms the flag (the closure
+//      bypass the ruling retired).
 // NOT re-litigated here: the `rolled R + B = T vs DC D` equation copy (owned by
 // results-face-equation.test.jsx), picker description copy (creature-selection /
 // damage-resolution), NPC auto-resolve details (lastAttack stamp, CLA-109
@@ -33,6 +38,7 @@
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
+import { isApplyBusy, setApplyBusy } from './areaEffectModalInstances.js';
 
 // ── Mocked modules (data seams only — honest save semantics) ──
 
@@ -269,8 +275,8 @@ describe('SaveAttackAoeModal - overlay targeting path', () => {
   });
 
   it('overlay lane: a REJECTED resolve leg releases the lane for retry — no wedge, loud log, nothing committed (fixpass#538)', async () => {
-    // The overlay apply button invokes handleApply directly (renderActions)
-    // with NO catch around the resolve leg: a pipeline throw (the per-target
+    // The overlay apply button invoked the modal's OWN handleApply closure
+    // (renderActions) with NO catch around the resolve leg: a pipeline throw (the per-target
     // resolveNpcTarget awaits ride it — the #520-M1 class) or a vanished
     // combatSummary (resolveAllSavesAndDamage returns undefined → the
     // destructure throws) used to leave processing stuck true: the base
@@ -311,6 +317,43 @@ describe('SaveAttackAoeModal - overlay targeting path', () => {
     expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(2); // rejected attempt + retry
     expect(npcSaveDamageLogs('Goblin A')).toHaveLength(1);
     expect(document.querySelector('.abjure-result-pending')).toBeNull();
+  });
+
+  it('overlay apply carries the page-wide applyBusy latch: busy refuses, freed retry re-arms (ruling W19(a))', async () => {
+    // The button rides the base's latched ctx.handleApply — NEVER the modal's
+    // own handleApply closure (the bypass the unification ruling retired).
+    // REAL latch module (setup.js clears it between tests): the base's
+    // mount-release effect (processing=false) has already run by the time
+    // this arms, so setApplyBusy(true) here models another consumer's apply
+    // in flight — the page-wide wedge shape the latch exists for.
+    randomDraws = [0.01, 0.01]; // the retry's NPC draw: 1 + 2 = 3 vs DC 15, honest failure
+    render(<SaveAttackAoeModal {...overlayProps()} />);
+
+    fireEvent.click(baseLaneCheckbox('Goblin A'));
+    setApplyBusy(true);
+
+    // Refused while busy: the closure never runs — no ability_use log, no
+    // roll, no damage — and the lane stays on the selection face (processing
+    // never armed; apply still enabled).
+    fireEvent.click(screen.getByRole('button', { name: /Fireball \(1 target\)/ }));
+    expect(logService.addEntry.mock.calls.filter(c => c[1] && c[1].type === 'ability_use')).toHaveLength(0);
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Resolving/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Fireball \(1 target\)/ })).not.toBeDisabled();
+
+    // Freed latch: the same click proceeds through the base and RE-ARMS the
+    // page-wide flag (the base path's setApplyBusy(true) — pre-unification
+    // this lane armed nothing), committing the honest row.
+    setApplyBusy(false);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Fireball \(1 target\)/ }));
+    });
+    expect(isApplyBusy()).toBe(true);
+    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledTimes(1);
+    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(
+      expect.anything(), 'Goblin A', 12, ['Fire'], expect.objectContaining({ attackerName: 'Cleric1' }));
+    await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
   });
 
   it('falls back to the CreatureSelectionModal picker lane when either overlay operand is falsy', () => {

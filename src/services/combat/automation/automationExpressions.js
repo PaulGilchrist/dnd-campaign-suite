@@ -135,16 +135,17 @@ function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
         ...buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry),
         ...buildAbilityModifierTokens(ps.abilities || []),
         // Caller-supplied token values (e.g. the target-derived healerKit
-        // binding the healing lane threads). Absent for every caster-only
-        // caller — their token set is byte-identical to pre-binding.
+        // binding the healing lane threads, the cast-context spellLevel
+        // binding the Sculpt Spells count lane). Absent for caster-only
+        // callers — their token set is byte-identical to pre-binding.
         ...(extraTokens || {}),
     }
 }
 
 // Ordered [regex, value] token pairs — order is significant (e.g.
 // proficiency_bonus_d4 must resolve before proficiency_bonus, rage_damage_d6
-// before rage_damage, spell_slot_level/spellSlotLevel before the generic
-// \blevel\b, spellcasting_ability_modifier before the short ability
+// before rage_damage, spell_slot_level/spellSlotLevel/spell_level before the
+// generic \blevel\b, spellcasting_ability_modifier before the short ability
 // modifiers, and ability modifiers last).
 function buildDiceTokenPairs(v) {
     return [
@@ -183,6 +184,18 @@ function buildDiceTokenPairs(v) {
         [/warlock level/gi, v.level],
         [/spell_slot_level/g, v.slotLevel],
         [/spellSlotLevel/g, v.slotLevel],
+        // spell_level (Evocation Sculpt Spells count_expression,
+        // public/data/classes.json '1 + spell_level' — Q7 owner ruling
+        // 2026-12-19): the level the spell is cast AT — the slot level used
+        // for a slot cast; 0 for a cantrip, which the spell data itself
+        // marks level 0 (public/data/spells.json + 2024/spells.json). The
+        // slot token cannot carry the cantrip face: slotLevel || 1
+        // (buildDiceTokenValues) coerces the slotless cantrip to 1, making
+        // cantrips and 1st-level spells indistinguishable (#755 residual).
+        // Caller-supplied via extraTokens (healerKit idiom): no binding (or
+        // a non-finite one) → no pair → the token survives verbatim and the
+        // caller's loud refusal fires; never a fabricated value.
+        ...(Number.isFinite(v.spellLevel) ? [[/spell_level/g, v.spellLevel]] : []),
         [/spellcasting_ability_modifier/g, v.spellcastingMod],
         [/\blevel\b/gi, v.level],
         [/STR modifier/gi, v.strength],

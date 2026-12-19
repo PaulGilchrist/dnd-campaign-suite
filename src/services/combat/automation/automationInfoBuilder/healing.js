@@ -69,12 +69,8 @@ export const healingHandlers = {
     // item-7 surface wiring (PP67 owner ruling, option (a)): the 5e Healer
     // feat's kit_stabilize disk row (public/data/feats.json — Stabilize + 1 HP)
     // needs a DISPATCH builder or buildAttackInfo returns null, the collector
-    // drops the row, and it never reaches specialActions. Envelope mirrors
-    // spare_the_dying (core-handlers.js): display/collection info only — the
-    // kit gate + heal logic live in kitStabilizeHandler, so the disk row's
-    // healExpression/requiresHealersKit/action are handler-side reads, DROPPED
-    // here (the auto_effect envelope-drop idiom). No range: the disk row
-    // authors none. Unlisted in automationRouter ROUTES → the specialActions
+    // drops the row, and it never reaches specialActions. No range: the disk
+    // row authors none. Unlisted in automationRouter ROUTES → the specialActions
     // default fallback (the bonus_healing/Replenishing Meal lane).
     // PP133 R1 (item-7 F1): `name` is DISPLAY COPY, not identity — the 5e
     // Healer feat's tend row puts a 'Healer' entry in playerStats.actions,
@@ -82,11 +78,26 @@ export const healingHandlers = {
     // matches (both Healer rows were filtered; the surface never rendered).
     // A distinct display name lets the kit row through; the 'kit_stabilize'
     // type key stays byte-identical (registry-first effect keys).
+    // fixpass#677 ruling (owner 2026-12-18): healExpression + description
+    // UN-DROPPED. The old 'DROPPED' framing was fixpass#299's implementation
+    // choice frozen by two pins — NO recorded ruling ever ratified the drop
+    // (PP67 ratified the surface lane only), and the drop made the kit click a
+    // silent no-op: the handler's resolveKitHealAmount read the missing
+    // healExpression → NaN → loud console.error + null before the stamp.
+    // Shape-law: a heal-amount feature's envelope transports its heal
+    // expression (the bonus_healing precedent PP67 itself cited); un-dropping
+    // does NOT overturn PP67 — the surface lane is unchanged. The description
+    // rides for the row body (the disk row authors it verbatim from
+    // benefits[0] — Data-Authority sanctioned same ruling). The kit gate +
+    // heal logic still live in kitStabilizeHandler: requiresHealersKit/action
+    // remain handler-side reads, dropped here.
     'kit_stabilize': (feature, _playerStats) => {
         const auto = feature.automation
         return {
             type: 'kit_stabilize',
             name: "Healer's Kit Stabilize",
+            healExpression: auto.healExpression || '',
+            description: auto.description || '',
             casting_time: auto.casting_time || '1 action',
             hasAutomation: true
         }

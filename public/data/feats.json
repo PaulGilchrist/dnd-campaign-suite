@@ -81,6 +81,10 @@
       "When you use your action to Dash, you can use a bonus action to make one melee weapon attack or to shove a creature.",
       "If you move at least 10 feet in a straight line immediately before taking this bonus action, you either gain a +5 bonus to the attack's damage roll (if you chose to make a melee attack and hit) or push the target up to 10 feet away from you (if you chose to shove and you succeed)."
     ],
+    "benefits": [
+      "When you use your action to Dash, you can use a bonus action to make one melee weapon attack or to shove a creature.",
+      "If you move at least 10 feet in a straight line immediately before taking this bonus action, you either gain a +5 bonus to the attack's damage roll (if you chose to make a melee attack and hit) or push the target up to 10 feet away from you (if you chose to shove and you succeed)."
+    ],
     "automation": {
       "type": "attack_rider",
       "options": [
@@ -125,6 +129,9 @@
     "index": "defensive-duelist",
     "name": "Defensive Duelist",
     "description": [
+      "When you are wielding a finesse weapon with which you are proficient and another creature hits you with a melee attack, you can use your reaction to add your proficiency bonus to your AC for that attack, potentially causing the attack to miss you."
+    ],
+    "benefits": [
       "When you are wielding a finesse weapon with which you are proficient and another creature hits you with a melee attack, you can use your reaction to add your proficiency bonus to your AC for that attack, potentially causing the attack to miss you."
     ],
     "prerequisite": "Dexterity 13 or higher",
@@ -191,7 +198,7 @@
       "type": "passive_buff",
       "target": "self",
       "effect": "min_hp_recovery_hit_die",
-      "bonusExpression": "2 * con_modifier",
+      "bonusExpression": "2 * CON modifier_min_2",
       "casting_time": "1 action"
     }
   },
@@ -275,6 +282,7 @@
       {
         "type": "kit_stabilize",
         "healExpression": "1",
+        "description": "When you use a healer's kit to stabilize a dying creature, that creature also regains 1 hit point.",
         "requiresHealersKit": true,
         "action": "action",
         "casting_time": "1 action"
@@ -318,6 +326,9 @@
     "description": [
       "You can spend 10 minutes inspiring your companions, shoring up their resolve to fight. When you do so, choose up to six friendly creatures (which can include yourself) within 30 feet of you who can see or hear you and who can understand you. Each creature can gain temporary hit points equal to your level + your Charisma modifier. A creature can't gain temporary hit points from this feat again until it has finished a short or long rest."
     ],
+    "benefits": [
+      "You can spend 10 minutes inspiring your companions, shoring up their resolve to fight. When you do so, choose up to six friendly creatures (which can include yourself) within 30 feet of you who can see or hear you and who can understand you. Each creature can gain temporary hit points equal to your level + your Charisma modifier. A creature can't gain temporary hit points from this feat again until it has finished a short or long rest."
+    ],
     "prerequisite": "Charisma 13 or higher",
     "automation": {
       "type": "temp_hp_buff",
@@ -325,7 +336,8 @@
       "range": "30 ft",
       "targets": 6,
       "action": "action",
-      "casting_time": "1 action"
+      "casting_time": "1 action",
+      "multiTargetAlly": true
     }
   },
   {
@@ -634,13 +646,24 @@
       "If you aren't incapacitated, you can add your shield's AC bonus to any Dexterity saving throw you make against a spell or other harmful effect that targets only you.",
       "If you are subjected to an effect that allows you to make a Dexterity saving throw to take only half damage, you can use your reaction to take no damage if you succeed on the saving throw, interposing your shield between yourself and the source of the effect."
     ],
-    "automation": {
-      "type": "passive_buff",
-      "target": "self",
-      "effect": "shield_bonus_to_saves",
-      "bonusExpression": "shield_ac_bonus",
-      "casting_time": "1 action"
-    }
+    "automation": [
+      {
+        "type": "passive_buff",
+        "target": "self",
+        "effect": "shield_bonus_to_saves",
+        "bonusExpression": "shield_ac_bonus",
+        "casting_time": "1 action"
+      },
+      {
+        "type": "damage_reduction",
+        "trigger": "dex_save_for_half_damage_with_shield",
+        "effect": "zero_on_success",
+        "reaction": true,
+        "saveType": "DEX",
+        "requiresShield": true,
+        "casting_time": "1 reaction"
+      }
+    ]
   },
   {
     "index": "skilled",

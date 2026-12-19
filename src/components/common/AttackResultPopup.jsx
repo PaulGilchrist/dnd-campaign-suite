@@ -4,6 +4,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntime
 import * as logService from '../../services/ui/logService.js';
 import Popup from './popup.jsx';
 import DiceRollResult from '../char-sheet/DiceRollResult.jsx';
+import { resolveMissManeuverStandalone } from '../char-sheet/useAttackDamageResolution.js';
 import { boonOfCombatProwessLocked } from '../../services/rules/features/boonOfCombatProwess.js';
 
 function resolveInspirationUses(raw) {
@@ -115,6 +116,22 @@ function AttackResultPopup({ popupHtml, onClose, campaignName, attackerName, pla
     }
   }, [popupHtml, campaignName, attackerName, setPopupHtml, onBeforeBiDefense, onAfterBiDefense]);
 
+  // PP103 (owner ruling 2026-12-17 — REVIVE): the popup-inline miss-maneuver
+  // adjudication (the ruling's (b) shape) — the miss popup's offer button
+  // (DiceRollResult FeatureTriggerButtons) commits through here: the standalone
+  // seam rolls + expends the superiority die through the real executor,
+  // adjudicates the conversion on THIS popup's dice (PP102 die-state gate —
+  // never a re-rolled face), and updates the popup in place. A standing miss
+  // stays a miss; a converted hit (honest arithmetic vs the popup's
+  // authoritative AC) flips the popup to HIT, where the existing Done-commit
+  // lane applies damage — the Stroke of Luck / Boon of Combat Prowess
+  // precedent (CharSheet.handlers.js persistConvertedAttackHit "apply damage
+  // AS A HIT"). Self-contained like the BI Defense lane above: the component
+  // owns the bookkeeping callback, the host wires nothing new.
+  const handleMissManeuver = useCallback(async (maneuver) => {
+    await resolveMissManeuverStandalone({ maneuver, popupHtml, playerStats, campaignName, setPopupHtml });
+  }, [popupHtml, playerStats, campaignName, setPopupHtml]);
+
   const showsOwnDone = typeof popupHtml === 'object' && !!popupHtml?.autoDamage && !popupHtml?.isAutoMiss && (missToHitApplied || !!popupHtml?.hit);
 
   // Staged-damage guard (2026-11-11 improve hit-popup-backdrop-void-guard,
@@ -163,6 +180,7 @@ function AttackResultPopup({ popupHtml, onClose, campaignName, attackerName, pla
           onDone={handleDone}
           onStrokeOfLuck={handleMissToHit}
           onBardicInspirationDefense={handleBardicInspirationDefense}
+          onMissManeuver={handleMissManeuver}
           {...callbacks}
         />
       )}

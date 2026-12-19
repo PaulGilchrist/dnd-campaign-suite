@@ -656,7 +656,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 saveBonus: -10,
                 saveTotal: 1,
                 saveDc: 12,
-                saveSuccess: false,
+                saveResult: 'failure',
             }]]);
             // The condition write landed in the LIVE cell — exact, one key, one entry.
             expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
@@ -687,7 +687,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 saveBonus: 2,
                 saveTotal: 21,
                 saveDc: 12,
-                saveSuccess: true,
+                saveResult: 'success',
             }]]);
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);

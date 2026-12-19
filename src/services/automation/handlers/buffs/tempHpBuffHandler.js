@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 import { setTempHp } from './tempHpService.js';
-import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
+import { evaluateAutoExpression, resolveDiceExpression } from '../../../combat/automation/automationService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -118,6 +118,19 @@ function resolveInspiringLeaderTempHp(action, playerStats) {
     if (chosenAbility) {
         const modifier = getAbilityModifier(playerStats, chosenAbility);
         return level + modifier;
+    }
+
+    // fixpass#758 (backlog :376, gated ruling FIX THE CODE): the 5e Inspiring
+    // Leader row (public/data/feats.json 'inspiring-leader') carries its amount
+    // in its OWN buffExpression ("level + CHA modifier") — the lane must read
+    // the field and resolve it through the house vocabulary. A failed
+    // resolution returns as-is for handleMultiTargetAllyTempHp's guard to
+    // refuse; it must NEVER fall through to the 2024 hardcoded max(CHA,WIS)
+    // below — that fall-through is the defect (the 5e formula is level +
+    // Charisma modifier per the row's own description text).
+    const buffExpression = action.automation?.buffExpression || '';
+    if (buffExpression) {
+        return evaluateAutoExpression(buffExpression, playerStats);
     }
 
     const tempHpExpression = action.automation?.tempHpExpression || '';
@@ -263,10 +276,32 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
             },
         };
     }
-    await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
-
+    // Owner ruling 2026-12-19 Q4 (FIELD-AWARE, #758 class): the row's
+    // tempHpExpression ('2 * bardic_inspiration_die') is the ONE canonical
+    // amount shape — the former hardcoded 2*dieRoll yields to the row. The
+    // lane ROLLS the Bardic Inspiration die (the row's own description: "two
+    // times the number rolled"), and the rolled face binds to the token
+    // through the house extraTokens idiom (healerKit precedent,
+    // healingHandler.js:882-888) — the evaluator's raw bardic_inspiration_die
+    // value is the die SIZE, never the roll. Unresolvable → loud refusal with
+    // nothing spent (NO-FALLBACK: no hardcoded amount).
     const dieRoll = rollDie(bardicDieSize);
-    const tempHp = 2 * dieRoll;
+    const resolvedExpression = resolveDiceExpression(auto.tempHpExpression, playerStats, undefined, { bardicDie: dieRoll });
+    const tempHp = evaluateAutoExpression(resolvedExpression, playerStats);
+    if (!Number.isFinite(tempHp) || tempHp <= 0) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: Could not calculate temp HP (${auto.tempHpExpression}).`,
+                automation: auto,
+            },
+        };
+    }
+
+    await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
 
     const chaMod = getAbilityModifier(playerStats, 'Charisma');
     const maxTargets = Math.max(1, chaMod);

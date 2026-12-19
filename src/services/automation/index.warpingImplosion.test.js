@@ -1,30 +1,33 @@
-// @maintained-by-ai 2026-12-11
-// Registry lane #1998 (CLA-384) — the save_attack sorcery_points+restoreCost
-// fingerprint branch in resolveHandler (index.js): Warping Implosion ships
-// type 'save_attack' in prod data, so the generic save_attack handler would
-// otherwise always win and the dedicated handler is unreachable. The
-// fingerprint branch is the ONLY live path — the redundant
-// warping_implosion HANDLER_MAP row was dead-purged 2026-11-29.
+// @maintained-by-ai 2026-12-19
+// Registry lane #1998 (CLA-384 successor) — Warping Implosion type routing:
+// the 2024 Aberrant Sorcery lv18 capstone row in public/data/2024/classes.json
+// declares type 'warping_implosion' (owner ruling 2026-12-19 — the data row
+// honestly names the feature; the row's old generic 'save_attack' type plus the
+// CLA-384 sorcery_points+restoreCost fingerprint branch in resolveHandler are
+// RETIRED together — no-legacy, no dead dual-path left behind).
 //
 // This lane owns EXCLUSIVELY:
-//   • Disk-truth pins (data authority): the verbatim Aberrant Sorcery row in
-//     public/data/2024/classes.json carries the fingerprint and is the UNIQUE
-//     match across both ruleset files (5e has none); partial-key siblings are
-//     never save_attack rows; no disk row declares type 'warping_implosion'.
-//   • Fingerprint routing: full 5-arg forward to handleWarpingImplosion +
-//     modal result pass-through.
-//   • Discrimination matrix: every key combo short of the full fingerprint
-//     falls through to HANDLER_MAP['save_attack'] — mutation-kills BOTH
-//     predicate legs (dropping `&& auto.restoreCost` breaks the
-//     sorcery_points-alone leg; dropping the resourceCost equality breaks the
-//     restoreCost-alone legs).
+//   • Disk-truth pins (data authority): the verbatim Aberrant Sorcery row
+//     carries the dedicated type and is the UNIQUE 'warping_implosion' row
+//     across both ruleset files (5e has none); the retired fingerprint
+//     (save_attack + sorcery_points + restoreCost) matches ZERO disk rows.
+//   • Type routing: the disk row routes end-to-end to the dedicated
+//     warpingImplosionHandler via HANDLER_MAP['warping_implosion'] — full
+//     5-arg forward + modal result pass-through.
+//   • Type-driven census (mutation kills): a synthetic 'warping_implosion'
+//     row with NO sorcery-point keys routes the same (routing keys on the
+//     TYPE, not on a fingerprint), and a synthetic save_attack row carrying
+//     the OLD fingerprint falls through to the generic save_attack handler —
+//     re-adding the CLA-384 dual-path branch reddens the inverted face.
 //
 // Shed elsewhere: generic save_attack table mechanics, null early-outs, error
 // popup → index.test.js (#1997); auto_effect→effect route → #1996; misty
 // prefer-branch → #1995; web_area_save family → #1999; handler internals
 // (SP restore gate, uses ledger, refusal logs, te marker) →
-// handlers/class-sorcerer/warpingImplosionHandler.test.js. Both handlers
-// mocked → zero side effects; no timers.
+// handlers/class-sorcerer/warpingImplosionHandler.test.js; info-builder
+// envelope (input type 'warping_implosion' renamed to output 'save_attack')
+// → automationInfoBuilder/sorcery.test.js. Both handlers mocked → zero side
+// effects; no timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executeHandler } from './index.js';
@@ -45,10 +48,10 @@ const { handle: handleWarpingImplosion } = await import('./handlers/class-sorcer
 const playerStats = { name: 'AberrantSorcerer', level: 18 };
 
 // Verbatim public/data/2024/classes.json → Sorcerer → majors 'Aberrant
-// Sorcery' → features 'Warping Implosion' automation (the sorcery_points +
-// restoreCost 5 fingerprint lives here on disk).
+// Sorcery' → features 'Warping Implosion' automation (the dedicated
+// 'warping_implosion' type — owner ruling 2026-12-19).
 const IMPLOSION_ROW = {
-    type: 'save_attack',
+    type: 'warping_implosion',
     action: 'action',
     casting_time: '1 action',
     damage: '3d10',
@@ -72,8 +75,9 @@ const IMPLOSION_ROW = {
     },
 };
 
-// Mirrors the prod resolveHandler fingerprint predicate for the disk scans.
-const matchesFingerprint = (a) => a.type === 'save_attack' && a.resourceCost === 'sorcery_points' && Boolean(a.restoreCost);
+// Mirrors the RETIRED CLA-384 fingerprint predicate for the disk scans —
+// after the ruling, NO row in either ruleset file may match it any more.
+const matchesRetiredFingerprint = (a) => a.type === 'save_attack' && a.resourceCost === 'sorcery_points' && Boolean(a.restoreCost);
 
 function automationRows(doc) {
     const rows = [];
@@ -91,35 +95,28 @@ function automationRows(doc) {
     return rows;
 }
 
-describe('executeHandler — save_attack sorcery_points+restoreCost fingerprint (CLA-384, lane #1998)', () => {
+describe('executeHandler — warping_implosion type routing (CLA-384 successor, lane #1998)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('disk truth: the verbatim Aberrant Sorcery row carries the fingerprint — unique across both ruleset files, siblings never save_attack, no row declares warping_implosion', () => {
+    it('disk truth: the verbatim Aberrant Sorcery row carries the dedicated type — unique across both ruleset files, and the retired fingerprint matches zero rows', () => {
         const aberrant = classes2024.find(c => c.name === 'Sorcerer').majors.find(m => m.name === 'Aberrant Sorcery');
         expect(aberrant.features.find(f => f.name === 'Warping Implosion').automation).toEqual(IMPLOSION_ROW);
 
-        // Uniqueness: exactly ONE match in 2024 data, zero in 5e — the branch
-        // can only ever capture the Warping Implosion row.
-        expect(automationRows(classes2024).filter(matchesFingerprint)).toEqual([IMPLOSION_ROW]);
-        expect(automationRows(classes5e).filter(matchesFingerprint)).toEqual([]);
+        // Uniqueness: exactly ONE 'warping_implosion' row in 2024 data, zero in 5e.
+        expect(automationRows(classes2024).filter(a => a.type === 'warping_implosion')).toEqual([IMPLOSION_ROW]);
+        expect(automationRows(classes5e).filter(a => a.type === 'warping_implosion')).toEqual([]);
 
-        // Lane separation: rows carrying partial fingerprint keys are never
-        // save_attack rows, so no other disk row sits ambiguously at the branch.
-        const partialSiblings = automationRows([...classes2024, ...classes5e])
-            .filter(a => !matchesFingerprint(a) && (a.resourceCost === 'sorcery_points' || a.restoreCost != null));
-        expect(partialSiblings.length).toBeGreaterThan(0); // anti-vacuity guard
-        expect(partialSiblings.every(a => a.type !== 'save_attack')).toBe(true);
-
-        // Dead-purge census (2026-11-29): the warping_implosion HANDLER_MAP
-        // row had zero producers and was removed — no disk row may re-stamp it.
+        // Retired-fingerprint census: the old save_attack+sorcery_points+restoreCost
+        // fingerprint matches ZERO rows in either file — the branch is gone AND the
+        // data no longer feeds it (a re-stamped row would redden this pin).
         for (const doc of [classes2024, classes5e]) {
-            expect(automationRows(doc).filter(a => a.type === 'warping_implosion')).toEqual([]);
+            expect(automationRows(doc).filter(matchesRetiredFingerprint)).toEqual([]);
         }
     });
 
-    it('routes the verbatim fingerprint row: full 5-arg forward to the warping handler + modal pass-through', async () => {
+    it('routes the verbatim disk row end-to-end: HANDLER_MAP type dispatch → full 5-arg forward to the warping handler + modal pass-through', async () => {
         const action = { name: 'Warping Implosion', automation: IMPLOSION_ROW };
         const characters = [{ name: 'AberrantSorcerer' }];
 
@@ -131,47 +128,21 @@ describe('executeHandler — save_attack sorcery_points+restoreCost fingerprint 
         expect(result).toEqual({ type: 'modal', modalName: 'warpingImplosion', payload: { teleportRange: 120, restoreCost: 5 } });
     });
 
-    it('fingerprint matrix: every key combo SHORT of the full fingerprint falls through to generic save_attack (both mutation legs pinned)', async () => {
-        const fingerprint = { ...IMPLOSION_ROW };
-        const sorceryAlone = { ...IMPLOSION_ROW }; delete sorceryAlone.restoreCost;
-        const restoreAlone = { ...IMPLOSION_ROW }; delete restoreAlone.resourceCost;
-        const wrongResource = { ...IMPLOSION_ROW, resourceCost: 'ki_points' };
-        const falsyCost = { ...IMPLOSION_ROW, restoreCost: 0 };
-
-        const MATRIX = [
-            { name: 'both keys (full fingerprint)', automation: fingerprint, warping: true },
-            // Mutation leg A: dropping `&& auto.restoreCost` routes this to
-            // warping → fail.
-            { name: 'sorcery_points alone (restoreCost key absent)', automation: sorceryAlone, warping: false },
-            // Mutation leg B: dropping `auto.resourceCost === 'sorcery_points'`
-            // routes these to warping → fail.
-            { name: 'restoreCost alone (resourceCost key absent)', automation: restoreAlone, warping: false },
-            { name: 'wrong resourceCost value + restoreCost', automation: wrongResource, warping: false },
-            { name: 'truthy guard: restoreCost 0', automation: falsyCost, warping: false },
-        ];
-
-        for (const { name, automation, warping } of MATRIX) {
-            vi.clearAllMocks();
-            const result = await executeHandler({ name: 'Warping Implosion', automation }, playerStats, 'test-campaign', null);
-
-            if (warping) {
-                expect(handleWarpingImplosion, name).toHaveBeenCalledTimes(1);
-                expect(handleSaveAttack, name).not.toHaveBeenCalled();
-                expect(result.modalName, name).toBe('warpingImplosion');
-            } else {
-                expect(handleSaveAttack, name).toHaveBeenCalledTimes(1);
-                expect(handleWarpingImplosion, name).not.toHaveBeenCalled();
-                expect(result.payload.name, name).toBe('GENERIC');
-            }
-        }
-    });
-
-    it('dead map row stays dead: synthetic type warping_implosion resolves to null — the fingerprint route is the only live path', async () => {
+    it('routing is type-driven, not fingerprint-driven: a synthetic warping_implosion row with NO sorcery-point keys routes the same', async () => {
         const synthetic = { name: 'Warping Implosion', automation: { type: 'warping_implosion', casting_time: '1 action' } };
         const result = await executeHandler(synthetic, playerStats, 'test-campaign', null);
 
-        expect(result).toBeNull();
-        expect(handleWarpingImplosion).not.toHaveBeenCalled();
+        expect(handleWarpingImplosion).toHaveBeenCalledTimes(1);
         expect(handleSaveAttack).not.toHaveBeenCalled();
+        expect(result.modalName).toBe('warpingImplosion');
+    });
+
+    it('retired-fingerprint census (inverted dead-row face): a save_attack row carrying the OLD fingerprint falls through to generic save_attack — re-adding the CLA-384 dual-path branch reddens this pin', async () => {
+        const legacyShape = { ...IMPLOSION_ROW, type: 'save_attack' };
+        const result = await executeHandler({ name: 'Warping Implosion', automation: legacyShape }, playerStats, 'test-campaign', null);
+
+        expect(handleSaveAttack).toHaveBeenCalledTimes(1);
+        expect(handleWarpingImplosion).not.toHaveBeenCalled();
+        expect(result.payload.name).toBe('GENERIC');
     });
 });

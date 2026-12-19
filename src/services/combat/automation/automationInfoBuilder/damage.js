@@ -71,17 +71,6 @@ export const damageHandlers = {
         }
     },
 
-    'damage_modifier': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'damage_modifier',
-            name: feature.name,
-            trigger: auto.trigger || '',
-            modifierExpression: auto.modifierExpression || '',
-            hasAutomation: true
-        }
-    },
-
     'damage_type_modifier': (feature, _playerStats) => {
         const auto = feature.automation
         return {

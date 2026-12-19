@@ -119,7 +119,6 @@ function invokeHandler(handler, context = BASE_CONTEXT, combatSummary = BASE_COM
 
 function mockConditionEffects(overrides = {}) {
     computeConditionEffects.mockReturnValue({
-        restoreBalance: false,
         autoRerollForSaves: false,
         autoRerollBonus: null,
         saveAdvantageCount: 0,
@@ -224,15 +223,16 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         );
     });
 
-    it('restoreBalance keeps disadvantage when two disadvantage sources stack', async () => {
+    it('stacked aura disadvantage sources ride the save prompt (no counter can cancel them)', async () => {
         getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
         getElderChampionSaveDisadvantage.mockResolvedValue({ disadvantage: true });
-        mockConditionEffects({ restoreBalance: true });
 
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler);
 
-        // sources (2) > 1, so disadvantage survives restoreBalance
+        // Owner ruling 2026-12-19 Q1: the dead restoreBalance counter (which
+        // re-gated stacked sources through a >1 count) is deleted; the OR chain
+        // is the one canonical shape — every source rides, stack or single.
         expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', true);
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
@@ -240,18 +240,10 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         );
     });
 
-    it('restoreBalance cancels disadvantage from a single aura source', async () => {
-        getCoronaSaveDisadvantage.mockReturnValue({ disadvantage: true });
-        mockConditionEffects({ restoreBalance: true });
-
-        const handler = createPlayerSaveDamageHandler(deps);
-        await invokeHandler(handler);
-
-        // sources (1) > 1 is false, so disadvantage becomes false
-        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('metamagicHeighten', false);
-        expect(sendSavePrompt).toHaveBeenCalledWith(
-            'test-campaign',
-            expect.objectContaining({ disadvantage: false })
-        );
-    });
+    // Retired (owner ruling 2026-12-19 Q1): 'restoreBalance cancels disadvantage
+    // from a single aura source' pinned the deleted counter's cancel branch — an
+    // unreachable face with no producer. The counter-free reality (a single
+    // source is NEVER cancelled) is pinned in its strongest form by the
+    // 'a single disadvantage source (corona aura)' row above: exact
+    // pending-data + save-prompt values.
 });

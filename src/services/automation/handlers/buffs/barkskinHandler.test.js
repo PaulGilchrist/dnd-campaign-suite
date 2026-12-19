@@ -9,8 +9,9 @@
 // the honest no-effect. Duration law
 // (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour' (5e) / '1 hour'
 // (2024) ⇒ finite 600 rounds + until:'rest'; '10 minutes' ⇒ 100/'combat';
-// sub-minute 'N rounds' stays a plain finite countdown; unparseable ⇒
-// rounds undefined (designed-immortal). AC-floor arithmetic lives in
+// sub-minute 'N rounds' stays a plain finite countdown; unparseable ⇒ NO
+// clock armed (designed-immortal — the buff stands until manual removal,
+// no dead hold entry is written). AC-floor arithmetic lives in
 // targetAcComputation.test.js; confirm-lane wiring in
 // useCustomHandlers.barkskin.test.js. rangeToFeet is a pure function and is
 // used UNMOCKED (Touch ⇒ 8 ft per MELEE_RANGE_FT, '60 feet' ⇒ 60).
@@ -328,18 +329,18 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(buffsArg).toContainEqual(expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' }));
     });
 
-    it('stamps the authored duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N, unparseable undefined)', async () => {
+    it('stamps the authored duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         // Owner duration law flip table (AGENTS.md, 1 round = 6 s): ≥1-minute
         // durations ride clauseDurationClock's FINITE minutes×10 / hours×600
         // conversion + the ladder class (≥1m <1h 'combat', ≥1h <24h 'rest');
-        // "N rounds" stays a plain finite countdown; unparseable ⇒ undefined.
+        // "N rounds" stays a plain finite countdown. The unparseable face
+        // arms NO clock at all — pinned in the no-arm test below.
         for (const [duration, clock] of [
             ['1 hour', { rounds: 600, until: 'rest' }],
             ['Up to 1 hour', { rounds: 600, until: 'rest' }],
             ['10 minutes', { rounds: 100, until: 'combat' }],
             ['2 rounds', { rounds: 2, until: null }],
-            ['Custom duration', { rounds: undefined, until: undefined }],
         ]) {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
             await applyFor({
@@ -351,6 +352,34 @@ describe('barkskinHandler.applyBarkskin', () => {
             const buffsArg = useRuntimeState.setRuntimeValue.mock.calls.at(-1)[2];
             expect(buffsArg.find((b) => b.name === 'Barkskin').duration, duration).toBe(duration);
         }
+    });
+
+    it('unparseable duration arms NO clock (designed-immortal — buff still stamped, no dead Infinity hold)', async () => {
+        useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        // Designed-immortal dead-hold ruling (backlog :367 / fixpass#30):
+        // the former rounds:undefined pin wrote addExpiration's DEAD never-
+        // maturing Infinity hold (no creature anchor, no sweep marker —
+        // store pollution). A designed-immortal buff arms NO clock; the buff
+        // application itself still lands (precedent: monsterSummon.js
+        // armDurationClockIfEnforced).
+        await applyFor({
+            action: { name: 'Barkskin', spell: { duration: 'Custom duration' }, automation: { type: 'barkskin' } },
+            targetNames: ['Ally1'],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: 9 } }],
+        });
+        // STRONGEST no-arm form: zero expiry entries for the unparseable face.
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The buff application itself still lands: the stamp carries the
+        // authored duration and the cast is logged (designed-immortal —
+        // stands until manual removal).
+        const buffsArg = useRuntimeState.setRuntimeValue.mock.calls.at(-1)[2];
+        expect(buffsArg.find((b) => b.name === 'Barkskin').duration).toBe('Custom duration');
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestWizard',
+            abilityName: 'Barkskin',
+            description: expect.stringContaining('TestWizard cast Barkskin on Ally1'),
+        }));
     });
 
     it.each([

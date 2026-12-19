@@ -28,6 +28,7 @@ describe('attackHandlers – attack_rider', () => {
             saveType: null,
             saveDc: null,
             saveAbility: null,
+            saveDcExpression: null,
             damageDoubled: false,
             restoreCost: null,
             uses: null,
@@ -182,6 +183,16 @@ describe('attackHandlers – attack_rider', () => {
         // An absent saveDc still renders null — the honest 'no save authored'
         // value for the saveless riders (unchanged by the ?? fix).
         expect(attackHandlers.attack_rider(makeFeature({ type: 'attack_rider' }), BASE_STATS).saveDc).toBeNull()
+    })
+
+    it('passes the row saveDcExpression through for the data-driven DC lane (ruling 13b)', () => {
+        // The shieldBash bake lane evaluates this field through the real
+        // expression engine (reaction.js resolveReactionSaveDc idiom) — the
+        // collector must not drop it. The 2024 Shield Master row authors
+        // exactly this expression; a row that authors nothing carries null.
+        const feature = makeFeature({ type: 'attack_rider', saveDcExpression: '8 + STR modifier + proficiency_bonus' })
+        expect(attackHandlers.attack_rider(feature, BASE_STATS).saveDcExpression).toBe('8 + STR modifier + proficiency_bonus')
+        expect(attackHandlers.attack_rider(makeFeature({ type: 'attack_rider' }), BASE_STATS).saveDcExpression).toBeNull()
     })
 })
 

@@ -4,12 +4,19 @@ import utils from '../../services/ui/utils.js';
 import { checkCompelledDuelAttackExpiry } from '../../services/automation/handlers/spells/compelledDuelHandler.js';
 import { getManeuversForRules } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { loadManeuvers } from '../../services/ui/dataLoader.js';
-import { getSuperiorityDice } from './battleMaster.js';
+import { getKnownManeuvers, getSuperiorityDice } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js';
 
-// Compute available superiority maneuvers for skill/initiative checks
-async function computeAvailableSuperiorityManeuvers(context, characterName, campaignName, getKnownManeuvers) {
-    const knownNames = getKnownManeuvers(characterName, campaignName);
-    const superiorityDice = getSuperiorityDice(characterName, campaignName);
+// Compute available superiority maneuvers for skill/initiative checks.
+// battleMaster twin-surface convergence (gated :136 ruling): the gate reads the
+// CANONICAL combatSuperiorityUtils reader (stored ?? getMaxSuperiorityDice level
+// table) against the character's REAL sheet — never the retired flat-4
+// battleMaster surface (the dice max comes from the level table, never a
+// guessed default). No sheet at this seam (monster attacker, unknown
+// character) → no maneuver buttons.
+async function computeAvailableSuperiorityManeuvers(context, playerStats, campaignName) {
+    if (!playerStats) return null;
+    const knownNames = getKnownManeuvers(playerStats, campaignName);
+    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
     if (!(knownNames.length > 0 && superiorityDice > 0)) return null;
     const allManeuvers = await loadManeuvers('2024');
     const isInitiative = context.rollType === 'initiative';
@@ -53,7 +60,7 @@ function applySourceGatedDisadvantage(context, characterName, target) {
     }
 }
 
-export async function resolveTarget({ characterName, campaignName, context, combatSummary, getKnownManeuvers }) {
+export async function resolveTarget({ characterName, campaignName, context, combatSummary, characters }) {
     const rollType = context?.rollType;
     const isSkillCheckContext = rollType === 'check' || rollType === 'skill' || rollType === 'initiative';
 
@@ -63,7 +70,7 @@ export async function resolveTarget({ characterName, campaignName, context, comb
     }
 
     const availableSuperiorityManeuvers = isSkillCheckContext
-        ? await computeAvailableSuperiorityManeuvers(context, characterName, campaignName, getKnownManeuvers)
+        ? await computeAvailableSuperiorityManeuvers(context, characters?.find(c => c.name === characterName) || null, campaignName)
         : null;
 
     const target = resolveCombatTarget(combatSummary, characterName, context?.targetName);

@@ -167,7 +167,9 @@ describe('MA-0329 resolveMonsterGatedReaction — Hellish Rebuke', () => {
     const failed = makeDeps({ round: 3 });
     const r1 = await resolveMonsterGatedReaction({ action: HR_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps: failed.deps });
     expect(r1.ok).toBe(true);
-    expect(r1.saveSuccess).toBe(false);
+    // saveSuccess return field removed (saveSuccess-unification ruling): the
+    // save outcome is carried by the ability_use log row + lastAttack stamp.
+    expect(r1).not.toHaveProperty('saveSuccess');
     expect(r1.finalDamage).toBe(14);
     expect(failed.deps.createSaveListener).toHaveBeenCalledTimes(1);
     expect(failed.deps.createSaveListener.mock.calls[0][1]).toMatchObject({ targetName: PC, attackerName: MONSTER, saveType: 'DEX', saveDc: 15, dcSuccess: 'half', damageFormula: '2d10', damageType: 'Fire', sourceName: 'Hellish Rebuke' });
@@ -187,7 +189,7 @@ describe('MA-0329 resolveMonsterGatedReaction — Hellish Rebuke', () => {
 
     const saved = makeDeps({ save: { success: true, roll: 18, total: 20, saveBonus: 2 }, damage: { total: 15, rolls: [6, 9] } });
     const r2 = await resolveMonsterGatedReaction({ action: HR_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps: saved.deps });
-    expect(r2.saveSuccess).toBe(true);
+    expect(r2).not.toHaveProperty('saveSuccess');
     expect(r2.finalDamage).toBe(7);
     expect(saved.applied[0].dmg).toBe(7);
     expect(saved.logs.find(l => l.type === 'roll').description).toMatch(/SUCCEEDED — half/);

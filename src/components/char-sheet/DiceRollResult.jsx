@@ -429,7 +429,7 @@ function HitMissLine({ props, state, acDisplay, hitMissTotal }) {
 
 function AttackOutcomeNotices({ props, state, acDisplay }) {
     const { unerringStrikeApplied, homingStrikesUsed, homingStrikesBonus, coverAcBonus, coverLevel } = props;
-    if (!unerringStrikeApplied && !(state.homingStrikesApplied && homingStrikesUsed !== false) && !(coverAcBonus > 0)) return null;
+    if (!unerringStrikeApplied && !(state.homingStrikesApplied && homingStrikesUsed !== false) && !(coverAcBonus > 0) && !(state.precisionDieAdded > 0)) return null;
     return (
         <>
             {unerringStrikeApplied && (
@@ -440,6 +440,16 @@ function AttackOutcomeNotices({ props, state, acDisplay }) {
             {state.homingStrikesApplied && homingStrikesUsed !== false && (
               <div className="dice-roll-reroll-result">
                 <i className="fa-solid fa-brain"></i> Soul Blades (Homing Strikes): psionic die +{Number(homingStrikesBonus)} → {state.finalTotal} vs AC {acDisplay} — miss converted into a hit, 1 Psionic Energy expended
+              </div>
+            )}
+            {/* PP103: the Precision Attack conversion arithmetic (the Homing
+                Strikes notice twin). The verdict clause rides a flipped
+                computedHit ONLY — a still-miss (or unknown-AC) face keeps its
+                standing verdict from the hit/miss line above, never a claimed
+                recomputation (the tri-state law). */}
+            {state.precisionDieAdded > 0 && (
+              <div className="dice-roll-reroll-result">
+                <i className="fa-solid fa-bolt"></i> Precision Attack: superiority die +{state.precisionDieAdded} → {state.finalTotal} vs AC {acDisplay}{state.computedHit ? ' — miss converted into a hit' : ''}
               </div>
             )}
             {coverAcBonus > 0 && (
@@ -639,7 +649,7 @@ const TRIGGER_BUTTON_SPECS = [
 ];
 
 function FeatureTriggerButtons({ props, state, handlers }) {
-    const { availableSuperiorityManeuvers } = props;
+    const { availableSuperiorityManeuvers, availableMissManeuvers, superiorityDieAdded } = props;
     const { superiorityUsed } = state;
     return (
         <>
@@ -657,6 +667,24 @@ function FeatureTriggerButtons({ props, state, handlers }) {
               <div className="dice-roll-reroll">
                 {availableSuperiorityManeuvers.map(m => (
                   <button key={m.name} className="dice-roll-reroll-btn" onClick={() => handlers.handleSuperiorityManeuver(m)} type="button">
+                    <i className="fa-solid fa-bolt"></i> {m.name} (Superiority Die)
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* PP103 (owner ruling 2026-12-17 — REVIVE): the miss-popup maneuver
+                offer — the ruling's (b) shape (popup-inline). Renders only when
+                the roll seam stamped the miss-channel offer (attack-miss face +
+                known maneuver + dice remaining); the superiorityDieAdded marker
+                on the converted popup IS the latch (one conversion per miss
+                popup — no local state). The click commits through the handler
+                lane to resolveMissManeuverStandalone; NO pipeline runs on a
+                miss — the miss stays a miss unless the honest conversion
+                arithmetic flips the popup, where the existing Done lane commits. */}
+            {availableMissManeuvers && availableMissManeuvers.length > 0 && !superiorityDieAdded && (
+              <div className="dice-roll-reroll">
+                {availableMissManeuvers.map(m => (
+                  <button key={m.name} className="dice-roll-reroll-btn" onClick={() => handlers.handleMissManeuver(m)} type="button">
                     <i className="fa-solid fa-bolt"></i> {m.name} (Superiority Die)
                   </button>
                 ))}
@@ -1135,10 +1163,13 @@ function DiceRollResult(props) {
         setBoonUsed,
         psiKnackClicked, psiKnackResult, psiKnackConsumed, setPsiKnackResult, setPsiKnackClicked, setPsiKnackConsumed,
         effectiveAc,
-        finalTotal, displayTotal, homingStrikesApplied, rerollResult,
+        finalTotal, displayTotal, homingStrikesApplied, precisionDieAdded, rerollResult,
     } = state;
 
-    const hitMissTotal = homingStrikesApplied ? finalTotal : displayTotal;
+    // PP103: the hit/miss line totals the converted face at the FOLDED total
+    // (the Homing Strikes leg above — the recomputed verdict must agree with
+    // the total shown against AC).
+    const hitMissTotal = (homingStrikesApplied || precisionDieAdded > 0) ? finalTotal : displayTotal;
     const acBuffLabels = buildAcBuffLabels({ shieldAcBonus, shieldOfFaithAcBonus, wardingBondAcBonus, parryAcBonus, guardianProtectionAcBonus, slowAcPenalty });
     const acDisplay = `${effectiveAc ?? targetAc ?? '—'}${acBuffLabels.length ? ` (${acBuffLabels.join(', ')})` : ''}`;
 

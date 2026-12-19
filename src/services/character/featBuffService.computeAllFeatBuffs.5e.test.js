@@ -9,10 +9,13 @@
 // features}) built by routing each selected feat's string benefits through
 // parse5eBenefitText via computeFeatBuffs, featName/featDescription stamped onto every
 // increase and featName onto every feature, items concatenated in feat-selection order.
-//   - RESISTANCES ARE POPULATED here (L563-573 text semantics): the twin #2018 pins
-//     structural-always-[] on the 2024 structured path (resistances → features); this
-//     lane is its counterpart — the disk 5e rows' resistance text fills the array
-//     VERBATIM, regex word-capture quirks included (cross-ref both before changing).
+//   - RESISTANCES stay structurally populated here (L563-573 text semantics): the twin
+//     #2018 pins structural-always-[] on the 2024 structured path (resistances →
+//     features); this lane is its counterpart. OWNER RULING 2026-12-18 flip: the
+//     RESISTANCE_PATTERN 'the' guard (family idiom, pinned in #2023) drops the disk's
+//     ONLY 5e resistance-text row — Dungeon Delver's untyped "resistance to the damage
+//     dealt by traps" — so disk 5e feats now populate NOTHING (the pre-guard ['the']
+//     garbage capture is retired; synthetic typed captures stay pinned in #2023).
 //   - FEAT-LEVEL AUTOMATION THREADING (computeFeatBuffs L563-573, exercised through
 //     this aggregate): a 5e feat row's `automation` object OR array appends threaded
 //     features {name: feat.name, description: feat.description, type: auto.type ||
@@ -115,8 +118,9 @@ describe('computeAllFeatBuffs — 5e text path (aggregation envelope)', () => {
       { name: 'Heavy Armor', type: 'proficiency' },
     ]);
 
-    // No selected row here carries resistance text; see the Dungeon Delver pin below
-    // for the populated counterpart of #2018's structural-always-[] twin.
+    // No selected row here carries TYPED resistance text (see the Dungeon Delver pin
+    // below: the disk's only resistance row is untyped and the 'the' guard drops it);
+    // this is now the disk canon for BOTH pins of #2018's structural-always-[] twin.
     expect(result.resistances).toEqual([]);
 
     // Text-derived features in benefit order; threaded automation feature last.
@@ -143,7 +147,7 @@ describe('computeAllFeatBuffs — 5e text path (aggregation envelope)', () => {
     ]);
   });
 
-  it('populates resistances from disk text — counterpart of #2018 structural-always-[]', () => {
+  it('Dungeon Delver disk row: the \'the\' guard drops the untyped capture — no resistance granted, benefit falls to Passive Benefit (owner ruling 2026-12-18)', () => {
     const delver = pickFeat('Dungeon Delver');
 
     const result = computeAllFeatBuffs(
@@ -151,12 +155,13 @@ describe('computeAllFeatBuffs — 5e text path (aggregation envelope)', () => {
       feats5e
     );
 
-    // RESISTANCE_PATTERN word-capture on the only resistance row in disk 5e feats
-    // ('You have resistance to the damage dealt by traps.') yields the bare capture
-    // word — as-is canon at this seam; per-pattern regex semantics are #2023's lane.
-    expect(result.resistances).toEqual(['the']);
+    // The only resistance-text row in disk 5e feats ('You have resistance to the
+    // damage dealt by traps.') names NO damage type — the family 'the' guard
+    // (negative lookahead on RESISTANCE_PATTERN) drops it instead of granting the
+    // literal 'the' the bare (\w+) capture used to emit. The benefit string falls
+    // through the whole rule table to Passive Benefit like any unmatched text.
+    expect(result.resistances).toEqual([]);
 
-    // The matching benefit text lands in resistances ONLY — never also in features.
     expect(result.abilityScoreIncreases).toEqual([]);
     expect(result.proficiencies).toEqual([]);
     expect(result.features).toEqual([
@@ -169,6 +174,12 @@ describe('computeAllFeatBuffs — 5e text path (aggregation envelope)', () => {
       {
         name: 'Passive Benefit',
         description: delver.benefits[1],
+        type: 'passive',
+        featName: 'Dungeon Delver',
+      },
+      {
+        name: 'Passive Benefit',
+        description: delver.benefits[2],
         type: 'passive',
         featName: 'Dungeon Delver',
       },
@@ -283,13 +294,16 @@ describe('computeAllFeatBuffs — 5e text path (aggregation envelope)', () => {
       .toEqual(rowsSnapshot);
 
     // Sanity: both feats contributed, selection order intact (Observant's 'or' ASI
-    // splits into two increases; Dungeon Delver contributes resistances + features).
+    // splits into two increases; Dungeon Delver contributes Passive Benefits + its
+    // threaded automation feature — the 'the' guard leaves its untyped resistance
+    // row ungranted, per the pin above).
     expect(first.abilityScoreIncreases.map(i => i.featName)).toEqual(['Observant', 'Observant']);
-    expect(first.resistances).toEqual(['the']);
+    expect(first.resistances).toEqual([]);
     expect(first.features.map(f => f.featName)).toEqual([
       'Observant',
       'Observant',
       'Observant',
+      'Dungeon Delver',
       'Dungeon Delver',
       'Dungeon Delver',
       'Dungeon Delver',

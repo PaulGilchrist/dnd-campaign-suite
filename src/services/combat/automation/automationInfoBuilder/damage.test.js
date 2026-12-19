@@ -114,23 +114,6 @@ describe('damageHandlers – damage_bonus', () => {
     })
 })
 
-describe('damageHandlers – damage_modifier', () => {
-    it('builds the modifier envelope: defaults on bare feature, verbatim passthrough when set', () => {
-        const defaults = damageHandlers.damage_modifier(makeFeature({ type: 'damage_modifier' }), BASE_STATS)
-        expect(defaults.type).toBe('damage_modifier')
-        expect(defaults.name).toBe('Test Feature')
-        expect(defaults.trigger).toBe('')
-        expect(defaults.modifierExpression).toBe('')
-        expect(defaults.hasAutomation).toBe(true)
-
-        const custom = damageHandlers.damage_modifier(
-            makeFeature({ type: 'damage_modifier', trigger: 'after_spell_cast', modifierExpression: '+2d6' }),
-            BASE_STATS)
-        expect(custom.trigger).toBe('after_spell_cast')
-        expect(custom.modifierExpression).toBe('+2d6')
-    })
-})
-
 describe('damageHandlers – damage_type_modifier', () => {
     it('builds the envelope: empty lists on bare feature, verbatim passthrough when set', () => {
         const defaults = damageHandlers.damage_type_modifier(makeFeature({ type: 'damage_type_modifier' }), BASE_STATS)

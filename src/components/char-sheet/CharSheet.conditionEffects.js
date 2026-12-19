@@ -306,7 +306,7 @@ export function computeCharConditionEffects(playerSummary, playerStats, campaign
     // the condition-only cannotAct.
     const cloudBlockTe = myTargetEffects.find(te => te && te.effect === 'no_action_and_bonus_action');
     const cannotActActions = cannotAct || conditionEffects.cannotAct === true || !!cloudBlockTe;
-    const conditionAttackMode = getNetAttackMode(conditionEffects.attackAdvantageCount, conditionEffects.attackDisadvantageCount, conditionEffects.restoreBalance);
+    const conditionAttackMode = getNetAttackMode(conditionEffects.attackAdvantageCount, conditionEffects.attackDisadvantageCount);
     const exhausted = 2 * exhaustionLevel;
 
     return {

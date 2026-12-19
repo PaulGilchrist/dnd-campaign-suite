@@ -67,6 +67,19 @@ function markRadiantSoulUsed(ctx, ps, formula) {
   setRuntimeValue(ps.name, oncePerTurnKey, true, ctx.campaignName);
 }
 
+// CLA-120: cast-resolution (execution/index.js computeEmpoweredEvocation) is the
+// single owner of the INT fold — the formula may already carry " + N [Empowered
+// Evocation]"; never re-append (CLA-279 shape). Owner ruling (#1027 arbitrated
+// 2026-12-18, fix#162/#350/#366 census): the gate is NONZERO, NEVER `> 0` — a
+// negative INT mod SUBTRACTS, rendered ' - N' (diceRoller.js:87 parses [+-]\d+
+// segments only; '+-N' never rolls — directSpellDamageSteps.js:31-36 twin idiom;
+// upstream producers already signed: useAttackDamageResolution.js:184 + the
+// postCastRiderService selector).
+function applyEmpoweredEvocation(formula, empEvocMod) {
+  if (empEvocMod === 0 || formula.includes('[Empowered Evocation]')) return formula;
+  return `${formula} ${empEvocMod > 0 ? '+' : '-'} ${Math.abs(empEvocMod)} [Empowered Evocation]`;
+}
+
 export function buildRollBaseDamageStep() {
   return {
     name: 'rollBaseDamage',
@@ -83,15 +96,8 @@ export function buildRollBaseDamageStep() {
         formula = `${formula} [${baseDamageType}]`;
       }
 
-      // CLA-120: cast-resolution (execution/index.js computeEmpoweredEvocation) is
-      // the single owner of the INT fold — autoFormulaOverride/attack.damage may
-      // already carry " + N [Empowered Evocation]"; never re-append (CLA-279 shape).
-      const empEvocMod = ctx.empoweredEvocationModifier || 0;
-      if (empEvocMod > 0 && !formula.includes('[Empowered Evocation]')) {
-        formula = `${formula} + ${empEvocMod} [Empowered Evocation]`;
-      }
-
       const ps = ctx.playerStats;
+      formula = applyEmpoweredEvocation(formula, ctx.empoweredEvocationModifier || 0);
       formula = applyElementalAffinity(formula, ctx, ps);
       formula = applyRadiantSoulBonus(formula, ctx, ps);
 

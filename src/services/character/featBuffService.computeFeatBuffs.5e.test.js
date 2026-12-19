@@ -18,10 +18,19 @@
 //   - PASSIVE BENEFIT FALLBACK is OURS: 66 of 87 disk benefit strings fall through the
 //     whole table to {name:'Passive Benefit', description:text, type:'passive'} — pinned
 //     inside the disk-row envelopes (Athlete, Linguist), no dedicated probe needed.
-//   - RESISTANCE REGEX SEMANTICS are OURS: have|gain alternation + single (\w+) capture,
-//     probed synthetically below. The disk Dungeon Delver ['the'] word-capture envelope
-//     is pinned through the aggregate by twin #2019 (computeAllFeatBuffs.5e) with
-//     disk-referenced fixtures — not re-pinned here.
+//   - RESISTANCE REGEX SEMANTICS are OURS: have|gain alternation + single (\w+) capture
+//     with the family 'the' guard (negative lookahead — an untyped "resistance to the …"
+//     names NO damage type; owner ruling 2026-12-18 convergence, the same idiom as
+//     raceBuffService.add5eTraitResistances), probed synthetically below. The disk
+//     Dungeon Delver row is the guard's ONLY disk carrier ('You have resistance to the
+//     damage dealt by traps' — the bare capture used to grant the literal 'the'); the
+//     post-guard envelope (no resistance, benefit falls to Passive Benefit) is pinned
+//     through the aggregate by twin #2019 (computeAllFeatBuffs.5e).
+//     LATENT finding (grep-verified 2026-12-18, feats.json current bytes): the
+//     single-token capture limitation CANNOT diverge on disk — the disk carries only
+//     TWO "resistance to" hits (Dungeon Delver's untyped trap row + Elemental Adept's
+//     description "ignore resistance to", which the have|gain prefix never matches)
+//     and ZERO coordinated "resistance to A and B" carriers.
 //   - 5e FEAT-LEVEL AUTOMATION ATTACH (L563-573) is OURS for the SINGLE-OBJECT branch
 //     (disk Athlete): {name: feat.name, description: feat.description (verbatim ARRAY on
 //     disk 5e rows), type: auto.type || 'passive', automation: auto} appends AFTER the
@@ -369,12 +378,66 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       expect(speed.resistances).toEqual([]);
     });
 
-    it('SYNTHETIC regex alternation + single capture (disk carries only the Dungeon Delver have-row): gain-form parses, capture stops at the first word', () => {
+    it('SYNTHETIC regex alternation + single capture + family \'the\' guard (LIMITATION NOTE: single-token capture is LATENT — zero coordinated disk carriers, grep-verified 2026-12-18): gain-form parses, capture stops at the first word, untyped "the" grants nothing', () => {
       const gain = computeFeatBuffs({ benefits: ['You gain resistance to cold'] }, '5e');
       expect(gain.resistances).toEqual(['cold']);
 
       const firstWord = computeFeatBuffs({ benefits: ['You have resistance to fire and poison'] }, '5e');
       expect(firstWord.resistances).toEqual(['fire']);
+
+      // 'the' guard (owner ruling 2026-12-18 convergence): the disk Dungeon Delver
+      // row's untyped clause no longer grants the literal 'the' — the benefit falls
+      // through the whole rule table to Passive Benefit.
+      const untyped = computeFeatBuffs({ benefits: ['You have resistance to the damage dealt by traps.'] }, '5e');
+      expect(untyped.resistances).toEqual([]);
+      expect(untyped.features).toEqual([
+        { name: 'Passive Benefit', description: 'You have resistance to the damage dealt by traps.', type: 'passive' },
+      ]);
+    });
+  });
+
+  describe('surfacing markers on the three narrative-feat rows (owner ruling 2026-12-19 Q5, D=Y, cold-disk)', () => {
+    // Charger / Defensive Duelist / Inspiring Leader carried NO benefits array — the
+    // L546 entry gate returned the empty envelope, so their feat-level automations
+    // (attack_rider / reaction_bonus / temp_hp_buff) NEVER reached the L570-580
+    // attach: rules.js applyFeatBuffs → addFeatFeatures → allFeatures →
+    // playerStats.automation stayed empty for these feats (inert in the feature UI).
+    // The ruling sanctioned authoring the markers on disk: benefits = the row's OWN
+    // book-verified text verbatim (2014 PHB Charger + Inspiring Leader; Xanathar's
+    // Guide to Everything Defensive Duelist), keeping ONE canonical shape (5e string
+    // benefits) with ZERO authored words. All four strings miss the whole
+    // BENEFIT_TEXT_RULES_5E table (no ASI/proficiency/speed/initiative/HP/language/
+    // resistance wording in the book text) → Passive Benefit fallback, then the
+    // feat-level automation attaches last. Inspiring Leader additionally carries
+    // automation.multiTargetAlly (the multi-target temp-HP lane's routing marker —
+    // census-pinned in tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js;
+    // not re-pinned here).
+    const NARRATIVE_FEATS = [
+      ['Charger', 'attack_rider'],
+      ['Defensive Duelist', 'reaction_bonus'],
+      ['Inspiring Leader', 'temp_hp_buff'],
+    ];
+
+    it.each(NARRATIVE_FEATS)('%s: benefits are the row description verbatim and the feat-level automation attaches (surfacing restored)', (name, autoType) => {
+      const feat = pickFeat(name);
+
+      // Markers-only authoring: the benefits strings ARE the row's own description
+      // bytes (book-verified) — no text drift, no fabricated list structure.
+      expect(feat.benefits).toEqual(feat.description);
+
+      const result = computeFeatBuffs(feat, '5e');
+
+      // No mechanical derivation from narrative text — these feats grant no ASI /
+      // proficiency / resistance per their book text.
+      expect(result.abilityScoreIncreases).toEqual([]);
+      expect(result.proficiencies).toEqual([]);
+      expect(result.resistances).toEqual([]);
+
+      // Passive Benefit per string + the row's automation threaded last (L570-580).
+      expect(result.features).toEqual([
+        ...feat.benefits.map(text => ({ name: 'Passive Benefit', description: text, type: 'passive' })),
+        { name, description: feat.description, type: autoType, automation: feat.automation },
+      ]);
     });
   });
 });

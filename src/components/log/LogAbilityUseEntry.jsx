@@ -19,8 +19,8 @@ export function AbilityUseEntry({ entry }) {
           <div className="log-ability-save-details">
             <span className={`log-die log-die-selected`}>({entry.saveRoll})</span>
             <span className="log-save-info">+{entry.saveBonus} = {entry.saveTotal} vs DC {entry.saveDc}</span>
-            <span className={`log-save-result ${entry.saveSuccess ? 'log-condition-success' : 'log-condition-failure'}`}>
-              {entry.saveSuccess ? 'SUCCESS' : 'FAILURE'}
+            <span className={`log-save-result ${entry.saveResult === 'success' ? 'log-condition-success' : 'log-condition-failure'}`}>
+              {entry.saveResult === 'success' ? 'SUCCESS' : 'FAILURE'}
             </span>
             {entry.hpGained != null && (
               <span className="log-hp-gained">+{entry.hpGained} HP</span>

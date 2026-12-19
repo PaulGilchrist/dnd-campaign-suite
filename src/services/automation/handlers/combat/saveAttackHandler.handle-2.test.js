@@ -118,10 +118,13 @@ describe('saveAttackHandler - handle (part 2)', () => {
     // DATA row's recharge authorship (mutant-discriminating — a hardcoded Long
     // Rest mutant fails the short_rest row). The 5e Breath Weapon row
     // (public/data/races.json) authors recharge:'short_rest'; the 2024 twin
-    // (public/data/2024/classes.json Warping Implosion / 2024 Breath Weapon)
-    // authors 'long_rest'; the rage class folds into the Long Rest side (its
-    // restore leg is payWithRagePointOrRefuse, whose own copy stays fixed
-    // Long Rest — correct for that class).
+    // (public/data/2024/races.json Breath Weapon) authors 'long_rest'; the
+    // rage class folds into the Long Rest side (its restore leg is
+    // payWithRagePointOrRefuse, whose own copy stays fixed Long Rest — correct
+    // for that class). NOTE (2026-12-19 owner ruling): Warping Implosion left
+    // this family — the row now declares its own 'warping_implosion' type and
+    // routes to the dedicated handler, never to saveAttackHandler (its lane:
+    // automation/index.warpingImplosion.test.js).
     it.each([
       {
         title: 'short_rest uses-exhausted (5e Breath Weapon row)',

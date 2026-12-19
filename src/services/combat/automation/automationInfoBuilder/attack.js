@@ -121,6 +121,12 @@ export const attackHandlers = {
             // riders (Sneak Attack / Brutal Strike rows author no save at all).
             saveDc: auto.saveDc ?? null,
             saveAbility: auto.saveAbility || null,
+            // Data-driven save-DC authoring (gated ruling SESSION 23 addendum
+            // 13b — the baked family evaluates saveDcExpression): the row's own
+            // expression rides the flat map so the shieldBash bake lane can
+            // evaluate it (reaction.js resolveReactionSaveDc is the reading
+            // idiom). null = the honest 'no expression authored' value.
+            saveDcExpression: auto.saveDcExpression || null,
             damageDoubled: !!auto.damageDoubled,
             restoreCost: auto.restoreCost || null,
             uses: auto.uses || null,

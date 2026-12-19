@@ -17,12 +17,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * (badge removal), useInitiativeEffects.js (new-initiative seam),
  * clearExpirationEffects.js (expiry router).
  *
- * DEAD-API (#1916 pattern — flagged for owner, no test lanes here):
- * - applyShapechange: ZERO production callers (the live cast lane invokes
- *   shapechangeHandler.handle DIRECTLY via modalSpells.js). service.js:7's
- *   static handler import exists ONLY for it — the ./shapechangeHandler.js mock
- *   below is a load-guard until those exports die.
- *
  * DURATION POLICY (owner law 2026-11-29, AGENTS.md): "Concentration, up to
  * 1 hour" arms a FINITE clock at 1 round = 6 seconds — expiryRounds: 600 +
  * until: 'rest' (canonical sweepClassForRounds derivation). The count matures
@@ -46,9 +40,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * makePlayerStats keeps the prod-fidelity ARRAY shape (public/campaigns/
  * test-campaign/*.json) so the absence claim stays honest against real data.
  *
- * SMELL FLAG (pinned honestly, not sanitized): revertShapechange logs "reverts
- * to their normal form" and runs revertShapechangeTempHp UNCONDITIONALLY, even
- * when the creature was never shapechanged. Pinned in the idempotent lane.
+ * HONEST LOG (ruling run2#2529 — FIXED): revertShapechange logs "reverts to
+ * their normal form" ONLY when the creature actually reverted (changed=true);
+ * the never-shapechanged face emits NO reversion claim. Pinned in the
+ * idempotent lane. (revertShapechangeTempHp still runs unconditionally but is
+ * a zero-write no-op on that face — no buffer, no tracked currentHitPoints.)
  *
  * Turn-based only: no timers in this lane's source or tests.
  */
@@ -82,12 +78,6 @@ vi.mock('../../../ui/logService.js', () => ({
 
 vi.mock('../../../ui/storage.js', () => ({
   default: { get: vi.fn(), set: vi.fn(() => Promise.resolve()) },
-}));
-
-// Load-guard only: service.js:7 statically imports the handler for the dead
-// applyShapechange wrapper (#1916 above). Remove alongside that export.
-vi.mock('./shapechangeHandler.js', () => ({
-  handle: vi.fn(),
 }));
 
 // ── Imports ────────────────────────────────────────────────────────
@@ -569,7 +559,7 @@ describe('shapechangeService.revertShapechange', () => {
     expect(storage.set).not.toHaveBeenCalled(); // changed=false → no cs persist
   });
 
-  it('is idempotent: a never-transformed creature returns false with ZERO runtime/storage writes — but still logs (SMELL FLAG)', () => {
+  it('is idempotent AND honest: a never-transformed creature returns false with ZERO writes and NO reversion log', () => {
     getCombatSummary.mockReturnValue({ creatures: [{ name: targetName, type: 'monster', currentHp: 5, maxHp: 7, ac: 15, speed: 30 }] });
     getRuntimeValue.mockImplementation(() => undefined);
     expect(revertShapechange(targetName, campaignName)).toBe(false);
@@ -577,16 +567,15 @@ describe('shapechangeService.revertShapechange', () => {
     expect(setCombatSummaryCache).not.toHaveBeenCalled();
     expect(setRuntimeObject).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    // service.js:237 logs unconditionally — pinned as-shipped, flag for owner.
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({ description: 'Goblin reverts to their normal form.' }));
+    // Honest-copy law (ruling run2#2529): no reversion happened → no reversion claim.
+    expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('empty shapechangeOriginal wipes maxHp/ac (honest: no restore fallback), speed guard holds', () => {
+  it('empty shapechangeOriginal wipes NOTHING — all three restores are undefined-guarded (current stats kept)', () => {
     rcs.creatures[0].shapechangeOriginal = {};
     expect(revertShapechange(targetName, campaignName)).toBe(true);
-    expect(rcs.creatures[0].maxHp).toBeUndefined();
-    expect(rcs.creatures[0].ac).toBeUndefined();
+    expect(rcs.creatures[0].maxHp).toBe(59); // snapshot had no maxHp → current kept, never undefined
+    expect(rcs.creatures[0].ac).toBe(12);    // snapshot had no ac → current kept
     expect(rcs.creatures[0].speed).toBe('40 ft.'); // original.speed undefined → current kept
     expect(rcs.creatures[0].shapechangeSource).toBeUndefined();
   });

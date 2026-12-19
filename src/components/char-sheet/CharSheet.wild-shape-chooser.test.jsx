@@ -85,6 +85,10 @@ vi.mock('./char-spells/CharSpells.jsx', () => ({
 
 vi.mock('../../services/automation/handlers/shieldOfFaithHandler.js', () => ({
   applyShieldOfFaith: vi.fn(),
+  // destructured by services/automation/index.js in the live graph (#318)
+  handle: vi.fn(),
+  isShieldOfFaithActive: vi.fn(),
+  getShieldOfFaithBonus: vi.fn(),
 }));
 
 vi.mock('../../services/automation/handlers/class-druid/wildShapeCreatureBuilder.js', () => ({
@@ -136,10 +140,17 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 vi.mock('../../services/automation/handlers/buffs/protectionFromEvilAndGoodHandler.js', () => ({
   isCreatureWarded: vi.fn().mockReturnValue(false),
+  // destructured by services/automation/index.js in the live graph (#318)
+  handle: vi.fn(),
+  applyProtectionFromEvilAndGood: vi.fn(),
+  isProtectionFromEvilAndGoodActive: vi.fn(),
 }));
 
 vi.mock('../../services/automation/handlers/buffs/holyAuraHandler.js', () => ({
   getHolyAuraTargets: vi.fn().mockReturnValue(false),
+  // destructured by services/automation/index.js in the live graph (#318)
+  handle: vi.fn(),
+  applyHolyAura: vi.fn(),
 }));
 
 vi.mock('../../services/ui/logService.js', () => ({
@@ -157,6 +168,20 @@ vi.mock('../../services/rules/spells/empoweredSpellService.js', () => ({
 vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js', () => ({
   getManeuversForRules: vi.fn().mockResolvedValue([]),
   getSuperiorityDice: vi.fn().mockReturnValue(0),
+  // destructured by services/automation/index.js in the live graph (#318)
+  handle: vi.fn(),
+  handleCombatSuperiorityBonusAction: vi.fn(),
+  handleCombatSuperiorityReaction: vi.fn(),
+  handleCombatSuperiorityGrantAttack: vi.fn(),
+  handleCombatSuperiorityMovement: vi.fn(),
+  handleCombatSuperioritySkillCheck: vi.fn(),
+  handleCombatSuperiorityCommandingPresenceReaction: vi.fn(),
+  handleAttackRiderPrompt: vi.fn(),
+  handleSkillCheckPrompt: vi.fn(),
+  // named-imported by useAttackDamageResolution.js — in this graph via
+  // CharSheet.modals.jsx → AttackResultPopup.jsx (PP103 miss-maneuver seam)
+  executeAttackRiderManeuver: vi.fn(),
+  applyManeuveringAllyGrant: vi.fn(),
 }));
 
 vi.mock('../../services/ui/storage.js', () => ({

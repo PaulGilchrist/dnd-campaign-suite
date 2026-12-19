@@ -447,7 +447,7 @@ describe('reactionSaveHealHandler', () => {
         saveBonus: 7,
         saveTotal: 22,
         saveDc: 12,
-        saveSuccess: true,
+        saveResult: 'success',
         hpGained: 10,
         source: 'Relentless Rage',
       }],
@@ -485,7 +485,7 @@ describe('reactionSaveHealHandler', () => {
         saveBonus: 7,
         saveTotal: 15,
         saveDc: 12,
-        saveSuccess: false,
+        saveResult: 'failure',
         source: 'Relentless Rage',
       }],
     ]);

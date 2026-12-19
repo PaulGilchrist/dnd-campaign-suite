@@ -403,7 +403,7 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
     expect(screen.getByTestId('spells-attack-mode')).toHaveTextContent(expectedMode);
     // The override happens after the net mode is computed — raw counts, not
     // the lucky flag, must be what reaches getNetAttackMode.
-    expect(getNetAttackMode).toHaveBeenCalledWith(0, 1, undefined);
+    expect(getNetAttackMode).toHaveBeenCalledWith(0, 1);
   });
 
   // stunned_speedHalved runtime flag (written by saveOnlyHandler) is stamped

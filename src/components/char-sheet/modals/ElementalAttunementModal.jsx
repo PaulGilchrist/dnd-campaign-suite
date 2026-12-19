@@ -143,7 +143,7 @@ function resolveNpcSpeedReductionResult({ targetName, saveRoll, saveTotal, saveB
         saveBonus,
         saveTotal,
         saveDc,
-        saveSuccess: success,
+        saveResult: success ? 'success' : 'failure',
     }).catch((e) => { console.error('[ElementalAttunementModal] Error logging speed reduction:', e); });
 
     return {
@@ -347,7 +347,7 @@ function applyAttunementSaveEffect({ detail, targetName, success, saveBonus, set
         saveBonus,
         saveTotal: detail.total ?? 0,
         saveDc,
-        saveSuccess: success,
+        saveResult: success ? 'success' : 'failure',
     }).catch((e) => { console.error('[ElementalAttunementModal] Error logging player effect:', e); });
 
     setResults(prev => [...prev, {

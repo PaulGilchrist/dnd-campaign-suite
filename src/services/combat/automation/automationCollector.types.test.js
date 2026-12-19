@@ -159,6 +159,9 @@ describe('collectAutomationFromFeatures – reaction types', () => {
         'reaction_save', 'reaction_spell', 'reaction_damage', 'shadowy_dodge',
         'beguiling_defenses', 'searing_vengeance', 'illusory_self',
         'superior_hunter_defense', 'lucky_point', 'spell_thief', 'restore_balance',
+        // fixpass#767: Dread Ambush damage row (Gloom Stalker 2024) — moved out of
+        // the specialActions catch-all into its true reactions home.
+        'dread_ambush_damage',
     ]
 
     it('routes every token to reactions only', () => {
@@ -177,6 +180,10 @@ describe('collectAutomationFromFeatures – special action types', () => {
         'dragon_wings', 'clairvoyant_combatant', 'create_thrall',
         'celestial_revelation', 'elfish_lineage', 'gnomish_lineage',
         'fiendish_legacy', 'portent', 'signature_spells',
+        // fixpass#767: codified explicit catch-all landings (zero delta) —
+        // heroic_inspiration_buff = Musician feat "Encouraging Song" (2024);
+        // defensive_tactics = Ranger lv7 (both rulesets).
+        'heroic_inspiration_buff', 'defensive_tactics',
     ]
 
     it('routes every token to specialActions only', () => {

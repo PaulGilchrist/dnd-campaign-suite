@@ -225,6 +225,12 @@ assign(ROUTES, pushTo('reactions'), [
     'reaction_spell', 'shadowy_dodge', 'interception', 'protection', 'misty_escape',
     'beguiling_defenses', 'searing_vengeance', 'illusory_self', 'superior_hunter_defense',
     'lucky_point', 'spell_thief', 'shield', 'restore_balance', 'projected_ward',
+    // fixpass#767 trace (backlog :1067): Gloom Stalker 2024 Dread Ambush damage
+    // row (casting_time '1 reaction'). The catch-all landed it in specialActions,
+    // where buildUniqueSpecialActions display-filters it by name collision with the
+    // feature-level reactions row — harmless but the wrong bucket; the handler's
+    // sole production entry is the reaction-row press (CharReactions → executeHandler).
+    'dread_ambush_damage',
 ])
 
 assign(ROUTES, routeCtPassiveOrReaction, [
@@ -259,6 +265,10 @@ assign(ROUTES, pushTo('specialActions'), [
     'fiendish_legacy', 'memorize_spell', 'signature_spells', 'spell_mastery', 'portent',
     'brew_poison',
     'minor_telekinesis_spell',
+    // fixpass#767 trace (backlog :1067): codified explicit landings (the catch-all
+    // already placed both here — zero delta): heroic_inspiration_buff = Musician
+    // feat "Encouraging Song" (2024); defensive_tactics = Ranger lv7 (both rulesets).
+    'heroic_inspiration_buff', 'defensive_tactics',
 ])
 
 assign(ROUTES, pushTo('passives'), [
@@ -306,6 +316,13 @@ ROUTES.damage_type_choice = routeDamageTypeChoice
 ROUTES.meta = routeMeta
 ROUTES.use_magic_device = pushToBoth('passives', 'specialActions')
 
+// fixpass#767 trace (backlog :1067): 'reaction_counterspell' (Counterspell, both
+// rulesets' spells.json) is deliberately NOT in ROUTES — spells never enter the
+// collector (allFeatures is feature action arrays only), so its reaction.js builder
+// is production-dead and a route would be speculative with no data to validate
+// against. The live lane is ReactionSpellRow → spellCastService →
+// handleGenericAutomation → executeHandler → handleCounterSpell (round latch, slot
+// refund, ability-check-vs-DC, rollback).
 export function routeAutomation(info, auto, result) {
     const ct = normalizeCastingTime(info.casting_time)
     const route = ROUTES[info.type] || pushTo('specialActions')

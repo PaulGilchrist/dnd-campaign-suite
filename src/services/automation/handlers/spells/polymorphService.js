@@ -186,8 +186,10 @@ function revertPolymorphCreature(cs, targetName) {
 
     const caster = creature.polymorphSource;
     const original = creature.polymorphOriginal || {};
-    creature.maxHp = original.maxHp;
-    creature.ac = original.ac;
+    // All three restores guarded (ruling run2#2528/#2529 twin, truePolymorphService
+    // idiom): a missing/partial snapshot must NEVER wipe current stats to undefined.
+    if (original.maxHp !== undefined) creature.maxHp = original.maxHp;
+    if (original.ac !== undefined) creature.ac = original.ac;
     if (original.speed !== undefined) creature.speed = original.speed;
     delete creature.polymorphSource;
     delete creature.polymorphOriginal;

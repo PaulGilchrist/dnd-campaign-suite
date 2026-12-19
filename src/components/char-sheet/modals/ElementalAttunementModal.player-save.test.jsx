@@ -816,7 +816,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 saveBonus: -10,
                 saveTotal: -5,
                 saveDc: 12,
-                saveSuccess: false,
+                saveResult: 'failure',
             }]]);
             // The condition write landed in the LIVE cell — on the TARGET's key, not the
             // attuning monk's, and nothing else was written.
@@ -883,7 +883,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 saveBonus: 10,
                 saveTotal: 25,
                 saveDc: 12,
-                saveSuccess: true,
+                saveResult: 'success',
             }]]);
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);

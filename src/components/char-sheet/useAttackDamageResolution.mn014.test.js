@@ -1,14 +1,18 @@
 // @maintained-by-ai 2026-10-18
 // MN-014 lane — Precision Attack MISS die math (handlePrecisionAttackMiss +
 // precisionMissDieValue). Owns: consumed-die preference (executor dieValue, never a
-// phantom re-roll), the fallback chain (dieValue → rollExpression → evaluateAutoExpression),
-// the spent>0 guard, the dice-missing loud refusal (#33b — no fabricated 0/0), the tri-state
+// phantom re-roll — PP103 adjudicated the retired fallback chain to the PP102
+// die-state gate: a result without a fired die is a loud refusal, never a
+// re-roll), the dice-missing loud refusal (#33b — no fabricated 0/0), the tri-state
 // null-AC no-verdict face (fixpass#25 Cat-1 twin: no AC → no verdict, outcome preserved),
-// the >= AC equality boundary, spend-log flush ordered BEFORE the recalculated ability_use
-// entry, and the attack-roll-not-damage invariant (no attackRiderDieValue runtime write).
+// the effectiveAc-authoritative AC source (PP103 — the die never beats the
+// circumstance AC), the >= AC equality boundary, spend-log flush ordered BEFORE the
+// recalculated ability_use entry, and the attack-roll-not-damage invariant (no
+// attackRiderDieValue runtime write).
 // Lane ownership (do not duplicate here): dispatch popup/resume/stash-hit semantics →
 // useAttackDamageResolution.maneuvers.test.js; executeAttackRiderManeuver save-DC arg
-// forwarding + size-gate refusal → .mn015SaveDc.test.js; ally picker → .maneuveringAlly.test.js.
+// forwarding + size-gate refusal → .mn015SaveDc.test.js; ally picker → .maneuveringAlly.test.js;
+// popup-inline miss-maneuver seam (resolveMissManeuverStandalone) → .missManeuver.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
@@ -77,7 +81,10 @@ const CHAR = 'TestFighter';
 const CAMPAIGN = 'test-campaign';
 
 const ATTACK = { name: 'Longsword', damage: '1d8+3', damageType: 'slashing', weaponType: 'melee', properties: [] };
-const PRECISION = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: '1d8' };
+// PP103: the registry-token shape — production carries 'superiority_die'
+// (2024/maneuvers.json), never the concrete '1d8' the retired fallback chain
+// pinned (the roll leg could only "work" on a test-only expression).
+const PRECISION = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' };
 const CURRENT = { formula: '1d8+3', total: 8, rolls: [5, 3] };
 
 // Fresh fixtures per mount — no cross-test bleed of popup/modal/pause state.
@@ -169,49 +176,67 @@ describe('MN-014 — Precision miss die math', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    // PP103 adjudication (owner ruling 2026-12-17 — REVIVE): the retired
+    // fallback chain (dieValue → rollExpression → evaluateAutoExpression) pinned
+    // a TEST-ONLY shape — the concrete '1d8' dieExpression its roll leg could
+    // evaluate. Production carries the registry token 'superiority_die', where
+    // the roll leg is null and evaluateAutoExpression resolves the TOKEN TO THE
+    // DIE SIZE — the fabricated unevaluated d8 face (8) rode the conversion
+    // total + a bogus ledger entry (the PP103 falsification chain: with AC 24
+    // it could flip a standing MISS into a HIT and resume the pipeline at zero
+    // dice). The PP102 die-state gate makes every no-fired-die result a loud
+    // refusal: no re-roll, no fabricated face, standing miss preserved (the
+    // #33b popup-dice refusal's executor-die twin).
     it.each([
         {
             branch: 'executor omits dieValue',
             executor: { type: 'popup', logEntries: [] },
-            rolled: { total: 4, rolls: [4], modifier: 0 },
-            expectedDie: 4,
         },
         {
-            // Pins the spent>0 guard: a zero die is an unspent die, not a free bonus.
+            // Pins the spent>0 discipline: a zero die is an unspent die —
+            // refused, never a free bonus.
             branch: 'executor spent dieValue 0',
             executor: { type: 'popup', dieValue: 0, logEntries: [] },
-            rolled: { total: 4, rolls: [4], modifier: 0 },
-            expectedDie: 4,
         },
         {
-            branch: 'roller returns no total',
-            executor: { type: 'popup', logEntries: [] },
-            rolled: undefined,
-            expectedDie: 6,
+            branch: 'size-gate refusal carries the refused marker, no die',
+            executor: { type: 'popup', refused: true, logEntries: [] },
         },
-    ])('falls back down the die chain on $branch', async ({ executor, rolled, expectedDie }) => {
+        {
+            branch: 'maneuver-not-found / no-dice popup result',
+            executor: undefined,
+        },
+    ])('refuses the conversion loudly when the executor result carries no fired die — $branch', async ({ executor }) => {
+        // Poison the roller: any re-roll would shift totals even without the
+        // call assertion — the fabrication hazard is dead by contract.
+        rollExpression.mockReturnValue({ total: 99, rolls: [99], modifier: 0 });
+        evaluateAutoExpression.mockReturnValue(99);
         executeAttackRiderManeuver.mockResolvedValue(executor);
-        if (rolled === undefined) {
-            rollExpression.mockReturnValue(undefined);
-            evaluateAutoExpression.mockReturnValue(6);
-        } else {
-            rollExpression.mockReturnValue(rolled);
-        }
-        const missPopup = { rolls: [8], bonus: 8, targetAc: 99, isCrit: false, hit: false, isMiss: true };
-        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: missPopup });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const missPopup = { rolls: [8], bonus: 8, targetAc: 99, isCrit: false, hit: false };
+        const stashCtx = { hit: false };
+        const { resume, resumeRef } = pausedAtManeuvers(stashCtx);
+        const { api, setPopupHtml, setModalState } = UseAttackDamageResolution({ popupHtml: missPopup, resumeRef });
 
         const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, missPopup, CURRENT);
 
-        expect(rollExpression).toHaveBeenCalledWith('1d8');
-        expect(evaluateAutoExpression).toHaveBeenCalledTimes(rolled === undefined ? 1 : 0);
-        if (rolled === undefined) {
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('1d8', expect.objectContaining({ name: CHAR }));
-        }
-        expect(result.description).toBe(`Precision Attack: Added ${expectedDie} to the attack roll (8 + 8 + ${expectedDie} = ${16 + expectedDie}). The attack still misses.`);
-        expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            superiorityDieAdded: expectedDie, originalTotal: 16, total: 16 + expectedDie, hit: false,
-        }));
+        // Loud refusal — never a fabricated roll riding the total.
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no expended superiority die'));
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        // Standing miss preserved; the prompt closes; nothing fabricated lands anywhere.
+        expect(result).toEqual({
+            formula: '1d8+3', total: 8, rolls: [5, 3],
+            isMissResult: true, hit: false,
+            description: 'Precision Attack: the maneuver result carries no expended superiority die — no conversion was computed; the standing outcome is preserved.',
+        });
+        expect(setModalState).toHaveBeenCalledWith({ attackRiderManeuverPrompt: null });
+        expect(setPopupHtml).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(stashCtx.hit).toBe(false);
+        expect(resume).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
     });
 
     // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): the pre-fix lane fabricated
@@ -310,5 +335,23 @@ describe('MN-014 — Precision miss die math', () => {
         // The resumed pipeline must receive the recalculated popup, not the original miss.
         expect(stashCtx.hit).toBe(true);
         expect(stashCtx.popupHtml).toEqual(expectedPopup);
+    });
+
+    // PP103: the conversion adjudicates against the popup's AUTHORITATIVE AC —
+    // effectiveAc (cover/shield/… folded) with the targetAc fallback, the law
+    // DiceRollResult.computed.js computeComputedHit applies. The die never
+    // "beats" the circumstance AC the attack had to clear: 12 + 3 + 2 = 17 vs
+    // effectiveAc 18 → still misses, where the retired raw-targetAc read (16)
+    // would have claimed a hit against an AC the die never reached.
+    it('adjudicates the conversion against effectiveAc — the die never beats the circumstance AC', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 2, logEntries: [] });
+        const missPopup = { rolls: [12], bonus: 3, targetAc: 16, effectiveAc: 18, isCrit: false, hit: false };
+        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: missPopup });
+
+        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, missPopup, CURRENT);
+
+        expect(result.hit).toBe(false);
+        expect(result.description).toBe('Precision Attack: Added 2 to the attack roll (12 + 3 + 2 = 17). The attack still misses.');
+        expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: false, total: 17, superiorityDieAdded: 2 }));
     });
 });

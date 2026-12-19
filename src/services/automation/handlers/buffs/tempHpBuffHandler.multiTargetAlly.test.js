@@ -234,6 +234,78 @@ describe('handleMultiTargetAllyTempHp', () => {
 });
 
 // ────────────────────────────────────────────────────────────────
+// fixpass#758 (backlog :376, gated ruling FIX THE CODE): the 5e Inspiring
+// Leader row (public/data/feats.json 'inspiring-leader') carries its amount
+// in its OWN buffExpression ("level + CHA modifier") and NO tempHpExpression.
+// The lane must read the row's field — a WIS>CHA 5e character is the
+// discriminating face: the pre-fix lane fell through to the hardcoded 2024
+// level + max(CHA,WIS); the fixed lane resolves buffExpression. (The REAL
+// engine counterpart on the DISK row's bytes is owned by
+// tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js.)
+// ────────────────────────────────────────────────────────────────
+
+describe('5e Inspiring Leader — buffExpression amount resolution', () => {
+  beforeEach(() => resetMocks());
+
+  // Discriminating face: WIS +5 > CHA +2 at level 20. The pre-fix lane never
+  // read buffExpression → hardcoded level + max(2, 5) = 25; the fixed lane
+  // resolves the row's buffExpression → 20 + CHA(+2) = 22.
+  it('resolves the 5e row\'s buffExpression: level 20 + CHA +2 = 22, NOT the 2024 max(CHA,WIS) = 25', async () => {
+    const ps = makePlayerStats({
+      level: 20,
+      name: 'FiveELeader',
+      abilities: [
+        { name: 'Charisma', score: 14, bonus: 2 },
+        { name: 'Wisdom', score: 20, bonus: 5 },
+      ],
+    });
+    const action = makeAction({
+      buffExpression: 'level + CHA modifier',
+      targets: 6,
+      multiTargetAlly: true,
+    }, { name: 'Inspiring Leader', featName: 'Inspiring Leader' });
+    automationService.evaluateAutoExpression.mockImplementation(
+      (expr) => (expr === 'level + CHA modifier' ? 22 : undefined),
+    );
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'FiveELeader' }] });
+
+    const result = await handle(action, ps, campaignName, 'test-map');
+
+    expect(result.type).toBe('modal');
+    expect(result.payload.tempHp).toBe(22);
+    // The amount came from the ROW'S FIELD — the lane read buffExpression.
+    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + CHA modifier', ps);
+  });
+
+  it('refuses via the guard when the 5e row\'s buffExpression does not resolve — NO fall-through to the 2024 max(CHA,WIS) fallback', async () => {
+    const ps = makePlayerStats({
+      level: 20,
+      name: 'FiveELeader',
+      abilities: [
+        { name: 'Charisma', score: 14, bonus: 2 },
+        { name: 'Wisdom', score: 20, bonus: 5 },
+      ],
+    });
+    const action = makeAction({
+      buffExpression: 'level + CHA modifier',
+      multiTargetAlly: true,
+    }, { name: 'Inspiring Leader', featName: 'Inspiring Leader' });
+    // The evaluator's unresolvable face: the expression returned verbatim.
+    automationService.evaluateAutoExpression.mockReturnValue('level + CHA modifier');
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+
+    const result = await handle(action, ps, campaignName, 'test-map');
+
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toBe('Inspiring Leader: Could not calculate temp HP.');
+    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + CHA modifier', ps);
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+});
+
+// ────────────────────────────────────────────────────────────────
 // FT-046: featName threading (amount) + once-per-rest latch
 // ────────────────────────────────────────────────────────────────
 

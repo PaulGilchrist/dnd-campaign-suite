@@ -22,8 +22,22 @@ import races2024 from '../../../public/data/2024/races.json';
 //   clause-capture idiom (whole clause to sentence end + 'the' guard + "and"
 //   split + trailing-"damage" strip), mirroring race-rules/2024.js. Pinned
 //   below: Water Genasi verbatim prose grants BOTH types (the disk row rides
-//   on subrace racial_traits, which bypass this tokenizer — reported, not
-//   fixed here); Tiefling unchanged; Dragonborn's garbage "the" grant dropped.
+//   on subrace racial_traits, which bypass this tokenizer — the subrace flow
+//   now grants the recorded types through the STRUCTURED damage_resistance
+//   field instead, owner ruling 2026-12-18, pinned below); Tiefling's prose
+//   face stays verbatim-case (Q9 adds the structured "Fire" face beside it);
+//   Dragonborn's garbage "the" grant dropped.
+// - Owner ruling 2026-12-18 (resistance-lane grant family): applySubraceBuffs
+//   now reads the structured damage_resistance field for 5e — the canonical
+//   subrace grant lane (sibling: race-rules/5e.js getResistances). Every
+//   Genasi subrace on disk grants its recorded resistance; the Dragonborn
+//   ancestry types converge to the same outcome.
+// - Owner ruling 2026-12-19 Q9 (EXTEND BOTH, uniformity): addDamageResistance
+//   is now ONE consistent structured-field read for BOTH rulesets at BOTH
+//   levels (race + subrace) through normalizeDamageResistanceTypes — the 5e
+//   race-level fields (Dwarf "Poison" · Tiefling "Fire") become read here,
+//   and the 5e-only subrace block in applySubraceBuffs is subsumed by the one
+//   unified reader.
 
 const DEFAULT_BUFFS = {
   abilityScoreIncreases: [],
@@ -138,12 +152,14 @@ describe('raceBuffService', () => {
     it('fixpass#55 discovery: coordinated "and" clause grants BOTH types — Water Genasi "Water Walk" verbatim prose', () => {
       // Verbatim races.json row (5e Water Genasi "Water Walk"): ONE "resistance
       // to" prefix coordinates TWO types; the clause capture splits on "and"
-      // and strips each part's trailing "damage". NOTE (report-only): the disk
-      // row rides on subrace racial_traits, which applySubraceBuffs pushes RAW —
-      // the prose never reaches this tokenizer through the Genasi+subrace flow
-      // (empirically []). The pin exercises the fixed tokenizer on the verbatim
-      // prose through the lane's actual input shape (race-level traits); the
-      // subrace routing bypass is a separate reported finding, not fixed here.
+      // and strips each part's trailing "damage". NOTE (comment context flipped
+      // by the 2026-12-18 ruling): the disk row rides on subrace racial_traits,
+      // which applySubraceBuffs still pushes RAW — the prose never reaches this
+      // tokenizer through the Genasi+subrace flow — but the subrace flow no
+      // longer DROPS the recorded resistance: applySubraceBuffs now grants the
+      // structured damage_resistance field for 5e (pinned in the Genasi grant
+      // battery below), so Water Genasi characters receive Acid + Cold either
+      // way. This pin keeps the race-level-trait tokenizer face honest.
       const genasi = races5e.find(r => r.name === 'Genasi');
       const waterGenasi = genasi.subraces.find(sr => sr.name === 'Water Genasi');
       const waterWalk = waterGenasi.racial_traits.find(t => t.index === 'water-walk');
@@ -152,16 +168,76 @@ describe('raceBuffService', () => {
       expect(result.resistances).toEqual(['acid', 'cold']);
     });
 
-    it('disk grant faces: Tiefling "Hellish Resistance" stays byte-identical; Dragonborn "the damage type" garbage grant is dropped', () => {
-      // Tiefling is the only other live 5e disk face reaching this tokenizer
-      // (race-level trait): single type, prose case preserved, trailing " damage"
-      // stripped — unchanged by the fixpass#55 adaptation.
+    it('owner ruling 2026-12-18: EVERY Genasi subrace on disk grants its recorded resistance (wizard flow, verbatim disk rows)', () => {
+      // Discriminating faces: Earth Genasi's THREE physical types (its racial
+      // traits carry NO resistance prose — the structured field is the ONLY
+      // record, backlog fixpass#58) and Water Genasi's coordinated Acid + Cold.
+      // Fire/Air pin the single-type string shape. Structured damage_resistance
+      // is the canonical 5e subrace grant lane (sibling: race-rules/5e.js
+      // getResistances reads the same field on the character-sheet side).
+      const genasi = races5e.find(r => r.name === 'Genasi');
+      const expected = {
+        'Earth Genasi': ['Bludgeoning', 'Piercing', 'Slashing'],
+        'Water Genasi': ['Acid', 'Cold'],
+        'Fire Genasi': ['Fire'],
+        'Air Genasi': ['Lightning'],
+      };
+      for (const [subraceName, types] of Object.entries(expected)) {
+        const subrace = genasi.subraces.find(sr => sr.name === subraceName);
+        expect(subrace, `${subraceName} must exist on disk`).toBeTruthy();
+        const result = computeRaceBuffs(
+          genasi,
+          { race: { subrace: { name: subraceName } } },
+          '5e'
+        );
+        expect(result.resistances, subraceName).toEqual(types);
+      }
+      // Census guard: the disk carries EXACTLY these four Genasi subraces —
+      // a new subrace row must be added to this battery, not silently dropped.
+      expect(genasi.subraces.map(sr => sr.name).sort()).toEqual(Object.keys(expected).sort());
+    });
+
+    it('owner ruling 2026-12-18 convergence: Dragonborn subrace grants its recorded structured ancestry type', () => {
+      // Same family outcome as the Genasi fix: the base race's "resistance to
+      // the damage type …" prose is untyped ('the' guard, pinned above), and
+      // the recorded type lives in the structured damage_resistance field —
+      // which the 5e subrace lane now reads. Base Dragonborn (no subrace)
+      // stays byte-identical [] (pinned below).
+      const dragonborn = races5e.find(r => r.name === 'Dragonborn');
+      const gold = dragonborn.subraces.find(sr => sr.name === 'Gold Dragonborn');
+      expect(gold.damage_resistance).toBe('Fire');
+      expect(
+        computeRaceBuffs(dragonborn, { race: { subrace: { name: 'Gold Dragonborn' } } }, '5e').resistances
+      ).toEqual(['Fire']);
+    });
+
+    it('owner ruling 2026-12-19 Q9: 5e race-level fields become read — Dwarf grants the recorded "Poison" (the prose scanner never matched "resistance against poison damage")', () => {
+      // The 5e Dwarf records its resistance in the race-level structured
+      // field (verbatim races.json: damage_resistance "Poison"); the trait
+      // prose says "resistance AGAINST poison damage", which the
+      // add5eTraitResistances clause scanner ("resistance to …") never
+      // matched — pre-Q9 the wizard-buff lane granted a Dwarf NOTHING.
+      const dwarf = races5e.find(r => r.name === 'Dwarf');
+      expect(dwarf.damage_resistance).toBe('Poison');
+      expect(computeRaceBuffs(dwarf, {}, '5e').resistances).toEqual(['Poison']);
+    });
+
+    it('owner ruling 2026-12-19 Q9: race-level damage_resistance becomes read — Tiefling grants the recorded "Fire" (structured) alongside the verbatim-case prose face; Dragonborn "the damage type" garbage grant stays dropped', () => {
+      // Q9 extended the wizard-buff lane to the race-level structured field
+      // (Dwarf "Poison" · Tiefling "Fire", verbatim races.json). Tiefling's
+      // fire resistance is recorded TWICE on disk (race field + "Hellish
+      // Resistance" trait prose), so both faces surface: the canonical "Fire"
+      // from the field, the verbatim-case "fire" from the tokenizer (the
+      // fixpass#55 contract is kept — its synthetic pins below). The case
+      // duplication is report-only: zero production consumers read
+      // raceBuffs.resistances (all four consume abilityScoreIncreases only).
       const tiefling = races5e.find(r => r.name === 'Tiefling');
-      expect(computeRaceBuffs(tiefling, {}, '5e').resistances).toEqual(['fire']);
+      expect(tiefling.damage_resistance).toBe('Fire');
+      expect(computeRaceBuffs(tiefling, {}, '5e').resistances).toEqual(['Fire', 'fire']);
       // Dragonborn "Damage Resistance" (verbatim): the 'the' guard drops the
-      // literal "the" the old \w+ capture granted — the only face whose output
-      // changes, and a garbage-grant correction (the structured
-      // damage_resistance field owns the real type).
+      // literal "the" the old \w+ capture granted — and the Dragonborn race
+      // row carries NO race-level damage_resistance (the ancestry type lives
+      // in the subrace field), so base Dragonborn stays [].
       const dragonborn = races5e.find(r => r.name === 'Dragonborn');
       expect(computeRaceBuffs(dragonborn, {}, '5e').resistances).toEqual([]);
     });
@@ -249,15 +325,19 @@ describe('raceBuffService', () => {
       expect(computeRaceBuffs(race, playerData, '2024').hitPointBonusPerLevel).toBe(1);
     });
 
-    it('applies 2024 damage_resistance from race and subrace with deduplication', () => {
-      const resolve = (subResistance) =>
+    it('applies damage_resistance from race and subrace with deduplication — ONE consistent read, both rulesets (owner ruling 2026-12-19 Q9)', () => {
+      const resolve = (ruleset, subResistance) =>
         computeRaceBuffs(
           { damage_resistance: 'fire', subraces: [{ name: 'Variant', damage_resistance: subResistance }] },
           { race: { subrace: { name: 'Variant' } } },
-          '2024'
+          ruleset
         ).resistances;
-      expect(resolve('fire')).toEqual(['fire']);
-      expect(resolve('cold')).toEqual(['fire', 'cold']);
+      expect(resolve('2024', 'fire')).toEqual(['fire']);
+      expect(resolve('2024', 'cold')).toEqual(['fire', 'cold']);
+      // Q9 twin: the same structured fixture grants identically under 5e —
+      // the read is ruleset-agnostic (one normalizer, both rulesets).
+      expect(resolve('5e', 'fire')).toEqual(['fire']);
+      expect(resolve('5e', 'cold')).toEqual(['fire', 'cold']);
     });
 
     it('parses 2024 skill proficiencies from trait descriptions ("and" and "or" separators)', () => {

@@ -5,6 +5,7 @@
  */
 
 import { fetchClassData, fetchRaceData } from '../ui/dataLoader.js';
+import { normalizeDamageResistanceTypes } from './race-rules/damageResistanceTypes.js';
 
 /**
  * Extracts resistances from race traits for 5e
@@ -80,37 +81,39 @@ function extract5eRaceResistances(raceData, subraceName) {
                 }
               });
           });
-          
-          // For Dragonborn, read resistance from subrace description
-        if (raceData.name === 'Dragonborn' && desc.match(/resistance to (\w+)/i)) {
-          const match = desc.match(/resistance to (\w+)/i);
-          if (match) {
-            const resistanceType = match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
-            resistances.add(resistanceType);
-            }
-          }
         });
       }
+
+    // Canonical 5e subrace grant: the structured damage_resistance field (owner
+    // ruling 2026-12-18 — the recorded resistance MUST be granted). Sibling
+    // lanes read the same field: race-rules/5e.js getResistances and
+    // raceBuffService.applySubraceBuffs. This is the Earth Genasi face — its
+    // types (Bludgeoning/Piercing/Slashing) live ONLY here, no resistance prose
+    // in its racial_traits (backlog fixpass#58). Set-dedup merges with any
+    // prose-granted types (Water/Fire/Air Genasi carry both faces on disk).
+    // The old Dragonborn subrace-description prose special case is REMOVED:
+    // dead on disk (no Dragonborn subrace description carries resistance
+    // prose — the ancestry type lives in this structured field).
+    if (subrace && subrace.damage_resistance) {
+      normalizeDamageResistanceTypes(
+        subrace.damage_resistance,
+        `${subrace.name || 'unknown'} subrace`
+      ).forEach(type => resistances.add(type));
     }
+  }
 
   return Array.from(resistances);
 }
 
-/**
- * Extracts resistances from race traits for 2024
- * Reads from race JSON data instead of hardcoded mappings
- * @param {object} raceData - The race data object
- * @param {string} subraceName - The selected subrace name (optional)
- * @returns {string[]} - Array of resistance types
- */
-function addResistanceMatch(resistances, desc) {
-  const match = desc.match(/Resistance to (\w+)/i);
-  if (match) {
-    resistances.add(match[1]);
-  }
-}
-
-// Subrace resistances from JSON traits; Dragonborn ancestry from subrace description
+// Subrace resistances for 2024: the structured damage_resistance field
+// (owner ruling 2026-12-19 Q9 — EXTEND BOTH, uniformity). The old
+// addResistanceMatch prose tokenizer + the Dragonborn subrace-DESCRIPTION
+// special case are REMOVED: dead on disk — no 2024 subrace row carries
+// resistance prose in traits or description; the recorded type lives ONLY in
+// this structured field (the three Tiefling legacies Poison/Necrotic/Fire,
+// the ten Dragonborn ancestries). Sibling lanes read the SAME field with the
+// SAME normalizer: raceBuffService.addDamageResistance (wizard-buff lane,
+// both rulesets) + race-rules/2024.js getResistances (character-sheet lane).
 function extract2024SubraceResistances(raceData, subraceName) {
   const resistances = new Set();
   if (!subraceName || !raceData.subraces) {
@@ -120,13 +123,24 @@ function extract2024SubraceResistances(raceData, subraceName) {
   if (!subrace) {
     return resistances;
   }
-  (subrace.traits || []).forEach(trait => addResistanceMatch(resistances, trait.description || ''));
-  if (raceData.name === 'Dragonborn') {
-    addResistanceMatch(resistances, subrace.description || '');
+  if (subrace.damage_resistance) {
+    normalizeDamageResistanceTypes(
+      subrace.damage_resistance,
+      `${subrace.name || 'unknown'} subrace`
+    ).forEach(type => resistances.add(type));
   }
   return resistances;
 }
 
+/**
+ * Extracts resistances from race data for 2024
+ * Reads the structured damage_resistance field at race + subrace level
+ * (owner ruling 2026-12-19 Q9 — one consistent structured-field read, both
+ * rulesets), via normalizeDamageResistanceTypes like every sibling lane.
+ * @param {object} raceData - The race data object
+ * @param {string} subraceName - The selected subrace name (optional)
+ * @returns {string[]} - Array of resistance types
+ */
 function extract2024RaceResistances(raceData, subraceName) {
   const resistances = new Set();
 
@@ -134,24 +148,33 @@ function extract2024RaceResistances(raceData, subraceName) {
     return [];
   }
 
+  // Structured race-level damage_resistance (owner ruling 2026-12-19 Q9):
+  // the 2024 Dwarf records "Poison" HERE. The old Dwarven Resilience prose
+  // special case is REMOVED — redundant dual reader; the structured field is
+  // the canonical Dwarf grant now.
+  if (raceData.damage_resistance) {
+    normalizeDamageResistanceTypes(
+      raceData.damage_resistance,
+      `${raceData.name || 'unknown'} race`
+    ).forEach(type => resistances.add(type));
+  }
+
   // Check base race traits
   raceData.traits.forEach(trait => {
     const desc = trait.description || '';
     const name = trait.name || '';
 
-    // Aasimar: Celestial Resistance - Necrotic and Radiant
+    // Aasimar: Celestial Resistance - Necrotic and Radiant. The ONE 2024
+    // resistance face with NO structured field on disk (trait prose is the
+    // only record), so this name-gated read stays as its sole reader.
     if (name.includes('Celestial Resistance') && desc.includes('Resistance to Necrotic')) {
       resistances.add('Necrotic');
       resistances.add('Radiant');
     }
-
-    // Dwarf: Dwarven Resilience - Poison damage resistance
-    if (name.includes('Dwarven Resilience') && desc.includes('Resistance to Poison')) {
-      resistances.add('Poison');
-    }
   });
 
-  // Subrace-specific resistances (including Dragonborn/Tiefling ancestry legacies)
+  // Subrace-specific resistances (structured damage_resistance field —
+  // Tiefling legacies, Dragonborn ancestries)
   extract2024SubraceResistances(raceData, subraceName).forEach(r => resistances.add(r));
 
   return Array.from(resistances);
@@ -284,19 +307,10 @@ async function collectLimits5e(raceName, subraceName, className, level) {
   if (raceName) {
     const raceData = await fetchRaceData(raceName, '5e');
     resistances = extract5eRaceResistances(raceData, subraceName);
-
-    // Dragonborn special case - determine resistance from subrace JSON data
-    if (raceName === 'Dragonborn' && subraceName) {
-      const subrace = raceData?.subraces?.find(sr => sr.name === subraceName);
-      const desc = subrace?.description || '';
-      const match = desc.match(/resistance to (\w+)/i);
-      if (match) {
-        const resistanceType = match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
-        if (!resistances.includes(resistanceType)) {
-          resistances.push(resistanceType);
-        }
-      }
-    }
+    // The old Dragonborn subrace-description prose special case lived here —
+    // REMOVED as dead on disk (no Dragonborn subrace description carries
+    // resistance prose; the recorded ancestry type lives in the structured
+    // damage_resistance field, which extract5eRaceResistances now reads).
   }
 
   // Check class features for immunities (rare in 5e base rules)

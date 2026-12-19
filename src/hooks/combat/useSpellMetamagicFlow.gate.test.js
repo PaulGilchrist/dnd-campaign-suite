@@ -15,6 +15,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
+import { addEntry } from '../../services/ui/logService.js';
+import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
+import { consumeMaterial } from '../../services/rules/spells/materialComponents.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { getMonsterData } from '../../services/npcs/monsterUtils.js';
 import { getAllyList } from '../useAllySelection.js';
@@ -244,29 +247,66 @@ describe('useSpellMetamagicFlow — monster-data-gated spells', () => {
     expect(pending.maxTargets).toBe(2);
   });
 
-  it('humanoid-only gates (Hold Person, Charm Person) arm only while a humanoid is on the board', async () => {
+  // Owner ruling 2026-12-18 (W17a — async-gate refusal drop, run2#2387): the
+  // async humanoid gates' refusal face is now honest. The old un-awaited
+  // Promise dropped a refused cast silently (picker closed, no fallthrough,
+  // no refuse-log/popup); the fixed face refuses per the SP-080/SP-125 family:
+  // popup + one <spell>_refused row + NOTHING spent + no fallthrough to the
+  // paid lane. (The arm face is unchanged — the picker opens on a humanoid.)
+  it('humanoid-only gates (Hold Person, Charm Person) arm on a humanoid board and refuse honestly on a non-humanoid board', async () => {
     const humanoidGates = [
-      { name: 'Hold Person', level: 2, pendingKey: 'pendingHoldPerson' },
-      { name: 'Charm Person', level: 1, pendingKey: 'pendingCharmPerson' },
+      { name: 'Hold Person', level: 2, pendingKey: 'pendingHoldPerson', popupType: 'holdPerson', refusedType: 'hold_person_refused' },
+      { name: 'Charm Person', level: 1, pendingKey: 'pendingCharmPerson', popupType: 'charmPerson', refusedType: 'charm_person_refused' },
     ];
-    for (const { name, level, pendingKey } of humanoidGates) {
+    for (const { name, level, pendingKey, popupType, refusedType } of humanoidGates) {
+      // Per-iteration clear (the beforeEach fires once per test): the refusal
+      // census below asserts EXACTLY one row, and the two twins must not bleed
+      // into each other's write counts. clearAllMocks preserves the mock
+      // implementations (the file's beforeEach idiom).
+      vi.clearAllMocks();
       getMonsterData.mockResolvedValue({ type: 'humanoid' });
       const opened = renderHook(() =>
         useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
       );
       await act(async () => {
-        opened.result.current.gateMetamagic(makeSpell({ name, level }));
+        await opened.result.current.gateMetamagic(makeSpell({ name, level }));
       });
       expect(opened.result.current[pendingKey], `${name} must arm on a humanoid board`).not.toBeNull();
 
       getMonsterData.mockResolvedValue({ type: 'Ooze' });
+      const setPopupHtml = vi.fn();
+      const onExecute = vi.fn();
       const refused = renderHook(() =>
-        useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+        useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute, setPopupHtml })
       );
       await act(async () => {
-        refused.result.current.gateMetamagic(makeSpell({ name, level }));
+        await refused.result.current.gateMetamagic(makeSpell({ name, level }));
       });
       expect(refused.result.current[pendingKey], `${name} must stay closed on a non-humanoid board`).toBeNull();
+      expect(refused.result.current.pendingMetamagic, `${name} refusal must not fall through to the paid lane`).toBeNull();
+      expect(prepareSpellCast, `${name} refusal spends no slot`).not.toHaveBeenCalled();
+      expect(consumeMaterial, `${name} refusal spends no material`).not.toHaveBeenCalled();
+      expect(onExecute, `${name} refusal never executes`).not.toHaveBeenCalled();
+      expect(setPopupHtml, `${name} refusal popup names the blocker`).toHaveBeenCalledTimes(1);
+      expect(setPopupHtml).toHaveBeenCalledWith({
+        type: 'automation_info',
+        name,
+        automationType: popupType,
+        description: `No Humanoid targets available for ${name}. The spell needs a Humanoid on the board. No spell slot was expended.`,
+      });
+      expect(addEntry, `${name} refusal writes exactly one audit row`).toHaveBeenCalledTimes(1);
+      const [campaign, entry] = addEntry.mock.calls[0];
+      expect(campaign).toBe('TestCampaign');
+      expect(entry).toEqual({
+        type: 'automation',
+        automationType: refusedType,
+        reason: 'no_humanoid',
+        characterName: 'TestSorcerer',
+        abilityName: name,
+        spellName: name,
+        description: `${name} refused: no Humanoid targets are available. Nothing spent.`,
+        timestamp: expect.any(Number),
+      });
     }
   });
 });
@@ -367,7 +407,12 @@ describe('useSpellMetamagicFlow — Aura of Life party gate (SP-008)', () => {
     expect(pending.creatureTargets).toEqual(['TestSorcerer', 'AasimarTest']);
   });
 
-  it('stays closed when no party membership exists on the board', () => {
+  // Owner ruling 2026-12-18 (W17a — async-gate refusal drop, run2#2387): the
+  // async Aura of Life gate's no-party face is now honest. The old un-awaited
+  // Promise dropped a refused cast silently (picker closed, no fallthrough, no
+  // refuse-log/popup); the fixed face refuses per the SP-080/SP-125 family:
+  // popup + one aura_of_life_refused row + NOTHING spent + no fallthrough.
+  it('refuses a no-party cast honestly: popup + one aura_of_life_refused row, no pending, no fallthrough', async () => {
     getCombatSummary.mockImplementation(() => ({
       creatures: [
         { name: 'Goblin A', type: 'monster', currentHp: 0 },
@@ -376,6 +421,39 @@ describe('useSpellMetamagicFlow — Aura of Life party gate (SP-008)', () => {
       ],
     }));
     getRuntimeValue.mockImplementation((name, key) => (key === 'selectedAllies' ? null : 3));
-    expect(gate({ name: 'Aura of Life', level: 4 }).pendingAuraOfLife).toBeFalsy();
+    const setPopupHtml = vi.fn();
+    const onExecute = vi.fn();
+    const { result } = renderHook(() =>
+      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute, setPopupHtml })
+    );
+    await act(async () => {
+      await result.current.gateMetamagic(makeSpell({ name: 'Aura of Life', level: 4 }));
+    });
+
+    expect(result.current.pendingAuraOfLife).toBeFalsy();
+    expect(result.current.pendingMetamagic).toBeNull();
+    expect(prepareSpellCast).not.toHaveBeenCalled();
+    expect(consumeMaterial).not.toHaveBeenCalled();
+    expect(onExecute).not.toHaveBeenCalled();
+    expect(setPopupHtml).toHaveBeenCalledTimes(1);
+    expect(setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Aura of Life',
+      automationType: 'auraOfLife',
+      description: 'No party members available for Aura of Life. The spell needs party members on the board. No spell slot was expended.',
+    });
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    const [campaign, entry] = addEntry.mock.calls[0];
+    expect(campaign).toBe('TestCampaign');
+    expect(entry).toEqual({
+      type: 'automation',
+      automationType: 'aura_of_life_refused',
+      reason: 'no_party',
+      characterName: 'TestSorcerer',
+      abilityName: 'Aura of Life',
+      spellName: 'Aura of Life',
+      description: 'Aura of Life refused: no party members are available. Nothing spent.',
+      timestamp: expect.any(Number),
+    });
   });
 });

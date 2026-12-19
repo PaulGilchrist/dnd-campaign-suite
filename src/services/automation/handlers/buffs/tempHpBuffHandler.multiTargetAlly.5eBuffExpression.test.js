@@ -1,0 +1,102 @@
+// @maintained-by-ai 2026-12-18 — fixpass#758 (backlog :376, gated ruling
+// test-maintain-gated.md:143 "RULED — FIX THE CODE"): the multiTargetAlly
+// lane must resolve the 5e Inspiring Leader row's OWN buffExpression
+// ("level + CHA modifier") — the code reads the row's field, never a second
+// hardcoded formula. The discriminating face is a WIS>CHA 5e character: the
+// pre-fix lane granted the hardcoded 2024 level + max(CHA,WIS); the fixed
+// lane grants level + CHA modifier EXACTLY. REAL engine on the DISK row's
+// bytes (mock precedent: bareLaneDiskRows.test.js — the sibling contract
+// lane's MOCKED pins live in tempHpBuffHandler.multiTargetAlly.test.js).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+  getRuntimeValue: vi.fn(),
+  setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
+}));
+
+// Real expression engine — NOT a stub: the pin's whole point is that the
+// DISK row's buffExpression string resolves through buildDiceTokenPairs →
+// evaluateAutoExpression to the 5e formula's amount.
+vi.mock('../../../combat/automation/automationService.js', async () => {
+  const real = await import('../../../combat/automation/automationExpressions.js');
+  return { evaluateAutoExpression: real.evaluateAutoExpression };
+});
+
+vi.mock('../../../rules/effects/expirations.js', () => ({
+  addExpiration: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock('../../../rules/combat/damageUtils.js', () => ({
+  getCombatContext: vi.fn(),
+}));
+
+import { handle } from './tempHpBuffHandler.js';
+import * as damageUtils from '../../../rules/combat/damageUtils.js';
+import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import feats5e from '../../../../../public/data/feats.json';
+
+// Disk-row census (same finder discipline as bareLaneDiskRows.test.js): the
+// 5e IL row is the ONLY feats.json row with index 'inspiring-leader'.
+const ilRow = feats5e.find(f => f.index === 'inspiring-leader');
+
+// WIS > CHA discriminating face: CHA +2 (score 14), WIS +5 (score 20),
+// level 7. The 5e formula (the row's buffExpression) grants 7 + 2 = 9; the
+// pre-fix hardcoded 2024 fallback would grant 7 + max(2, 5) = 12.
+function makeFiveELeaderStats() {
+  return {
+    name: 'FiveELeader',
+    level: 7,
+    abilities: [
+      { name: 'Charisma', score: 14, bonus: 2 },
+      { name: 'Wisdom', score: 20, bonus: 5 },
+    ],
+  };
+}
+
+const CAMPAIGN = 'TestCampaign';
+
+describe('multiTargetAlly lane — 5e Inspiring Leader buffExpression (fixpass#758)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('census: the 5e disk row carries buffExpression "level + CHA modifier", NO tempHpExpression, and the multiTargetAlly routing marker', () => {
+    expect(ilRow).toBeDefined();
+    expect(ilRow.automation.buffExpression).toBe('level + CHA modifier');
+    expect(ilRow.automation.tempHpExpression).toBeUndefined();
+    // Owner ruling 2026-12-19 Q5 (D=Y, cold-disk): the marker the multi-target
+    // lane dispatches on (tempHpBuffHandler.js:43 — temp HP to up to six allies
+    // per the row's own targets: 6) is authored into the disk row. The 2024 IL
+    // row carries the identical marker shape (2024/feats.json inspiring-leader).
+    expect(ilRow.automation.multiTargetAlly).toBe(true);
+  });
+
+  // The lane dispatches on auto.multiTargetAlly (handle :43). Owner ruling
+  // 2026-12-19 Q5 (D=Y, cold-disk) AUTHORED the marker into the disk row's
+  // automation, so the pin feeds the row's OWN automation bytes through the lane
+  // un-synthesized — the AMOUNT resolution is tested against the row's OWN field.
+  it('grants level + CHA modifier EXACTLY (WIS>CHA face) — the row\'s field through the REAL engine, not the 2024 max(CHA,WIS)', async () => {
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'FiveELeader' }] });
+
+    const result = await handle(
+      {
+        name: ilRow.name,
+        featName: ilRow.name,
+        automation: ilRow.automation,
+      },
+      makeFiveELeaderStats(),
+      CAMPAIGN,
+    );
+
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe('bolsteringPerformanceTarget');
+    // 7 + CHA(+2) = 9 — NOT 7 + max(2, 5) = 12 (the pre-fix hardcoded face)
+    expect(result.payload.tempHp).toBe(9);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+});

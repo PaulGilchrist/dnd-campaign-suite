@@ -28,6 +28,7 @@ import './promptFlourish.css';
 import { cancelInfernalWoundAfterSaveSuccess } from '../../services/rules/features/infernalWoundService.js';
 import { consumeBurstOfIngenuityBuff } from '../../services/encounters/monsterBurstOfIngenuity.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js';
+import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 import { useOverlayEntranceFocus } from '../../hooks/ui/useOverlayEntranceFocus.js';
 
 const GUARDED_MIND_SAVE_TYPES = ['Intelligence', 'Wisdom', 'Charisma', 'INT', 'WIS', 'CHA'];
@@ -193,6 +194,24 @@ function auraBonusString(aura) {
   return `(+${aura.bonus} aura${aura.sourceName ? ' from ' + aura.sourceName : ''})`;
 }
 
+// Restore Balance (CLA-295, owner ruling 2026-12-19 Q2): saving throws ARE d20
+// rolls — an armed holder within 60 ft who can see the roller cancels this save's
+// Advantage/Disadvantage to a single normal d20, mirroring the attack lane's
+// maybeCancelForcedMode seam (useLoggedDiceRollAttack.js). All-or-nothing: one
+// consumption per armed reaction; the WHOLE save roll forces to normal (both
+// flags cleared — no partial effects). The RAW-offset doctrine (fixpass#453)
+// gates the consult: both flags cancel to a plain d20 already, so an unaffected
+// roll never spends the reaction (the attack lane's normal-mode pin, extended).
+// The consume owns the campaign-log row (restoreBalanceState.js addEntry — same
+// log shape as the attack lane).
+async function cancelSaveForcedModeIfArmed({ hasAdvantage, hasDisadvantage, current, campaignName }) {
+  if (hasAdvantage === hasDisadvantage) return { hasAdvantage, hasDisadvantage };
+  const cancelledBy = await consumeArmedRestoreBalance(
+    campaignName, getCombatSummary(campaignName), current.targetName, current.name || current.sourceName, 'save',
+  );
+  return cancelledBy ? { hasAdvantage: false, hasDisadvantage: false } : { hasAdvantage, hasDisadvantage };
+}
+
 // Full save-roll resolution: evasion, advantage/disadvantage, dice, and all
 // bonus contributions (aura, cosmic omen, bane, bless, warding bond).
 async function computeSaveRollOutcome({ current, characters, campaignName, activeMapName, hasSelectedEvasion }) {
@@ -204,8 +223,11 @@ async function computeSaveRollOutcome({ current, characters, campaignName, activ
   const { isIncapacitated, hasOwnEvasion } = getEvasionContext(current, characters, campaignName);
   const hasEvasion = computeHasEvasion(current, campaignName, hasOwnEvasion, isIncapacitated, hasSelectedEvasion);
 
-  const hasDisadvantage = getSaveDisadvantage(current, campaignName);
-  const hasAdvantage = computeSaveAdvantage({ current, campaignName, hasDisadvantage, saveModifiers, characters });
+  // Restore Balance (CLA-295, Q2): the raw source census feeds the cancel seam;
+  // everything below reads the EFFECTIVE mode (one derive point).
+  const rawHasDisadvantage = getSaveDisadvantage(current, campaignName);
+  const rawHasAdvantage = computeSaveAdvantage({ current, campaignName, hasDisadvantage: rawHasDisadvantage, saveModifiers, characters });
+  const { hasAdvantage, hasDisadvantage } = await cancelSaveForcedModeIfArmed({ hasAdvantage: rawHasAdvantage, hasDisadvantage: rawHasDisadvantage, current, campaignName });
 
   const { roll1, roll2, finalRoll } = rollSaveDice(hasAdvantage, hasDisadvantage);
   const { bonus: cosmicOmenAppliedBonus, detail: cosmicOmenDetail } = consumeCosmicOmen(campaignName);

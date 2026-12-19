@@ -7,6 +7,7 @@ export function createDiceRollHandlers(props, state) {
         bardicInspirationDefenseDieSize, spellName, onReroll, onTacticalMind, onDarkOnesLuck,
         onBardicInspiration, onBardicInspirationDefense, onBardicInspirationOffense,
         onEmpoweredSpell, onPuncture, onSavageAttacker, onSavageAttackerChoice, onSuperiorityManeuver,
+        onMissManeuver,
         playerStats,
     } = props;
 
@@ -257,6 +258,22 @@ export function createDiceRollHandlers(props, state) {
         }
     };
 
+    // PP103 (owner ruling 2026-12-17 — REVIVE): the miss-popup maneuver offer
+    // (the ruling's (b) shape — popup-inline). Unlike the skill-check lane
+    // above there is NO client-side roll here: the adjudication belongs to the
+    // commit side (resolveMissManeuverStandalone via AttackResultPopup's
+    // handleMissManeuver) — the executor rolls + expends the real superiority
+    // die through the real lane, and the conversion lands on the popup. Never
+    // reintroduce a Math.random face on this lane.
+    const handleMissManeuver = async (maneuver) => {
+        if (!onMissManeuver) return;
+        try {
+            await onMissManeuver(maneuver);
+        } catch (e) {
+            console.error('[DiceRollResult] Miss maneuver failed:', e);
+        }
+    };
+
     return {
         handleReroll,
         handleTacticalMind,
@@ -270,5 +287,6 @@ export function createDiceRollHandlers(props, state) {
         handleSavageAttacker,
         handleSavageAttackerKeep,
         handleSuperiorityManeuver,
+        handleMissManeuver,
     };
 }

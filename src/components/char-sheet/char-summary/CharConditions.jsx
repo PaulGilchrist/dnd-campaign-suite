@@ -10,6 +10,7 @@ import { logConditionSave } from '../../../services/encounters/combatLoggingServ
 import { hasSaveAdvantage } from '../../../services/combat/conditions/conditionEffects.js'
 import { removeSlowEffectsForTarget } from '../../../services/combat/conditions/slowEffects.js'
 import { isAuraOfPurityActive, getAuraOfPuritySaveAdvantageConditions } from '../../../services/automation/handlers/buffs/auraOfPurityHandler.js'
+import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick } from '../../../services/rules/features/blindnessDeafnessService.js'
 import usePopup from '../../../hooks/combat/usePopup.js'
 import Popup from '../../common/popup.jsx'
 import DiceRollResult from '../DiceRollResult.jsx'
@@ -47,7 +48,7 @@ function hasPowerfulBuildGrappleAdvantage(playerStats) {
 }
 
 function computeConditionSaveAdvantage(playerStats, campaignName, conditionEffects, conditionKey) {
-  let hasAdvantage = hasSaveAdvantage(conditionEffects, conditionKey, conditionEffects?.restoreBalance)
+  let hasAdvantage = hasSaveAdvantage(conditionEffects, conditionKey)
     || (conditionKey === 'grappled' && (conditionEffects?.strCheckAdvantage || (conditionEffects?.abilityCheckAdvantageAbilities && conditionEffects.abilityCheckAdvantageAbilities.includes('STR'))))
 
   if (isAuraOfPurityActive(playerStats.name, campaignName)
@@ -271,7 +272,24 @@ function CharConditions({ playerStats, campaignName, activeMapName, characters, 
           const hasSave = !!(meta.dc && meta.ability)
           const displayText = meta.dc ? `${label} DC ${meta.dc}` : label
           const title = meta.dc ? CONDITION_DESCRIPTIONS[label] || label : (CONDITION_DESCRIPTIONS[label] || label)
-          const onClick = hasSave ? () => handleConditionSave(key) : null
+          // Owner ruling 2026-12-18 (Blindness/Deafness repeat-save lane): a
+          // repeatSave-marked condition is a RAW TURN-END adjudication — the
+          // badge is clickable only while the character is the ACTIVE combatant
+          // (its own turn; the inert-span face outside it). The once-per-turn
+          // cadence latch + the honest refusal row are adjudicated at click
+          // time by dispatchGatedRepeatSaveClick — the turn-end consumer skips
+          // a marker the manual lane already resolved this round. Unmarked
+          // conditions keep their ungated lane byte-identical.
+          const repeatSaveGated = hasRepeatSaveMarker(conditionMeta, key)
+          const isOwnActiveTurn = combatSummary?.activeCreatureName === playerStats.name
+          const clickable = hasSave && (!repeatSaveGated || isOwnActiveTurn)
+          const onClick = clickable ? () => {
+            if (repeatSaveGated) {
+              dispatchGatedRepeatSaveClick({ creatureName: playerStats.name, conditionKey: key, campaignName, dispatch: () => handleConditionSave(key) })
+            } else {
+              handleConditionSave(key)
+            }
+          } : null
 
           const condCls = conditionTone(key)
           return (
@@ -279,9 +297,9 @@ function CharConditions({ playerStats, campaignName, activeMapName, characters, 
               key={key}
               label={displayText}
               cls={condCls}
-              tooltip={title}
+              tooltip={repeatSaveGated ? `${title}\n\nRepeat save at the end of each of its turns — clickable only while your own turn is active.` : title}
               onClick={onClick}
-              disabled={!hasSave}
+              disabled={!clickable}
             />
           )
         })}

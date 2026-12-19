@@ -113,7 +113,7 @@ const SUCCESS_LOG = (heal, dc) => ({
   saveBonus: 8,
   saveTotal: 25,
   saveDc: dc,
-  saveSuccess: true,
+  saveResult: 'success',
   hpGained: heal,
   source: 'Relentless Rage',
 });
@@ -126,7 +126,7 @@ const FAIL_LOG = (dc) => ({
   saveBonus: 8,
   saveTotal: 14,
   saveDc: dc,
-  saveSuccess: false,
+  saveResult: 'failure',
   source: 'Relentless Rage',
 });
 
@@ -337,7 +337,7 @@ describe('relentlessRageService - save result handling', () => {
       ['relentlessRageUses', 2],
     ]);
     expect(store.state.relentlessRageUses).toBe(2);
-    expect(logService.addEntry.mock.calls.filter(([, e]) => e?.saveSuccess === true).map(([, e]) => e)).toEqual([
+    expect(logService.addEntry.mock.calls.filter(([, e]) => e?.saveResult === 'success').map(([, e]) => e)).toEqual([
       SUCCESS_LOG(26, 10),
       SUCCESS_LOG(26, 15),
     ]);

@@ -273,5 +273,5 @@ export async function resolveMonsterSpellReflectionRow({ action, monsterName, ca
     timestamp: Date.now(),
   };
   await log(campaignName, entry);
-  return { ok: true, message: entry.description, remaining, saveSuccess: success, finalDamage };
+  return { ok: true, message: entry.description, remaining, finalDamage };
 }

@@ -137,15 +137,32 @@ async function runBeforeCastLog(options, pending, result) {
 }
 
 export function useConfirmableFlow(playerStats, campaignName) {
+  // #564 root-cause surgery (Wave 4 ruling (b)): every writer advances the ref
+  // SYNCHRONOUSLY at call time; state stays purely the re-render trigger. The
+  // render-lagged mirror is retired — the ref is the single read source.
   const [pendingOps, setPendingOps] = useState({});
-  const pendingOpsRef = useRef(pendingOps);
-  pendingOpsRef.current = pendingOps;
+  const pendingOpsRef = useRef({});
 
   const setPending = useCallback((type, data) => {
-    setPendingOps(prev => ({ ...prev, [type]: data }));
+    const next = { ...pendingOpsRef.current, [type]: data };
+    pendingOpsRef.current = next;
+    setPendingOps(next);
   }, []);
 
-  const getPending = useCallback((type) => pendingOps[type] || null, [pendingOps]);
+  // ONE canonical dismissal — clearPending export + both in-file deletes route here.
+  const clearPending = useCallback((type) => {
+    const current = pendingOpsRef.current;
+    if (!(type in current)) return;
+    const next = { ...current };
+    delete next[type];
+    pendingOpsRef.current = next;
+    setPendingOps(next);
+  }, []);
+
+  // Ref read closes the same-tick window. The [pendingOps] dep is PRESERVED:
+  // useTwoStageHandlers.js:51-67 stage-arming effects ride the churn (pinned by
+  // gate-two-stage.test.js:299) — the trace's [] stability is withdrawn.
+  const getPending = useCallback((type) => pendingOpsRef.current[type] || null, [pendingOps]);
 
   // options.deferCastLog (PX 2026-11-15 audit-honesty): refund-capable lanes
   // (Revivify) must NOT stamp a type:'spell' cast row for a cast that refused
@@ -216,11 +233,9 @@ export function useConfirmableFlow(playerStats, campaignName) {
       }
 
       // Payment (or free-cast/cantrip exemption) settled — dismiss the chooser.
-      setPendingOps(prev => {
-        const next = { ...prev };
-        delete next[type];
-        return next;
-      });
+      // #564: the dismiss advances the ref SYNCHRONOUSLY, so a same-tick second
+      // press sees the cleared record at the :176 guard and cannot re-commit.
+      clearPending(type);
 
       const targets = getTargets ? getTargets(pending, result) : null;
       const stampCastRow = () => addEntry(campaignName, {
@@ -259,11 +274,9 @@ export function useConfirmableFlow(playerStats, campaignName) {
       const pending = pendingOpsRef.current[type];
       if (!pending) return;
 
-      setPendingOps(prev => {
-        const next = { ...prev };
-        delete next[type];
-        return next;
-      });
+      // #564: synchronous ref advance — a same-tick second skip is refused by
+      // the guard above (the double-press window this surgery closes).
+      clearPending(type);
 
       // 2026-11-15 (bug-revivify-chooser-skip-rollback-inflates-unspent-slot):
       // pay-state gate. Every gated chooser pending arms UNPAID (spellGates →

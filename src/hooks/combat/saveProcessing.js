@@ -1613,7 +1613,12 @@ function logSaveEvasionRoll({ applyTarget, hasOwnEvasion, saveType, saveDc, save
     });
 }
 
-function buildSaveDamageLogData({ attackerName, context, damageFormula, damageResult, finalDamage, damageType, applyTarget, applyResult, saveSuccess }) {
+// Q10 save-badge parity (owner ruling 2026-12-19 — gated :201 leg-(3)
+// optional add-on, fixpass#47 census origin): the monster save-damage row
+// carries the SAME saveType/saveDc pass-through stamp as the sibling save rows
+// (buildPlayerSaveLogData/buildNpcSaveLogData) so SaveInfoBadge renders on it
+// like every other save row. ONE canonical stamp shape — no dual readers.
+function buildSaveDamageLogData({ attackerName, context, damageFormula, damageResult, finalDamage, damageType, applyTarget, applyResult, saveSuccess, saveType, saveDc }) {
     return {
         type: 'roll',
         characterName: attackerName,
@@ -1626,6 +1631,8 @@ function buildSaveDamageLogData({ attackerName, context, damageFormula, damageRe
         damageType: damageType,
         targetName: applyTarget,
         finalDamage: applyResult?.finalDamage,
+        saveType: saveType,
+        saveDc: saveDc,
         saveResult: saveSuccess ? 'success' : 'failure',
         timestamp: Date.now(),
         id: utils.guid(),
@@ -1673,7 +1680,7 @@ function buildSaveDamagePopupData({ context, damageFormula, damageResult, finalD
 // each leg independently, matching the MA-0426 attack-path secondary recipe),
 // applied against its own damage type, and logged as its own save-damage
 // entry. Byte-inert null return for every row without autoDamageSecondaryFormula.
-async function applySecondarySaveDamageLeg({ context, combatSummary, attackerName, applyTarget, saveSuccess, hasEvasion, characters, campaignName, logEntry }) {
+async function applySecondarySaveDamageLeg({ context, combatSummary, attackerName, applyTarget, saveSuccess, saveType, saveDc, hasEvasion, characters, campaignName, logEntry }) {
     const secondaryFormula = context?.autoDamageSecondaryFormula;
     if (!secondaryFormula) return null;
     const secondaryDamageType = context?.autoDamageSecondaryDamageType || null;
@@ -1697,6 +1704,8 @@ async function applySecondarySaveDamageLeg({ context, combatSummary, attackerNam
         applyTarget,
         applyResult: secondaryApplyResult,
         saveSuccess,
+        saveType,
+        saveDc,
     }));
     return {
         formula: secondaryFormula,
@@ -1911,7 +1920,7 @@ async function applySaveDamage({ context, characterName, campaignName, attackerN
     // 'Spell' resistance (Abjurer Spell Resistance).
     const applyResult = await applyDamageToTarget(combatSummaryForSave, applyTarget, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance, attackerName: attackerName, suppressHpLog: false, ...{ isSpellDamage: true } });
 
-    logEntry(buildSaveDamageLogData({ attackerName, context, damageFormula, damageResult, finalDamage, damageType, applyTarget, applyResult, saveSuccess }));
+    logEntry(buildSaveDamageLogData({ attackerName, context, damageFormula, damageResult, finalDamage, damageType, applyTarget, applyResult, saveSuccess, saveType, saveDc }));
 
     // MA-0427: authored secondary damage on a SAVE row (Brazen Gorgon Smelting
     // Charge "Failure: 2d8 + 4 Piercing damage plus 3d8 Fire damage") rolls as a
@@ -1919,7 +1928,7 @@ async function applySaveDamage({ context, characterName, campaignName, attackerN
     // semantics apply to both legs identically via computeDamageAfterEvasion,
     // each leg floor-halved independently. Byte-inert null for every row without
     // damage_dice_secondary (all existing single-damage suites byte-identical).
-    const secondaryOutcome = await applySecondarySaveDamageLeg({ context, combatSummary: combatSummaryForSave, attackerName, applyTarget, saveSuccess, hasEvasion, characters, campaignName, logEntry });
+    const secondaryOutcome = await applySecondarySaveDamageLeg({ context, combatSummary: combatSummaryForSave, attackerName, applyTarget, saveSuccess, saveType, saveDc, hasEvasion, characters, campaignName, logEntry });
 
     // MA-1547 save-path HP-max drain rider + MA-1639 attacker-recover twin
     // (hoisted siblings, §45 cap) — both ride the damage TAKEN, resolved to the

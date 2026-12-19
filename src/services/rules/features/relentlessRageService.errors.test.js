@@ -120,7 +120,7 @@ const FAIL_LOG = {
   saveBonus: 8,
   saveTotal: 13,
   saveDc: 10,
-  saveSuccess: false,
+  saveResult: 'failure',
   source: 'Relentless Rage',
 };
 
@@ -238,7 +238,7 @@ describe('relentlessRageService - error paths', () => {
       relentlessRageUses: 0,
       activeConditions: null, // silent-null guard: a null seed commits []
     });
-    const rejected = rejectLogsWhen((e) => e.saveSuccess === true, 'success-log-down');
+    const rejected = rejectLogsWhen((e) => e.saveResult === 'success', 'success-log-down');
 
     checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);
     dispatchSaveResult(lastPromptId(), true);
@@ -267,7 +267,7 @@ describe('relentlessRageService - error paths', () => {
       relentlessRageUses: 0,
       currentHitPoints: 5,
     });
-    const rejected = rejectLogsWhen((e) => e.saveSuccess === false, 'fail-log-down');
+    const rejected = rejectLogsWhen((e) => e.saveResult === 'failure', 'fail-log-down');
 
     // HP>0 half: gate silent; the latch is consumed even on failure.
     checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);

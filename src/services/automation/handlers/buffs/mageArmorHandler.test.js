@@ -16,7 +16,8 @@
 // until:'rest' (lane C: ≥1h <24h — a short or long rest drains it, an
 // initiative roll never does). Spell-duration passthrough: ≥1min ⇒ parser
 // finite + ladder class; sub-minute "N rounds" ⇒ finite, no marker;
-// unparseable ⇒ rounds:undefined (designed-immortal, honest path).
+// unparseable ⇒ NO clock armed (designed-immortal, honest path — the dead
+// hold entry is never written; the buff stands until manual removal).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyMageArmor } from './mageArmorHandler.js';
@@ -320,7 +321,7 @@ describe('mageArmorHandler.applyMageArmor', () => {
         });
     });
 
-    it('spell duration flows to the armed row: ≥1min ⇒ parser finite+ladder class / sub-minute ⇒ finite no-marker / unparseable ⇒ undefined (designed-immortal)', async () => {
+    it('spell duration flows to the armed row: ≥1min ⇒ parser finite+ladder class / sub-minute ⇒ finite no-marker / unparseable ⇒ NO clock (designed-immortal)', async () => {
         emptyBuffsOnRead();
 
         // Passthrough proof: a non-default spell duration reaches the clock —
@@ -335,10 +336,13 @@ describe('mageArmorHandler.applyMageArmor', () => {
         expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(2);
         expect(expirations.addExpiration.mock.calls[1][0].until).toBeNull();
 
-        // Unparseable ⇒ no fabricated clock (designed-immortal, honest path).
+        // Unparseable ⇒ NO clock armed (designed-immortal dead-hold ruling,
+        // backlog :367 / fixpass#30): the former rounds:undefined pin wrote
+        // addExpiration's DEAD never-maturing Infinity hold (store pollution)
+        // — the no-arm shape writes NOTHING. The buff itself still lands.
         await applyMageArmor(makeAction({ spell: { duration: 'special' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally3']);
-        expect(expirations.addExpiration.mock.calls[2][0].rounds).toBeUndefined();
-        expect(expirations.addExpiration.mock.calls[2][0].until).toBeUndefined();
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally3', 'activeBuffs', [expect.objectContaining({ name: 'Mage Armor', duration: 'special' })], CAMPAIGN_NAME);
     });
 
     it('posts an exact ability_use log entry for each target', async () => {

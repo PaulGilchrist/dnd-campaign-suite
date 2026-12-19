@@ -33,6 +33,7 @@ import { revertShapechange } from '../../services/automation/handlers/spells/sha
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import { secondTurnAnchorInitiative } from '../../services/combat/creaturePresence.js'
 import { resolveSpeedFeet } from '../../services/combat/turnState.js'
+import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick } from '../../services/rules/features/blindnessDeafnessService.js'
 import TargetSelect from './TargetSelect.jsx'
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 
@@ -277,7 +278,7 @@ function InitiativeControl({ creature, onInitiativeChange, isLocalhost, isAway, 
     )
 }
 
-function ConditionBadgeRow({ cond, canRoll, isLocalhost, creatureName, onRollConditionSave, onBreakCondition }) {
+function ConditionBadgeRow({ cond, canRoll, isLocalhost, creatureName, campaignName, isActive, repeatSaveGated, onRollConditionSave, onBreakCondition }) {
     const condCls = cond.key === 'invisible' ? 'effect-buff' : 'effect-condition'
     // Owner ruling 2026-11-09 (bug-condition-badge-no-dc-auto-success-removal):
     // the EffectAdder's "No saving throw" copy stands — a condition added with a
@@ -286,14 +287,31 @@ function ConditionBadgeRow({ cond, canRoll, isLocalhost, creatureName, onRollCon
     // click lane, the badge renders as an inert span (CreatureBadge's non-
     // interactive face) and the condition is removable only via × / consumer
     // lanes. Left ungated, every d20 beat DC 0 → guaranteed removal.
-    const canSaveRoll = canRoll && !!cond.dc
+    // Owner ruling 2026-12-18 (Blindness/Deafness repeat-save lane): a
+    // repeatSave-marked condition is a RAW TURN-END adjudication — the badge
+    // is clickable only while the creature is the ACTIVE combatant (its own
+    // turn; the inert-span face outside it, same idiom as the no-DC gate).
+    // The once-per-turn cadence latch + the honest refusal row are adjudicated
+    // at click time by dispatchGatedRepeatSaveClick — the turn-end consumer
+    // skips a marker the manual lane already resolved this round. Unmarked
+    // conditions keep their ungated lane byte-identical.
+    const canSaveRoll = canRoll && !!cond.dc && (!repeatSaveGated || isActive)
+    const gatedNote = repeatSaveGated
+        ? '\n\nRepeat save at the end of each of its turns — clickable only while the target\'s own turn is active.'
+        : ''
     return (
         <CreatureBadge
             key={cond.id || cond.key}
             label={cond.dc ? `${cond.label} DC ${cond.dc}` : cond.label}
             cls={condCls}
-            tooltip={cond.dc ? `${cond.label}\n\n${CONDITION_DESCRIPTIONS[cond.label] || ''}\n\nDC ${cond.dc} ${getAbilityLabel(cond.ability)}` : (CONDITION_DESCRIPTIONS[cond.label] || cond.label)}
-            onClick={canSaveRoll ? () => onRollConditionSave(creatureName, cond) : undefined}
+            tooltip={cond.dc ? `${cond.label}\n\n${CONDITION_DESCRIPTIONS[cond.label] || ''}\n\nDC ${cond.dc} ${getAbilityLabel(cond.ability)}${gatedNote}` : (CONDITION_DESCRIPTIONS[cond.label] || cond.label) + gatedNote}
+            onClick={canSaveRoll ? () => {
+                if (repeatSaveGated) {
+                    dispatchGatedRepeatSaveClick({ creatureName, conditionKey: cond.key, campaignName, dispatch: () => onRollConditionSave(creatureName, cond) });
+                } else {
+                    onRollConditionSave(creatureName, cond);
+                }
+            } : undefined}
             disabled={!canSaveRoll}
             removable={isLocalhost}
             onRemove={() => onBreakCondition(creatureName, cond)}
@@ -698,6 +716,7 @@ function ConditionsSection({
     hasSpeedyOpportunityDisadvantage,
     hasSpeedyDifficultTerrainIgnore,
     coronaDisadvantage,
+    isActive,
     onRollConditionSave,
     onBreakCondition,
     onOpenEffectAdder,
@@ -705,6 +724,12 @@ function ConditionsSection({
     onBreakConcentration,
 }) {
     const canRoll = creature.type === 'player' || isLocalhost
+    // B/D repeat-save gate read (owner ruling 2026-12-18): the condition meta
+    // rides reactively so a fresh cast's repeatSave marker gates the badge
+    // immediately (the marker lives beside the {dc, ability} stamp the
+    // condition-commit lane writes — blindnessDeafnessService owns the
+    // contract). No `|| {}` fallback: hasRepeatSaveMarker null-safes the read.
+    const condMeta = useRuntimeValue(effectSubjectName, 'activeConditionMeta', campaignName)
     const polymorphActive = myTargetEffects.some(te => te.effect === 'polymorph')
     const animalShapesActive = myTargetEffects.some(te => te.effect === 'animal_shapes')
     const shapechangeActive = myTargetEffects.some(te => te.effect === 'shapechange')
@@ -730,6 +755,9 @@ function ConditionsSection({
                         canRoll={canRoll}
                         isLocalhost={isLocalhost}
                         creatureName={creature.name}
+                        campaignName={campaignName}
+                        isActive={isActive}
+                        repeatSaveGated={hasRepeatSaveMarker(condMeta, cond.key)}
                         onRollConditionSave={onRollConditionSave}
                         onBreakCondition={onBreakCondition}
                     />
@@ -936,6 +964,7 @@ function CreatureCard({
                 hasSpeedyOpportunityDisadvantage={hasSpeedyOpportunityDisadvantage}
                 hasSpeedyDifficultTerrainIgnore={hasSpeedyDifficultTerrainIgnore}
                 coronaDisadvantage={coronaDisadvantage}
+                isActive={isActive}
                 onRollConditionSave={onRollConditionSave}
                 onBreakCondition={onBreakCondition}
                 onOpenEffectAdder={onOpenEffectAdder}

@@ -15,6 +15,7 @@ import utils from '../../services/ui/utils.js';
 import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/circleOfPowerHandler.js';
 import { abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 
 function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType) {
     let disadvantage = pending.metamagicHeighten || false;
@@ -28,6 +29,22 @@ function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType)
     // Pseudopod) — scoped to the pending save type, NOT consumed (anchor clock).
     if (abilitySaveDisadvantageActive(targetEffects, pending.targetName, pending.saveType || saveType)) disadvantage = true;
     return disadvantage;
+}
+
+// Restore Balance (CLA-295, owner ruling 2026-12-19 Q2): saving throws ARE d20
+// rolls — an armed holder within 60 ft who can see the roller cancels this save's
+// Advantage/Disadvantage to a single normal d20, mirroring the attack lane's
+// maybeCancelForcedMode seam (useLoggedDiceRollAttack.js). All-or-nothing: one
+// consumption per armed reaction; the WHOLE save roll forces to normal (both
+// flags cleared — no partial effects). rollSaveForCreature keeps the LOWER die
+// when both flags are set, so either flag means the roll IS affected; a normal
+// save is never consulted (the reaction stays armed). The consume owns the
+// campaign-log row (restoreBalanceState.js addEntry — same log shape as the
+// attack lane).
+async function maybeCancelSaveForcedMode({ disadvantage, saveAdvantage, pending, combatSummary, campaignName }) {
+    if (!disadvantage && !saveAdvantage) return { disadvantage, saveAdvantage };
+    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, pending.targetName, pending.name, 'save');
+    return cancelledBy ? { disadvantage: false, saveAdvantage: false } : { disadvantage, saveAdvantage };
 }
 
 // Bane/Blade Ward: apply -1d4 penalty to saving throws
@@ -352,7 +369,10 @@ export function createSaves(deps) {
 
         const targetChar = (charactersRef.current || []).find(c => c.name === pending.targetName);
         const { saveAdvantage, circleOfPowerAdvantage, targetActiveBuffs } = computeSaveAdvantage(pending, saveType, targetEffects, targetChar, campaignName);
-        const saveResult = rollSaveForCreature(target, saveType, saveDc, disadvantage, saveAdvantage);
+        // Restore Balance (CLA-295, Q2): the armed flag is consumed here too —
+        // saves are d20 rolls, so the reaction answers them like attack rolls.
+        const saveMode = await maybeCancelSaveForcedMode({ disadvantage, saveAdvantage, pending, combatSummary, campaignName });
+        const saveResult = rollSaveForCreature(target, saveType, saveDc, saveMode.disadvantage, saveMode.saveAdvantage);
         saveResult.total += baneSave.penalty + blessSaveBonus + baneAttacker.bonus;
 
         const normalizedSaveType = normalizeSaveType(saveType);

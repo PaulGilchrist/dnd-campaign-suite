@@ -254,6 +254,15 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             combatSummary,
             pendingPrompts: [{ promptId: 'test-guid-123', targetName: 'Elf Mage' }, otherPrompt],
         });
+        // The condition-commit lane (mocked addCondition below) lands the
+        // condition + {dc, ability} meta in production; seed the store so
+        // the B/D repeat-save marker merge (owner ruling 2026-12-18) sees
+        // the landed condition and merges beside the existing meta.
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'Elf Mage' && key === 'activeConditions') return ['blinded'];
+            if (name === 'Elf Mage' && key === 'activeConditionMeta') return { blinded: { dc: 14, ability: 'CON' } };
+            return null;
+        });
 
         act(() => {
             saveResultFn(saveResultEvent({
@@ -279,10 +288,17 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         // Same-object identity through the seam, not structural copies.
         expect(conditionSaveService.addCondition.mock.calls[0][0].combatSummary).toBe(combatSummary);
         expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef).toBe(effect);
-        // Dead flag lane deleted (2026-12-03): the resolve seam makes
-        // NO direct runtime write — the commit rides addCondition (mocked
-        // above) + the expiration clock below.
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // B/D repeat-save marker (owner ruling 2026-12-18): the FLIP of the
+        // old "resolve seam makes NO direct runtime write" pin — that pin
+        // guarded the DEAD victim-flag lane (zero readers, deleted
+        // 2026-12-03). This marker is NOT dead: the turn-end consumer
+        // (blindnessDeafnessService) + both gated badge-click faces read it.
+        // The meta merge preserves the {dc, ability} stamp the condition-
+        // commit lane wrote.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Elf Mage', 'activeConditionMeta', {
+            blinded: { dc: 14, ability: 'CON', repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' } },
+        }, 'test-campaign');
         expectNoDeadFlagWrites();
         // LANE G1 (owner ruling D4=A 2026-11-29): '1 minute' disk row,
         // c:false ⇒ rounds:10 + DERIVED until:'combat' (see handlers lane

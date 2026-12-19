@@ -181,20 +181,24 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
 
     // ── Precision Attack (miss dispatch) — consumed-die math lives in mn014 ─
 
+    // PP103: the fixtures carry the PRODUCER popup shape (buildPopupData —
+    // rolls/bonus/targetAc/isCrit/hit; NO isMiss key — no producer ever
+    // stamped it, the PP103 falsification). The re-gated precision branch
+    // (attackRollRiders.js:34 idiom) reads hit/isCrit/isAutoMiss only.
     it.each([
         {
             branch: 'conversion to a natural-20 crit hit',
-            popupData: { isMiss: true, hit: false, rolls: [20], bonus: 2, targetAc: 25, isCrit: false },
+            popupData: { hit: false, rolls: [20], bonus: 2, targetAc: 25, isCrit: false },
             dieValue: 4,
-            expectedPopup: { isMiss: true, hit: true, rolls: [20], bonus: 2, targetAc: 25, isCrit: true, total: 26, isNatural20: true, superiorityDieAdded: 4, originalTotal: 22, originalD20: 20 },
+            expectedPopup: { hit: true, rolls: [20], bonus: 2, targetAc: 25, isCrit: true, total: 26, isNatural20: true, superiorityDieAdded: 4, originalTotal: 22, originalD20: 20 },
             expectedDescription: 'Precision Attack: Added 4 to the attack roll (20 + 2 + 4 = 26). The attack now hits!',
             shouldResume: true,
         },
         {
             branch: 'still-miss leaves damage stranded for the skip lane',
-            popupData: { isMiss: true, hit: false, rolls: [8], bonus: 2, targetAc: 20, isCrit: false },
+            popupData: { hit: false, rolls: [8], bonus: 2, targetAc: 20, isCrit: false },
             dieValue: 4,
-            expectedPopup: { isMiss: true, hit: false, rolls: [8], bonus: 2, targetAc: 20, isCrit: false, total: 14, isNatural20: false, superiorityDieAdded: 4, originalTotal: 10, originalD20: 8 },
+            expectedPopup: { hit: false, rolls: [8], bonus: 2, targetAc: 20, isCrit: false, total: 14, isNatural20: false, superiorityDieAdded: 4, originalTotal: 10, originalD20: 8 },
             expectedDescription: 'Precision Attack: Added 4 to the attack roll (8 + 2 + 4 = 14). The attack still misses.',
             shouldResume: false,
         },
@@ -202,7 +206,7 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue, logEntries: [] });
         const { resume, stashCtx, resumeRef } = pausedAtManeuvers(false);
         const { api, setModalState, setPopupHtml } = UseAttackDamageResolution({ resumeRef });
-        const maneuver = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: '1d6' };
+        const maneuver = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' };
 
         const result = await api.handleAttackRiderManeuverUse(
             maneuver, ATTACK, popupData,
@@ -405,8 +409,10 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
     // state — null when no popup is open, stale when another popup replaced it.
     // A STALE prop is the strictest carrier to mount: a null-prop case would also
     // pass under a `popupHtmlData ?? popupHtml` fallback, a stale-prop one cannot.
+    // PP103: the fixtures carry the PRODUCER popup shape (no isMiss key — the
+    // re-gated branch reads hit/isCrit/isAutoMiss, the step's own idiom).
 
-    const PRECISION = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: '1d8' };
+    const PRECISION = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' };
 
     it('fires the precision-miss branch from popupHtmlData over a STALE popupHtml prop — exact spend ledger, arg-derived popup, no die→damage fold', async () => {
         // Pre-fix this fell through to applyRiderManeuverPostResolution: executor had
@@ -422,9 +428,9 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         });
         const { resume, stashCtx, resumeRef } = pausedAtManeuvers(false);
         // Global UI popup is stale: different dice from an earlier roll — never consulted.
-        const popupData = { isMiss: true, hit: false, rolls: [10], bonus: 5, targetAc: 20, isCrit: false };
+        const popupData = { hit: false, rolls: [10], bonus: 5, targetAc: 20, isCrit: false };
         const { api, setModalState, setPopupHtml } = UseAttackDamageResolution({
-            popupHtml: { rolls: [1], bonus: 0, targetAc: 99, isCrit: false, hit: false, isMiss: true },
+            popupHtml: { rolls: [1], bonus: 0, targetAc: 99, isCrit: false, hit: false },
             resumeRef,
         });
 
@@ -459,7 +465,7 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
     });
 
     it.each([
-        { branch: 'hit popupHtmlData', popupData: { rolls: [17], bonus: 5, targetAc: 20, isCrit: false, hit: true, isMiss: false } },
+        { branch: 'hit popupHtmlData', popupData: { rolls: [17], bonus: 5, targetAc: 20, isCrit: false, hit: true } },
         { branch: 'null popupHtmlData', popupData: null },
     ])('routes $branch to post-resolution even when the popupHtml prop holds a miss popup — no precision conversion', async ({ popupData }) => {
         executeAttackRiderManeuver.mockResolvedValue({
@@ -470,7 +476,7 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
         });
         const { resume, stashCtx, resumeRef } = pausedAtManeuvers(true);
         const { api, setPopupHtml } = UseAttackDamageResolution({
-            popupHtml: { rolls: [4], bonus: 2, targetAc: 20, isCrit: false, hit: false, isMiss: true },
+            popupHtml: { rolls: [4], bonus: 2, targetAc: 20, isCrit: false, hit: false },
             resumeRef,
         });
 

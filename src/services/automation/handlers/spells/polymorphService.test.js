@@ -542,14 +542,15 @@ describe('polymorphService.revertPolymorph', () => {
     expect(creature.speed).toBe('40 ft.');
   });
 
-  it('restores to undefined maxHp/ac when no snapshot exists (actual behavior)', () => {
-    cs.creatures[0] = makeTargetCreature({ maxHp: 22, ac: 13, polymorphSource: casterName });
+  it('missing polymorphOriginal snapshot wipes NOTHING — all three restores are undefined-guarded (current stats kept)', () => {
+    cs.creatures[0] = makeTargetCreature({ maxHp: 22, ac: 13, speed: '40 ft.', polymorphSource: casterName });
 
     const changed = revertPolymorph(targetName, campaignName);
 
     expect(changed).toBe(true);
-    expect(cs.creatures[0].maxHp).toBeUndefined();
-    expect(cs.creatures[0].ac).toBeUndefined();
+    expect(cs.creatures[0].maxHp).toBe(22); // snapshot absent → current value kept, never undefined
+    expect(cs.creatures[0].ac).toBe(13);
+    expect(cs.creatures[0].speed).toBe('40 ft.');
   });
 
   it('is an idempotent no-op for an unpolymorphed target (log still fires)', () => {

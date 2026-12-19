@@ -15,8 +15,7 @@ import {
 } from './loggedDiceRollUtils.js';
 import { isResilientSphereActive } from '../../services/combat/automation/automationPassives.js';
 import { endSanctuary } from '../../services/automation/handlers/spells/sanctuaryHandler.js';
-import { getManeuversForRules } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
-import { getKnownManeuvers } from './battleMaster.js';
+import { getManeuversForRules, getAttackRiderOptionsByContext } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 
 // Import extracted modules
 import { checkAttackBlockers } from './attackBlockers.js';
@@ -227,6 +226,40 @@ function extraAttackSwingField(context) {
     return { extraAttackSwing: context?.extraAttackSwing };
 }
 
+// PP103 (owner ruling 2026-12-17 — REVIVE): the miss-popup maneuver offer. The
+// step's own miss idiom (attackRollRiders.js:34 — hit===false && isCrit!==true)
+// gates the offer, plus the isAutoMiss exclusion: an auto-miss face has NO
+// adjudicated attack roll (out of range / full cover — "auto-miss (no d20
+// rolled)"), so an AC comparison there would fabricate a verdict. The offer
+// lists only the miss-channel maneuvers the inline adjudication lane covers
+// (effect 'attack_roll_bonus' — the Precision Attack family,
+// 2024/maneuvers.json; the same routing key handleAttackRiderManeuverUse
+// applies). The query layer owns the known-maneuver + dice-remaining gates
+// (getAvailableAttackRiderManeuversByTrigger) — no pool, no offer. null on
+// every other face (hit popups, checks, saves, non-Battle-Masters) so the
+// popup stays byte-identical (the conditional-spread law below).
+async function computeAvailableMissManeuvers({ rollType, ctx, context, characterName, campaignName, characters }) {
+    if (rollType !== 'attack' || ctx.hit !== false || ctx.isCrit === true || ctx.isAutoMiss === true) return null;
+    const playerStats = characters?.find(c => c.name === characterName)?.computedStats || null;
+    if (!playerStats) return null;
+    // The attack lane never pre-warms the maneuver cache (only skill/initiative
+    // rolls do — targetResolution.js) — warm it here, the handleAttackRiderPrompt
+    // preload idiom.
+    await getManeuversForRules(playerStats.rules || '2024');
+    const attackInfo = { weaponType: context?.weaponType, isUnarmedStrike: context?.isUnarmedStrike, targetName: context?.targetName || null, hit: false };
+    const options = await getAttackRiderOptionsByContext(playerStats, campaignName, attackInfo, 'miss');
+    const maneuverOptions = options.filter(m => m.effect === 'attack_roll_bonus')
+        .map(m => ({ name: m.name, dieExpression: m.dieExpression || 'superiority_die' }));
+    return maneuverOptions.length > 0 ? maneuverOptions : null;
+}
+
+// PP103: the miss-maneuver offer rides the popup data ONLY when present — the
+// hoisted-spread law (buildPopupData sits at the complexity cap); every other
+// face stays byte-identical (the key is absent, not null).
+function missManeuverField(availableMissManeuvers) {
+    return availableMissManeuvers ? { availableMissManeuvers } : {};
+}
+
 function buildAutoDamage({ context, name, characterName, ctx, autoDamageSourceRef, targetName }) {
     if (!context?.autoDamageFormula) return undefined;
     return {
@@ -357,7 +390,7 @@ function buildAttackFeatureFlags({ ctx, context, characterName, campaignName }) 
     };
 }
 
-function buildPopupData({ ctx, context, name, rollType, targetAc, targetName, characterName, campaignName, autoDamage, availableSuperiorityManeuvers }) {
+function buildPopupData({ ctx, context, name, rollType, targetAc, targetName, characterName, campaignName, autoDamage, availableSuperiorityManeuvers, availableMissManeuvers }) {
     return {
         type: 'd20',
         rollType,
@@ -407,6 +440,7 @@ function buildPopupData({ ctx, context, name, rollType, targetAc, targetName, ch
         characterName,
         campaignName,
         availableSuperiorityManeuvers,
+        ...missManeuverField(availableMissManeuvers),
         ...extraAttackSwingField(context),
     };
 }
@@ -530,7 +564,7 @@ export function createLogAndShow(deps) {
         }
 
         // Resolve target (needed for compelled duel forcedMode before d20 resolution)
-        const { target, availableSuperiorityManeuvers } = await resolveTarget({ characterName, campaignName, context: ctx, combatSummary, getKnownManeuvers });
+        const { target, availableSuperiorityManeuvers } = await resolveTarget({ characterName, campaignName, context: ctx, combatSummary, characters });
         ctx._target = target;
 
         // Show compelled duel popup if target resolution set one
@@ -598,11 +632,16 @@ export function createLogAndShow(deps) {
 
         warnIfSaveMissingAttacker({ rollType, context, characterName, targetName, name });
 
+        // PP103: the miss-popup maneuver offer — computed after hit resolution
+        // (the offer gates on the resolved miss face). Null on every non-miss
+        // face: the popup stays byte-identical.
+        const availableMissManeuvers = await computeAvailableMissManeuvers({ rollType, ctx, context, characterName, campaignName, characters });
+
         const autoDamage = buildAutoDamage({ context, name, characterName, ctx, autoDamageSourceRef, targetName });
 
         const shouldSkipPopup = shouldSkipSavePopup(rollType, target, context);
         if (!shouldSkipPopup) {
-            setPopupHtml(buildPopupData({ ctx, context, name, rollType, targetAc, targetName, characterName, campaignName, autoDamage, availableSuperiorityManeuvers }));
+            setPopupHtml(buildPopupData({ ctx, context, name, rollType, targetAc, targetName, characterName, campaignName, autoDamage, availableSuperiorityManeuvers, availableMissManeuvers }));
 
             const luckyActive = getRuntimeValue(characterName, 'luckyAdvantageActive');
             if (luckyActive) {

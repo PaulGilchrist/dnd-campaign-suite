@@ -1,14 +1,20 @@
-// @maintained-by-ai 2026-12-15 — PP5 Data-Authority migration wiring pin. The TWO
-// bare-lane 5e temp_hp_buff disk rows (Dark One's Blessing + Inspiring Leader) must
-// resolve END-TO-END through the house expression vocabulary — DISK row → REAL
+// @maintained-by-ai 2026-12-19 — PP5 Data-Authority migration wiring pin (IL leg
+// flipped for owner ruling 2026-12-19 Q5, D=Y, cold-disk). Dark One's Blessing is
+// the ONLY remaining bare-lane 5e temp_hp_buff disk row and must resolve
+// END-TO-END through the house expression vocabulary — DISK row → REAL
 // evaluateAutoExpression (buildDiceTokenPairs) → tempHpBuffHandler bare lane →
 // setTempHp grant — instead of dead-ending at the "Could not calculate" guard.
-// Pre-migration the rows carried the unknown `cha_modifier` (underscore) token;
+// Pre-migration the row carried the unknown `cha_modifier` (underscore) token;
 // migrated 2026-12-15 to the house vocabulary ("CHA modifier" / "warlock level" /
-// "level"). Sibling lanes own the fixed routes (bolsteringTreats,
-// mantleOfInspiration, multiTargetAlly, vitalityOfTheTree) and the bare lane's
-// MOCKED contract (tempHpBuffHandler.handle.test.js); this pin is the REAL-resolver
-// counterpart and reads the DISK rows directly (disk-import precedent:
+// "level"). Inspiring Leader was the second bare-lane row until Q5 authored
+// `multiTargetAlly: true` into its feats.json automation — it now dispatches to
+// the multi-target lane (tempHpBuffHandler.js:43), whose disk-row coverage lives
+// in tempHpBuffHandler.multiTargetAlly.5eBuffExpression.test.js (census + the
+// row's as-is automation through the REAL engine). Sibling lanes own the fixed
+// routes (bolsteringTreats, mantleOfInspiration, multiTargetAlly,
+// vitalityOfTheTree) and the bare lane's MOCKED contract
+// (tempHpBuffHandler.handle.test.js); this pin is the REAL-resolver counterpart
+// and reads the DISK row directly (disk-import precedent:
 // automation/index.psychicTeleportation.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -34,9 +40,8 @@ import { evaluateAutoExpression } from '../../../combat/automation/automationExp
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as tempHpService from './tempHpService.js';
 import classes5e from '../../../../../public/data/classes.json';
-import feats5e from '../../../../../public/data/feats.json';
 
-// Disk-row census: the finder must locate EXACTLY ONE 5e row per feature (the
+// Disk-row census: the finder must locate EXACTLY ONE 5e DOB row (the
 // 2024 counterparts live in public/data/2024/** with their own shapes — the
 // 2024 DOB row is type 'dark_ones_blessing' + tempHpExpression, routed by other
 // lanes; it is NOT a bare-lane row).
@@ -56,12 +61,10 @@ const dobRows = findRows(
   classes5e,
   f => f.name === "Dark One's Blessing" && f.automation?.type === 'temp_hp_buff',
 );
-const ilRows = feats5e.filter(f => f.index === 'inspiring-leader');
 
-// CHA +1 / level 5 fixture — each row's OWN description text does the arithmetic:
+// CHA +1 / level 5 fixture — the row's OWN description text does the arithmetic:
 // DOB "temporary hit points equal to your Charisma modifier + your warlock level
-// (minimum of 1)" → 1 + 5 = 6 (the min-1 floor is non-binding at 6);
-// IL "temporary hit points equal to your level + your Charisma modifier" → 5 + 1 = 6.
+// (minimum of 1)" → 1 + 5 = 6 (the min-1 floor is non-binding at 6).
 function makeFiendWarlockStats() {
   return {
     name: 'CharismaWarlock',
@@ -79,14 +82,12 @@ describe('bare-lane disk rows — house-vocabulary migration (PP5)', () => {
     vi.clearAllMocks();
   });
 
-  it('census: exactly one 5e temp_hp_buff Dark One\'s Blessing row and one Inspiring Leader feat on disk', () => {
+  it('census: exactly one 5e temp_hp_buff Dark One\'s Blessing row on disk — the bare lane\'s only remaining disk row (Inspiring Leader moved to the multiTargetAlly lane per owner ruling 2026-12-19 Q5)', () => {
     expect(dobRows).toHaveLength(1);
-    expect(ilRows).toHaveLength(1);
   });
 
   it.each([
     ['Dark One\'s Blessing', dobRows[0], 'CHA modifier + warlock level', 6],
-    ['Inspiring Leader', ilRows[0], 'level + CHA modifier', 6],
   ])(
     '%s: disk buffExpression is the migrated house vocabulary and resolves to %i (row description arithmetic)',
     (_label, row, expectedExpression, expectedAmount) => {
@@ -97,7 +98,6 @@ describe('bare-lane disk rows — house-vocabulary migration (PP5)', () => {
 
   it.each([
     ['Dark One\'s Blessing', dobRows[0], 6],
-    ['Inspiring Leader', ilRows[0], 6],
   ])(
     '%s: the bare lane GRANTS the buff (setTempHp) instead of the "Could not calculate" guard',
     async (_label, row, expectedAmount) => {

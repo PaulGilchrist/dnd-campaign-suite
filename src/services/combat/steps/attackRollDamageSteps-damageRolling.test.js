@@ -5,12 +5,14 @@
 // built directly here; composite order/names/subscribe-emit chain are owned by
 // attackRollDamageSteps.test.js (structure lane).
 //
-// CITED-OWNER (#1027, #1030): generic [Empowered Evocation] append/skip CANON arms —
-// append once when mod > 0, skip when mod 0 or negative — are PRESERVED here. The
-// CLA-120 fold-exactly-once / pre-baked dedupe gate is owned by
-// attackRollDamageCalc-cla120-empowered-evocation.test.js, whose header cites the
-// skip arm BY NAME ('skips the [Empowered Evocation] append when modifier is 0 or
-// negative') — keep that test name stable. Crit `*2` ledger SHAPE is owned by
+// CITED-OWNER (#1027, #1030 → arbitrated by owner ruling 2026-12-18, fix#162/#350/
+// #366 census): generic [Empowered Evocation] append/skip CANON arms — append once
+// with the SIGNED term when mod !== 0 (' + N' / ' - N'), skip when mod 0 — owned
+// here. The old `> 0` floor (negative-mod skip) is RETIRED per the ruling; the
+// negative pin below flipped same-change. The CLA-120 fold-exactly-once /
+// pre-baked dedupe gate is owned by attackRollDamageCalc-cla120-empowered-evocation
+// .test.js (its header cited the old skip-arm name — updated with this flip).
+// Crit `*2` ledger SHAPE is owned by
 // attackRollDamageCalc-crit-ledger-shape.test.js (its full-chain shape tests pass
 // alongside this lane; the exact `*2` bytes here are the dispatch-leg pin).
 //
@@ -56,6 +58,7 @@ const ROLL_TABLE = {
   '3d6+2': { total: 14, rolls: [4, 4, 4], modifier: 2 },
   '8d6': { total: 32, rolls: [4, 4, 4, 4, 4, 4, 4, 4], modifier: 0 },
   '8d6+3': { total: 35, rolls: [4, 4, 4, 4, 4, 4, 4, 4], modifier: 3 },
+  '8d6-1': { total: 31, rolls: [4, 4, 4, 4, 4, 4, 4, 4], modifier: -1 }, // owner ruling signed fold: 8×4 − 1, hand-derived once
   '2d6': { total: 8, rolls: [4, 4], modifier: 0 },
   '1d6': { total: 4, rolls: [4], modifier: 0 },
 };
@@ -200,9 +203,12 @@ describe('rollBaseDamage — formula → roller → total pipeline', () => {
     });
   });
 
-  // CITED-OWNER #1027 skip arms: PRESERVE, co-located falsifiers. The cla120 lane
-  // cites THIS TEST NAME as the negative-mod floor truth — do not rename.
-  it('skips the [Empowered Evocation] append when modifier is 0 or negative', async () => {
+  // Owner ruling (#1027 arbitrated 2026-12-18, fix#162/#350/#366 census):
+  // NEGATIVES APPLY — the `> 0` re-floor flipped to `!== 0`. This test WAS the
+  // honest negative-mod floor pin (cla120 lane cited it by name pre-ruling); it
+  // now pins the fixed signed fold: mod 0 stays byte-inert, a negative INT
+  // appends ' - N' and SUBTRACTS (exact formula + total, #1030 shape).
+  it('skips the [Empowered Evocation] append at mod 0 and folds a negative mod as " - N"', async () => {
     const zero = await rollBaseDamage.handler(makeCtx({
       attack: { damage: '8d6' },
       empoweredEvocationModifier: 0,
@@ -216,9 +222,8 @@ describe('rollBaseDamage — formula → roller → total pipeline', () => {
       attack: { damage: '8d6' },
       empoweredEvocationModifier: -1,
     }));
-    expect(rollExpression).toHaveBeenCalledWith('8d6');
-    expect(rollExpression).not.toHaveBeenCalledWith(expect.stringContaining('Empowered'));
-    expect(negative.data).toEqual({ formula: '8d6', total: 32, rolls: [4, 4, 4, 4, 4, 4, 4, 4], modifier: 0 });
+    expect(rollExpression).toHaveBeenCalledWith('8d6 - 1 [Empowered Evocation]');
+    expect(negative.data).toEqual({ formula: '8d6 - 1 [Empowered Evocation]', total: 31, rolls: [4, 4, 4, 4, 4, 4, 4, 4], modifier: -1 });
   });
 
   it('routes crit through the doubled roller — exact dice count, doubled total — and clears the crit popup', async () => {

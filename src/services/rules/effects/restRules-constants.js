@@ -1,4 +1,5 @@
 import { getLevelAfterLongRest } from '../../combat/conditions/exhaustionRules.js'
+import { evaluateAutoExpression } from '../../combat/automation/automationExpressions.js'
 
 export function getHitDieSize(playerStats) {
   const hitDieStr = playerStats?.class?.hit_point_die || playerStats?.class?.hit_die;
@@ -43,6 +44,31 @@ export function getShortRestResourceLabels(playerStats) {
 
 export function computeHitDieRecovery(rollValue, conBonus) {
   return Math.max(1, rollValue + conBonus)
+}
+
+// PP60 row 6 (fixpass#755) + owner ruling Q6 2026-12-19 (EXTEND): the Durable
+// feat's minimum hit-die recovery floor — the feats.json 'min_hp_recovery_hit_die'
+// row: "the minimum number of hit points you regain from the roll equals twice
+// your Constitution modifier (minimum of 2)". The feat text "When you roll a
+// Hit Die to regain hit points" covers EVERY hit-die healing lane, so this one
+// machinery serves both: the short-rest modal's Roll One/Roll All (#755) and the
+// self_healing hit_die_roll lane (healingHandler). The floor rides the row's OWN
+// bonusExpression ("2 * CON modifier_min_2" — the owner-ratified token shape +
+// the _min_ clamp idiom) through the engine's canonical evaluator — no
+// hardcoded rule value. Null when the character lacks the feat; a loud
+// console.error (never a silent NaN) when a malformed row cannot resolve.
+// The refusal tag below is FROZEN by the #755 pin
+// (ShortRestModal.durableFloor.test.jsx) — do not re-tag it without an owner
+// ruling, even though the machinery now serves two lanes.
+export function computeDurableHitDieFloor(playerStats) {
+  const durable = (playerStats?.automation?.passives ?? []).find(p => p.effect === 'min_hp_recovery_hit_die');
+  if (!durable) return null;
+  const floor = evaluateAutoExpression(durable.bonusExpression, playerStats);
+  if (typeof floor !== 'number') {
+    console.error('[ShortRestModal] Durable floor expression could not be resolved:', durable.bonusExpression);
+    return null;
+  }
+  return floor;
 }
 
 export function computeShortRestHpNewCurrent(currentHp, maxHp, recoveredAmount) {

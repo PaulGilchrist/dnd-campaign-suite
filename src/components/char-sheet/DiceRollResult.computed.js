@@ -50,6 +50,20 @@ function computeHomingStrikesApplied(rollType, homingStrikesBonus, isAutoMiss) {
     return rollType === 'attack' && Number(homingStrikesBonus) > 0 && !isAutoMiss;
 }
 
+// PP103 (owner ruling 2026-12-17 — REVIVE): the Precision Attack conversion
+// die — superiorityDieAdded is stamped by handlePrecisionAttackMiss on the
+// converted popup ONLY (the popup marker IS the offer latch: one conversion
+// per miss popup). Fold gate: an attack face with a positive die. No isAutoMiss
+// leg (the Homing Strikes fold carries one): the offer seam excludes the
+// auto-miss face, so superiorityDieAdded is never stamped there — and the
+// recompute's own auto-miss law (computeComputedHit's first line) governs the
+// verdict regardless.
+function computePrecisionDieAdded(rollType, superiorityDieAdded) {
+    if (rollType !== 'attack') return 0;
+    const die = Number(superiorityDieAdded);
+    return Number.isFinite(die) && die > 0 ? die : 0;
+}
+
 function computeComputedHit({ isAutoMiss, targetName, hit, effectiveAc, finalTotal, missToHitApplied }) {
     if (isAutoMiss) return false;
     // FT-007: Boon of Combat Prowess / Stroke-of-Luck conversions are
@@ -161,7 +175,12 @@ export function useDiceRollState(props) {
     // already folded the psionic die into the attack; mirror it here so the
     // popup's recomputed hit agrees with the flipped hit and "Done" appears.
     const homingStrikesApplied = computeHomingStrikesApplied(rollType, homingStrikesBonus, isAutoMiss);
-    const finalTotal = baseTotal + (homingStrikesApplied ? Number(homingStrikesBonus) : 0);
+    // PP103: the Precision Attack conversion die rides the recomputed attack
+    // total — the CLA-320 Homing Strikes mirror above: the popup's recomputed
+    // verdict + Done gate follow the honest arithmetic (original + die vs AC)
+    // instead of the pre-conversion face.
+    const precisionDieAdded = computePrecisionDieAdded(rollType, props.superiorityDieAdded);
+    const finalTotal = baseTotal + (homingStrikesApplied ? Number(homingStrikesBonus) : 0) + precisionDieAdded;
     // bug-boon-nat1-conversion-keeps-critical-miss-banner: a miss→hit
     // conversion (the FT-007 channels — host AttackResultPopup's
     // `missToHitApplied` prop, or a standalone Boon-offer click's `boonUsed`
@@ -212,6 +231,6 @@ export function useDiceRollState(props) {
         safeRolls, finalRoll, originalTotal, displayRoll, displayTotal,
         appliesReplace, strReplaceApplied, finalDisplayTotal, wisBonus, wisDisplayTotal,
         reliableTalentTotal, d20Floor10Total, starryDragonFloorTotal, finalTotal, showFumble,
-        effectiveAc, computedHit, isNatural1, homingStrikesApplied, d20TestFailed, convertedNat20,
+        effectiveAc, computedHit, isNatural1, homingStrikesApplied, precisionDieAdded, d20TestFailed, convertedNat20,
     };
 }

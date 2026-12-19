@@ -111,9 +111,13 @@ vi.mock('./handlers/sanctuarySave.js', () => ({
     handleSanctuarySave: vi.fn(() => true),
 }));
 
+// battleMaster.js is loaded here ONLY through attackPostProcessing.js's holder
+// gate (getKnownManeuvers). The deprecated flat-4 getSuperiorityDice surface
+// was retired by the twin-surface convergence ruling (gated :136) — the dice
+// read now lives in the canonical combatSuperiorityUtils reader, which
+// targetResolution.js consults directly (pinned in the gate describe below).
 vi.mock('./battleMaster.js', () => ({
     getKnownManeuvers: vi.fn(() => []),
-    getSuperiorityDice: vi.fn(() => 0),
 }));
 
 vi.mock('../../services/automation/handlers/spells/sanctuaryHandler.js', () => ({
@@ -162,6 +166,7 @@ import { getRuntimeValue } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { clearAllExpirationEffects } from '../../services/rules/effects/expirations.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { loadManeuvers } from '../../services/ui/dataLoader.js';
 import { createLogAndShow } from './useLoggedDiceRollAttack.js';
 
 const defaultCharacterName = 'TestFighter';
@@ -444,5 +449,114 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
                 total: 9,
             }));
         });
+    });
+});
+
+// battleMaster twin-surface convergence (gated :136 ruling — CONVERGE): the
+// skill-check/initiative superiority gate (targetResolution.js) now reads the
+// CANONICAL combatSuperiorityUtils reader (stored ?? getMaxSuperiorityDice
+// level table) against the character's REAL sheet resolved from the characters
+// roster — the retired flat-4 battleMaster surface (hardcoded defaultMax = 4,
+// the exact flat-4 the FS-010 comment deprecated) can no longer fuel these
+// buttons. Discriminating pins: a level-18 Battle Master (>4 dice by the level
+// table, pool unwritten) opens the gate on the table value; a fighter with NO
+// dice feature whose selection key was written by hand gets 0 — the gate
+// CLOSES (under the retired flat-4 it would have opened on 4).
+describe('createLogAndShow — Combat Superiority skill-check gate (converged canonical reader)', () => {
+    let deps;
+    let fn;
+
+    const popupOf = (callIndex = 0) => deps.setPopupHtml.mock.calls[callIndex][0];
+
+    const tripAttackManeuver = {
+        name: 'Trip Attack',
+        actionType: 'skill_check',
+        skills: ['Athletics'],
+        dieExpression: 'superiority_die',
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        deps = {
+            characterName: defaultCharacterName,
+            campaignName: defaultCampaignName,
+            characters: [],
+            setPopupHtml: vi.fn(),
+            logEntry: vi.fn(),
+        };
+        fn = createLogAndShow(deps);
+        rollD20.mockReturnValue(15);
+        getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 12 });
+        findCreatureByName.mockReturnValue(null);
+        loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', ac: 12 }] });
+        loadManeuvers.mockResolvedValue([tripAttackManeuver]);
+    });
+
+    function armStore({ selection, storedDice }) {
+        getRuntimeValue.mockImplementation((name, prop) => {
+            if (name === defaultCharacterName && prop === 'BattleMasterManeuvers_selection') return selection;
+            if (name === defaultCharacterName && prop === 'superiorityDice') return storedDice;
+            return null;
+        });
+    }
+
+    it('level-18 Battle Master (level-table max > 4) with a known maneuver and an unwritten pool: the gate opens on the canonical level-table reader', async () => {
+        deps.characters = [{
+            name: defaultCharacterName,
+            level: 18,
+            rules: '5e',
+            class: { name: 'Fighter', subclass: { name: 'Battle Master' } },
+        }];
+        fn = createLogAndShow(deps);
+        armStore({ selection: ['Trip Attack'], storedDice: null });
+
+        await fn('Athletics', 3, 'skill', {});
+
+        expect(popupOf(0).availableSuperiorityManeuvers).toEqual([
+            { name: 'Trip Attack', dieExpression: 'superiority_die', skills: ['Athletics'], isInitiative: false },
+        ]);
+    });
+
+    it('stored pool is read first: a spent-down numeric pool still opens the gate for the holder', async () => {
+        deps.characters = [{
+            name: defaultCharacterName,
+            level: 18,
+            rules: '5e',
+            class: { name: 'Fighter', subclass: { name: 'Battle Master' } },
+        }];
+        fn = createLogAndShow(deps);
+        armStore({ selection: ['Trip Attack'], storedDice: 2 });
+
+        await fn('Athletics', 3, 'skill', {});
+
+        expect(popupOf(0).availableSuperiorityManeuvers).toEqual([
+            { name: 'Trip Attack', dieExpression: 'superiority_die', skills: ['Athletics'], isInitiative: false },
+        ]);
+    });
+
+    it('fighter WITHOUT a dice feature (selection key written by hand): the gate closes — the canonical reader derives 0, never the retired flat-4', async () => {
+        deps.characters = [{
+            name: defaultCharacterName,
+            level: 18,
+            rules: '5e',
+            class: { name: 'Fighter', subclass: { name: 'Champion' } },
+        }];
+        fn = createLogAndShow(deps);
+        armStore({ selection: ['Trip Attack'], storedDice: null });
+
+        await fn('Athletics', 3, 'skill', {});
+
+        expect(popupOf(0).availableSuperiorityManeuvers).toBeNull();
+    });
+
+    it('no sheet at the seam (monster attacker / unknown character): no maneuver buttons, no dice-key store reads', async () => {
+        // defaultCharacterName is NOT in the roster — the canonical reader is
+        // never fed a fabricated sheet.
+        armStore({ selection: ['Trip Attack'], storedDice: null });
+
+        await fn('Athletics', 3, 'skill', {});
+
+        expect(popupOf(0).availableSuperiorityManeuvers).toBeNull();
+        expect(getRuntimeValue.mock.calls.some(([name, prop]) => name === defaultCharacterName && prop === 'superiorityDice')).toBe(false);
     });
 });

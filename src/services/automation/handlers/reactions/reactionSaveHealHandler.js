@@ -151,7 +151,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 saveBonus,
                 saveTotal,
                 saveDc,
-                saveSuccess: true,
+                saveResult: 'success',
                 hpGained: healAmount,
                 source: featureName,
             }).catch((e) => { console.error("[reactionSaveHeal] Error:", e); });
@@ -167,7 +167,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 saveBonus,
                 saveTotal,
                 saveDc,
-                saveSuccess: false,
+                saveResult: 'failure',
                 source: featureName,
             }).catch((e) => { console.error("[reactionSaveHeal] Error:", e); });
 

@@ -160,7 +160,7 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
   it('renders save details success and failure legs exactly', () => {
     setup(Log, [abilityUse({
       abilityName: 'Second Wind', saveRoll: 14, saveBonus: 3,
-      saveTotal: 17, saveDc: 15, saveSuccess: true, hpGained: 5,
+      saveTotal: 17, saveDc: 15, saveResult: 'success', hpGained: 5,
     })]);
     expect(q('.log-entry.log-ability-use .log-name')).toHaveTextContent('Second Wind');
     expect(q('.log-ability-save-details')).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
     cleanup();
     setup(Log, [abilityUse({
       abilityName: 'Test Ability', saveRoll: 8, saveBonus: 2,
-      saveTotal: 10, saveDc: 15, saveSuccess: false,
+      saveTotal: 10, saveDc: 15, saveResult: 'failure',
     })]);
     expect(q('.log-save-result')).toHaveTextContent('FAILURE');
     expect(q('.log-save-result')).toHaveClass('log-condition-failure');

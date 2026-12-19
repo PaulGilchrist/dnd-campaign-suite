@@ -4,6 +4,7 @@ import { getRuntimeValue, setRuntimeBatch, setRuntimeValue, useRuntimeValue } fr
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js'
 import { rollDice } from '../../services/dice/diceRoller.js'
 import { getHitDieSize, computeHitDieRecovery, getShortRestResourceLabels, applyShortRest } from '../../services/rules/effects/restRules.js'
+import { computeDurableHitDieFloor } from '../../services/rules/effects/restRules-constants.js'
 import { getClassFeatures } from '../../services/character/classFeatures.js'
 import { evaluateAutoExpression } from '../../services/combat/automation/automationService.js'
 import { addEntry } from '../../services/ui/logService.js'
@@ -358,6 +359,7 @@ function computeRestFlags(playerStats) {
         maxHitDice: playerStats.level,
         hitDie: getHitDieSize(playerStats),
         conBonus: playerStats.abilities?.find(a => a.name === 'Constitution')?.bonus || 0,
+        durableHitDieFloor: computeDurableHitDieFloor(playerStats),
         songOfRestDie: getClassFeatures(playerStats)?.songOfRestDie || null,
         restoreAmount: sorcerer.restoreAmount,
     };
@@ -660,7 +662,7 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
     const memorizeSpellUsedSinceRest = useRuntimeValue(playerStats.name, 'memorizeSpellUsedSinceRest', campaignName);
 
 
-    const { sorcRestoration, restorationAvailable, arcaneRecovery, arcaneRecoveryAvailable, arcaneRecoveryMaxSlots, naturalRecovery, naturalRecoveryAvailable, naturalRecoveryMaxLevels, hasMemorizeSpell, hasFontOfInspiration, bardicInspirationMax, fontOfInspirationAvailable, hasBolsteringTreats, maxHitDice, hitDie, conBonus, songOfRestDie, restoreAmount } = computeRestFlags(playerStats);
+    const { sorcRestoration, restorationAvailable, arcaneRecovery, arcaneRecoveryAvailable, arcaneRecoveryMaxSlots, naturalRecovery, naturalRecoveryAvailable, naturalRecoveryMaxLevels, hasMemorizeSpell, hasFontOfInspiration, bardicInspirationMax, fontOfInspirationAvailable, hasBolsteringTreats, maxHitDice, hitDie, conBonus, durableHitDieFloor, songOfRestDie, restoreAmount } = computeRestFlags(playerStats);
 
     const [arcaneRecoveryRequested, setArcaneRecoveryRequested] = React.useState(false);
 
@@ -777,6 +779,7 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
         if (remainingHitDice <= 0) return;
         const { total, rolls } = rollDice(1, hitDie);
         let hp = computeHitDieRecovery(total, conBonus);
+        if (durableHitDieFloor != null) hp = Math.max(hp, durableHitDieFloor);
         if (hasMeal && !mealConsumed) {
             const { total: mealTotal } = rollDice(1, 8);
             const mealBonus = Math.max(1, mealTotal);
@@ -801,6 +804,7 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
         for (let i = 0; i < remainingHitDice; i++) {
             const { total, rolls } = rollDice(1, hitDie);
             let hp = computeHitDieRecovery(total, conBonus);
+            if (durableHitDieFloor != null) hp = Math.max(hp, durableHitDieFloor);
             if (hasMeal && !mealConsumed && !mealApplied) {
                 const { total: mealTotal } = rollDice(1, 8);
                 const mealBonus = Math.max(1, mealTotal);

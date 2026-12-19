@@ -296,7 +296,7 @@ describe('CharSheet condition effects prop flow', () => {
 
     await renderSheet();
 
-    expect(getNetAttackMode).toHaveBeenCalledWith(2, 1, undefined);
+    expect(getNetAttackMode).toHaveBeenCalledWith(2, 1);
     expect(screen.getByTestId('attack-mode')).toHaveTextContent('advantage');
     expect(screen.getByTestId('spells-attack-mode')).toHaveTextContent('advantage');
     expect(JSON.parse(screen.getByTestId('condition-effects').textContent)).toEqual(effects);

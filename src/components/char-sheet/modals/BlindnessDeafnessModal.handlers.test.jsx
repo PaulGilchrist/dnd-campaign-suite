@@ -279,6 +279,15 @@ describe('BlindnessDeafnessModal handlers', () => {
             const applyFn = getApplyFn();
             diceRoller.rollD20.mockReturnValue(1);
             const ctx = makeCtx();
+            // The condition-commit lane (mocked addCondition above) lands the
+            // condition + {dc, ability} meta in production; seed the store so
+            // the B/D repeat-save marker merge (owner ruling 2026-12-18) sees
+            // the landed condition and merges beside the existing meta.
+            runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'Goblin1' && key === 'activeConditions') return ['blinded'];
+                if (name === 'Goblin1' && key === 'activeConditionMeta') return { blinded: { dc: 14, ability: 'CON' } };
+                return null;
+            });
 
             let persisted = 0;
             const onPersist = () => { persisted += 1; };
@@ -301,15 +310,27 @@ describe('BlindnessDeafnessModal handlers', () => {
                 campaignName: 'test-campaign',
                 playerStats: undefined,
             });
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // B/D repeat-save marker (owner ruling 2026-12-18): the FLIP of
+            // the old "apply writes NO direct runtime key" pin — that pin
+            // guarded the DEAD victim-flag lane (zero readers, deleted
+            // 2026-12-03). This marker is NOT dead: the turn-end consumer
+            // (blindnessDeafnessService, registered at
+            // navigationHandlers.applyOutgoingTurnEndPasses) + both gated
+            // badge-click faces read it. The meta merge preserves the
+            // {dc, ability} stamp the condition-commit lane wrote.
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Goblin1', 'activeConditionMeta', {
+                blinded: { dc: 14, ability: 'CON', repeatSave: { source: 'Witch1', featureName: 'Blindness/Deafness' } },
+            }, 'test-campaign');
             expectNoDeadFlagWrites();
-            // LANE G1 (owner ruling D4=A 2026-11-29): disk authors
-            // '1 minute', concentration FALSE ⇒ FINITE 10 rounds + the
-            // DERIVED class (10 ⇒ 'combat'); this clock is THE ender
-            // here (no concentration machinery), pre-fix a no-rounds
-            // ghost hold. The drain/maturity semantics of the 'combat'
-            // class are owned by expirationQueue.test.js — this lane only
-            // pins the payload the modal authors.
+            // LANE G1 (owner ruling D4=A 2026-11-29) + owner ruling
+            // 2026-12-18: disk authors '1 minute', concentration FALSE ⇒
+            // FINITE 10 rounds + the DERIVED class (10 ⇒ 'combat'). The clock
+            // is the authored DURATION BACKSTOP — the primary RAW ender is
+            // the turn-END repeat save (blindnessDeafnessService). The
+            // drain/maturity semantics of the 'combat' class are owned by
+            // expirationQueue.test.js — this lane only pins the payload the
+            // modal authors.
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: 'Witch1',
                 targetName: 'Goblin1',

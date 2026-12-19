@@ -20,7 +20,15 @@ const INITIATIVE_PATTERN = /You gain a \+(\d+) bonus to initiative/i;
 const HP_PER_LEVEL_PATTERN = /your hit point maximum increases by an additional (\d+) hit point/i;
 const HP_FLAT_PATTERN = /Your hit point maximum increases by (\d+)/i;
 const LANGUAGE_PATTERN = /You learn (\d+) languages? of your choice/i;
-const RESISTANCE_PATTERN = /(?:You have|You gain) resistance to (\w+)/i;
+// 'the' guard (negative lookahead) — the family idiom shared with
+// raceBuffService.add5eTraitResistances and resistancesValidation's clause lane:
+// an untyped "resistance to the …" names NO damage type. Disk divergence
+// (grep-verified 2026-12-18, feats.json current bytes): the ONLY 5e feat row
+// matching this prefix is Dungeon Delver's untyped "You have resistance to the
+// damage dealt by traps" — the old bare (\w+) capture granted the literal 'the'.
+// The single-token capture limitation itself stays LATENT: zero coordinated
+// "resistance to A and B" carriers exist on disk.
+const RESISTANCE_PATTERN = /(?:You have|You gain) resistance to (?!the\b)(\w+)/i;
 
 function getMaxAbilityValue(text) {
   return text.toLowerCase().includes('maximum of 30') ? 30 : 20;

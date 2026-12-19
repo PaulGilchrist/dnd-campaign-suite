@@ -94,15 +94,20 @@ describe('healingHandlers.kit_stabilize', () => {
     // (neither feature.name 'Real Name' nor automation.name 'poison_name' may
     // leak into the envelope — the distinct display name is what keeps the row
     // past CharSpecialActions' name-collision filter); the custom casting_time
-    // discriminates vs the '1 action' default so a hardcoded field fails; the
-    // disk row's handler-side keys (healExpression/requiresHealersKit/action)
-    // are pinned as DROPPED via toEqual — the kit gate + heal logic live in
-    // kitStabilizeHandler.
-    it('reads casting_time from automation, hardcodes type and the display name, and drops the handler-side disk keys', () => {
+    // discriminates vs the '1 action' default so a hardcoded field fails.
+    // fixpass#677 ruling (owner 2026-12-18): healExpression + description are
+    // TRANSPORTED, not dropped — the old DROPPED pin was fixpass#299's
+    // implementation choice (no recorded ruling ratified it), and the drop made
+    // the kit click a silent no-op (resolveKitHealAmount NaN → loud refusal).
+    // The healExpression '1' + description inputs now discriminate the
+    // transport; requiresHealersKit/action remain dropped handler-side reads
+    // (the kit gate + heal logic live in kitStabilizeHandler).
+    it('transports healExpression and description, reads casting_time from automation, hardcodes type and the display name, and drops requiresHealersKit/action', () => {
         const feature = makeFeature({
             type: 'poison_type',
             name: 'poison_name',
             healExpression: '1',
+            description: 'benefit copy',
             requiresHealersKit: true,
             action: 'action',
             casting_time: '1 bonus action'
@@ -112,6 +117,8 @@ describe('healingHandlers.kit_stabilize', () => {
         expect(result).toEqual({
             type: 'kit_stabilize',
             name: "Healer's Kit Stabilize",
+            healExpression: '1',
+            description: 'benefit copy',
             casting_time: '1 bonus action',
             hasAutomation: true
         })
@@ -124,6 +131,8 @@ describe('healingHandlers.kit_stabilize', () => {
         expect(result).toEqual({
             type: 'kit_stabilize',
             name: "Healer's Kit Stabilize",
+            healExpression: '',
+            description: '',
             casting_time: '1 action',
             hasAutomation: true
         })

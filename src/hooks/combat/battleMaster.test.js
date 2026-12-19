@@ -1,18 +1,25 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-10-19 (twin-surface convergence note 2026-12-18)
 // Lane: hooks/combat — grant-side notification seam (NOT attack-post-processing consumption;
 // that lives in attackPostProcessing.*.test.js). Module identity: battleMaster.js is the
 // maneuver-SELECTION store reader + version-bump hook consumed by App.jsx (character-list
-// memoization) and the maneuver dice suppliers (getKnownManeuvers / getSuperiorityDice)
-// consumed by useLoggedDiceRollAttack.js and targetResolution.js — where they are MOCKED
-// (useLoggedDiceRollAttack.test.js:108-111), so the real implementations are covered HERE only.
+// memoization) and the name-scoped getKnownManeuvers seam consumed by
+// attackPostProcessing.js's holder gate. battleMaster twin-surface convergence
+// (gated :136 ruling — CONVERGE): the deprecated flat-4 getSuperiorityDice +
+// the getKnownManeuvers twin lookup RETIRED here — the ONE canonical reader
+// (stored ?? getMaxSuperiorityDice level table) lives in combatSuperiorityUtils.js
+// and drives the skill-check gate via targetResolution.js; getKnownManeuvers
+// DELEGATES to that canonical reader (no second lookup in this module).
 // Seams: grant/subscribe = runtime store (real, stateful — unmocked) → addStorageChangeListener
 // → serial diff → version bump. No logging in this module (pure counter); turn-based mandate
 // trivially satisfied (no timers, no wall-clock). Campaign pinned to test-campaign everywhere.
 // Old→new map: isBattleMaster x2 → 4-row it.each; serial includes/ignores → exact-byte
 // it.each (+ join/fallback row); serial "stable for identical" → REMOVED (tautology: two
 // calls, same state — same-content re-write contract now lives as hook row 2);
-// hook bumps/not-bump x5 → 5-row delta it.each with exact deltas; + getKnownManeuvers,
-// + getSuperiorityDice (previously zero coverage anywhere).
+// hook bumps/not-bump x5 → 5-row delta it.each with exact deltas; + getKnownManeuvers;
+// getSuperiorityDice flat-4 it.each (:81's 'unwritten store defaults to 4') → FLIPPED
+// into the retirement pin below (the dice max now comes from the canonical
+// reader's level table — pinned at the reader in combatSuperiorityHandlerUtils.test.js
+// and at the gate in useLoggedDiceRollAttack.test.js's base lane).
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import {
@@ -20,9 +27,9 @@ import {
     battleMasterSelectionSerial,
     isBattleMaster,
     getKnownManeuvers,
-    getSuperiorityDice,
     SELECTION_KEY,
 } from './battleMaster.js';
+import * as battleMasterModule from './battleMaster.js';
 import { setRuntimeValue, clearRuntimeState } from '../runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -74,14 +81,17 @@ describe('getKnownManeuvers', () => {
     });
 });
 
-describe('getSuperiorityDice', () => {
-    it.each([
-        ['stored number is returned', 'BM', 5, 5],
-        ['server-JSON string is coerced to a number', 'BM', '2', 2],
-        ['unwritten store defaults to 4', 'FreshBM', null, 4],
-    ])('%s', (_label, name, stored, expected) => {
-        if (stored !== null) setRuntimeValue(name, 'superiorityDice', stored, CAMPAIGN);
-        expect(getSuperiorityDice(name, CAMPAIGN)).toBe(expected);
+// battleMaster twin-surface convergence (gated :136 ruling): the flat-4
+// getSuperiorityDice surface is RETIRED — its old pin ('unwritten store
+// defaults to 4') is flipped into the retirement pin below. The dice max now
+// comes ONLY from the canonical combatSuperiorityUtils reader (stored ??
+// getMaxSuperiorityDice level table — never a guessed default): the reader
+// itself is pinned in combatSuperiorityHandlerUtils.test.js (lv18 BM → 8,
+// Superior Technique → 1, non-fighter → 0) and drives the skill-check gate
+// in useLoggedDiceRollAttack.test.js's base lane.
+describe('getSuperiorityDice — retired surface (converged onto combatSuperiorityUtils)', () => {
+    it('battleMaster no longer exports the deprecated flat-4 reader', () => {
+        expect(battleMasterModule.getSuperiorityDice).toBeUndefined();
     });
 });
 

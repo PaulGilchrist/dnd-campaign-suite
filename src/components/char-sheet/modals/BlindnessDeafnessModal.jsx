@@ -8,20 +8,27 @@ import { logSaveDismissed } from '../../../services/automation/common/savePrompt
 import { buildConditionConsequence, applyConditionConsequence } from '../../../services/automation/common/savePromptConsequence.js';
 import { dismissedNoEffectResult } from './shared/AreaEffectSaveFlow.utils.js';
 import { getEffectOptions } from '../../../services/automation/handlers/spells/blindnessDeafnessHandler.js';
+import { BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../../services/rules/features/blindnessDeafnessService.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { addEntry } from '../../../services/ui/logService.js';
 
 // Lane G1 (owner ruling D4=A 2026-11-29): BOTH disk rulesets author
 // Blindness/Deafness '1 minute', concentration FALSE (spells.json) — no
-// concentration machinery lives here, so the expiration clock is THE ender:
-// FINITE 10 rounds at 1 round = 6 seconds, class DERIVED via
-// sweepClassForRounds inside the shared apply (10 ⇒ 'combat': a new initiative
-// roll, short rest, or long rest drain it early, whichever seam hits first).
-// The pre-fix ghost call carried no rounds — an immortal hold. The modal's
-// own 'initiative-rolled' listener stays the in-modal primary clear for the
+// concentration machinery lives here, so the expiration clock is the authored
+// DURATION BACKSTOP (owner ruling 2026-12-18): FINITE 10 rounds at
+// 1 round = 6 seconds, class DERIVED via sweepClassForRounds inside the
+// shared apply (10 ⇒ 'combat': a new initiative roll, short rest, or long
+// rest drain it early, whichever seam hits first). The PRIMARY RAW ender is
+// the turn-END repeat save — blindnessDeafnessService, registered at
+// navigationHandlers.applyOutgoingTurnEndPasses: at the end of each of its
+// turns the target repeats the CON save, ending the spell on itself on a
+// success (the flat clock is no longer the ONLY mechanism). The pre-fix
+// ghost call carried no rounds — an immortal hold. The modal's own
+// 'initiative-rolled' listener stays the in-modal primary clear for the
 // caster's next combat, and the GM manual-remove lane stays available; the
-// clock backstops both.
+// clock backstops both. The badge-click retry is gated to the holder's own
+// turn by the same ruling (dispatchGatedRepeatSaveClick).
 const EXPIRY_ROUNDS = 10;
 
 // Payload props contract: blindnessDeafnessHandler is the SOLE producer and
@@ -53,6 +60,29 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
             characters,
             combatSummary: ctx.combatSummary,
         });
+
+        // B/D repeat-save marker (owner ruling 2026-12-18): the turn-end
+        // consumer (blindnessDeafnessService) + the gated badge-click lane key
+        // on this marker — the condition-commit stamper
+        // (conditionSaveService.stampConditionMeta) carries only {dc, ability},
+        // so the lane marker + provenance rides a merge write beside it (the
+        // saveProcessing/grappler meta-merge pattern). Stamped ONLY when the
+        // condition actually landed — an immunity/aura suppression leaves no
+        // condition, and a marker without one would be fabricated state (the
+        // consumer keys on bucket presence, so it stays inert either way).
+        const applied = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
+        const landed = Array.isArray(applied)
+            && applied.some(c => String(c).toLowerCase() === String(effect.condition).toLowerCase());
+        if (landed) {
+            const meta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
+            setRuntimeValue(targetName, 'activeConditionMeta', {
+                ...meta,
+                [effect.condition]: {
+                    ...(meta[effect.condition] || {}),
+                    [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { source: attackerName, featureName },
+                },
+            }, campaignName);
+        }
 
         setAffectedTargets(prev => [...prev, { targetName, condition: effect.condition }]);
     }, [attackerName, campaignName, characters, featureName]);

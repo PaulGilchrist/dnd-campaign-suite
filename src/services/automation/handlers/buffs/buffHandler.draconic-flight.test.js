@@ -190,11 +190,11 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
 
   // The lane delegates duration parsing to the canonical parsers (real, never
   // mocked here): underscore enums normalize, sub-minute finite values pass
-  // through with NO marker, and unparseable text arms NO fabricated countdown.
+  // through with NO marker, and unparseable/missing text arms NO clock at all
+  // (the no-arm leg is pinned below).
   it.each([
     ['hour durations ride the ladder (2 hours * 600 rounds, until:rest)', '2_hours', { rounds: 1200, until: 'rest' }],
     ['sub-minute N_rounds values stay finite passthrough', '3_rounds', { rounds: 3, until: null }],
-    ['unparseable durations arm rounds/until undefined (designed-immortal)', 'until the moon sets', { rounds: undefined, until: undefined }],
   ])('duration law: %s', async (_label, duration, expectedClock) => {
     stubRuntime({ buffs: [], flag: null });
 
@@ -207,6 +207,33 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
       campaignName,
       ...expectedClock,
     });
+  });
+
+  // Designed-immortal dead-hold ruling (backlog :367 / fixpass#30): the
+  // former rounds:undefined pin wrote addExpiration's DEAD never-maturing
+  // Infinity hold (no creature anchor, no sweep marker — store pollution).
+  // A designed-immortal buff arms NO clock; the buff application itself
+  // still lands (precedent: monsterSummon.js armDurationClockIfEnforced).
+  it('unparseable/missing duration arms NO clock (designed-immortal — buff still lands, no dead Infinity hold)', async () => {
+    stubRuntime({ buffs: [], flag: null });
+
+    const unparseable = await handle(makeDraconicFlightAction({ duration: 'until the moon sets' }), makePlayerStats(), campaignName, null);
+    const missing = await handle(makeDraconicFlightAction({ duration: undefined }), makePlayerStats(), campaignName, null);
+
+    // STRONGEST no-arm form: ZERO expiry entries across both faces — the
+    // dead hold is never written for an unparseable/missing duration.
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    // The buff application itself still lands on BOTH faces: the once-per-LR
+    // use flag is stamped, the activation is logged, and the popups return.
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('DragonbornTest', 'draconicFlightUsed', true, campaignName);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      characterName: 'DragonbornTest',
+      abilityName: 'Draconic Flight',
+      description: expect.stringContaining('spectral wings sprout'),
+    }));
+    expect(unparseable.payload.description).toBe('Draconic Flight activated on yourself (until the moon sets)');
+    expect(missing.payload.description).toBe('Draconic Flight activated on yourself');
   });
 
   it('re-click while buff active retracts (no refusal, no new clock, no second toggle-on)', async () => {

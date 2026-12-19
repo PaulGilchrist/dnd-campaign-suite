@@ -451,7 +451,20 @@ export async function gateMetamagic(spell, metaCtx, {
     source: 'useSpellMetamagicGates',
   }).allowed) return;
 
-  const handled = tryGateSpell(spell.name, campaignName, cfSetPending, {
+  // Owner ruling 2026-12-18 (W17a — async-gate refusal drop, run2#2387):
+  // tryGateSpell returns the handler's RAW result — a boolean for the sync
+  // gates, a Promise for the four async gates (gateHoldPerson /
+  // gateCharmPerson / gateAnimalFriendship / gateAuraOfLife). AWAIT the Promise
+  // face instead of letting the floating Promise itself read as "handled": a
+  // refused async cast (Hold Person vs an all-Ooze board, Aura of Life with no
+  // party) used to drop silently — no pending, no fallthrough, no
+  // refuse-log/popup — while a sync refusal fell through. The async gates now
+  // refuse per the SP-080/SP-125 family (popup + refusal row, nothing spent),
+  // so an awaited `true` is a real handled face; the SYNC gates keep their
+  // synchronous contract — a declined sync gate still falls through in the
+  // same tick, and an awaited async `false` falls through too (the fallthrough
+  // parity the ruling restores).
+  const gateResult = tryGateSpell(spell.name, campaignName, cfSetPending, {
     spell,
     metaCtx,
     playerStats,
@@ -459,6 +472,7 @@ export async function gateMetamagic(spell, metaCtx, {
     isSorcerer,
     setPopupHtml,
   });
+  const handled = gateResult instanceof Promise ? await gateResult : gateResult;
   if (handled) return;
 
   // CLA-388 etc.: Words-of-Creation / Power Word spells open a second-target flow first.

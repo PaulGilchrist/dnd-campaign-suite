@@ -129,7 +129,7 @@ async function applyForcedSuccessSave({ context, combatSummary, target, characte
     return true;
 }
 
-async function resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, restoreBalance, saveType }) {
+async function resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, saveType }) {
     // CLA-063: awaited — the util is async; un-awaited it was always undefined.
     // 2026-11-04 range fix: no skipRangeCheck — the util measures the 60 ft
     // aura when both tokens are positioned on the active map, gridless-lenient
@@ -148,12 +148,7 @@ async function resolvePlayerSaveDisadvantage({ context, target, campaignName, ch
     // MA-1352: ability-scoped ability_save_disadvantage te (MA-0016 hit-clause
     // producer) — disadvantage only on saves of the te's chosen ability.
     const hasAbilitySaveDisadvantage = abilitySaveDisadvantageActive(targetEffects, target.name, saveType);
-    let saveDisadvantage = (context?.metamagicHeighten || false) || coronaDisadvantage || elderChampionDisadvantage.disadvantage || hasRiderSaveDisadvantage || hasAbilitySaveDisadvantage;
-    if (restoreBalance && saveDisadvantage) {
-        const disadvantageSources = [context?.metamagicHeighten, coronaDisadvantage, elderChampionDisadvantage.disadvantage].filter(Boolean).length;
-        saveDisadvantage = disadvantageSources > 1;
-    }
-    return saveDisadvantage;
+    return (context?.metamagicHeighten || false) || coronaDisadvantage || elderChampionDisadvantage.disadvantage || hasRiderSaveDisadvantage || hasAbilitySaveDisadvantage;
 }
 
 function computePlayerSaveAdvantage({ targetConditionEffects, saveType, target, campaignName }) {
@@ -323,7 +318,6 @@ export function createPlayerSaveDamageHandler(deps) {
         const targetMaxHp = getRuntimeValue(target.name, 'hitPoints') ?? 0;
 
         const { targetEffects, targetConditionEffects, autoRerollForSaves, autoRerollBonus } = resolveTargetSaveContext({ charactersRef, campaignName, target, attackerName, characterName });
-        const restoreBalance = targetConditionEffects.restoreBalance;
 
         if (context?.metamagicCareful) {
             const allyList = getAllyList(characterName);
@@ -336,7 +330,7 @@ export function createPlayerSaveDamageHandler(deps) {
         }
 
         const promptId = utils.guid();
-        const saveDisadvantage = await resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, restoreBalance, saveType });
+        const saveDisadvantage = await resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, saveType });
         const saveAdvantage = computePlayerSaveAdvantage({ targetConditionEffects, saveType, target, campaignName });
 
         const pendingData = buildPendingData({ context, target, campaignName, characterName, setPopupHtml, name, formula, modifier, rolls, adjustedTotal, saveDc, saveType, dcSuccess, damageType, saveDisadvantage, saveAdvantage });

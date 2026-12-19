@@ -4,31 +4,10 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { handle as runShapechangeHandler } from './shapechangeHandler.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const SHAPECHANGE_EFFECT = 'shapechange';
-
-export async function applyShapechange(spell, metaCtx, playerStats, campaignName, mapName) {
-    const spellName = (spell.name || '').toLowerCase();
-    if (spellName !== 'shapechange') return null;
-
-    const action = {
-        name: spell.name,
-        spell,
-        spellSlotLevel: metaCtx?.slotLevel || spell.level || 9,
-        metaCtx,
-    };
-
-    try {
-        const result = await runShapechangeHandler(action, playerStats, campaignName, mapName);
-        return result;
-    } catch (e) {
-        console.error(`[shapechangeService] Failed to execute ${spell.name} handler:`, e);
-        return null;
-    }
-}
 
 async function stampShapechangeConcentration({ cs, casterName, spell, playerStats, campaignName }) {
     const casterCreature = cs.creatures.find(c => c.name === casterName);
@@ -194,8 +173,10 @@ function revertShapechangeCreature(cs, targetName) {
 
     const caster = creature.shapechangeSource;
     const original = creature.shapechangeOriginal || {};
-    creature.maxHp = original.maxHp;
-    creature.ac = original.ac;
+    // All three restores guarded (ruling run2#2529, truePolymorphService
+    // idiom): an empty/partial snapshot must NEVER wipe current stats to undefined.
+    if (original.maxHp !== undefined) creature.maxHp = original.maxHp;
+    if (original.ac !== undefined) creature.ac = original.ac;
     if (original.speed !== undefined) creature.speed = original.speed;
     delete creature.shapechangeSource;
     delete creature.shapechangeOriginal;
@@ -237,12 +218,16 @@ export function revertShapechange(targetName, campaignName) {
         }
     }
 
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: targetName,
-        abilityName: 'Shapechange',
-        description: `${targetName} reverts to their normal form.`,
-    }).catch((e) => { console.error("[shapechangeService:log-error]", e); });
+    // Honest-copy law (ruling run2#2529): the reversion claim fires ONLY when
+    // the creature actually reverted — a never-shapechanged face emits no claim.
+    if (changed) {
+        addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: targetName,
+            abilityName: 'Shapechange',
+            description: `${targetName} reverts to their normal form.`,
+        }).catch((e) => { console.error("[shapechangeService:log-error]", e); });
+    }
 
     return changed;
 }

@@ -4,7 +4,7 @@
 // (exact changed-fields diff vs defaults = zero-leak falsifier), the
 // applyTargetEffect dispatch-order faces (early handler + both generic channels
 // in one te; LATE overwriting the generic save branch), the #996
-// foresight/bolster reason-ledger pin, the RB=false baseline net-math of
+// foresight/bolster reason-ledger pin, the baseline net-math of
 // getNetAttackMode / combineAttackModes, and the hasSaveModifier /
 // hasSaveAdvantage / hasBeaconOfHope readers.
 //
@@ -13,10 +13,10 @@
 //     → conditionEffectsCompute.test.js (#820 golden-once iterates the REAL
 //       registry with EXACT folds; the old base "dispatches without throwing"
 //       each was strictly weaker → cut) · unregistered-te inertness → compute
-//   restoreBalance legs (getNet/combine/hasSaveAdvantage RB seams)
-//     → restoreBalance.test.js — its header delegates the count/against_spell/
-//       null hasSaveAdvantage rows HERE and owns the condition-named +
-//       ability-list seams (RB :131-135)
+//   restoreBalance.test.js owns the never-passive fold + the condition-named /
+//     ability-list hasSaveAdvantage hit rows; the dead counter's net-mode legs
+//     (getNet/combine/hasSaveAdvantage RB seams) were DELETED with their pins
+//     (owner ruling 2026-12-19 Q1 — the flag never fired in production)
 //   attacksOtherDisadvantageSource consumer gate → conditionEffectsCombine.test.js
 //   clairvoyant combine roles incl. the attacker-side targetAttackDisadvantageCount
 //     channel → conditionEffects.clairvoyant.test.js + the compute CLA-053 row
@@ -189,7 +189,7 @@ describe('conditionEffects', () => {
     });
   });
 
-  describe('getNetAttackMode — base net math (restoreBalance owned by restoreBalance.test.js)', () => {
+  describe('getNetAttackMode — base net math', () => {
     // One row per return branch; the zero/single-sided faces are the same
     // comparisons and are exercised end-to-end by the combine matrix below.
     it.each([
@@ -197,11 +197,11 @@ describe('conditionEffects', () => {
       [1, 3, 'disadvantage'],
       [2, 2, 'normal'],
     ])('%i adv vs %i dis → %s', (adv, dis, expected) => {
-      expect(getNetAttackMode(adv, dis, false)).toBe(expected);
+      expect(getNetAttackMode(adv, dis)).toBe(expected);
     });
   });
 
-  describe('combineAttackModes — net-mode consumer matrix (#964; RB and attacksOther legs owned by their files)', () => {
+  describe('combineAttackModes — net-mode consumer matrix (#964; attacksOther leg owned by conditionEffectsCombine.test.js)', () => {
     const ATT = (o = {}) => ({ attackAdvantageCount: 0, attackDisadvantageCount: 0, ...o });
     const TGT = (o = {}) => ({ targetAdvantageCount: 0, targetDisadvantageCount: 0, ...o });
     it.each([
@@ -249,20 +249,20 @@ describe('conditionEffects', () => {
 
     // Count / against_spell / null rows are owned HERE per the
     // restoreBalance.test.js header; the condition-named and ability-list
-    // RB seams live there (stronger: both RB faces per seam).
+    // hit seams live there. The restoreBalance rows died with the deleted
+    // counter (owner ruling 2026-12-19 Q1 — the flag never fired in
+    // production; the cancel legs are gone from the engine).
     it.each([
-      ['null effects', null, 'STR', false, false],
-      ['undefined effects', undefined, 'STR', false, false],
-      ['default (advantage-free) fold', computeConditionEffects(), 'STR', false, false],
-      ['plain advantage count', PLAIN_ADV, 'STR', false, true],
-      ['other save not in saveAdvantage', { saveAdvantage: ['dex'], saveAdvantageCount: 0 }, 'str', false, false],
-      ['ability-list miss', { saveAdvantage: [], saveAdvantageCount: 0, saveAdvantageAbilities: ['STR'] }, 'DEX', false, false],
-      ['against_spell (circle_of_power producer) matches con', CIRCLE, 'con', false, true],
-      ['against_spell yields to restoreBalance', CIRCLE, 'con', true, false],
-      ['single advantage neutralized by restoreBalance', PLAIN_ADV, 'STR', true, false],
-      ['double advantage survives restoreBalance', DOUBLE_ADV, 'STR', true, true],
-    ])('%s', (_name, effects, saveType, restoreBalance, expected) => {
-      expect(hasSaveAdvantage(effects, saveType, restoreBalance)).toBe(expected);
+      ['null effects', null, 'STR', false],
+      ['undefined effects', undefined, 'STR', false],
+      ['default (advantage-free) fold', computeConditionEffects(), 'STR', false],
+      ['plain advantage count', PLAIN_ADV, 'STR', true],
+      ['other save not in saveAdvantage', { saveAdvantage: ['dex'], saveAdvantageCount: 0 }, 'str', false],
+      ['ability-list miss', { saveAdvantage: [], saveAdvantageCount: 0, saveAdvantageAbilities: ['STR'] }, 'DEX', false],
+      ['against_spell (circle_of_power producer) matches con', CIRCLE, 'con', true],
+      ['double advantage count', DOUBLE_ADV, 'STR', true],
+    ])('%s', (_name, effects, saveType, expected) => {
+      expect(hasSaveAdvantage(effects, saveType)).toBe(expected);
     });
   });
 

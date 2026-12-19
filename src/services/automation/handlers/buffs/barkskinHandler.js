@@ -35,9 +35,11 @@ function getBarkskinDuration(spell) {
 // rounds / '1 hour' 2024 → 600 rounds — class 'rest') and any ≥1-minute text
 // ride clauseDurationClock's canonical finite+class shape — the retired
 // 2026-10 rounds: Infinity sentinel is never emitted or shadowed here.
-// Unparseable durations stay on their honest path — rounds undefined ⇒
-// designed-immortal (queue stays silent, removal stays GM/concentration/
-// rest-owned).
+// Unparseable durations arm NO clock (designed-immortal dead-hold ruling,
+// backlog :367 / fixpass#30): the caller writes NO hold entry —
+// addExpiration's `rounds ?? Infinity` default would land a DEAD never-
+// maturing hold (store pollution). The buff stands until manual removal
+// (removal stays GM/concentration/rest-owned).
 function parseBarkskinDurationExpiry(duration) {
     const lower = String(duration || '').toLowerCase();
     const rounds = clauseDurationRounds(lower);
@@ -106,9 +108,15 @@ function processBarkskinTarget({ targetName, targetCharacter, casterName, durati
     });
     setRuntimeValue(targetName, 'activeBuffs', buffs, campaignName);
 
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'remove_active_buff', buffName: BARKSKIN_BUFF_NAME }
-    ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
+    // Designed-immortal dead-hold ruling (backlog :367 / fixpass#30):
+    // unparseable/missing duration ⇒ NO expiry entry — the dead Infinity
+    // hold is never written; the buff still stands until manual removal
+    // (precedent: monsterSummon.js armDurationClockIfEnforced).
+    if (expiry) {
+        addExpiration({ attackerName: casterName, targetName, effects: [
+            { type: 'remove_active_buff', buffName: BARKSKIN_BUFF_NAME }
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
+    }
 
     addEntry(campaignName, {
         type: 'ability_use',

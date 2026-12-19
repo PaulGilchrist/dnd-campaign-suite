@@ -348,15 +348,27 @@ async function applyGenericBuffSideEffects({ action, auto, playerStats, targetNa
 // durations '1_minute'/'10_minutes' arm the canonical FINITE count at
 // 1 round = 6 seconds — 10 / 100 rounds — carrying the until:'combat'
 // sweep marker, so a new initiative roll, short rest, or long rest drains
-// it even before the count matures; rounds: Infinity is RETIRED),
-// and logs the activation (project rule: every automation logs).
+// it even before the count matures; rounds: Infinity is RETIRED; an
+// unparseable/missing duration arms NO clock — designed-immortal dead-hold
+// ruling, backlog :367 / fixpass#30, guard below), and logs the activation
+// (project rule: every automation logs).
 async function applyLongRestFlightActivation(action, auto, playerStats, campaignName) {
     const name = playerStats.name;
     await setRuntimeValue(name, longRestBuffUsedKey(action.name), true, campaignName);
     const expiry = buffDurationToExpiry(auto.duration);
-    addExpiration({ attackerName: name, targetName: name, effects: [
-        { type: FLY_SPEED_EFFECT }
-    ], campaignName, rounds: expiry?.rounds, until: expiry?.until });
+    // Designed-immortal dead-hold ruling (backlog :367 / fixpass#30): an
+    // unparseable/missing duration arms NO clock — this buff is designed-
+    // immortal (stands until manual removal; no despawn clock is intended),
+    // and addExpiration's `rounds ?? Infinity` default would land a DEAD
+    // hold (no expireOnCreatureName anchor, no sweep marker — never fires,
+    // never matures; store pollution). Precedent: monsterSummon.js
+    // armDurationClockIfEnforced writes NOTHING on unparseable durations.
+    // The buff itself still applies and persists — only the dead entry stops.
+    if (expiry) {
+        addExpiration({ attackerName: name, targetName: name, effects: [
+            { type: FLY_SPEED_EFFECT }
+        ], campaignName, rounds: expiry.rounds, until: expiry.until });
+    }
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: name,

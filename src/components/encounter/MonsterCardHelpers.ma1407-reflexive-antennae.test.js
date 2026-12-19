@@ -167,7 +167,9 @@ describe('MA-1407 resolveMonsterGatedReaction — Reflexive Antennae', () => {
     const { state, logs, campaignWrites, deps } = makeDeps({ saveSuccess: true });
     const result = await resolveMonsterGatedReaction({ action: RA_ACTION, monsterName: MONSTER, campaignName: CAMPAIGN, deps });
     expect(result.ok).toBe(true);
-    expect(result.saveSuccess).toBe(true);
+    // saveSuccess return field removed (saveSuccess-unification ruling): the
+    // save outcome is carried by the corrosion log row + lastAttack stamp.
+    expect(result).not.toHaveProperty('saveSuccess');
     expect(campaignWrites[0].antennaeSaveSuccess).toBe(true);
     const corrosion = logs.find(l => l.automationType === 'reflexive_antennae_corrosion');
     expect(corrosion.description).toMatch(/SUCCEEDED/);

@@ -2157,13 +2157,14 @@ function SaveAttackAoeModal({
                 // ride AFTER the await. Release processing: while it stays true
                 // the base renders the "Resolving..." body and renderActions
                 // returns null — no apply, no Cancel, the lane wedged (and the
-                // base's apply-busy release effect keys on it). NO re-throw: this
-                // lane's button invokes handleApply directly (renderActions) with
-                // no host above to catch — #527's picker re-throw rode
-                // CreatureSelectionModal's sp-note-danger confirm-error face;
-                // this lane draws no error face and re-throwing would only mint
-                // the unhandled rejection that IS the wedge's transport. The loud
-                // log is this lane's error surface.
+                // base's apply-busy release effect keys on it). NO re-throw: the
+                // button rides the base's latched ctx.handleApply (ruling W19(a)
+                // unification), whose catch-release backstop this closure
+                // PREEMPTS by catching here — re-throwing would only add the
+                // base's second loud log beside this one. #527's picker re-throw
+                // rode CreatureSelectionModal's sp-note-danger confirm-error
+                // face; this lane draws no error face. The loud log is this
+                // lane's error surface.
                 ctx.setProcessing(false);
                 console.error('[SaveAttackAoeModal] overlay apply rejected:', e);
             }
@@ -2310,7 +2311,11 @@ function SaveAttackAoeModal({
         if (!ctx.processing && !ctx.allResolved && !summary) {
             return (
                 <>
-                    <button className="sp-roll-btn" onClick={() => handleApply(ctx)} disabled={ctx.selected.size === 0 || ctx.processing} type="button">
+                    {/* ctx.handleApply — the BASE's latched path (page-wide
+                        applyBusy re-entrancy guard; ruling W19(a), #538
+                        follow-on unification); NEVER the modal's own
+                        handleApply closure directly. */}
+                    <button className="sp-roll-btn" onClick={() => ctx.handleApply()} disabled={ctx.selected.size === 0 || ctx.processing} type="button">
                         <i className="fa-solid fa-bomb"></i> {action.name} ({ctx.selected.size} target{ctx.selected.size !== 1 ? 's' : ''})
                     </button>
                     <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>

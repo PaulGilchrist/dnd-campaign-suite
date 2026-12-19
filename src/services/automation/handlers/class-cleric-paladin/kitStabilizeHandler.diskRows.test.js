@@ -101,10 +101,14 @@ describe('item-7 benefit-1 disk rows — kit_stabilize end-to-end (owner ruling 
             recharge: 'short_rest',
             casting_time: '1 action',
         });
-        // Benefit 1 (the NEW sanctioned row).
+        // Benefit 1 (the NEW sanctioned row). The description field joined the
+        // row per the fixpass#677 ruling (owner 2026-12-18, Data-Authority
+        // sanction): authored verbatim from benefits[0] so the specialActions
+        // row body renders; the builder now transports it.
         expect(automation[1]).toEqual({
             type: 'kit_stabilize',
             healExpression: '1',
+            description: "When you use a healer's kit to stabilize a dying creature, that creature also regains 1 hit point.",
             requiresHealersKit: true,
             action: 'action',
             casting_time: '1 action',

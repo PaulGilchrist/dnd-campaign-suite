@@ -4,6 +4,8 @@
  * Used to apply racial bonuses during character creation (wizard).
  */
 
+import { normalizeDamageResistanceTypes } from './race-rules/damageResistanceTypes.js';
+
 const FULL_NAMES = {
   str: 'Strength',
   dex: 'Dexterity',
@@ -38,7 +40,7 @@ export function computeRaceBuffs(race, playerData, ruleset = '5e') {
 
   if (!race) return result;
 
-  addDamageResistance(result, race, ruleset);
+  addDamageResistance(result, race, `${race.name || 'unknown'} race`);
 
   if (ruleset === '5e') {
     const abilityBonuses = race.ability_bonuses || [];
@@ -81,11 +83,22 @@ function resolveSubrace(race, playerData) {
   return race.subraces.find(sr => sr.name === subraceName) || null;
 }
 
-function addDamageResistance(result, source, ruleset) {
-  if (ruleset !== '2024' || !source.damage_resistance) return;
-  if (!result.resistances.includes(source.damage_resistance)) {
-    result.resistances.push(source.damage_resistance);
-  }
+// ONE consistent structured-field read (owner ruling 2026-12-19 Q9 — EXTEND
+// BOTH, uniformity): the damage_resistance field is read the SAME way for
+// both rulesets at both levels (race here + subrace in applySubraceBuffs),
+// through normalizeDamageResistanceTypes — the canonical normalizer the
+// sibling lanes use (race-rules/5e.js + race-rules/2024.js getResistances,
+// resistancesValidation extractors). The 5e race-level fields (Dwarf "Poison"
+// · Tiefling "Fire", verbatim races.json) become read here; the old 2024-only
+// gate + raw push is retired, and the 5e-only subrace block that used to live
+// in applySubraceBuffs is subsumed by this one reader.
+function addDamageResistance(result, source, context) {
+  if (!source.damage_resistance) return;
+  normalizeDamageResistanceTypes(source.damage_resistance, context).forEach(type => {
+    if (!result.resistances.includes(type)) {
+      result.resistances.push(type);
+    }
+  });
 }
 
 function applyTraitBuffs(trait, result, ruleset) {
@@ -108,7 +121,17 @@ function applyTraitBuffs(trait, result, ruleset) {
 }
 
 function applySubraceBuffs(subrace, result, ruleset) {
-  addDamageResistance(result, subrace, ruleset);
+  // The structured damage_resistance field is the canonical subrace grant
+  // lane — owner ruling 2026-12-18 (the recorded resistance MUST be granted),
+  // extended by owner ruling 2026-12-19 Q9 to ONE consistent read for both
+  // rulesets (see addDamageResistance). The sibling character-sheet lanes
+  // (race-rules/5e.js + race-rules/2024.js getResistances) read the SAME
+  // field. This carries the recorded resistance into the wizard for every
+  // subrace that has one: Genasi (Earth ['Bludgeoning','Piercing','Slashing'],
+  // Water ['Acid','Cold'], Fire, Air) and the Dragonborn ancestry types.
+  // Subrace racial_traits prose is pushed raw below and never reaches
+  // add5eTraitResistances, so the field is the only subrace grant face here.
+  addDamageResistance(result, subrace, `${subrace.name || 'unknown'} subrace`);
 
   if (ruleset === '5e' && subrace.ability_bonuses) {
     subrace.ability_bonuses.forEach(ab => {

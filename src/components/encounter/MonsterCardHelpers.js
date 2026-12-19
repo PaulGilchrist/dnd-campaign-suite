@@ -2893,7 +2893,7 @@ async function resolveMonsterHellishRebuke({ action, monsterName, campaignName, 
   const remaining = Math.max(0, gate.limit - gate.used - 1);
   const entry = buildHellishRebukeSpendLog({ monsterName, attackerName, saveDc: spec.saveDc, success, finalDamage, rangeFt: spec.rangeFt, limit: gate.limit, remaining });
   await log(campaignName, entry);
-  return { ok: true, message: entry.description, remaining, finalDamage, saveSuccess: success };
+  return { ok: true, message: entry.description, remaining, finalDamage };
 }
 
 // MA-1354: reactive Mind Corrosion for monsters (Psychic Gray Ooze, RAW
@@ -3088,7 +3088,7 @@ async function resolveMonsterReflexiveAntennae({ action, monsterName, campaignNa
     timestamp: Date.now(),
   };
   await log(campaignName, entry);
-  return { ok: true, message: entry.description, remaining, saveSuccess: success };
+  return { ok: true, message: entry.description, remaining };
 }
 
 export function buildCounterspellMessage({ monsterName, spellName, outcome, limit, remaining }) {

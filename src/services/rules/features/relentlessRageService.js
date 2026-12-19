@@ -212,7 +212,7 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
                     saveBonus,
                     saveTotal,
                     saveDc,
-                    saveSuccess: true,
+                    saveResult: 'success',
                     hpGained: newHp,
                     source: 'Relentless Rage',
                 }).catch((e) => { console.error("[relentlessRage] Error:", e); });
@@ -228,7 +228,7 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
                     saveBonus,
                     saveTotal,
                     saveDc,
-                    saveSuccess: false,
+                    saveResult: 'failure',
                     source: 'Relentless Rage',
                 }).catch((e) => { console.error("[relentlessRage] Error:", e); });
 

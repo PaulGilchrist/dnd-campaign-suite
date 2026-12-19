@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getRuntimeValue, addStorageChangeListener } from '../runtime/useRuntimeState.js';
+import { getKnownManeuvers as readKnownManeuvers } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js';
 
 const SELECTION_KEY = 'BattleMasterManeuvers_selection';
 
@@ -37,13 +38,15 @@ export function useBattleMasterSelectionVersion(characters, campaignName) {
     return version;
 }
 
+// battleMaster twin-surface convergence (gated :136 ruling — CONVERGE): the
+// deprecated getSuperiorityDice (hardcoded flat-4 defaultMax — the exact flat-4
+// the FS-010 comment in combatSuperiorityUtils.js explicitly deprecated) and
+// the getKnownManeuvers twin lookup are RETIRED here; no-legacy bars keeping
+// either as a fallback. The ONE canonical reader (stored ?? getMaxSuperiorityDice
+// level table) lives in combatSuperiorityUtils.js and drives the skill-check
+// gate via targetResolution.js. This name-scoped seam only survives for
+// attackPostProcessing.js's holder gate (characterName scope) and DELEGATES to
+// the canonical reader — there is no second lookup in this module.
 export function getKnownManeuvers(characterName, campaignName) {
-    const stored = getRuntimeValue(characterName, SELECTION_KEY, campaignName);
-    return Array.isArray(stored) ? stored : [];
-}
-
-export function getSuperiorityDice(characterName, campaignName) {
-    const usesKey = 'superiorityDice';
-    const defaultMax = 4;
-    return Number(getRuntimeValue(characterName, usesKey, campaignName) ?? defaultMax);
+    return readKnownManeuvers({ name: characterName }, campaignName);
 }

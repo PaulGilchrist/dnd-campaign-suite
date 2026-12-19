@@ -1,0 +1,437 @@
+// @maintained-by-ai 2026-12-18
+// Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-18 —
+// backlog :511/:518 "LANE GAP … OUT OF SCOPE" marker SUPERSEDED). This file
+// owns the SERVICE legs of the blindnessDeafnessService.js contract:
+//   • the turn-END consumer (applyBlindnessDeafnessTurnEnd — registered at
+//     navigationHandlers.applyOutgoingTurnEndPasses beside
+//     applyParalyzingBreathTurnEnd): NPC auto-inline vs PC queued-prompt
+//     shapes, the exact save_result/arm/removed row bytes, the round-latch
+//     skip (one repeat per turn, shared with the manual gate), the loud
+//     refusal of an incomplete marker/clock, and the multi-marker walk;
+//   • the marker predicate (hasRepeatSaveMarker) the click faces render-gate on;
+//   • the manual-click gate (dispatchGatedRepeatSaveClick): refused outside the
+//     creature's own active turn, refused after the once-per-turn latch is
+//     consumed, honest refusal row, latch consumption on dispatch.
+// The CAST lane (marker stamp + the kept 10-round until:'combat' backstop
+// clock) is owned by BlindnessDeafnessModal.handlers.test.jsx; the click-face
+// gating by CreatureCard.repeatSaveGate.test.jsx /
+// CharConditions.repeatSaveGate.test.jsx; the seam registration by the
+// navigationHandlers lane (the consumer runs harmlessly unseeded there —
+// getRuntimeValue ⇒ null ⇒ handled:false, zero writes).
+// paralyzingBreathService.test.js is the shape precedent (stateful store fake,
+// strict argument pins, dice mock); the suppressOutcomeLog idiom is the
+// repeatSaveService/savePrompt.js turn-END-family law (one roll, one row).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+    getRuntimeValue: vi.fn(),
+    setRuntimeValue: vi.fn(),
+}));
+
+vi.mock('../../ui/logService.js', () => ({
+    addEntry: vi.fn(),
+}));
+
+vi.mock('../../encounters/combatData.js', () => ({
+    getCombatSummary: vi.fn(),
+    getCurrentCombatRound: vi.fn(),
+}));
+
+vi.mock('../../automation/common/savePrompt.js', () => ({
+    createSaveListener: vi.fn(),
+}));
+
+import {
+    applyBlindnessDeafnessTurnEnd,
+    hasRepeatSaveMarker,
+    dispatchGatedRepeatSaveClick,
+    BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER,
+} from './blindnessDeafnessService.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../ui/logService.js';
+import { getCombatSummary, getCurrentCombatRound } from '../../encounters/combatData.js';
+import { createSaveListener } from '../../automation/common/savePrompt.js';
+
+const campaignName = 'test-campaign';
+const CASTER = 'Witch1';
+const T1 = 'Goblin1';
+const PC = 'Elf Mage';
+
+// ── Stateful runtime store fake (paralyzingBreathService.test.js shape) ────
+// Reads return structural clones; writes land in the store so reads-after-
+// writes are honest, and every write is budget-recorded. The B/D lane writes
+// THREE key shapes on the target bucket (activeConditions array,
+// activeConditionMeta object, the per-condition round latch number), so the
+// fake is key-permissive but write-censusing — the exact-tuple pins below own
+// the shape.
+let store, cs, currentRound, writes, logs, listenerSeeds;
+
+const jclone = (v) => JSON.parse(JSON.stringify(v));
+
+function seedTarget(name, bucket) {
+    store[name] = jclone(bucket);
+}
+
+function markerMeta(overrides = {}) {
+    return {
+        dc: 14,
+        ability: 'CON',
+        [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { source: CASTER, featureName: 'Blindness/Deafness' },
+        ...overrides,
+    };
+}
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    store = {};
+    cs = { creatures: [], activeCreatureName: null };
+    currentRound = 3;
+    writes = [];
+    logs = [];
+    listenerSeeds = [];
+
+    getRuntimeValue.mockImplementation((owner, key) => {
+        const bucket = store[owner];
+        return bucket && bucket[key] !== undefined ? jclone(bucket[key]) : null;
+    });
+    setRuntimeValue.mockImplementation((owner, key, value) => {
+        if (!store[owner]) store[owner] = {};
+        store[owner][key] = jclone(value);
+        writes.push({ owner, key, value: jclone(value) });
+        return Promise.resolve();
+    });
+    addEntry.mockImplementation((campaign, entry) => {
+        if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on addEntry`);
+        logs.push(jclone(entry));
+        return Promise.resolve();
+    });
+    getCombatSummary.mockImplementation((campaign) => {
+        if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on getCombatSummary`);
+        return cs;
+    });
+    getCurrentCombatRound.mockImplementation((campaign) => {
+        if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on getCurrentCombatRound`);
+        return currentRound;
+    });
+    // Player legs must seed their prompt outcome explicitly — an unseeded
+    // repeat-save prompt is a test bug, so THROW instead of hang.
+    createSaveListener.mockImplementation(() => {
+        const seed = listenerSeeds.shift();
+        if (!seed) throw new Error('[test-fake] unexpected save prompt — seed createSaveListener first');
+        return seed;
+    });
+});
+
+afterEach(() => {
+    vi.restoreAllMocks(); // always release Math.random + console spies
+});
+
+const dice = (x) => vi.spyOn(Math, 'random').mockReturnValue(x); // roll = floor(x*20)+1
+const tuples = () => writes.map(w => [w.owner, w.key, w.value]);
+
+describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-18)', () => {
+    // ── Consumer discovery ──
+
+    it('returns handled:false with zero writes/logs/prompts when no repeatSave marker exists', async () => {
+        // The pre-fix shape: condition + {dc, ability} meta, NO marker — the
+        // consumer must not adjudicate (other blinded/deafened sources — e.g.
+        // lair_sand_cloud's meta stamp — stay out of this lane).
+        seedTarget(T1, { activeConditions: ['blinded'], activeConditionMeta: { blinded: { dc: 14, ability: 'CON' } } });
+
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(createSaveListener).not.toHaveBeenCalled();
+    });
+
+    it('returns handled:false when the marker exists but the condition is not in the bucket (wholesale-removal lanes stay clean)', async () => {
+        seedTarget(T1, { activeConditions: [], activeConditionMeta: { blinded: markerMeta() } });
+
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+    });
+
+    // ── NPC auto-inline leg ──
+
+    it('NPC repeat consumes saveBonuses.con not wis; a FAILED repeat is write-inert with the exact save_result row', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 4, wis: 9 } }];
+        seedTarget(T1, { activeConditions: ['blinded'], activeConditionMeta: { blinded: markerMeta() } });
+
+        // rolled 9: 9 + CON 4 = 13 < 14 fails (a WIS-consuming bug would hit
+        // 9 + 9 = 18 and falsely END here).
+        dice(0.4);
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: true, results: [{ condition: 'blinded', source: CASTER, success: false, roll: 9, total: 13 }] });
+        expect(writes).toHaveLength(0);
+        expect(logs).toEqual([
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-blindness-deafness-repeat',
+                targetName: T1,
+                saveDc: 14,
+                saveType: 'CON',
+                success: false,
+                roll: 9,
+                total: 13,
+                saveBonus: 4,
+                description: `${T1} failed its repeat Constitution save (DC 14, rolled 9 + 4 = 13) — remains Blinded (the spell lasts 1 minute — 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    it('NPC repeat SUCCESS strips the condition AND its meta wholesale and logs the removal', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 4 } }];
+        seedTarget(T1, {
+            activeConditions: ['blinded', 'prone'],
+            activeConditionMeta: { blinded: markerMeta(), prone: { dc: 10 } },
+        });
+
+        // rolled 15: 15 + 4 = 19 >= 14 succeeds (>= tie boundary: 10 + 4 = 14
+        // would also succeed — the strip is keyed to the marker's condition).
+        dice(0.7);
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: true, results: [{ condition: 'blinded', source: CASTER, success: true, roll: 15, total: 19 }] });
+        expect(tuples()).toEqual([
+            [T1, 'activeConditions', ['prone']],
+            [T1, 'activeConditionMeta', { prone: { dc: 10 } }],
+        ]);
+        expect(logs).toEqual([
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-blindness-deafness-repeat',
+                targetName: T1,
+                saveDc: 14,
+                saveType: 'CON',
+                success: true,
+                roll: 15,
+                total: 19,
+                saveBonus: 4,
+                description: `${T1} succeeded on its repeat Constitution save (DC 14, rolled 15 + 4 = 19) — Blindness/Deafness ends.`,
+                timestamp: expect.any(Number),
+            },
+            {
+                type: 'condition',
+                action: 'removed',
+                characterName: T1,
+                condition: 'Blinded',
+                reason: 'Blindness/Deafness ends (repeat save succeeded)',
+                sourceName: CASTER,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    it('both blinded and deafened markers adjudicate at the SAME seam (two casts, two results)', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 0 } }];
+        seedTarget(T1, {
+            activeConditions: ['blinded', 'deafened'],
+            activeConditionMeta: {
+                blinded: markerMeta(),
+                deafened: markerMeta({ dc: 15, [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { source: 'Witch2', featureName: 'Blindness/Deafness' } }),
+            },
+        });
+
+        dice(0.7); // rolled 15: 15 + 0 = 15 >= 14 succeeds; 15 + 0 = 15 >= 15 succeeds (tie)
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({
+            handled: true,
+            results: [
+                { condition: 'blinded', source: CASTER, success: true, roll: 15, total: 15 },
+                { condition: 'deafened', source: 'Witch2', success: true, roll: 15, total: 15 },
+            ],
+        });
+        expect(tuples()).toEqual([
+            [T1, 'activeConditions', ['deafened']],
+            [T1, 'activeConditionMeta', { deafened: markerMeta({ dc: 15, [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { source: 'Witch2', featureName: 'Blindness/Deafness' } }) }],
+            [T1, 'activeConditions', []],
+            [T1, 'activeConditionMeta', {}],
+        ]);
+    });
+
+    // ── PC queued-prompt leg ──
+
+    it('PC repeat arms the exact queued prompt (suppressOutcomeLog family idiom) + the arm row, and a resolved success ends the spell', async () => {
+        cs.creatures = [{ name: PC, type: 'player' }];
+        seedTarget(PC, { activeConditions: ['deafened'], activeConditionMeta: { deafened: markerMeta() } });
+        listenerSeeds.push({
+            promptId: 'prompt-1',
+            promise: Promise.resolve({ roll: 12, saveBonus: 2, success: true }),
+        });
+
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, PC);
+
+        expect(createSaveListener).toHaveBeenCalledTimes(1);
+        expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+            targetName: PC,
+            saveType: 'CON',
+            saveDc: 14,
+            dcSuccess: 'none',
+            sourceName: CASTER,
+            condition: 'Blindness/Deafness (repeat save)',
+            suppressOutcomeLog: true,
+        });
+        expect(result).toEqual({ handled: true, results: [{ condition: 'deafened', source: CASTER, success: true, roll: 12, total: 14 }] });
+        expect(tuples()).toEqual([
+            [PC, 'activeConditions', []],
+            [PC, 'activeConditionMeta', {}],
+        ]);
+        expect(logs).toEqual([
+            {
+                type: 'ability_use',
+                characterName: CASTER,
+                abilityName: 'Blindness/Deafness',
+                description: `${PC} repeats its Constitution save (DC 14) at the end of its turn.`,
+                promptId: 'prompt-1',
+            },
+            {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-blindness-deafness-repeat',
+                targetName: PC,
+                saveDc: 14,
+                saveType: 'CON',
+                success: true,
+                roll: 12,
+                total: 14,
+                saveBonus: 2,
+                description: `${PC} succeeded on its repeat Constitution save (DC 14, rolled 12 + 2 = 14) — Blindness/Deafness ends.`,
+                timestamp: expect.any(Number),
+            },
+            {
+                type: 'condition',
+                action: 'removed',
+                characterName: PC,
+                condition: 'Deafened',
+                reason: 'Blindness/Deafness ends (repeat save succeeded)',
+                sourceName: CASTER,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    // ── Round latch (once-per-turn cadence, shared with the manual gate) ──
+
+    it('skips a marker the manual click already resolved THIS round (zero rolls/prompts/writes); a stale-round latch re-opens the cadence', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 4 } }];
+        seedTarget(T1, {
+            activeConditions: ['blinded'],
+            activeConditionMeta: { blinded: markerMeta() },
+            _bdRepeatSave_blinded_usedRound: currentRound,
+        });
+
+        const skipped = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+        expect(skipped).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(createSaveListener).not.toHaveBeenCalled();
+
+        // Round 4 (latch stale): the cadence re-opens with zero cleanup pass.
+        currentRound = 4;
+        dice(0.4); // rolled 9: 9 + 4 = 13 < 14 fails
+        const resolved = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+        expect(resolved).toEqual({ handled: true, results: [{ condition: 'blinded', source: CASTER, success: false, roll: 9, total: 13 }] });
+    });
+
+    // ── Producer data holes refuse loudly (no-fallbacks law) ──
+
+    it('refuses LOUDLY and skips a marker whose clock/meta lacks the dc or the marker lacks provenance', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 4 } }];
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedTarget(T1, {
+            activeConditions: ['blinded', 'deafened'],
+            activeConditionMeta: {
+                blinded: { ability: 'CON', [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { source: CASTER, featureName: 'Blindness/Deafness' } }, // no dc
+                deafened: { dc: 14, ability: 'CON', [BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]: { featureName: 'Blindness/Deafness' } }, // no source
+            },
+        });
+
+        const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+        expect(result).toEqual({ handled: false });
+        expect(errorSpy).toHaveBeenCalledTimes(2);
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+    });
+
+    // ── hasRepeatSaveMarker (the click faces' render-gate predicate) ──
+
+    it('hasRepeatSaveMarker keys on the marker with a case-insensitive condition lookup and rejects non-object meta', () => {
+        expect(hasRepeatSaveMarker({ blinded: { dc: 14, repeatSave: { source: CASTER, featureName: 'Blindness/Deafness' } } }, 'blinded')).toBe(true);
+        expect(hasRepeatSaveMarker({ blinded: { dc: 14, repeatSave: { source: CASTER, featureName: 'Blindness/Deafness' } } }, 'Blinded')).toBe(true);
+        expect(hasRepeatSaveMarker({ blinded: { dc: 14, ability: 'CON' } }, 'blinded')).toBe(false);
+        expect(hasRepeatSaveMarker({}, 'blinded')).toBe(false);
+        expect(hasRepeatSaveMarker(null, 'blinded')).toBe(false);
+        expect(hasRepeatSaveMarker(undefined, 'blinded')).toBe(false);
+        expect(hasRepeatSaveMarker({ blinded: 'repeatSave' }, 'blinded')).toBe(false);
+    });
+
+    // ── dispatchGatedRepeatSaveClick (the manual gate) ──
+
+    it('refuses the manual click OUTSIDE the creature\'s own active turn: no dispatch, no latch write, one honest refusal row', () => {
+        cs.activeCreatureName = 'Someone Else';
+        const dispatch = vi.fn();
+
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+
+        expect(dispatched).toBe(false);
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(writes).toHaveLength(0);
+        expect(logs).toEqual([
+            {
+                type: 'automation',
+                automationType: 'repeat_save_click_refused',
+                characterName: T1,
+                description: `Blindness/Deafness repeat-save click refused — the repeat save belongs to ${T1}'s own turn — the badge is only clickable while that creature is the active combatant.`,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    it('dispatches inside the active turn and CONSUMES the once-per-turn round latch', () => {
+        cs.activeCreatureName = T1;
+        const dispatch = vi.fn();
+
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+
+        expect(dispatched).toBe(true);
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(tuples()).toEqual([[T1, '_bdRepeatSave_blinded_usedRound', currentRound]]);
+        expect(logs).toHaveLength(0);
+    });
+
+    it('refuses a SECOND click the same round (latch consumed) and re-opens at the next round', () => {
+        cs.activeCreatureName = T1;
+        store[T1] = { _bdRepeatSave_blinded_usedRound: currentRound };
+        const dispatch = vi.fn();
+
+        const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        expect(refused).toBe(false);
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(logs).toEqual([
+            {
+                type: 'automation',
+                automationType: 'repeat_save_click_refused',
+                characterName: T1,
+                description: `Blindness/Deafness repeat-save click refused — ${T1} already repeated this save this turn (round ${currentRound}) — RAW grants one repeat at the end of each of its turns.`,
+                timestamp: expect.any(Number),
+            },
+        ]);
+
+        currentRound = 4;
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        expect(dispatched).toBe(true);
+        expect(dispatch).toHaveBeenCalledTimes(1);
+        expect(writes.at(-1)).toEqual({ owner: T1, key: '_bdRepeatSave_blinded_usedRound', value: 4 });
+    });
+});

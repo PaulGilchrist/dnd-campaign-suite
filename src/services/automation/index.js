@@ -455,6 +455,7 @@ const HANDLER_MAP = {
         stealth_attack: handleStealthAttack,
         use_magic_device: handleUseMagicDevice,
         revelation_in_flesh: handleRevelationInFlesh,
+        warping_implosion: handleWarpingImplosion,
          restore_balance: handleRestoreBalance,
          bastion_of_law: handleBastionOfLaw,
          bastion_of_law_spend: handleBastionOfLawSpend,
@@ -673,13 +674,6 @@ function resolveHandler(auto) {
         // (no type-level handler) — route by effect to its registered handler so
         // the Bonus Actions row expends the Psionic Energy die and logs.
         return handlePsychicTeleportation;
-    }
-    if (auto.type === 'save_attack' && auto.resourceCost === 'sorcery_points' && auto.restoreCost) {
-        // CLA-384: Warping Implosion ships type 'save_attack' in classes.json, so
-        // the generic save_attack handler always beat its dedicated warping_implosion
-        // entry — route on the sorcery_points+restoreCost fingerprint (unique across
-        // both ruleset data files) so the teleport chooser and 5 SP restore are live.
-        return handleWarpingImplosion;
     }
     return HANDLER_MAP[auto.type];
 }
