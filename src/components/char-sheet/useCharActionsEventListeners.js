@@ -107,16 +107,24 @@ export default function useCharActionsEventListeners({
             }));
             // fixpass#567 skip-lane scan (LATCH-GAP FAMILY): this onSkip IS a
             // commit face — temp HP to SELF (setTempHp) + a roll audit row —
-            // and the picker's Skip/Escape lane calls it RAW
-            // (SecondaryTargetModal.jsx:444/:295; the picker's dispatched latch
-            // tracks the CONFIRM dispatch only, the Skip face is never disabled
-            // during the skip window). A same-tick double-skip duplicated the
-            // temp-HP audit row (the #526 audit-dup class) + a redundant
-            // setTempHp write.
-            // LATCH-ONLY per owner escalation E2 (gated addendum 3): the FACE
-            // question (skipLabel relabel / onDismiss tier) is pending — no
-            // relabel, no dismiss, no ruleset gate here; the latch is correct
-            // under both pending resolutions (the scan endorsed latch-first).
+            // and the picker's Skip/Escape lane called it RAW (the raw face
+            // committed on Escape, contrary to the picker's own Escape=Cancel
+            // law). A same-tick double-skip duplicated the temp-HP audit row
+            // (the #526 audit-dup class) + a redundant setTempHp write.
+            // OWNER RULING W4(A) (test-maintain-gated.md SESSION 25 Wave 4, E2
+            // skip→self family): DESIGN CONFIRMED — adopt the HoH
+            // gold-standard idiom: the commit face is honestly relabeled
+            // (`Grant to self`, mirroring HoH's `Heal self`), a distinct
+            // zero-write Cancel tier rides onDismiss (the picker's Escape lane
+            // prefers it — Escape = Cancel, never the commit), and the
+            // #564-template latch claims the commit. The 5e self-refusal rides
+            // the PRODUCER gate: both producers dispatch only from the
+            // tempHpExpression automation, which exists only on 2024 rows (the
+            // 5e Potent Spellcasting is a passive damage bonus with no temp-HP
+            // door — the no-dispatch gate is pinned producer-side in
+            // useLoggedDiceRollDamage.potent-spell.test.js), so no 5e character
+            // can reach this picker; the bus detail carries no rules field for
+            // a listener-side re-check.
             // Shape (#570 rationale): per-lane closure claim — one bus event
             // builds ONE modal config and every picker generation receives the
             // SAME onSkip closure, so a captured boolean is the per-lane claim
@@ -159,6 +167,12 @@ export default function useCharActionsEventListeners({
                     }).catch((e) => { console.error("[CharActions] Error:", e); });
                     setModalState({ secondaryTargetModal: null });
                 },
+                // HoH gold-standard idiom (owner ruling W4(A), E2): the relabeled
+                // commit face above + the distinct zero-write Cancel tier — the
+                // picker's Escape lane prefers onDismiss, so Escape = Cancel,
+                // never the self-commit.
+                skipLabel: 'Grant to self',
+                onDismiss: () => setModalState({ secondaryTargetModal: null }),
                 featureDescription: `Grant ${tempHp} temporary hit points to a creature within 60 feet.`,
                 description: 'Choose a creature to grant temporary hit points from Potent Spellcasting.',
             }});

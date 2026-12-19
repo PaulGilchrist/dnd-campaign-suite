@@ -397,7 +397,6 @@ export default function useCharActionsAutomation({
             elfishLineage: simpleModal('elfishLineageModal'),
             gnomishLineage: simpleModal('gnomishLineageModal'),
             fiendishLegacy: simpleModal('fiendishLegacyModal'),
-            giantAncestry: simpleModal('giantAncestryModal'),
             breathWeaponShape: (payload) => setModalState({ breathWeaponShapeModal: { action: payload.action, playerStats, campaignName, options: payload.options } }),
             hypnoticPatternShake: (payload) => setModalState({ hypnoticPatternShakeModal: payload }),
             // Q5-C sleep-shake door (owner ruling 2026-11-29): the 'sleep_shake'

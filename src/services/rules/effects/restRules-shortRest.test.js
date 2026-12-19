@@ -249,6 +249,45 @@ describe('applyShortRest', () => {
     })
   })
 
+  // Owner ruling (gated addendum 6 → SESSION 25 wave 5): the 5e Dark One's
+  // Own Luck row ("...until you finish a short or long rest") gains a
+  // short-rest re-arm — the ruleset-gated owned-only helper
+  // (addDarkOnesLuckShortRestReArm), NOT SHORT_REST_RESOURCES (that fans out
+  // unconditionally; the 2024 row is LR-only "Regain on Long Rest"). The 2024
+  // arm is the strongest-form proof: if the key ever leaks into the
+  // unconditional array, that arm fails.
+  describe('Dark One\'s Own Luck 5e short-rest re-arm', () => {
+    function fiendWarlock(overrides = {}) {
+      return makeStats({
+        rules: '5e',
+        class: { name: 'Warlock', major: { name: 'Fiend' }, subclass: {} },
+        level: 6,
+        _trackedResources: { darkOnesLuckUses: { current: 0, max: 1 } },
+        ...overrides,
+      })
+    }
+
+    it('the key stays OUT of SHORT_REST_RESOURCES (the unconditional fan-out would re-arm 2024 too)', () => {
+      expect(getShortRestResources()).not.toContain('darkOnesLuckUses')
+    })
+
+    it.each([
+      ['5e Fiend owner: spent uses null-re-arm in the atomic batch', fiendWarlock(), null],
+      ['2024 Fiend owner: no short-rest re-arm (LR-only row)', fiendWarlock({ rules: '2024' }), undefined],
+      ['5e non-Fiend warlock: no ghost row (owned-only GATED gate)', fiendWarlock({ _trackedResources: {} }), undefined],
+      ['5e warlock with no load-baked mirror: no ghost row', fiendWarlock({ _trackedResources: undefined }), undefined],
+    ])('%s', async (_desc, stats, want) => {
+      stubRuntime({ darkOnesLuckUses: 0 })
+      await applyShortRest(stats, CAMPAIGN)
+      const updates = batchUpdates()
+      if (want === undefined) {
+        expect(updates).not.toHaveProperty('darkOnesLuckUses')
+      } else {
+        expect(updates.darkOnesLuckUses).toBeNull()
+      }
+    })
+  })
+
   describe('CLA-011 Arcane Recovery budget model', () => {
     // lv4 wizard: full budget = ceil(4/2) = spell-slot LEVELS, not slot count.
     const wizard = (spellAbilities) => arcaneBard({ automation: { passives: [{ type: 'resource_restoration', resourceKey: 'arcaneRecoveryLevels' }] }, spellAbilities })

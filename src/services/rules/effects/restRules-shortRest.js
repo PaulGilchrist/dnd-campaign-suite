@@ -148,6 +148,24 @@ function addClassResourceUpdates(name, playerStats, updates, campaignName) {
   }
 }
 
+// Owner ruling (gated addendum 6 → SESSION 25 wave 5): the 5e Dark One's Own
+// Luck row ("Once you use this feature, you can't use it again until you
+// finish a short or long rest") demands a SHORT-rest re-arm the LR-only
+// registration (LONG_REST_RESOURCES) never performed. The 2024 row stays
+// LR-only ("Regain on Long Rest") — the rules branch is the per-ruleset
+// lane, not a tolerance branch. Owned-only (GATED_TRACKED_KEYS): the seed
+// exists for Fiend patrons only, so the re-arm fires only for owners whose
+// load-baked `_trackedResources` carries the key — the long-rest lane's
+// guard idiom (restRules-longRest.js buildLongRestCharData). Null = re-arm
+// (the handler reads `stored ?? maxUses`). Deliberately NOT in
+// SHORT_REST_RESOURCES: that array fans out unconditionally and would
+// re-arm the 2024 row too.
+function addDarkOnesLuckShortRestReArm(playerStats, updates) {
+  if (playerStats.rules === '2024') return
+  if (!playerStats._trackedResources?.darkOnesLuckUses) return
+  updates.darkOnesLuckUses = null
+}
+
 function resetReplenishingMeals(name, playerStats, campaignName) {
   // Chef: Replenishing Meals reset on Short Rest
   const hasReplenishingMeal = (playerStats.automation?.passives ?? []).some(
@@ -484,6 +502,9 @@ export async function applyShortRest(playerStats, campaignName, options = {}) {
   }
 
   addClassResourceUpdates(name, playerStats, updates, campaignName)
+
+  // 5e Dark One's Own Luck short-rest re-arm (gated addendum 6 ruling).
+  addDarkOnesLuckShortRestReArm(playerStats, updates)
 
   const hasImprovedWardingFlare = playerStats.specialActions?.some(f => f.name === 'Improved Warding Flare')
   if (hasImprovedWardingFlare) {

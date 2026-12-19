@@ -132,24 +132,22 @@ function otherSaveAdvantageSource(conditionEffects, playerStats) {
     return mods.length > 0 ? mods.map(m => m.source).join(', ') : null;
 }
 
-function wardingBondBonusParts(conditionEffects) {
+function saveBonusTokenChips(conditionEffects) {
     const parts = [];
     if (!conditionEffects?.saveBonusExpression) return parts;
-    // #477 grammar: the warding-bond lane appends ANY truthy saveBonus as
-    // '+ -N' (negatives included), so the chip regex must accept a signed
-    // token — the old positive-only /\+\s*(\d+)/ hid a negative bond's chip
-    // while the save-column VALUE already folded it (roll/display
-    // disagreement). Truthy gate: a zero token adds nothing, no chip.
-    // Known pre-existing sloppiness (reported, not fixed here): the expression
-    // is a flat untagged append shared with the save_modifier lane, so EVERY
-    // numeric token is labelled [Warding Bond]; token attribution would need a
-    // grammar change in the shared producer lanes (outside this lane's scope).
-    const match = conditionEffects.saveBonusExpression.match(/\+\s*(-?\d+)/g);
-    if (match) {
-        match.forEach(m => {
-            const val = parseInt(m.replace(/\+\s*/, ''), 10);
-            if (val) parts.push(`${signFormatter.format(val)} [Warding Bond]`);
-        });
+    // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6 — the
+    // #614 wardingBondBonusParts MISLABEL fix, superseding its REPORT-ONLY
+    // judgment): every saveBonusExpression token carries its TRUE source, so
+    // the chip names the token's own source — never a blanket [Warding Bond].
+    // The #477 chip gates are preserved unchanged: numeric truthy tokens only —
+    // a zero token adds nothing (no chip) and a non-numeric expression (e.g.
+    // wisdom_modifier) folds into the save column but chips nothing.
+    for (const token of conditionEffects.saveBonusExpression) {
+        const val = token.expression.split('+').reduce((sum, part) => {
+            const parsed = parseInt(part.trim(), 10);
+            return isNaN(parsed) ? sum : sum + parsed;
+        }, 0);
+        if (val) parts.push(`${signFormatter.format(val)} [${token.source}]`);
     }
     return parts;
 }
@@ -286,20 +284,24 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
          if (!conditionEffects?.saveBonusExpression) return 0;
          const abbr = abilityName.substring(0, 3).toUpperCase();
          if (conditionEffects.saveBonusAbilities && !conditionEffects.saveBonusAbilities.includes(abbr)) return 0;
-         try {
-             const parts = conditionEffects.saveBonusExpression.split('+').map(p => p.trim());
-             let total = 0;
-             for (const part of parts) {
-                 if (part.includes('wisdom_modifier')) {
+         // Tagged-token grammar (owner ruling 2026-12-18 SESSION 25 Wave 6):
+         // saveBonusExpression is an array of { source, expression } tokens;
+         // each token's expression parses exactly like the old flat append did
+         // (split on '+', wisdom_modifier resolves against WIS, numbers fold).
+         let total = 0;
+         for (const token of conditionEffects.saveBonusExpression) {
+             for (const part of token.expression.split('+')) {
+                 const trimmed = part.trim();
+                 if (trimmed.includes('wisdom_modifier')) {
                      const wisAbility = playerStats?.abilities?.find(a => a.name === 'Wisdom');
                      total += wisAbility?.bonus || 0;
                  } else {
-                     const parsed = parseInt(part, 10);
+                     const parsed = parseInt(trimmed, 10);
                      if (!isNaN(parsed)) total += parsed;
                  }
              }
-             return total;
-         } catch (_e) { return 0; }
+         }
+         return total;
       }, [playerStats?.abilities, conditionEffects?.saveBonusExpression, conditionEffects?.saveBonusAbilities]);
 
         const getSkillBonus = useCallback((skill) => {
@@ -378,7 +380,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
            if (spellSource) parts.push(spellSource);
            const otherSource = otherSaveAdvantageSource(conditionEffects, playerStats);
            if (otherSource) parts.push(otherSource);
-           parts.push(...wardingBondBonusParts(conditionEffects));
+           parts.push(...saveBonusTokenChips(conditionEffects));
            return parts.length > 0 ? parts.join(', ') : null;
           }
 

@@ -3,7 +3,8 @@
 // (full-string own-composition pins), the max(1, chaMod) clamp (pinned through
 // the log denominator), rollType branches (check/skill alias, save with
 // uppercased saveType, null-saveType fallback), and the guard refusals
-// (uses-zero, foreign attacker, non-check/save rollType) with their
+// (uses-zero with the per-ruleset rest-name copy — gated addendum 6 ruling,
+// foreign attacker, non-check/save rollType) with their
 // no-side-effect pins. The real-store seams (absent-key ?? maxUses default,
 // store write-back, 0-roundtrip no-fallback, absent lastAttack) are owned by
 // darkOnesLuckHandler.integration.test.js — do not duplicate them here.
@@ -94,16 +95,25 @@ describe('darkOnesLuckHandler.handle', () => {
         vi.restoreAllMocks();
     });
 
-    it('refuses with a popup and one refusal log row when no uses remain, spending nothing', async () => {
+    // Per-ruleset rest-name copy (owner ruling gated addendum 6 / SESSION 25
+    // wave 5): the 5e row ("...until you finish a short or long rest") now
+    // has a true SR re-arm lane (restRules-shortRest.js
+    // addDarkOnesLuckShortRestReArm) and the copy says Short or Long Rest —
+    // the old LR-only pins flip honestly on the 5e arm; the 2024 row
+    // ("Regain on Long Rest") stays LR-only.
+    it.each([
+        ['5e', 'a Short or Long Rest'],
+        ['2024', 'a Long Rest'],
+    ])('%s ruleset: refuses with a popup and one refusal log row naming the row\'s rest economy when no uses remain, spending nothing', async (rules, restName) => {
         mockRuntime(0, makeCheck());
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats({ rules }), campaignName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe("Dark One's Own Luck");
         expect(result.payload.description).toBe(
-            "Dark One's Own Luck has no uses remaining. Recharges on a Long Rest."
+            `Dark One's Own Luck has no uses remaining. Recharges on ${restName}.`
         );
         expect(setRuntimeValue).not.toHaveBeenCalled();
         // Exactly one refusal row, zero game-state writes.
@@ -112,7 +122,7 @@ describe('darkOnesLuckHandler.handle', () => {
             type: 'automation',
             automationType: 'dark_ones_own_luck_refused',
             reason: 'no_uses_remaining',
-            description: "Dark One's Own Luck refused: no uses remaining (recharges on a Long Rest). Nothing spent.",
+            description: `Dark One's Own Luck refused: no uses remaining (recharges on ${restName}). Nothing spent.`,
         }));
     });
 

@@ -199,7 +199,12 @@ describe('handleCombatSuperiorityCommandingPresenceReaction', () => {
 
     // Pins that this dispatcher delegates to the CP-SPECIFIC executor
     // (executeCommandingPresenceReaction → target chooser modal), not the
-    // generic skill-check lane. Executor internals live in mn004.
+    // generic skill-check lane. Executor internals live in mn004. W16(a)
+    // data-threading: the executor requires the row's reactionEffect token
+    // before it opens the modal (a token-less row refuses with
+    // 'no_reaction_effect' — pinned in commandingPresenceReaction.mn004), so
+    // the fixture carries the canonical automation-row shape the production
+    // builders emit.
     it('delegates to executeCommandingPresenceReaction and returns modal when no target is set', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
@@ -208,7 +213,7 @@ describe('handleCombatSuperiorityCommandingPresenceReaction', () => {
         });
 
         const result = await handleCombatSuperiorityCommandingPresenceReaction(
-            { name: 'Test', automation: { maneuverName: 'Commanding Presence' } },
+            { name: 'Test', automation: { maneuverName: 'Commanding Presence', reactionEffect: 'disadvantage_next_attack' } },
             makePlayerStats(),
             'test-campaign',
             null

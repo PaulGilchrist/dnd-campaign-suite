@@ -36,6 +36,11 @@
  *  Choice-clause verdict: 'Choose up to six CREATURES in a 30-foot-radius
  *  sphere centered on that point.' — no friendly/allies wording, so
  *  hostiles in range are RAW-legal; affiliation is deliberately NOT filtered.
+ *  W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
+ *  "This spell has no effect on undead or constructs" is enforced in the
+ *  shared factory — undead/constructs never enter the lawful pool (type gate
+ *  precedes the range seam and the cap slice; pinned in the selection-law
+ *  describe below).
  *  The disk row carries no automation.maxTargets, so the disk-text default 6
  *  ('up to six creatures') stands; a disk value would win (pinned). The
  *  sphere's point-of-origin selection stays upstream (SaveAttackAoeModal
@@ -873,5 +878,54 @@ describe('massCureWoundsService #1384 selection law', () => {
         for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
         const result = await trigger(spell, { slotLevel: 5 });
         expect(result.targets.map(t => t.targetName)).toEqual(['C0', 'C1']); // disk override honored, no hardcode
+    });
+
+    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
+    // "This spell has no effect on undead or constructs" is enforced in the
+    // shared factory — the lawful pool excludes them. Carrier-row shape per
+    // the fleet census (encounterToInitiative.js:177-178: type:'npc' +
+    // monsterType from monsters.json); case faces per the disk vocabulary
+    // ('Undead'/'Construct' AND 'undead' — the gate folds consumer-side,
+    // sleepService.test.js:389 idiom). The type gate PRECEDES the range seam
+    // (an excluded creature is not a candidate at all — the range census
+    // proves it) and precedes the cap slice (no store read, no dice, no
+    // maxTargets slot consumed). The Humanoid control falsifies a blanket
+    // npc-rejection misread.
+    it('undead/construct in range are NEVER selected (type gate precedes range + cap); Humanoid control heals', async () => {
+        getCombatContext.mockResolvedValue(cs([
+            { name: 'Zombie', type: 'npc', monsterType: 'Undead', maxHp: 50 },
+            { name: 'Iron Golem', type: 'npc', monsterType: 'Construct', maxHp: 50 },
+            { name: 'Skeleton', type: 'npc', monsterType: 'undead', maxHp: 50 },
+            { name: 'Orc', type: 'npc', monsterType: 'Humanoid', maxHp: 100 },
+        ]));
+        seedHp('Zombie', 10);
+        seedHp('Iron Golem', 10);
+        seedHp('Skeleton', 10);
+        seedHp('Orc', 50);
+        // ONE queued roll — the three excluded rows must never reach the dice
+        // (a stray second roll would throw past the queue: drift-proof).
+        roll('normal', 20, [4, 4, 4, 4, 4]);
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(result.targets.map(t => t.targetName)).toEqual(['Orc']);
+        expect(rollExpression).toHaveBeenCalledTimes(1);
+        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+        expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Orc', 20, CAMPAIGN);
+        // the type gate precedes the range seam: excluded rows are never range-consulted
+        expect(isWithinRange).toHaveBeenCalledTimes(1);
+        expect(isWithinRange).toHaveBeenCalledWith('Cleric', 'Orc', 60);
+        // zero store work for the excluded rows
+        expect(reads).toEqual(['Orc|currentHitPoints']);
+    });
+
+    it('excluded rows consume NO maxTargets slot — 6 lawful Humanoids + an undead still fills the cap-6 pool (filter precedes slice)', async () => {
+        const many = Array.from({ length: 6 }, (_, i) => ({ name: `Ally${i}`, type: 'npc', monsterType: 'Humanoid', maxHp: 100 }));
+        many.push({ name: 'Wraith', type: 'npc', monsterType: 'Undead', maxHp: 50 });
+        getCombatContext.mockResolvedValue(cs(many));
+        many.forEach(c => seedHp(c.name, 50));
+        for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
+        const result = await trigger(mcw5e, { slotLevel: 5 });
+        expect(result.targets.map(t => t.targetName)).toEqual(['Ally0', 'Ally1', 'Ally2', 'Ally3', 'Ally4', 'Ally5']);
+        expect(rollExpression).toHaveBeenCalledTimes(6); // the undead never rolled; the cap cut nothing lawful
+        expect(reads).not.toContain('Wraith|currentHitPoints');
     });
 });

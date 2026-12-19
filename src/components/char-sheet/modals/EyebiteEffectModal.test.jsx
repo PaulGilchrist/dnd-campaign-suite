@@ -23,10 +23,12 @@
  * (Skip resolving nothing). This lane NEVER confirms a target: resolution belongs to the
  * save lanes.
  *
- * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:593 — the stage-two description hard-codes the literal 'Eyebite'
- *   even when featureName differs (full-line pin below rides the copy as shipped; the log
- *   half of this FLAG is pinned in .player-save.test.jsx). Product fix: interpolate featureName.
+ * FIXED (fixpass#728, 2026-12-18 — W3(a) sibling batch):
+ * - The stage-two description that hard-coded the literal 'Eyebite' now
+ *   interpolates featureName (descriptionFor below takes it; the
+ *   custom-featureName test pins the full line). The log half of the former
+ *   FLAG is owned by .player-save.test.jsx (its custom-featureName test,
+ *   flipped there).
  *
  * Anti-vacuity: frozen fixtures handed to the seam; targets are component-computed (filter
  * + map over a roster that INCLUDES the caster), not a props echo; listener arming proven
@@ -169,9 +171,10 @@ function makeProps(overrides = {}) {
     };
 }
 
-// Full-line stage-two description, pinned WITH its literal <strong> markup (:458).
-const descriptionFor = (label, range = 60, dc = SAVE_DC) =>
-    `Choose a creature within <strong>${range} feet</strong>. It must make a WIS save (DC ${dc}) or be affected by Eyebite (${label}).`;
+// Full-line stage-two description, pinned WITH its literal <strong> markup;
+// featureName interpolates (fixpass#728 — the hard-coded-literal face is fixed).
+const descriptionFor = (label, range = 60, dc = SAVE_DC, feature = 'Eyebite') =>
+    `Choose a creature within <strong>${range} feet</strong>. It must make a WIS save (DC ${dc}) or be affected by ${feature} (${label}).`;
 
 const targetNames = () => screen.queryAllByTestId(/^stm-target-\d$/).map(el => el.textContent);
 
@@ -280,7 +283,7 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
             expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Sickened', 30, 15));
         });
 
-        it('custom featureName rides the header, modal title, and cast CTA', async () => {
+        it('custom featureName rides the header, modal title, cast CTA, and stage-two description', async () => {
             render(<EyebiteEffectModal {...makeProps({ featureName: 'Witch Eyebite' })} />);
             expect(screen.getByText('Witch Eyebite')).toBeInTheDocument();
 
@@ -288,6 +291,8 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
             await screen.findByTestId('secondary-target-modal');
             expect(screen.getByTestId('stm-title').textContent).toBe('Witch Eyebite');
             expect(screen.getByTestId('stm-confirmLabel').textContent).toBe('Cast Witch Eyebite');
+            // fixpass#728: the stage-two description interpolates featureName too.
+            expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor('Asleep', 60, SAVE_DC, 'Witch Eyebite'));
         });
     });
 

@@ -14,7 +14,7 @@ const { loadEquipment } = await import('../../services/ui/dataLoader.js');
 
 const MOCK_EQUIPMENT = [
   { name: 'Longsword', index: 'longsword', equipment_category: 'Weapon' },
-  { name: 'Shield', index: 'shield', equipment_category: 'Armor' },
+  { name: 'Shield', index: 'shield', equipment_category: 'Shield' },
   { name: 'Shortbow', index: 'shortbow', equipment_category: 'Weapon' },
   { name: 'Leather Armor', index: 'leather-armor', equipment_category: 'Armor' },
   { name: 'Dagger', index: 'dagger', equipment_category: 'Weapon' },
@@ -140,8 +140,17 @@ describe('useEquipmentSearch', () => {
       });
 
       expect(result.current.filteredEquipment).toEqual([
-        MOCK_EQUIPMENT[1], // Shield
         MOCK_EQUIPMENT[3], // Leather Armor
+      ]);
+
+      // Owner ruling 2026-12-18: the Shield row's equipment_category is corrected
+      // 'Armor' → 'Shield' (a shield is not armor) — it gets its own bucket.
+      act(() => {
+        result.current.handleCategoryChange('Shield');
+      });
+
+      expect(result.current.filteredEquipment).toEqual([
+        MOCK_EQUIPMENT[1], // Shield
       ]);
     });
 
@@ -169,7 +178,7 @@ describe('useEquipmentSearch', () => {
       await flush();
 
       expect(result.current.uniqueCategories).toEqual([
-        'All', 'Weapon', 'Armor', 'Simple Melee', 'Potion',
+        'All', 'Weapon', 'Shield', 'Armor', 'Simple Melee', 'Potion',
       ]);
     });
   });

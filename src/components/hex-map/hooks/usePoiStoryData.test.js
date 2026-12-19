@@ -6,7 +6,7 @@
 // frames ride the ONE shared SSE connection (HexMap's handleSSEEvent funnels
 // them in — one-connection law).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import usePoiStoryData from './usePoiStoryData.js';
 
 vi.mock('../../../services/campaign/settlementsService.js', () => ({
@@ -131,5 +131,91 @@ describe('usePoiStoryData — SSE lane-frame liveness', () => {
 
         expect(loadQuestBoard).not.toHaveBeenCalled();
         expect(loadSettlementBoard).not.toHaveBeenCalled();
+    });
+});
+
+// Same-campaign overlap (SESSION 21 addendum 9 ruling — the per-lane
+// request-generation counters): loadedCampaignRef discriminates campaign
+// IDENTITY, but two overlapping reads for the SAME campaign (back-to-back
+// list frames on one lane, a frame racing the mount board load) share the
+// name — the earlier-issued, slower response can still win by resolution
+// order. The LATEST ISSUED read per lane wins, regardless of resolution
+// order.
+describe('usePoiStoryData — same-campaign overlap (request-generation guard)', () => {
+    it('two overlapping same-lane refreshes: the earlier-issued slower refetch never lands after the latest', async () => {
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
+
+        // Back-to-back quests-list frames → two overlapping quests reads.
+        // The LATEST read carries the completed status; the earlier-issued
+        // read (still in flight) carries the older active status.
+        let resolveFirst;
+        loadQuestBoard
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+            .mockResolvedValueOnce([{ id: 'q-1', status: 'completed' }]);
+        act(() => { result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` }); });
+        act(() => { result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` }); });
+        await waitFor(() => expect(result.current.lanes.quests).toEqual([{ id: 'q-1', status: 'completed' }]));
+        expect(loadQuestBoard).toHaveBeenCalledTimes(3);
+
+        // The earlier-issued refetch lands LAST with the older rows: the
+        // generation guard discards it — stale quest rows never overwrite.
+        await act(async () => { resolveFirst([{ id: 'q-1', status: 'active' }]); });
+        expect(result.current.lanes.quests).toEqual([{ id: 'q-1', status: 'completed' }]);
+    });
+
+    it('an earlier-issued refetch that resolves FIRST is still superseded — the stale rows never paint', async () => {
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+        await waitFor(() => expect(result.current.lanes.quests).toHaveLength(1));
+
+        // Two overlapping reads, BOTH controlled: the earlier-issued one
+        // resolves first — the generation guard must still refuse it (the
+        // latest read is already current).
+        let resolveFirst;
+        let resolveSecond;
+        loadQuestBoard
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+        act(() => { result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` }); });
+        act(() => { result.current.handleLaneFrame({ key: `quests-list-${CAMPAIGN}` }); });
+
+        await act(async () => {
+            resolveFirst([{ id: 'q-1', status: 'active', stale: true }]);
+        });
+        expect(result.current.lanes.quests).toEqual([{ id: 'q-1', status: 'active' }]);
+
+        // The latest read then lands and applies.
+        await act(async () => {
+            resolveSecond([{ id: 'q-1', status: 'completed' }]);
+        });
+        expect(result.current.lanes.quests).toEqual([{ id: 'q-1', status: 'completed' }]);
+    });
+
+    it('a refreshLane issued during the mount board load supersedes that lane; the other lanes still mount', async () => {
+        // The settlements leg of the mount load is slow; the other three
+        // resolve immediately.
+        let resolveSettlements;
+        loadSettlementBoard
+            .mockImplementationOnce(() => new Promise((resolve) => { resolveSettlements = resolve; }))
+            .mockResolvedValueOnce([{ name: 'Freshhaven' }]);
+
+        const { result } = renderHook(() => usePoiStoryData(CAMPAIGN));
+
+        // A settlements frame arrives WHILE the mount board load is in
+        // flight — the refetch supersedes the mount's settlements leg.
+        act(() => { result.current.handleLaneFrame({ key: `settlements-list-${CAMPAIGN}` }); });
+        // The superseding read lands first with fresh rows.
+        await waitFor(() => expect(result.current.lanes.settlements).toEqual([{ name: 'Freshhaven' }]));
+
+        // The mount's slow settlements leg now lands with its older rows:
+        // that lane is superseded (keeps the fresh rows) while the other
+        // three lanes still mount from the board load.
+        await act(async () => { resolveSettlements([{ name: 'Oldhaven' }]); });
+        expect(result.current.lanes).toEqual({
+            settlements: [{ name: 'Freshhaven' }],
+            npcs: [{ name: 'Marta', attitude: 'positive' }],
+            quests: [{ id: 'q-1', status: 'active' }],
+            factions: [{ id: 'f-1', name: 'Consortium' }],
+        });
     });
 });

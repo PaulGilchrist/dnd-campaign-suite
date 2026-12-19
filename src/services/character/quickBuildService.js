@@ -356,7 +356,9 @@ function splitEquippedBackpack(tokens, equipment) {
   const backpack = [];
   tokens.forEach(token => {
     const entry = equipment.find(e => e.name.toLowerCase() === token.toLowerCase());
-    const isWorn = entry && (entry.equipment_category === 'Weapon' || entry.equipment_category === 'Armor');
+    // 'Shield' joins the worn vocabulary with the ruling W6(a) category
+    // correction: a shield is equipped gear, never backpack freight.
+    const isWorn = entry && ['Weapon', 'Armor', 'Shield'].includes(entry.equipment_category);
     (isWorn ? equipped : backpack).push(token);
   });
   return { equipped, backpack };

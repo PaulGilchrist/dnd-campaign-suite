@@ -315,6 +315,11 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       wildMagicSurgeTable: [],
       race: { name: 'Human', languages: ['Common'], traits: [] },
       inventory: { magicItems: null, equipped: [] },
+      // Shared catalog assignment (owner ruling 2026-12-18, test-maintain-gated.md
+      // Wave 6 — the 5e catalog gap): the 5e trunk now carries the equipment key
+      // too; the former 2024-only assignment left it absent here and the Fast
+      // Movement armor gates resolved vacuously.
+      equipment: [],
       actions: [{ name: 'Action Surge' }],
       bonusActions: [],
       reactions: [],
@@ -368,11 +373,12 @@ describe('rules.getPlayerStats trunk orchestration', () => {
   })
 
   // T2 — golden census, 2024 direction (distinct fixture: level 9 → PB 4,
-  // DEX +4, marker modules). Kills every 2024-only trunk step: equipment
-  // passthrough (5e golden lacks the key), magicItems [] (vs 5e null),
-  // background-feature traversal (null data → allFeatures unchanged),
-  // bonusSource=class.major eager deref, the final senses override of the
-  // early seed, and the 5e-only ABSENCE of immunities/resistances keys.
+  // DEX +4, marker modules). Kills every 2024-only trunk step: magicItems []
+  // (vs 5e null), background-feature traversal (null data → allFeatures
+  // unchanged), bonusSource=class.major eager deref, the final senses override
+  // of the early seed, and the 5e-only ABSENCE of immunities/resistances keys.
+  // Equipment passthrough LEFT this kill list per owner ruling 2026-12-18
+  // (Wave 6) — the assignment is shared now; both goldens pin the key.
   it('2024 golden: ruleset-specific writers and module dispatch exact bytes', async () => {
     const result = await getStats(makeSummary({
       rules: '2024',

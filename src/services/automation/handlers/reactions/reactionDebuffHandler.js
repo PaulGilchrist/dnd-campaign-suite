@@ -17,6 +17,7 @@ import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
 import { rollD20, rollDie } from '../../../dice/diceRoller.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { isRageActive } from '../../../shared/isRageActive.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // Reverse the original damage when an attack that hit is turned into a miss.
@@ -180,11 +181,11 @@ async function gateBranchesInRange({ featureName, auto, playerName, activeCreatu
 }
 
 // CLA-041: trigger "creature_starts_turn_within_30ft_while_raging" — the
-// Reaction is inert unless Rage is active. Same verified check as
-// createEffectAdderHandlers.js:47 / combatStanceHandler.js:235.
+// Reaction is inert unless Rage is active (shared isRageActive name-match —
+// W15(a) fleet unification).
 function isPlayerRaging(playerName) {
     const storedBuffs = getRuntimeValue(playerName, 'activeBuffs') || [];
-    return Array.isArray(storedBuffs) && storedBuffs.some(b => b && b.name === 'Rage');
+    return Array.isArray(storedBuffs) && isRageActive(storedBuffs);
 }
 
 // CLA-041: refusals log automation + branches_of_the_tree_refused + reason

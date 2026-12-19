@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { isRageActive } from '../../../shared/isRageActive.js';
 import { grantTempHpOnRage } from '../buffs/tempHpBuffHandler.js';
 import { clearExtendedFlag } from '../class-warlock/tempTeleportHandler.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -246,7 +247,7 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
     if (isWildHeart) {
         const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
         const activeBuffs = Array.isArray(stored) ? stored : [];
-        const hasRageActive = activeBuffs.some(b => b.name === 'Rage');
+        const hasRageActive = isRageActive(activeBuffs);
         if (!hasRageActive) {
             // W13=A refusal row (popup kept): 'not_raging' — fleet precedent
             // reactionDebuffHandler branchesOfTheTree. Zero spend.

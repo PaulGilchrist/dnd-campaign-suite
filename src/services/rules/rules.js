@@ -445,11 +445,13 @@ const rules = {
           applyHalflingNimbleness(playerStats);
           playerStats.inventory.magicItems = getMagicItems(allMagicItems, playerSummary, playerStats);
 
-        // 2024-specific: store equipment (senses are computed once later —
-        // computeSenses assigns playerStats.senses in BOTH branch arms)
-        if (is2024(playerStats, playerSummary)) {
-            playerStats.equipment = allEquipment;
-        }
+        // Shared (owner ruling 2026-12-18, test-maintain-gated.md Wave 6 — the
+        // 5e catalog gap): store the equipment catalog for BOTH rulesets.
+        // playerStats.equipment is the catalog the Fast Movement armor gates
+        // (no_armor_no_shield / no_heavy_armor) and the other equipment
+        // consumers resolve against; the former 2024-only assignment left every
+        // 5e gate vacuously false (allEquipment = [] for 5e).
+        playerStats.equipment = allEquipment;
 
         initActionArrays(playerStats);
 

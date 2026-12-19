@@ -381,17 +381,19 @@ function buildLightMeleeOffHandAttack(allEquipment, weaponName, offCtx) {
     if (!offHandWeapon) return null;
     const appliesTwoWeapon = offCtx.isTwoWeapon && offCtx.mainHandIsLight && !offCtx.hasShield;
     const extraHitBonus = offCtx.hasBlessedWarrior ? 2 : 0;
+    // W12(a): the off-hand row reads its own weapon's gated ability pair.
+    const { bonus, abilityName } = resolveMeleeAbilityPair(offCtx.strength, offCtx.dexterity, offHandWeapon);
     return buildWeaponAttack({
         weapon: offHandWeapon,
         weaponName,
-        abilityBonus: offCtx.bonus,
-        abilityName: offCtx.abilityName,
+        abilityBonus: bonus,
+        abilityName,
         proficiency: offCtx.proficiency,
         actionType: resolveOffHandActionType(offBaseName, offCtx.playerStats),
         weaponType: 'melee',
         includeAbilityBonusInDamage: false,
-        extraDamage: [appliesTwoWeapon ? `+${offCtx.bonus}` : '', offCtx.hasDruidicWarrior ? '+2' : ''].filter(Boolean).join(' + '),
-        extraDamageLabel: [appliesTwoWeapon ? `Two-Weapon Fighting Style (${offCtx.bonus})` : '', offCtx.hasDruidicWarrior ? 'Druidic Warrior (2)' : ''].filter(Boolean).join(' + ') || '',
+        extraDamage: [appliesTwoWeapon ? `+${bonus}` : '', offCtx.hasDruidicWarrior ? '+2' : ''].filter(Boolean).join(' + '),
+        extraDamageLabel: [appliesTwoWeapon ? `Two-Weapon Fighting Style (${bonus})` : '', offCtx.hasDruidicWarrior ? 'Druidic Warrior (2)' : ''].filter(Boolean).join(' + ') || '',
         extraHitBonus,
         extraHitBonusLabel: extraHitBonus ? 'Blessed Warrior (2)' : '',
     });
@@ -420,6 +422,27 @@ function buildLightOffHandAttacks(allEquipment, lightMelee, bestWeapon, offCtx) 
 }
 
 /**
+ * W12(a) FINESSE GATE (owner ruling, run2#2731/#2732/#2733): only FINESSE
+ * weapons take the STR-or-DEX choice (max, tie → Dexterity); non-finesse
+ * melee reads Strength only (5e rules). Twin of attackCalc2024.js's resolver
+ * WITHOUT the #1243 strict-presence refuse lane — the 5e twin is unguarded by
+ * design (abilities-guard.test.js pins the throw parity); a missing ability
+ * row throws TypeError exactly as the pre-gate ctx.strength/ctx.dexterity
+ * derefs did.
+ * @param {Object} strength
+ * @param {Object} dexterity
+ * @param {Object} weapon the weapon whose properties decide the gate
+ * @returns {{ bonus: number, abilityName: string }}
+ */
+function resolveMeleeAbilityPair(strength, dexterity, weapon) {
+    const isFinesse = (weapon.properties || []).some(p => String(p).toLowerCase() === 'finesse');
+    if (!isFinesse) return { bonus: strength.bonus, abilityName: 'Strength' };
+    const bonus = Math.max(strength.bonus, dexterity.bonus);
+    const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
+    return { bonus, abilityName };
+}
+
+/**
  * Build all melee weapon attacks (5e).
  * @param {Object} ctx
  * @returns {Object[]}
@@ -430,11 +453,12 @@ function buildMeleeAttacks(ctx) {
     const meleeWeaponNames = findEquippedWeapons(allEquipment, playerStats.inventory.equipped, 'Melee');
     if (meleeWeaponNames.length === 0) return attacks;
 
-    const bonus = Math.max(ctx.strength.bonus, ctx.dexterity.bonus);
-    const abilityName = ctx.strength.bonus > ctx.dexterity.bonus ? 'Strength' : 'Dexterity';
-    const duelCtx = { ...ctx, bonus, abilityName };
     const isDueling = fightingStyles.includes('Dueling') && meleeWeaponNames.length === 1 && rangedCount === 0;
-    const mainHandBuilder = (weapon, name) => buildMeleeMainHandAttack(weapon, name, duelCtx, isDueling);
+    // W12(a) Finesse gate: every melee row resolves its OWN gated ability pair
+    // — Finesse weapons take max(STR, DEX) (tie → Dexterity), non-finesse
+    // melee reads Strength only.
+    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon) });
+    const mainHandBuilder = (weapon, name) => buildMeleeMainHandAttack(weapon, name, meleeCtx(weapon), isDueling);
 
     // Separate non-light and light melee weapons
     const nonLightMelee = meleeWeaponNames.filter(name => {
@@ -462,8 +486,8 @@ function buildMeleeAttacks(ctx) {
 
     // Use the highest damage light weapon as "main hand" for TWF check
     const offCtx = {
-        bonus,
-        abilityName,
+        strength: ctx.strength,
+        dexterity: ctx.dexterity,
         playerStats,
         proficiency: ctx.proficiency,
         hasBlessedWarrior: ctx.hasBlessedWarrior,

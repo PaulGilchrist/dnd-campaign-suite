@@ -53,6 +53,14 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
   // campaigns clears them first so the new campaign's load honestly shows
   // the spinner instead of leaving another campaign's rows mounted.
   const campaignRef = useRef(campaignName);
+  // Request-generation counter (SESSION 21 addendum 9 ruling — the second,
+  // non-repo-idiom mechanism the owner explicitly accepted): campaignRef
+  // discriminates CAMPAIGN identity, but two overlapping loads for the SAME
+  // campaign (an SSE re-fetch during a save's reload, back-to-back list
+  // frames) share one campaign name — the earlier-issued, slower response
+  // can still win by resolution order. A monotonic request sequence (NOT a
+  // clock): only the LATEST issued load may apply its rows.
+  const requestGenRef = useRef(0);
   useEffect(() => {
     if (campaignRef.current === campaignName) return;
     campaignRef.current = campaignName;
@@ -64,6 +72,10 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
       applyItems([]);
       return;
     }
+    // Claim the latest request generation BEFORE issuing (SESSION 21
+    // addendum 9): a slower, earlier-issued load for this SAME campaign
+    // that resolves after this one is superseded.
+    const generation = ++requestGenRef.current;
     if (itemsRef.current.length === 0) setLoading(true);
     try {
       const response = await loadFn(campaignName);
@@ -77,6 +89,10 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
       // campaign we already left: discard it instead of applying the old
       // campaign's rows to the new one (backlog run2#3323 / fixpass#612).
       if (campaignRef.current !== campaignName) return;
+      // Same-campaign overlap leg: a slower, earlier-issued load for this
+      // SAME campaign resolved after the latest request was issued — the
+      // generation guard refuses it (campaignRef alone cannot discriminate).
+      if (requestGenRef.current !== generation) return;
       const data = responseKey ? (response?.[responseKey] ?? []) : response;
       applyItems(Array.isArray(data) ? data : []);
     } catch (error) {

@@ -1,5 +1,6 @@
 import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { isRageActive } from '../../../shared/isRageActive.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
@@ -106,7 +107,7 @@ async function gateRageBonusMovement(action, auto, playerStats, campaignName) {
     const playerName = playerStats.name;
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     const slug = String(action.name).toLowerCase().replace(/[^a-z0-9]+/g, '_');
     const popup = (description) => ({
         type: 'popup',

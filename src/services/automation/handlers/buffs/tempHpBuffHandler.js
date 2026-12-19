@@ -7,6 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { resolveFeatChosenAbility } from '../../../shared/abilityLookup.js';
+import { isRageActive } from '../../../shared/isRageActive.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 
@@ -366,7 +367,7 @@ export async function handleVitalityOfTheTree(action, playerStats, campaignName,
     const activeBuffs = Array.isArray(getRuntimeValue(playerName, 'activeBuffs', campaignName))
         ? getRuntimeValue(playerName, 'activeBuffs', campaignName)
         : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     const offerAvailable = !!getRuntimeValue(playerName, 'vitalityOfTheTreeAvailable', campaignName);
     if (!rageActive || !offerAvailable) {
         const reason = !rageActive
@@ -461,7 +462,7 @@ export async function confirmVitalityOfTheTree({ action, playerStats, campaignNa
     const activeBuffs = Array.isArray(getRuntimeValue(playerName, 'activeBuffs', campaignName))
         ? getRuntimeValue(playerName, 'activeBuffs', campaignName)
         : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     if (!rageActive) {
         await addEntry(campaignName, {
             type: 'automation',

@@ -254,14 +254,16 @@ function buildDualWielderAttack({ offHandWeapon, offHandName, magicBonus, abilit
     };
 }
 
-function pushDualWielderRow(attacks, dwOffHand, abilityBonus, abilityName, proficiency) {
+function pushDualWielderRow(attacks, dwOffHand, ctx, proficiency) {
     if (!dwOffHand) return;
+    // W12(a): the DW extra-attack row reads the off-hand weapon's gated pair.
+    const pair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, dwOffHand.weapon);
     attacks.push(buildDualWielderAttack({
         offHandWeapon: dwOffHand.weapon,
         offHandName: dwOffHand.name,
         magicBonus: dwOffHand.magicBonus,
-        abilityBonus,
-        abilityName,
+        abilityBonus: pair.bonus,
+        abilityName: pair.abilityName,
         proficiency,
     }));
 }
@@ -276,14 +278,21 @@ function isDuelingStyle(fightingStyles2024, meleeCount, rangedCount) {
 }
 
 /**
- * #1243 strict-presence melee ability select (fix#39): both rows must exist
- * to compute max(STR, DEX) — never fabricate a bonus for a missing row.
+ * #1243 strict-presence melee ability select (fix#39) + W12(a) FINESSE GATE
+ * (owner ruling, run2#2731/#2732/#2733): both rows must exist — never
+ * fabricate a bonus for a missing row. The GATE: only FINESSE weapons take
+ * the STR-or-DEX choice (max, tie → Dexterity); non-finesse melee reads
+ * Strength only (5e/2024 rules). Called without a weapon it is the lane's
+ * strict-presence probe only (the #1243 refuse face).
  * @param {Object|null} strength
  * @param {Object|null} dexterity
+ * @param {Object} [weapon] the weapon whose properties decide the gate
  * @returns {{ bonus: number, abilityName: string }|null} null = caller refuses the lane
  */
-function resolveMeleeAbilityPair(strength, dexterity) {
+function resolveMeleeAbilityPair(strength, dexterity, weapon) {
     if (!strength || !dexterity) return null;
+    const isFinesse = (weapon?.properties || []).some(p => String(p).toLowerCase() === 'finesse');
+    if (!isFinesse) return { bonus: strength.bonus, abilityName: 'Strength' };
     const bonus = Math.max(strength.bonus, dexterity.bonus);
     const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
     return { bonus, abilityName };
@@ -298,13 +307,16 @@ function buildMeleeAttacks(ctx) {
     // #1243: equipped melee weapons but a missing Strength/Dexterity row is a
     // data hole — refuse the rows loudly rather than throw at the bare
     // ctx.strength.bonus / ctx.dexterity.bonus derefs (no fabricated +0).
-    const meleePair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity);
-    if (!meleePair) {
+    // W12(a): the pair itself is resolved per weapon below; this no-weapon
+    // call is the strict-presence probe only.
+    if (!resolveMeleeAbilityPair(ctx.strength, ctx.dexterity)) {
         console.error('attackCalc2024: Strength/Dexterity row missing — refusing equipped melee weapon rows (#1243)');
         return attacks;
     }
-    const { bonus, abilityName } = meleePair;
-    const duelCtx = { ...ctx, bonus, abilityName };
+    // W12(a) Finesse gate: every melee row resolves its OWN gated ability pair
+    // — Finesse weapons take max(STR, DEX) (tie → Dexterity), non-finesse
+    // melee reads Strength only.
+    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon) });
     const isDueling = isDuelingStyle(fightingStyles2024, meleeWeaponNames.length, rangedCount);
 
     // Separate non-light and light melee weapons
@@ -316,7 +328,7 @@ function buildMeleeAttacks(ctx) {
 
     // All non-light melee weapons → Action
     pushWeaponAttacks(attacks, allEquipment, nonLightMelee,
-        (weapon, name) => buildMeleeMainHandAttack(weapon, name, duelCtx, isDueling));
+        (weapon, name) => buildMeleeMainHandAttack(weapon, name, meleeCtx(weapon), isDueling));
 
     if (lightMelee.length === 0) return attacks;
 
@@ -334,15 +346,15 @@ function buildMeleeAttacks(ctx) {
     // < 2 light melee → all Action
     if (lightMelee.length < 2) {
         pushWeaponAttacks(attacks, allEquipment, lightMelee,
-            (weapon, name) => buildMeleeMainHandAttack(weapon, name, duelCtx, isDueling));
-        pushDualWielderRow(attacks, dwOffHand, bonus, abilityName, ctx.proficiency);
+            (weapon, name) => buildMeleeMainHandAttack(weapon, name, meleeCtx(weapon), isDueling));
+        pushDualWielderRow(attacks, dwOffHand, ctx, ctx.proficiency);
         return attacks;
     }
 
     // >= 2 light melee → highest damage Action, rest Bonus Action with Nick mastery
     const bestWeapon = pickHighestDamageWeapon(allEquipment, lightMelee);
     if (bestWeapon) {
-        attacks.push(buildMeleeMainHandAttack(bestWeapon.weapon, bestWeapon.name, duelCtx, isDueling));
+        attacks.push(buildMeleeMainHandAttack(bestWeapon.weapon, bestWeapon.name, meleeCtx(bestWeapon.weapon), isDueling));
     }
 
     let bestSkipped = false;
@@ -354,11 +366,13 @@ function buildMeleeAttacks(ctx) {
         const { baseName: offBaseName, weapon: offHandWeapon } = resolveWeapon(allEquipment, meleeWeaponName);
         if (offHandWeapon) {
             const actionType = resolveOffHandActionType(offBaseName, playerStats);
+            // W12(a): the off-hand row reads its own weapon's gated pair.
+            const offPair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, offHandWeapon);
             attacks.push(buildWeaponAttack({
                 weapon: offHandWeapon,
                 weaponName: meleeWeaponName,
-                abilityBonus: bonus,
-                abilityName,
+                abilityBonus: offPair.bonus,
+                abilityName: offPair.abilityName,
                 proficiency: ctx.proficiency,
                 actionType,
                 weaponType: 'melee',
@@ -367,7 +381,7 @@ function buildMeleeAttacks(ctx) {
         }
     }
 
-    pushDualWielderRow(attacks, dwOffHand, bonus, abilityName, ctx.proficiency);
+    pushDualWielderRow(attacks, dwOffHand, ctx, ctx.proficiency);
     return attacks;
 }
 

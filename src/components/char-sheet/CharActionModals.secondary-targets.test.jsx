@@ -14,10 +14,12 @@
 // - BastionOfLawModal popup-HTML payload path: CharActionModals.inline-modals.test.jsx
 //   (this file owns the apply-argument construction and the close-without-apply path).
 //
-// Single-target modals (Trickster Blessing, Bardic Inspiration, Inspiring Movement) skip
+// Single-target modals (Bardic Inspiration, Inspiring Movement) skip
 // by delegating to the confirm handler with null; selection modals (Rally, Bulwark,
 // Corona, Radiance, Mantle) skip by closing via setModalState — each test asserts its
-// own lane's confirm AND skip path in a single render.
+// own lane's confirm AND skip path in a single render. Trickster Blessing's skip is
+// ruleset-gated (owner ruling W4(A), E1 skip→self family — 2024 keeps the
+// design-confirmed self-commit, 5e refuses self) and gets its own describe below.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -152,14 +154,10 @@ describe('CharActionModals — single-target SecondaryTargetModal wiring', () =>
   });
 
   // These modals skip by delegating to their confirm handler with null
-  // (no setModalState close on skip).
+  // (no setModalState close on skip). Trickster Blessing is NOT here —
+  // its skip is ruleset-gated (owner ruling W4(A)) and pinned in its own
+  // describe below.
   const cases = [
-    {
-      name: 'Trickster Blessing',
-      modalKey: 'tricksterBlessingModal',
-      handlerKey: 'handleTricksterBlessingConfirm',
-      modalData: { creatureTargets: [{ name: 'Ally1' }, { name: 'Ally2' }] },
-    },
     {
       name: 'Bardic Inspiration',
       modalKey: 'bardicInspirationTargetModal',
@@ -193,6 +191,58 @@ describe('CharActionModals — single-target SecondaryTargetModal wiring', () =>
       expect(setModalState).not.toHaveBeenCalled();
     });
   }
+});
+
+describe('CharActionModals — Trickster Blessing skip routing (owner ruling W4(A), E1)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // The raw skip→self face is no longer raw (W4(A): DESIGN confirmed + riders).
+  // The ruleset gate decides the door: 2024 keeps the design-confirmed
+  // self-commit (the confirm handler with null — the HoH-idiom relabeled
+  // `Grant to self` door; the face itself is pinned in
+  // modals/SecondaryTargetModals.tricksterSkip.test.jsx); 5e refuses self ("a
+  // willing creature other than yourself") — the door degrades to the
+  // zero-write close. This wiring lane pins the routing through the def; the
+  // fixture WITHOUT playerStats is the fail-closed 5e default (is2024 reads
+  // '5e' when the rules field is absent).
+  const renderTrickster = (modalData) => {
+    const handler = vi.fn();
+    const setModalState = vi.fn();
+    render(<CharActionModals
+      {...createBaseProps({ handleTricksterBlessingConfirm: handler })}
+      modalState={{ tricksterBlessingModal: modalData }}
+      setModalState={setModalState}
+    />);
+    return { handler, setModalState };
+  };
+
+  it('5e (no playerStats — fail-closed default): skip closes zero-write; the self-commit never runs', () => {
+    const { handler, setModalState } = renderTrickster({ creatureTargets: [{ name: 'Ally1' }, { name: 'Ally2' }] });
+
+    fireEvent.click(screen.getByTestId('secondary-target-Ally2'));
+    expect(handler).toHaveBeenCalledWith('Ally2');
+
+    fireEvent.click(screen.getByTestId('secondary-skip'));
+    expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('2024: skip routes the design-confirmed self-commit — the handler with null', () => {
+    const { handler, setModalState } = renderTrickster({
+      creatureTargets: [{ name: 'Ally1' }, { name: 'Ally2' }],
+      playerStats: { name: 'Test Character', rules: '2024' },
+    });
+
+    fireEvent.click(screen.getByTestId('secondary-target-Ally2'));
+    expect(handler).toHaveBeenCalledWith('Ally2');
+
+    fireEvent.click(screen.getByTestId('secondary-skip'));
+    expect(handler).toHaveBeenNthCalledWith(2, null);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(setModalState).not.toHaveBeenCalled();
+  });
 });
 
 describe('CharActionModals — selection modal confirm and skip wiring', () => {

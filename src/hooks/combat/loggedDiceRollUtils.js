@@ -59,12 +59,21 @@ export function getShieldOfFaithAcBonus(characterName, campaignName) {
 }
 
 // SP-125: Warding Bond grants the warded target +1 AC while the bond lasts.
+// Owner ruling 2026-12-18 (gated addendum 11, verbatim): "They do not sum or
+// take first. The highest AC is used from any single warding bond." Concurrent
+// bonds do not stack — take the MAX single-bond acBonus (was: first via .find).
+// Truthy gate + Number||0 coercion preserved (zero stays hidden; negatives fold).
 export function getWardingBondAcBonus(characterName, campaignName) {
     if (!characterName) return 0;
     const activeBuffs = getRuntimeValue(characterName, 'activeBuffs', campaignName) || [];
     if (!Array.isArray(activeBuffs)) return 0;
-    const wardBuff = activeBuffs.find(b => b.effect === 'warding_bond' && b.acBonus);
-    return wardBuff ? Number(wardBuff.acBonus) || 0 : 0;
+    let highest = null;
+    for (const buff of activeBuffs) {
+        if (buff.effect !== 'warding_bond' || !buff.acBonus) continue;
+        const bonus = Number(buff.acBonus) || 0;
+        if (highest === null || bonus > highest) highest = bonus;
+    }
+    return highest === null ? 0 : highest;
 }
 
 // MN-002: Bait and Switch grants the chosen creature +N AC until the start of

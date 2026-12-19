@@ -37,6 +37,53 @@ function buildConditionExpiration({ attackerName, targetName, condition, campaig
     return expiration;
 }
 
+// fixpass#728 (W3(a) sibling batch — owner ruling 2026-12-18): ONE cast preamble
+// for both emission lanes (the normal resolveSave cast AND the immunity gate's
+// short-circuit that returns before resolveSave). The gate used to copy-paste
+// resolveSave's storeSpellLastAttack + ability_use block byte-for-byte (the
+// drift-risk face); both lanes now delegate to this single shape — the
+// buildConditionExpiration "one builder for both emission lanes" precedent,
+// fleet canon: storeSpellLastAttack fires ONCE at cast time (damageRollback.js
+// docstring "Call this at the start of a spell handler before the target loop";
+// sibling modals TashasLaughter/CalmEmotions/MassSuggestion store in their cast
+// lane only). The description interpolates featureName — the hard-coded
+// 'Eyebite' literal face is fixed here too.
+async function logCastPreamble({ campaignName, casterName, featureName, targetName, saveDc, effectLabel, conditionLabel }) {
+    storeSpellLastAttack(campaignName, {
+        casterName,
+        spellName: featureName,
+        saveType: 'WIS',
+        saveDc,
+        attackScope: 'single',
+    });
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: casterName,
+        abilityName: featureName,
+        description: `${casterName} casts ${featureName} (${effectLabel})! ${targetName} must make a WIS save (DC ${saveDc}) or gain the ${conditionLabel} condition.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
+}
+
+// fixpass#728 (W3(a) sibling batch): ONE targetEffects writer for both emission
+// lanes (NPC instant-resolve + player save-result fail) — they used to APPEND the
+// same byte-identical block unconditionally, so a re-cast stacked duplicate
+// eyebrow rows. Dedupe mirrors the fleet idiom (TashasLaughterModal): findIndex
+// by target+effect+source — an existing row is REPLACED in place (the re-cast
+// refreshes it), a fresh target/effect/source pushes. The `eyebite_<key>` format
+// lives here once.
+function writeEyebiteTargetEffect({ targetName, effect, source, campaignName }) {
+    const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
+    const effectKey = `eyebite_${effect.key}`;
+    const existingIndex = allTargetEffects.findIndex(
+        te => te.target === targetName && te.effect === effectKey && te.source === source
+    );
+    const row = { target: targetName, effect: effectKey, source, condition: effect.condition, duration: 'concentration' };
+    if (existingIndex >= 0) allTargetEffects[existingIndex] = row;
+    else allTargetEffects.push(row);
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
+}
+
 // fixpass#507 face 2 (ShieldBashChoiceModal catch-release idiom): the failed-
 // save arm extracted whole (ESLint complexity cap) around the GUARDED aura
 // lookup — a rejection used to escape handleSaveResult unhandled at the
@@ -69,16 +116,8 @@ async function resolveFailedPlayerSave({ campaignName, attackerName, featureName
         // marker; never the RETIRED rounds-less Infinity sentinel.
         addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
 
-        const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-        const effectKey = `eyebite_${effect.key}`;
-        const newTargetEffects = [...targetEffects, {
-            target: targetName,
-            effect: effectKey,
-            source: attackerName,
-            condition: effect.condition,
-            duration: 'concentration',
-        }];
-        writeTargetEffectsBucket(newTargetEffects, campaignName);
+        // fixpass#728: shared dedupe writer (the lane used to append raw).
+        writeEyebiteTargetEffect({ targetName, effect, source: attackerName, campaignName });
     }
 
     addTargetResult(campaignName, {
@@ -98,7 +137,11 @@ async function resolveFailedPlayerSave({ campaignName, attackerName, featureName
         saveDc,
         saveType: 'WIS',
         success: false,
-        description: `${targetName} failed WIS save against Eyebite (${effect.label}).`,
+        description: `${targetName} failed WIS save against ${featureName} (${effect.label}).`,
+        // fixpass#728: answered save_result rows stamp like every other row
+        // (audit field, never a game timer — the no-timers law bars clock-driven
+        // state, not the log timestamp).
+        timestamp: Date.now(),
     }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
     if (!auraCovered) {
@@ -107,8 +150,8 @@ async function resolveFailedPlayerSave({ campaignName, attackerName, featureName
             action: 'applied',
             characterName: targetName,
             condition: conditionLabel,
-            reason: 'Eyebite spell',
-            note: `${targetName} gains the ${conditionLabel} condition from Eyebite.`,
+            reason: `${featureName} spell`,
+            note: `${targetName} gains the ${conditionLabel} condition from ${featureName}.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
     }
@@ -162,24 +205,12 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
             console.error('[EyebiteEffectModal] Eyebite lane without a finite authored clock byte — refusing to fabricate one; got', durationRounds);
             throw new Error('EyebiteEffectModal: durationRounds payload missing — refusing to arm a fabricated clock');
         }
-        storeSpellLastAttack(campaignName, {
-            casterName: attackerName,
-            spellName: featureName,
-            saveType: 'WIS',
-            saveDc,
-            attackScope: 'single',
-        });
-
         const effectLabel = effect.label;
         const conditionLabel = effect.condition.charAt(0).toUpperCase() + effect.condition.slice(1);
 
-        await addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: attackerName,
-            abilityName: featureName,
-            description: `${attackerName} casts Eyebite (${effectLabel})! ${targetName} must make a WIS save (DC ${saveDc}) or gain the ${conditionLabel} condition.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
+        // fixpass#728: shared cast preamble (storeSpellLastAttack + ability_use) —
+        // the immunity gate delegates to the SAME shape (no copy-paste drift).
+        await logCastPreamble({ campaignName, casterName: attackerName, featureName, targetName, saveDc, effectLabel, conditionLabel });
 
         if (isNpc) {
             const saveRoll = rollD20();
@@ -204,16 +235,8 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 // until:'combat' marker via the shared builder.
                 addExpiration(buildConditionExpiration({ attackerName, targetName, condition: effect.condition, campaignName, durationRounds, expirationUntil }));
 
-                const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-                const effectKey = `eyebite_${effect.key}`;
-                const newTargetEffects = [...targetEffects, {
-                    target: targetName,
-                    effect: effectKey,
-                    source: attackerName,
-                    condition: effect.condition,
-                    duration: 'concentration',
-                }];
-                writeTargetEffectsBucket(newTargetEffects, campaignName);
+                // fixpass#728: shared dedupe writer (the lane used to append raw).
+                writeEyebiteTargetEffect({ targetName, effect, source: attackerName, campaignName });
 
                 addTargetResult(campaignName, {
                     targetName,
@@ -232,7 +255,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                     saveDc,
                     saveType: 'WIS',
                     success: false,
-                    description: `${targetName} failed WIS save against Eyebite (${effectLabel}).`,
+                    description: `${targetName} failed WIS save against ${featureName} (${effectLabel}).`,
+                    // fixpass#728: answered save_result rows stamp (audit field).
+                    timestamp: Date.now(),
                 }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
                 await addEntry(campaignName, {
@@ -240,8 +265,8 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                     action: 'applied',
                     characterName: targetName,
                     condition: conditionLabel,
-                    reason: 'Eyebite spell',
-                    note: `${targetName} gains the ${conditionLabel} condition from Eyebite.`,
+                    reason: `${featureName} spell`,
+                    note: `${targetName} gains the ${conditionLabel} condition from ${featureName}.`,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
@@ -271,7 +296,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                     saveDc,
                     saveType: 'WIS',
                     success: true,
-                    description: `${targetName} succeeded on WIS save against Eyebite (${effectLabel}).`,
+                    description: `${targetName} succeeded on WIS save against ${featureName} (${effectLabel}).`,
+                    // fixpass#728: answered save_result rows stamp (audit field).
+                    timestamp: Date.now(),
                 }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
                 setPopup({
@@ -307,7 +334,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 saveDc,
                 saveType: 'WIS',
                 success: null,
-                description: `${targetName} must make a WIS save (DC ${saveDc}) against Eyebite (${effectLabel})...`,
+                description: `${targetName} must make a WIS save (DC ${saveDc}) against ${featureName} (${effectLabel})...`,
                 timestamp: Date.now(),
             }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
         }
@@ -318,7 +345,14 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         if (!effect) return;
 
         const targetCreature = combatSummary?.creatures?.find(c => c.name === targetName);
-        const isNpc = !targetCreature || targetCreature.type === 'npc';
+        // fixpass#728 (W3(a) FIX THE ROUTING — owner ruling 2026-12-18): ONLY an
+        // exact 'player' type takes the player-prompt branch. 'monster'-typed,
+        // type-less, and unknown targets route to the monster branch (auto-roll) —
+        // the former `type === 'npc'` allowlist sent them into the PLAYER prompt
+        // (the #560-traced quirk). Fleet canon is the player check, not an NPC
+        // allowlist: SetConditionModal's isPlayer gate / applyDamage.js:1295 /
+        // SecondaryTargetModal's isNpcOrMonster.
+        const isNpc = !targetCreature || targetCreature.type !== 'player';
 
         const targetCharacter = characters?.find(c => utils.getName(c.name) === targetName);
         const targetStats = targetCharacter?.computedStats || targetCharacter || targetCreature;
@@ -350,23 +384,11 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
             if (auraCoversCondition(auraImmunities, effect.condition)) {
                 logAuraConditionImmunity({ campaignName, targetName, conditionKey: effect.condition, auraImmunities, sourceAbility: featureName });
             }
-            storeSpellLastAttack(campaignName, {
-                casterName: attackerName,
-                spellName: featureName,
-                saveType: 'WIS',
-                saveDc,
-                attackScope: 'single',
-            });
-
+            // fixpass#728: the gate delegates to the SAME shared cast preamble
+            // resolveSave uses (the copy-pasted store+log block is gone).
             const conditionLabel = effect.condition.charAt(0).toUpperCase() + effect.condition.slice(1);
 
-            await addEntry(campaignName, {
-                type: 'ability_use',
-                characterName: attackerName,
-                abilityName: featureName,
-                description: `${attackerName} casts Eyebite (${effect.label})! ${targetName} must make a WIS save (DC ${saveDc}) or gain the ${conditionLabel} condition.`,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
+            await logCastPreamble({ campaignName, casterName: attackerName, featureName, targetName, saveDc, effectLabel: effect.label, conditionLabel });
 
             await addEntry(campaignName, {
                 type: 'save_result',
@@ -376,7 +398,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 saveDc,
                 saveType: 'WIS',
                 success: true,
-                description: `${targetName} is immune to ${effect.condition} and automatically succeeds on the save against Eyebite (${effect.label}).`,
+                description: `${targetName} is immune to ${effect.condition} and automatically succeeds on the save against ${featureName} (${effect.label}).`,
+                // fixpass#728: the answered (auto-resolved) row stamps (audit field).
+                timestamp: Date.now(),
             }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
             addTargetResult(campaignName, {
@@ -468,7 +492,9 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                 saveDc,
                 saveType: 'WIS',
                 success: true,
-                description: `${targetName} succeeded on WIS save against Eyebite (${effect.label}).`,
+                description: `${targetName} succeeded on WIS save against ${featureName} (${effect.label}).`,
+                // fixpass#728: answered save_result rows stamp (audit field).
+                timestamp: Date.now(),
             }).catch((e) => { console.error("[eyebiteEffectModal:log-error]", e); });
 
             setPopup({
@@ -605,7 +631,7 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
         .filter(c => c.name !== attackerName)
         .map(c => ({ name: c.name, type: c.type }));
 
-    const description = `Choose a creature within <strong>${rangeFeet} feet</strong>. It must make a WIS save (DC ${saveDc}) or be affected by Eyebite (${effectLabel}).`;
+    const description = `Choose a creature within <strong>${rangeFeet} feet</strong>. It must make a WIS save (DC ${saveDc}) or be affected by ${featureName} (${effectLabel}).`;
 
     return (
         <SecondaryTargetModal

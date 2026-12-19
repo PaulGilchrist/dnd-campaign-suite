@@ -1,8 +1,8 @@
 import utils from '../../services/ui/utils.js';
-import { rollD20 } from '../../services/dice/diceRoller.js';
 import { getAbilitySaveBonus } from '../../services/combat/conditions/conditionUtils.js';
 import { hasSaveModifier } from '../../services/combat/conditions/conditionEffects.js';
 import { getHolyAuraSaveAdvantage } from './savePromptUtils.js';
+import { rollSaveDice, saveRollMode } from '../../services/shared/saveRollAdvantage.js';
 import { getActiveTargetEffect } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 function findCharacter(characters, name) {
@@ -76,28 +76,22 @@ export function resolveConcentrationRoll({ current, characters, campaignName, au
   const hasDisadvantage = hasConcentrationDisadvantage(current, characters, campaignName);
   const starryFormBuff = hasStarryFormBuff(current, characters, saveModifiers);
 
-  let roll;
-  const rawRolls = [rollD20()];
-  if (hasAdvantage && hasDisadvantage) {
-    roll = rawRolls[0];
-  } else if (hasAdvantage) {
-    rawRolls.push(rollD20());
-    roll = Math.max(rawRolls[0], rawRolls[1]);
-  } else if (hasDisadvantage) {
-    rawRolls.push(rollD20());
-    roll = Math.min(rawRolls[0], rawRolls[1]);
-  } else {
-    roll = rawRolls[0];
-  }
+  // RAW-offset arithmetic + mode: the SHARED module (W15(a) consolidation —
+  // the primary modal, the reroll lane and this twin formerly each carried a
+  // copy; services/shared/saveRollAdvantage.js is the one canonical copy).
+  // Equal flags offset into ONE plain die. The log/display lane shows that
+  // single die under mode 'normal' and both dice otherwise — the same
+  // mode/rawRolls correlation the modal's two-die highlight reads.
+  const mode = saveRollMode(hasAdvantage, hasDisadvantage);
+  const { roll1, roll2, finalRoll } = rollSaveDice(hasAdvantage, hasDisadvantage);
+  const rawRolls = mode === 'normal' ? [finalRoll] : [roll1, roll2];
+  let roll = finalRoll;
   if (starryFormBuff && roll <= 9) {
     roll = 10;
   }
   const total = roll + saveBonus + auraBonus;
   const success = total >= current.dc;
   const bonusDetail = auraBonus > 0 ? `(+${auraBonus} aura${auraSourceName ? ' from ' + auraSourceName : ''})` : undefined;
-  // RAW: advantage and disadvantage offset into a plain roll — mode must match
-  // the single die actually rolled (a lone die is never 'advantage'/'disadvantage').
-  const mode = hasAdvantage === hasDisadvantage ? 'normal' : (hasAdvantage ? 'advantage' : 'disadvantage');
   const disadvantageSource = (hasDisadvantage && teDisadvantage) ? (teDisadvantage.actionName || teDisadvantage.source) : null;
 
   return { saveBonus, roll, rawRolls, total, success, bonusDetail, mode, advantageSources, disadvantageSource };

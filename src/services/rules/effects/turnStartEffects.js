@@ -17,6 +17,7 @@ import { applyWhirlwindTurnStart } from '../features/whirlwindService.js';
 import { applyGuardianOfFaithTurnStart } from '../../automation/handlers/spells/guardianOfFaithHandler.js';
 import utils from '../../ui/utils.js';
 import storage from '../../ui/storage.js';
+import { isRageActive } from '../../shared/isRageActive.js';
 import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsBucket.js'
 
 const KEY = 'pendingExpirations';
@@ -578,7 +579,7 @@ async function applyVitalityOfTheTreeTurnStart(activeName, playerStats, effect, 
     const activeBuffs = Array.isArray(getRuntimeValue(activeName, 'activeBuffs', campaignName))
         ? getRuntimeValue(activeName, 'activeBuffs', campaignName)
         : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     if (!rageActive) {
         setRuntimeValue(activeName, 'vitalityOfTheTreeAvailable', false, campaignName);
         return;

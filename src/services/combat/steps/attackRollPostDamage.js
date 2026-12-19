@@ -123,12 +123,19 @@ async function resolveUnarmedRiderOption(ctx, rider, ps, damage) {
       // resolver (a negative STR folds the authored '+' away → '1d6-3', never
       // the '+-' shape parseExpression rejects). A resolved face that still will
       // not roll is a corrupt row: loud refusal, never a fabricated default.
+      // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT SEMANTICS):
+      // the disk feat text is literal ('1d6 plus your Strength modifier INSTEAD
+      // OF the normal damage of an Unarmed Strike' — 2024 feats.json:3248), so
+      // the rider roll REPLACES the normal unarmed-strike damage (formula/total/
+      // rolls), it is never added to it. One canonical composition across both
+      // lanes — the modal-handler twin is handleEnhancedUnarmedChoice in
+      // useModalHandlers.js (same flip, same change).
       const resolved = resolveDiceExpression(opt.damageExpression, ps);
       const rr = rollExpression(resolved);
       if (rr) {
-        damage.formula += ` + ${resolved} [${opt.damageType || 'same_as_weapon'}]`;
-        damage.total += rr.total;
-        damage.rolls = [...damage.rolls, ...rr.rolls];
+        damage.formula = `${resolved} [${opt.damageType || 'same_as_weapon'}]`;
+        damage.total = rr.total;
+        damage.rolls = [...rr.rolls];
       } else {
         console.error(`[attackRollPostDamage] Unresolvable unarmed rider damage expression "${opt.damageExpression}" (resolved: "${resolved}")`);
       }

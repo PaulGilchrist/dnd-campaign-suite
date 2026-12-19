@@ -128,6 +128,21 @@ describe('bastionOfLawHandler', () => {
             expect(result.payload.minSP).toBe(1);
             expect(result.payload.campaignName).toBe(campaignName);
             expect(result.payload.auto).toEqual(makeAction().automation);
+            // Live sheet max for the modal's pool-aware bound (W16 ruling —
+            // backlog #404 Face A): the cross-file wiring payload leg.
+            expect(result.payload.sorceryPointMax).toBe(5);
+        });
+
+        it('threads the live sheet sorcery-point max raw — no fallback clamp on the payload leg', async () => {
+            // FG fence: the falsy `|| 0` clamp class on the handleApply
+            // fall-through is rank 84 TRACE-FIRST territory (W18 ruling) —
+            // the payload leg threads playerStats.resources.sorceryPoints.max
+            // untouched; an absent resource key carries undefined and the
+            // modal's finiteness gate fails closed to zero spendable.
+            const result = await handle(makeAction(), makePlayerStats({ resources: {} }), campaignName);
+
+            expect(result.type).toBe('modal');
+            expect(result.payload.sorceryPointMax).toBeUndefined();
         });
 
         it('filters ally names that are not present in the combat context', async () => {

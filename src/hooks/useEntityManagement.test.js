@@ -224,6 +224,118 @@ describe('useEntityManagement', () => {
     });
   });
 
+  // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
+  // generation counter): the campaignRef guard discriminates CAMPAIGN
+  // identity, but two overlapping loads for the SAME campaign (an SSE
+  // re-fetch during a save's reload, back-to-back list frames) share one
+  // campaign name — the earlier-issued, slower response can still win by
+  // resolution order. The LATEST ISSUED load wins, regardless of resolution
+  // order.
+  describe('same-campaign overlap (request-generation guard)', () => {
+    it('a slower, earlier-issued load never lands after the latest request resolved', async () => {
+      const hooks = createHooks();
+      let resolveFirst;
+      hooks.load
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockResolvedValueOnce([{ id: 2 }]);
+
+      const { result } = render(hooks, {});
+      // Load #1 (mount) is in flight; nothing on screen yet.
+      expect(result.current.loading).toBe(true);
+
+      // The SSE re-fetch leg: a second load issued for the SAME campaign.
+      await act(async () => {
+        await result.current.loadItems();
+      });
+      expect(result.current.items).toEqual([{ id: 2 }]);
+
+      // Load #1's slower response lands AFTER the latest request resolved:
+      // the generation guard discards it instead of overwriting #2's rows.
+      await act(async () => {
+        resolveFirst([{ id: 1 }]);
+      });
+      expect(result.current.items).toEqual([{ id: 2 }]);
+    });
+
+    it('an earlier-issued load that resolves FIRST is still superseded — its rows never paint', async () => {
+      const hooks = createHooks();
+      let resolveFirst;
+      let resolveSecond;
+      hooks.load
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveSecond = resolve;
+            })
+        );
+
+      const { result } = render(hooks, {});
+
+      // Issue the second (latest) request for the SAME campaign — it stays
+      // pending while the first one resolves.
+      act(() => {
+        result.current.loadItems();
+      });
+
+      // The EARLIER-issued load resolves first: a newer request is already
+      // current, so the generation guard refuses it — the list stays empty.
+      resolveFirst([{ id: 1 }]);
+      await flush();
+      expect(result.current.items).toEqual([]);
+
+      // The latest request then lands and applies normally.
+      resolveSecond([{ id: 2 }]);
+      await flush();
+      expect(result.current.items).toEqual([{ id: 2 }]);
+    });
+
+    it('campaign A → B → A: the first A load resolving late is discarded — campaignRef passes (same name), the generation guard refuses', async () => {
+      const hooks = createHooks();
+      let resolveFirst;
+      hooks.load
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirst = resolve;
+            })
+        )
+        .mockResolvedValueOnce([{ id: 2 }])
+        .mockResolvedValueOnce([{ id: 3 }]);
+
+      const { result, rerender } = renderHook(
+        ({ campaign }) => useEntityManagement(campaign, hooks, {}),
+        { initialProps: { campaign: campaignName } }
+      );
+
+      // A's first load is in flight; switch away and back — B's load and
+      // the second A load resolve normally in between.
+      rerender({ campaign: 'test-campaign-2' });
+      await flush();
+      rerender({ campaign: campaignName });
+      await flush();
+      expect(result.current.items).toEqual([{ id: 3 }]);
+
+      // The first A load lands last: the campaignRef guard PASSES (the rows
+      // on screen belong to this same campaign name) but the generation
+      // guard discards it — the latest A request's rows stand.
+      await act(async () => {
+        resolveFirst([{ id: 1 }]);
+      });
+      expect(result.current.items).toEqual([{ id: 3 }]);
+    });
+  });
+
   describe('loadItems', () => {
     // Mount-with-default already proves the array happy path; here only the
     // defensive normalization branches that could leak a non-array into

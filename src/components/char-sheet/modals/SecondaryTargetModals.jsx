@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import SecondaryTargetModal from './shared/SecondaryTargetModal.jsx';
+import { is2024 } from '../../../services/rules/rules-helpers.js';
 
 export default function SecondaryTargetModals({
     mergedModalState,
@@ -87,15 +88,45 @@ export default function SecondaryTargetModals({
         {
             modalKey: 'tricksterBlessingModal',
             state: mergedModalState.tricksterBlessingModal,
-            build: (state) => ({
-                title: 'Blessing of the Trickster — Choose Target',
-                targets: state.creatureTargets,
-                confirmLabel: 'Grant Blessing',
-                confirmIcon: 'fa-hands',
-                showHp: false,
-                onTargetSelected: handleTricksterBlessingConfirm,
-                onSkip: () => handleTricksterBlessingConfirm(null),
-            }),
+            build: (state) => {
+                // Owner ruling W4(A) (test-maintain-gated.md SESSION 25 Wave 4,
+                // E1 skip→self family): skip→self is DESIGN under 2024 ("choose
+                // yourself or a willing creature", 2024/classes.json) — the HoH
+                // gold-standard idiom applies: the commit face is honestly
+                // relabeled (`Grant to self`, mirroring HoH's `Heal self`), a
+                // distinct zero-write Cancel tier rides onDismiss (the picker's
+                // Escape lane prefers it — Escape = Cancel, never the commit:
+                // the raw face's Escape-commits defect is dead), and the
+                // #564-template closure latch claims the synchronous
+                // self-commit against the same-tick double-press (the E1
+                // grant→revoke toggle; #519 verdict HOLD — every leg of the
+                // commit is synchronous, the modal unmounts at the flush and
+                // the closure dies with it). 5e REFUSES self ("a willing
+                // creature other than yourself", classes.json) — the ruleset
+                // gate degrades the door to the zero-write dismiss with the
+                // honest default `Skip` label (is2024 is fail-closed: a
+                // missing rules field reads '5e').
+                const cancel = () => setModalState({ tricksterBlessingModal: null });
+                const selfLegal = is2024(state.playerStats);
+                let skipInFlight = false;
+                return {
+                    title: 'Blessing of the Trickster — Choose Target',
+                    targets: state.creatureTargets,
+                    confirmLabel: 'Grant Blessing',
+                    confirmIcon: 'fa-hands',
+                    showHp: false,
+                    onTargetSelected: handleTricksterBlessingConfirm,
+                    onSkip: selfLegal
+                        ? () => {
+                            if (skipInFlight) return;
+                            skipInFlight = true;
+                            handleTricksterBlessingConfirm(null);
+                        }
+                        : cancel,
+                    skipLabel: selfLegal ? 'Grant to self' : undefined,
+                    onDismiss: selfLegal ? cancel : undefined,
+                };
+            },
         },
         {
             modalKey: 'bardicInspirationTargetModal',

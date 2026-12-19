@@ -93,6 +93,25 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
         expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }))).toBe(40);
     });
 
+    // Owner ruling 2026-12-18 (test-maintain-gated.md Wave 6 — the Shield quirk):
+    // the disk Shield row's equipment_category is corrected 'Armor' → 'Shield'
+    // (a shield is not armor). The gate's armor leg (equipment_category ===
+    // 'Armor', speedUtils.js isWearingArmor) therefore resolves FALSE for a
+    // shield-only character; the no_armor_no_shield denial is unchanged — the
+    // shield leg (checkShieldEquipped, name-based) already denied. This pin
+    // flows the corrected disk shape through the gate: shield-only still denies,
+    // and the corrected row trips NEITHER leg into a wrong grant.
+    it('flows the corrected disk Shield row through both condition legs', () => {
+        const shieldKit = {
+            inventory: { equipped: ['Shield'] },
+            equipment: [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }],
+        };
+        // no_armor_no_shield: shield-only denies (the shield leg).
+        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_armor_no_shield' }, shieldKit))).toBeUndefined();
+        // no_heavy_armor: the corrected row is not Heavy — the bonus still folds.
+        expect(applySpeedIncreasePassives(barbarian({ condition: 'no_heavy_armor' }, shieldKit))).toBe(40);
+    });
+
     it('gates no_armor_no_shield on suffixed equipped armor — same parseItemName normalization as checkHeavyArmor (#2883)', () => {
         // Triage head #24: isWearingArmor used exact equippedItems.includes(eq.name)
         // while armorCategoryOf/checkShieldEquipped strip the "( +1 )" suffix — an

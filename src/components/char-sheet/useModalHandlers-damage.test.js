@@ -11,6 +11,13 @@
 // cited, not re-pinned); positive-STR / negative-STR (the #385 sign-aware fold rides the
 // resolver) / loud-refusal legs at the handleEnhancedUnarmedChoice tail, mirroring the
 // step-side precedent lane (attackRollDamageSteps-featureDamage.test.js).
+//
+// W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT SEMANTICS): the disk feat
+// text is literal ('1d6 plus your Strength modifier INSTEAD OF the normal damage of an
+// Unarmed Strike' — 2024 feats.json:3248), so handleEnhancedUnarmedChoice REPLACES the
+// normal unarmed-strike damage roll (formula/total/rolls), never adds to it. The #390 pins
+// below flip with the ruling same-change; the step-side twin flips in
+// attackRollDamageSteps-featureDamage.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useModalHandlers from './useModalHandlers.js';
 
@@ -270,9 +277,9 @@ describe('useModalHandlers - damage type handlers', () => {
 
     describe('handleEnhancedUnarmedChoice', () => {
         it.each([
-            ['annotates the option damageType', 'force', '1d4 + 1d4 [force]'],
-            ['falls back to same_as_weapon when option omits damageType', undefined, '1d4 + 1d4 [same_as_weapon]'],
-        ])('rolls the damage_bonus rider and merges it — %s', (_label, damageType, expectedFormula) => {
+            ['annotates the option damageType', 'force', '1d4 [force]'],
+            ['falls back to same_as_weapon when option omits damageType', undefined, '1d4 [same_as_weapon]'],
+        ])('rolls the damage_bonus rider and REPLACES the normal damage — %s', (_label, damageType, expectedFormula) => {
             const pending = {
                 attack: { name: 'Unarmed Strike' },
                 formula: '1d4',
@@ -290,11 +297,13 @@ describe('useModalHandlers - damage type handlers', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
+            // W6(a) replacement: the rider roll REPLACES the base 1d4 payload
+            // (total 3, rolls [3] from the lane stub) — never adds to it.
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({
                 attack: pending.attack,
                 formula: expectedFormula,
-                total: 8,
-                rolls: [5, 3],
+                total: 3,
+                rolls: [3],
                 modifier: 'rider-ctx',
             });
         });
@@ -363,11 +372,13 @@ describe('useModalHandlers - damage type handlers', () => {
             });
             useModalHandlers(deps).handleEnhancedUnarmedChoice('1d6 Damage');
             expect(rollExpression).toHaveBeenCalledWith('1d6 + 3');
+            // W6(a) replacement: the resolved rider roll REPLACES the base 1d4
+            // payload — formula is the rider expression alone, total/rolls its own.
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({
                 attack: pending.attack,
-                formula: '1d4 + 1d6 + 3 [Bludgeoning]',
-                total: 12,
-                rolls: [5, 4],
+                formula: '1d6 + 3 [Bludgeoning]',
+                total: 7,
+                rolls: [4],
                 modifier: 'rider-ctx',
             });
             expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
@@ -391,11 +402,13 @@ describe('useModalHandlers - damage type handlers', () => {
             });
             useModalHandlers(deps).handleEnhancedUnarmedChoice('1d8 Damage (No Weapons)');
             expect(rollExpression).toHaveBeenCalledWith('1d8-2');
+            // W6(a) replacement: the sign-folded rider roll REPLACES the base
+            // 1d4 payload (total 3, rolls [5]).
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({
                 attack: pending.attack,
-                formula: '1d4 + 1d8-2 [Bludgeoning]',
-                total: 8,
-                rolls: [5, 5],
+                formula: '1d8-2 [Bludgeoning]',
+                total: 3,
+                rolls: [5],
                 modifier: 'rider-ctx',
             });
         });

@@ -234,14 +234,50 @@ describe('rules.getPlayerStats - speed bonuses', () => {
     expect(result.speed).toBe(45);
   });
 
+  // Owner ruling 2026-12-18 (test-maintain-gated.md Wave 6 — the 5e catalog gap):
+  // playerStats.equipment is now assigned for 5e too (the former 2024-only
+  // assignment left the catalog empty for 5e and both Fast Movement armor gates
+  // vacuously false). The catalog rides the production lane — App.jsx/CharSheet.jsx
+  // pass the loaded equipment.json as allEquipment — NOT a summary-injected
+  // equipment field (the pre-fix fixture shape).
+  it('assigns the equipment catalog for 5e so the Fast Movement gates resolve against it', async () => {
+    const allEquipment = [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }];
+    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary: makePlayerSummary() });
+    expect(result.equipment).toEqual(allEquipment);
+  });
+
   it('should not apply speed_bonus when wearing heavy armor with no_heavy_armor condition', async () => {
     setupDefaults({ automation: { passives: [{ type: 'passive_buff', effect: 'speed_bonus', bonusExpression: '10', condition: 'no_heavy_armor' }], actions: [], specialActions: [] } });
     const playerSummary = makePlayerSummary({
       speed: 30,
       inventory: { equipped: ['Plate Armor'], magicItems: [] },
-      equipment: [{ name: 'Plate Armor', armor_category: 'Heavy' }],
     });
-    const result = await rules.getPlayerStats({ allClasses: [], allEquipment: [], allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+    // Enforcement (the ruling): the heavy-armor row rides allEquipment; the gate
+    // resolves it and denies the +10. Under the former 2024-only assignment the
+    // 5e catalog arrived empty through this lane, the gate was vacuously false,
+    // and this pin would have returned 40. Disk-faithful row (equipment.json
+    // :3395-3412) — armor_class is REQUIRED because allEquipment also feeds
+    // getArmorClass in the same lane (the pre-fix fixture kept allEquipment
+    // empty to dodge that read).
+    const allEquipment = [{
+      name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy',
+      armor_class: { base: 18, dex_bonus: false, max_bonus: null },
+    }];
+    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
+    expect(result.speed).toBe(30);
+  });
+
+  it('should not apply speed_bonus for a 5e shield-only character with no_armor_no_shield condition', async () => {
+    setupDefaults({ automation: { passives: [{ type: 'passive_buff', effect: 'speed_bonus', bonusExpression: '10', condition: 'no_armor_no_shield' }], actions: [], specialActions: [] } });
+    const playerSummary = makePlayerSummary({
+      speed: 30,
+      inventory: { equipped: ['Shield'], magicItems: [] },
+    });
+    // Disk-faithful corrected shield row (owner ruling 2026-12-18 — a shield is
+    // not armor: equipment_category 'Shield', not 'Armor'). The gate denies via
+    // the shield leg; the armor leg resolves false on the corrected row.
+    const allEquipment = [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }];
+    const result = await rules.getPlayerStats({ allClasses: [], allEquipment, allMagicItems: [], allRaces: [], allSpells: [], playerSummary });
     expect(result.speed).toBe(30);
   });
 });

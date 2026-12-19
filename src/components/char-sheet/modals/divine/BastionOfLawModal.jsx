@@ -1,9 +1,9 @@
 import { useRef, useState, useEffect } from 'react';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { useRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import './BastionOfLawModal.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
-function BastionOfLawModal({ featureName, creatureTargets, playerName, auto, onClose, onConfirm }) {
+function BastionOfLawModal({ featureName, creatureTargets, playerName, campaignName, sorceryPointMax, auto, onClose, onConfirm }) {
     const [selectedTarget, setSelectedTarget] = useState(null);
     const [spAmount, setSpAmount] = useState(1);
     // Committed latch (ShieldBashChoiceModal fixpass#481 family idiom —
@@ -30,20 +30,33 @@ function BastionOfLawModal({ featureName, creatureTargets, playerName, auto, onC
     const maxSP = auto?.maxSP || 5;
     const minSP = auto?.minSP || 1;
 
-    useEffect(() => {
-        // Two-arg call — getRuntimeValue(characterKey, propertyName) takes no
-        // campaign arg (useRuntimeState.js:141); the pre-#517 third arg was a
-        // silently-ignored misleading shape (fixpass⚠#404 Face C backlog rider,
-        // landed on the next BastionOfLaw touch as sanctioned there).
-        const spPool = getRuntimeValue(playerName, 'sorceryPoints');
-        const spMax = 10;
-        const spCurrent = Number(spPool) || spMax;
-        const maxSpendable = Math.min(maxSP, spCurrent);
-        setSpAmount(prev => Math.max(minSP, Math.min(maxSpendable, prev)));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    // LIVE pool wiring (W16 ruling — backlog #404 Face A): the spendable bound
+    // consults the sorcery-point pool through the runtime-store subscription —
+    // useRuntimeValue re-renders on every pool change (SSE echoes included;
+    // event-driven, no timers). The resolution mirrors the handler backstop
+    // (bastionOfLawHandler.js:78-80): a stored bucket is truth; an unset
+    // bucket falls through to the sheet max threaded by the modal payload
+    // (playerStats.resources.sorceryPoints.max — the cross-file wiring this
+    // ruling requires; the stale hardcoded spMax=10 that papered over this
+    // fall-through — and swallowed a stored 0 into it — is retired with it).
+    // The finiteness gate (NaN-GATE family idiom, handler :90) fails closed:
+    // a corrupt bucket or a missing max resolves to zero spendable, never
+    // fabricated currency.
+    const spPool = useRuntimeValue(playerName, 'sorceryPoints', campaignName);
+    const spCurrent = spPool != null ? Number(spPool) : sorceryPointMax;
+    const remainingSP = Number.isFinite(spCurrent) ? spCurrent : 0;
+    const spendableSP = Math.min(maxSP, remainingSP);
 
-    const canCreateWard = selectedTarget != null && spAmount >= minSP;
+    // The clamp rides the LIVE bound: the initial value lands inside
+    // [minSP, spendableSP], and a pool that shrinks while the modal is open
+    // re-clamps the typed amount instead of stranding it above the pool.
+    useEffect(() => {
+        setSpAmount(prev => Math.max(minSP, Math.min(spendableSP, prev)));
+    }, [spendableSP, minSP]);
+
+    // Pool gate: the button disables when the pool cannot meet minSP — the
+    // modal never offers a spend the handler backstop would refuse.
+    const canCreateWard = selectedTarget != null && remainingSP >= minSP && spAmount >= minSP;
 
     const handleCreateWard = async () => {
         if (!canCreateWard || dispatchedRef.current) return;
@@ -105,11 +118,12 @@ function BastionOfLawModal({ featureName, creatureTargets, playerName, auto, onC
                             <input
                                 type="number"
                                 min={minSP}
-                                max={maxSP}
+                                max={spendableSP}
                                 value={spAmount}
-                                onChange={(e) => setSpAmount(Math.max(minSP, Math.min(maxSP, Number(e.target.value) || minSP)))}
+                                onChange={(e) => setSpAmount(Math.max(minSP, Math.min(spendableSP, Number(e.target.value) || minSP)))}
                             />
                         </label>
+                        <div className="bastion-sp-preview">Sorcery Points remaining: {remainingSP}</div>
                         <span className="bastion-sp-preview">Creates {spAmount}d8 ward</span>
                     </div>
 

@@ -43,6 +43,12 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 vi.mock('./savePromptUtils.js', () => ({
   getSaveDisadvantage: vi.fn(() => false),
+  // W15(a): doReroll reads the FULL advantage census through the shared
+  // computeSaveAdvantage (services/shared/saveRollAdvantage.js), which reads
+  // the Holy Aura / Holy Nimbus faces through savePromptUtils — the mock must
+  // carry every export the census lane touches.
+  getHolyAuraSaveAdvantage: vi.fn(() => false),
+  getHolyNimbusSaveAdvantage: vi.fn(() => false),
 }));
 
 const CAMPAIGN = 'test-campaign';

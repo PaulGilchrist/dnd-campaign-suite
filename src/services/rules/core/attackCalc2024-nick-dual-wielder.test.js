@@ -254,16 +254,19 @@ describe('attackCalc2024 - Dual Wielder feat row faces (FT-104)', () => {
       ],
     },
     {
-      label: 'FT-104 negative ability modifier IS added to DW-row damage: 1d4-1, hit 2, Dexterity label on -1/-1 tie',
+      label: 'FT-104 negative ability modifier IS added to DW-row damage: 1d4-1, hit 2 — gated labels: Club STR (non-finesse), Dagger DEX (Finesse -1/-1 tie)',
       equipped: ['Club', 'Dagger'],
       bonusActions: DUAL_WIELDER,
       abilities: [str(-1, 8), dex(-1, 8)],
       rows: [
         {
+          // W12(a) gate: Club is non-finesse → Strength label (the pre-gate
+          // max pair won the -1/-1 tie to Dexterity). The Finesse Dagger rows
+          // below keep the Dexterity tie face.
           name: 'Club', damage: '1d4-1', damageType: 'Bludgeoning',
-          damageFormula: 'Damage Formula = Weapon (1d4) + Dexterity Bonus (-1)',
+          damageFormula: 'Damage Formula = Weapon (1d4) + Strength Bonus (-1)',
           hitBonus: 2,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (-1) + Proficiency (3)',
+          hitBonusFormula: 'To Hit Bonus Formula = Strength Bonus (-1) + Proficiency (3)',
           range: 5, type: 'Action', weaponType: 'melee', mastery: 'Slow',
           properties: ['Light', 'Monk'],
         },

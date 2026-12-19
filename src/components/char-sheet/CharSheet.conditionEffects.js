@@ -175,10 +175,12 @@ function applyPostComputeModifiers({ conditionEffects, activeBuffs, playerSummar
     const { wardingBondAcBonus, wardingBondSaveBonus } = computeWardingBondBonuses(activeBuffs, playerSummary, playerStats, combatContext);
     // #477 family idiom, AC face (the save face below is the shape precedent):
     // the roll side folds ANY truthy warding_bond acBonus — getWardingBondAcBonus
-    // finds a truthy acBonus and hitResolution / DiceRollResult fold `|| 0` into
-    // the effective AC — so a dialled/GM-stamped bond can be negative and is
-    // ALREADY in the roll's AC; the sheet must stamp it too or the sheet AC and
-    // the roll effective AC disagree. Truthy gate mirrors the roll readers' truthy
+    // takes the HIGHEST single bond's acBonus (owner ruling 2026-12-18, gated
+    // addendum 11: MAX, not sum/first — concurrent bonds do not stack) and
+    // hitResolution / DiceRollResult fold `|| 0` into the effective AC — so a
+    // dialled/GM-stamped bond can be negative and is ALREADY in the roll's AC;
+    // the sheet must stamp the SAME MAX value or the sheet AC and the roll
+    // effective AC disagree. Truthy gate mirrors the roll readers' truthy
     // fold (zero stays hidden); the CharSummary badge + DiceRollResult label
     // consumers flip their >0 gates in the same change.
     if (wardingBondAcBonus) {
@@ -188,12 +190,19 @@ function applyPostComputeModifiers({ conditionEffects, activeBuffs, playerSummar
     // fold ANY truthy warding_bond saveBonus — a dialled/GM-stamped bond can be
     // negative — so this expression lane must render the negative fold too; the
     // old >0 gate hid a value the roll side includes (roll/display disagreement).
-    // The truthy gate mirrors the roll readers' truthy fold (zero stays hidden);
-    // the append keeps the '+ N' grammar — a negative sum lands as '+ -N', the
-    // same ungated shape the save_bonus lane (conditionEffectsInternal.js)
-    // produces, and CharAbilities getSaveBonus parses it into the save column.
+    // The truthy gate mirrors the roll readers' truthy fold (zero stays hidden).
+    // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6): the
+    // append carries the TRUE source on the token ({ source: 'Warding Bond',
+    // expression: '<n>' }) so CharAbilities chips name the bond instead of
+    // labelling every saveBonusExpression token [Warding Bond]. Token format
+    // untouched — the VALUE selection is the MAX ruling of the same day
+    // (gated addendum 11: "The highest AC is used from any single warding
+    // bond"); concurrent bonds do not stack.
     if (wardingBondSaveBonus) {
-        conditionEffects.saveBonusExpression = (conditionEffects.saveBonusExpression || '0') + ' + ' + wardingBondSaveBonus;
+        conditionEffects.saveBonusExpression = [
+            ...(conditionEffects.saveBonusExpression || []),
+            { source: 'Warding Bond', expression: String(wardingBondSaveBonus) },
+        ];
     }
     // Alert: Other creatures don't gain advantage on attack rolls against you from being unseen
     if (playerStats?.unseenAttackerAdvantageNegate) {
@@ -221,6 +230,11 @@ function isWardingBondInRange(buff, playerStats, combatContext) {
     return distance === null || isDistanceInRange(distance, 60);
 }
 
+// Owner ruling 2026-12-18 (gated addendum 11, verbatim): "They do not sum or
+// take first. The highest AC is used from any single warding bond." Concurrent
+// bonds do not stack — each face takes the MAX single-bond bonus (was: SUM).
+// Truthy gates stay (zero stays hidden — the roll readers fold only truthy
+// values); negatives compare honestly (the highest of {-1, -2} is -1).
 function computeWardingBondBonuses(activeBuffs, playerSummary, playerStats, combatContext) {
     let wardingBondAcBonus = 0;
     let wardingBondSaveBonus = 0;
@@ -228,11 +242,11 @@ function computeWardingBondBonuses(activeBuffs, playerSummary, playerStats, comb
         if (buff.effect !== 'warding_bond' || !buff.sourceCharacter) continue;
         if (buff.sourceCharacter === playerSummary?.name) continue;
         if (!isWardingBondInRange(buff, playerStats, combatContext)) continue;
-        if (buff.acBonus) {
-            wardingBondAcBonus += buff.acBonus;
+        if (buff.acBonus && (!wardingBondAcBonus || buff.acBonus > wardingBondAcBonus)) {
+            wardingBondAcBonus = buff.acBonus;
         }
-        if (buff.saveBonus) {
-            wardingBondSaveBonus += buff.saveBonus;
+        if (buff.saveBonus && (!wardingBondSaveBonus || buff.saveBonus > wardingBondSaveBonus)) {
+            wardingBondSaveBonus = buff.saveBonus;
         }
     }
     return { wardingBondAcBonus, wardingBondSaveBonus };

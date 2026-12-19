@@ -290,31 +290,37 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
 
   // Warding Bond save-expression stamp (#450 family — the char-sheet save-
   // expression face of the same gate family #450 fixed in SavePromptModal):
-  // computeWardingBondBonuses sums ALL warding_bond saveBonus values, negatives
-  // included (a dialled/GM-stamped bond can be negative), and the roll readers
-  // fold ANY truthy saveBonus — so the sheet must render a negative sum into
-  // saveBonusExpression (truthy gate), never hide it behind a >0 gate. The
-  // '+ -N' shape is the established grammar (the ungated save_bonus lane in
-  // conditionEffectsInternal.js produces the same; CharAbilities getSaveBonus
-  // parses it). Zero stays hidden — matching the roll readers' truthy fold.
+  // computeWardingBondBonuses takes the MAX single-bond saveBonus (owner
+  // ruling 2026-12-18, gated addendum 11, verbatim: "They do not sum or take
+  // first. The highest AC is used from any single warding bond." — concurrent
+  // bonds do not stack), negatives included (a dialled/GM-stamped bond can be
+  // negative), and the roll readers fold ANY truthy saveBonus — so the sheet
+  // must render the negative MAX into saveBonusExpression (truthy gate), never
+  // hide it behind a >0 gate.
+  // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6): the
+  // append carries the TRUE source on the token ({ source: 'Warding Bond',
+  // expression: '<n>' }) so CharAbilities chips name the bond instead of
+  // labelling every saveBonusExpression token [Warding Bond]. Token format
+  // untouched — the VALUE selection is the MAX ruling above. Zero stays hidden
+  // — matching the roll readers' truthy fold.
   it.each([
     {
-      label: 'a negative saveBonus is rendered honestly into the expression',
+      label: 'a negative saveBonus is rendered honestly into a tagged token',
       buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -3 }],
-      expected: '0 + -3',
+      expected: [{ source: 'Warding Bond', expression: '-3' }],
     },
     {
-      label: 'two negative bonds sum and the negative total is still rendered',
+      label: 'two negative bonds — the HIGHEST single governs (MAX, not sum: owner ruling 2026-12-18)',
       buffs: [
         { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: -1 },
         { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', saveBonus: -2 },
       ],
-      expected: '0 + -3',
+      expected: [{ source: 'Warding Bond', expression: '-1' }],
     },
     {
-      label: 'a positive saveBonus keeps the existing append grammar',
+      label: 'a positive saveBonus appends a tagged token',
       buffs: [{ effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', saveBonus: 1 }],
-      expected: '0 + 1',
+      expected: [{ source: 'Warding Bond', expression: '1' }],
     },
     {
       label: 'a bond without saveBonus stamps nothing (zero stays hidden — the roll readers fold only truthy values)',
@@ -328,18 +334,19 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
 
     const effects = await renderSheet();
 
-    expect(effects.saveBonusExpression).toBe(expected);
+    expect(effects.saveBonusExpression).toEqual(expected);
   });
 
   // Warding Bond AC stamp — the AC face of the SAME #477 family (the save-face
-  // block above is the shape precedent): computeWardingBondBonuses sums ALL
-  // warding_bond acBonus values, negatives included, and the roll side folds
-  // ANY truthy acBonus (getWardingBondAcBonus finds a truthy acBonus;
-  // hitResolution + DiceRollResult fold `|| 0` into the effective AC) — so the
-  // sheet must stamp a negative sum into conditionEffects.wardingBondAcBonus
-  // (truthy gate), never hide it behind a >0 gate, or the sheet AC and the roll
-  // effective AC disagree. Zero stays hidden — matching the roll readers' truthy
-  // fold.
+  // block above is the shape precedent): computeWardingBondBonuses takes the
+  // MAX single-bond acBonus (owner ruling 2026-12-18, gated addendum 11: "The
+  // highest AC is used from any single warding bond." — concurrent bonds do not
+  // stack), negatives included, and the roll side folds ANY truthy acBonus
+  // (getWardingBondAcBonus takes the same MAX; hitResolution + DiceRollResult
+  // fold `|| 0` into the effective AC) — so the sheet must stamp the negative
+  // MAX into conditionEffects.wardingBondAcBonus (truthy gate), never hide it
+  // behind a >0 gate, or the sheet AC and the roll effective AC disagree. Zero
+  // stays hidden — matching the roll readers' truthy fold.
   it.each([
     {
       label: 'a negative acBonus is stamped honestly onto conditionEffects',
@@ -347,12 +354,12 @@ describe('CharSheet post-compute buff and feature-flag stamps', () => {
       expected: -2,
     },
     {
-      label: 'two negative bonds sum and the negative total is still stamped',
+      label: 'two negative bonds — the HIGHEST single governs (MAX, not sum: owner ruling 2026-12-18)',
       buffs: [
         { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'DivineCleric', acBonus: -1 },
         { effect: 'warding_bond', name: 'Warding Bond', sourceCharacter: 'ElderPaladin', acBonus: -1 },
       ],
-      expected: -2,
+      expected: -1,
     },
     {
       label: 'a positive acBonus keeps stamping',

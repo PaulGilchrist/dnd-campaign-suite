@@ -1,11 +1,4 @@
-import { handle as handleGiantAncestry } from '../class-other/giantAncestryHandler.js';
-
-export async function handle(action, playerStats, campaignName, _mapName) {
-    // Giant Ancestry has its own sub-option selection flow
-    if (action.name === 'Giant Ancestry' || action.automation?.type === 'giant_ancestry') {
-        return await handleGiantAncestry(action, playerStats, campaignName, _mapName);
-    }
-
+export async function handle(action, _playerStats, _campaignName, _mapName) {
     const conversion = action.automation?.conversion || '';
     if (conversion === 'spell_slot_to_moonlight_step') {
         return {

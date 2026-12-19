@@ -26,6 +26,22 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximization, hasHealingMax
 //   postCastSelfHeal  — optional async ({ spell, results, casterName, playerStats,
 //                       slotLevel, campaignName, mapName }) => void; CLA-038 rider.
 //                       Omitted for lanes (Mass Healing Word) that must not own it.
+
+// W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
+// "This spell has no effect on undead or constructs" (public/data/spells.json
+// Mass Cure Wounds / Mass Healing Word rows) is service-law for BOTH mass-heal
+// lanes sharing this factory — undead/constructs never enter the lawful pool.
+// The type read mirrors the fleet exclusion idiom (spellGateHelpers.js:37-38
+// isSpareTheDyingTarget — the same "no effect on undead or constructs" spell
+// family): the combatSummary carrier row's monsterType, lowercased
+// consumer-side (monsters.json ships both 'Undead'/'Construct' and
+// 'undead'/'construct' faces; the resolver contract leaves case-folding to the
+// consumer). Player rows carry no monsterType and never match.
+function isUndeadOrConstruct(creature) {
+    const monsterType = String(creature.monsterType || '').toLowerCase();
+    return monsterType.includes('undead') || monsterType.includes('construct');
+}
+
 export function createMassHealSpellTrigger(config) {
     const { spellName, defaultSlotLevel, defaultMaxTargets, serviceTag, logTag, postCastSelfHeal } = config;
 
@@ -239,11 +255,15 @@ export function createMassHealSpellTrigger(config) {
     // deliberately unfiltered here; each spell's point-of-origin/visibility
     // selection lives upstream. maxTargets reads automation.maxTargets else the
     // config default. Lawful pool keeps combatSummary array order.
+    // W15(a): the undead/construct type gate (isUndeadOrConstruct, above) runs
+    // FIRST — an excluded creature is not a candidate at all: never
+    // range-consulted, and no maxTargets slot consumed before the cap slice.
     async function selectLawfulTargets(spell, combatSummary, casterName) {
         const maxTargets = spell.automation?.maxTargets || defaultMaxTargets;
         const rangeFt = rangeToFeet(spell.range);
         const lawful = [];
         for (const creature of requireCreatures(combatSummary)) {
+            if (isUndeadOrConstruct(creature)) continue;
             if (await isWithinRange(casterName, creature.name, rangeFt)) {
                 lawful.push(creature);
             }

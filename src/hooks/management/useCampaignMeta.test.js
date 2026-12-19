@@ -123,6 +123,61 @@ describe('useCampaignMeta — live convergence via the campaigns-list event', ()
     await act(async () => { resolveA({ type: 'starter', hiddenViews: ['music'] }); });
     expect(result.current).toMatchObject({ campaignType: 'standard', hiddenViews: ['maps'] });
   });
+
+  // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
+  // generation counter): campaignRef discriminates campaign IDENTITY, but
+  // two overlapping reads for the SAME campaign (back-to-back 'updated'
+  // events) share the name — the earlier-issued, slower response can still
+  // win by resolution order. The LATEST ISSUED read wins.
+  it('two overlapping same-campaign refreshes: the earlier-issued slower read never lands after the latest', async () => {
+    loadMeta.mockResolvedValueOnce({ type: 'standard', hiddenViews: ['music'] });
+    const { result } = renderHook(() => useCampaignMeta('test-campaign'));
+    await waitFor(() => expect(result.current.hiddenViews).toEqual(['music']));
+
+    // Back-to-back 'updated' events → two overlapping reads. The LATEST
+    // read resolves normally; the earlier-issued read is still in flight.
+    let resolveFirst;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ type: 'standard', hiddenViews: ['second'] });
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+    await waitFor(() => expect(result.current.hiddenViews).toEqual(['second']));
+    expect(loadMeta).toHaveBeenCalledTimes(3);
+
+    // The earlier-issued read lands LAST with its older value: the
+    // generation guard discards it — stale meta must never overwrite.
+    await act(async () => { resolveFirst({ type: 'standard', hiddenViews: ['first-stale'] }); });
+    expect(result.current.hiddenViews).toEqual(['second']);
+  });
+
+  it('an earlier-issued refresh that resolves FIRST is still superseded — the stale set never paints', async () => {
+    loadMeta.mockResolvedValueOnce({ type: 'standard', hiddenViews: ['music'] });
+    const { result } = renderHook(() => useCampaignMeta('test-campaign'));
+    await waitFor(() => expect(result.current.hiddenViews).toEqual(['music']));
+
+    // Two overlapping reads, BOTH controlled: the earlier-issued one
+    // resolves first — the generation guard must still refuse it (the
+    // latest read is already current).
+    let resolveFirst;
+    let resolveSecond;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+
+    await act(async () => {
+      resolveFirst({ type: 'standard', hiddenViews: ['first-stale'] });
+    });
+    expect(result.current.hiddenViews).toEqual(['music']);
+
+    // The latest read then lands and applies.
+    await act(async () => {
+      resolveSecond({ type: 'standard', hiddenViews: ['second'] });
+    });
+    expect(result.current.hiddenViews).toEqual(['second']);
+  });
 });
 
 describe('useCampaignMeta — save round-trip', () => {

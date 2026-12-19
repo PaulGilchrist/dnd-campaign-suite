@@ -204,12 +204,20 @@ function rollBlessSaveBonus(allTargetEffectsForSave, targetName) {
     return { blessSaveBonus: r.total, blessSaveRoll: r.total };
 }
 
-// Warding Bond: +1 flat bonus to saving throws
+// Warding Bond: +1 flat bonus to saving throws. Owner ruling 2026-12-18
+// (gated addendum 11, verbatim): "They do not sum or take first. The highest
+// AC is used from any single warding bond." Concurrent bonds do not stack —
+// take the MAX single-bond saveBonus (was: first via .find); truthy gate
+// preserved (zero stays hidden).
 function resolveWardingBondSaveBonus(targetName, campaignName) {
     const targetBuffsForSave = getRuntimeValue(targetName, 'activeBuffs', campaignName);
     const targetActiveBuffsForSave = Array.isArray(targetBuffsForSave) ? targetBuffsForSave : [];
-    const wardingBondBuffForSave = targetActiveBuffsForSave.find(b => b.effect === 'warding_bond' && b.saveBonus);
-    return wardingBondBuffForSave ? wardingBondBuffForSave.saveBonus : 0;
+    let highest = null;
+    for (const buff of targetActiveBuffsForSave) {
+        if (buff.effect !== 'warding_bond' || !buff.saveBonus) continue;
+        if (highest === null || buff.saveBonus > highest) highest = buff.saveBonus;
+    }
+    return highest === null ? 0 : highest;
 }
 
 function stampNpcSaveLastAttack({ attackerName, target, context, campaignName, effectiveD20ForSave, r1, r2, bonus, saveTotal, saveSuccess, saveType, saveDc, actionName }) {

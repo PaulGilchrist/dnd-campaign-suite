@@ -427,11 +427,21 @@ const SAVE_EFFECT_APPLIERS = {
   ray_of_enfeeble_damage_reduction: (effects) => {
     effects.rayOfEnfeebleDamageReduction = true;
   },
+  // TAGGED-TOKEN GRAMMAR (owner ruling 2026-12-18 SESSION 25 Wave 6 — the
+  // wardingBondBonusParts MISLABEL fix): every appended token carries its TRUE
+  // source (the modifier's feature name) so CharAbilities renders a chip per
+  // token source instead of labelling every numeric token [Warding Bond].
+  // Token format only — the appended VALUE (mod.bonusExpression, '0' default)
+  // and the saveBonusAbilities lane are untouched. expression is stringified at
+  // append because the grammar's token field is a string (parses identically).
   save_bonus: (effects, mod) => {
     if (mod.abilities && mod.abilities.length > 0) {
       effects.saveBonusAbilities = [...(effects.saveBonusAbilities || []), ...mod.abilities];
     }
-    effects.saveBonusExpression = (effects.saveBonusExpression || '0') + ' + ' + (mod.bonusExpression || '0');
+    effects.saveBonusExpression = [
+      ...(effects.saveBonusExpression || []),
+      { source: mod.source, expression: String(mod.bonusExpression || '0') },
+    ];
   },
 };
 

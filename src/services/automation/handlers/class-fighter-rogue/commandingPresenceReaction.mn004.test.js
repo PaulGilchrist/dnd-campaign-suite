@@ -176,11 +176,11 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         // row carries the REGISTRY LABEL ('disadvantage_next_attack' → 'Disadv
         // On Next Attack Roll', targetEffectDefinitions.js:40-41) — never the
         // old hardcoded prose 'Disadvantage on next attack roll', never the raw
-        // token. Full-row toEqual per the #417 cla144 pin idiom. This lane's
-        // token is the code-owned constant (the handler never reads
-        // auto.reactionEffect), so the UNREGISTERED leg is structurally
-        // unreachable here — the derivation's raw-token branch is
-        // family-consistent shape, not a pinnable state at this site.
+        // token. Full-row toEqual per the #417 cla144 pin idiom. W16(a)
+        // data-threading: the token is now the DATA ROW's reactionEffect (AUTO
+        // authors 'disadvantage_next_attack' — the registered token), so this
+        // leg stays byte-identical; the UNREGISTERED leg is pinnable through
+        // the threaded field and is pinned below.
         const condLog = addEntry.mock.calls.find(c => c[1].type === 'condition' && c[1].action === 'applied');
         expect(condLog[1]).toEqual({
             type: 'condition',
@@ -191,6 +191,43 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
             timestamp: expect.any(Number),
         });
         expect(result.payload.description).toContain('Disadvantage');
+    });
+
+    // W16(a) data-threading pin (owner ruling 2026-12-18): the row's authored
+    // reactionEffect token drives the effect end-to-end — the handler's old
+    // code-owned 'disadvantage_next_attack' constant is gone, so a row
+    // authoring a DIFFERENT token must move the te commit, the expiration
+    // effectKey and the condition log row with it. This is fixpass#418's
+    // UNREGISTERED leg — previously structurally unreachable (the handler
+    // never read the field): 'test_custom_reaction_effect' is not in
+    // targetEffectDefinitions.js, so the raw token IS the data truth on the
+    // log row (the #418 template: registry label for registered, raw for
+    // unregistered).
+    it('a row authoring a different reactionEffect token drives te + expiration + log end-to-end', async () => {
+        const promise = executeCommandingPresenceReaction(
+            { automation: { ...AUTO, reactionEffect: 'test_custom_reaction_effect', targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
+        await armed();
+        resolveSave({ success: false, promptId: 'p1' });
+        await promise;
+        const effects = store['campaign.targetEffects'];
+        expect(effects).toHaveLength(1);
+        expect(effects[0]).toMatchObject({
+            effect: 'test_custom_reaction_effect',
+            target: 'Bandit',
+            source: PLAYER,
+            duration: 'until_end_of_next_turn',
+        });
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration.mock.calls[0][0].effects[0]).toMatchObject({ type: 'remove_target_effect', effectKey: 'test_custom_reaction_effect', source: PLAYER });
+        const condLog = addEntry.mock.calls.find(c => c[1].type === 'condition' && c[1].action === 'applied');
+        expect(condLog[1]).toEqual({
+            type: 'condition',
+            characterName: 'Bandit',
+            action: 'applied',
+            condition: 'test_custom_reaction_effect',
+            reason: `${PLAYER}'s Commanding Presence (failed Wisdom save)`,
+            timestamp: expect.any(Number),
+        });
     });
 
     it('successful save grants no te and no expiration clock', async () => {
@@ -299,6 +336,45 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(rollManeuverDie).not.toHaveBeenCalled();
             expect(expendSuperiorityDie).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // W16(a) no-fallback shape (owner ruling 2026-12-18): a row WITHOUT the
+    // reactionEffect token FAILS CLOSED before any pay — loud console.error +
+    // refusal row + popup, zero writes, no target modal, no save prompt. The
+    // code-owned 'disadvantage_next_attack' default is gone: the undefined
+    // path refuses instead of silently applying the old constant.
+    it.each([
+        ['with a preset target', { ...AUTO, reactionEffect: undefined, targetName: 'Bandit' }],
+        ['with no target — the modal path refuses too', { ...AUTO, reactionEffect: undefined }],
+    ])('a row without reactionEffect (%s) refuses before any pay', async (_label, automation) => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await executeCommandingPresenceReaction(
+                { automation }, STATS, CAMPAIGN, 'Commanding Presence');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Commanding Presence (Reaction)');
+            expect(result.payload.description).toContain('defines no reaction effect');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[executeActionManeuvers] Refusing Commanding Presence — automation row carries no reactionEffect token:',
+                PLAYER, 'Commanding Presence (Reaction)',
+            );
+            const refusal = addEntry.mock.calls.map(c => c[1]).find(e => e.automationType === 'commanding_presence_refused');
+            expect(refusal).toBeDefined();
+            expect(refusal.reason).toBe('no_reaction_effect');
+            // Zero-pay census: no latch stamp, no te write, no expiration, no
+            // save prompt, no die activity — and no modal (the guard precedes
+            // the target-chooser branch).
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(rollManeuverDie).not.toHaveBeenCalled();
+            expect(expendSuperiorityDie).not.toHaveBeenCalled();
+            expect(result.modalName).toBeUndefined();
         } finally {
             consoleErrorSpy.mockRestore();
         }

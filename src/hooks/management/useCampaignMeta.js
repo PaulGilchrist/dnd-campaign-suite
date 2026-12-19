@@ -27,15 +27,25 @@ export default function useCampaignMeta(campaignName, viewGuard) {
   // the campaign you LEFT can never paint over the one you entered.
   const campaignRef = useRef(campaignName);
   campaignRef.current = campaignName;
+  // Request-generation counter (SESSION 21 addendum 9 ruling): campaignRef
+  // discriminates campaign IDENTITY, but two overlapping reads for the SAME
+  // campaign (back-to-back 'updated' events, a refresh racing the mount
+  // read) share the name — the earlier-issued, slower response can still
+  // win by resolution order. A monotonic request sequence (NOT a clock):
+  // only the LATEST issued read may set the meta. ONE counter shared by
+  // both load lanes (mount + SSE refresh) so cross-lane overlaps are
+  // discriminated too.
+  const loadGenRef = useRef(0);
 
   useEffect(() => {
     if (!campaignName) {
       setMeta(ALL_VISIBLE);
       return undefined;
     }
+    const generation = ++loadGenRef.current;
     let cancelled = false;
     loadCampaignMeta(campaignName)
-      .then((next) => { if (!cancelled) setMeta(next); })
+      .then((next) => { if (!cancelled && loadGenRef.current === generation) setMeta(next); })
       .catch((error) => {
         console.error('[campaignMeta] load failed — showing all views:', error);
       });
@@ -50,9 +60,10 @@ export default function useCampaignMeta(campaignName, viewGuard) {
       // Re-read on every meta 'updated' (toolbelt AND type writes share the
       // event; the type chip converges on the same seam). Our own write
       // echoes too — an idempotent GET keeps this tab identical to the rest.
+      const generation = ++loadGenRef.current;
       loadCampaignMeta(campaignName)
         .then((next) => {
-          if (campaignRef.current === campaignName) setMeta(next);
+          if (campaignRef.current === campaignName && loadGenRef.current === generation) setMeta(next);
         })
         .catch((error) => {
           console.error('[campaignMeta] live refresh failed — keeping last-known nav:', error);

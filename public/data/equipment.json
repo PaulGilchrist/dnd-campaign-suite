@@ -4139,7 +4139,7 @@
   {
     "index": "shield",
     "name": "Shield",
-    "equipment_category": "Armor",
+    "equipment_category": "Shield",
     "armor_category": "Shield",
     "armor_class": {
       "base": 2,

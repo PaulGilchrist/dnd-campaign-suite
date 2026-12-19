@@ -13,6 +13,7 @@ import { sendDeathSavePrompt } from '../../combat/conditions/savePromptService.j
 import { createSaveListener, logSaveDismissed } from '../../automation/common/savePrompt.js';
 import utils from '../../ui/utils.js';
 import { getRuntimeUsesKey } from '../../shared/usesKey.js';
+import { isRageActive } from '../../shared/isRageActive.js';
 
 function getBarbarianLevel(playerComputed) {
     return playerComputed?.class?.class_levels?.find(
@@ -141,7 +142,7 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
 
     const rawBuffs = getRuntimeValue(creature.name, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(rawBuffs) ? rawBuffs : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     if (!rageActive) {
         return { intercepted: false };
     }

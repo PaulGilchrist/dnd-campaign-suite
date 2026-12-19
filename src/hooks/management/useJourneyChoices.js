@@ -25,15 +25,25 @@ export default function useJourneyChoices(campaignName) {
   // the campaign you LEFT can never paint over the one you entered.
   const campaignRef = useRef(campaignName);
   campaignRef.current = campaignName;
+  // Request-generation counter (SESSION 21 addendum 9 ruling): campaignRef
+  // discriminates campaign IDENTITY, but two overlapping reads for the SAME
+  // campaign (back-to-back 'updated' events, a refresh racing the mount
+  // read) share the name — the earlier-issued, slower response can still
+  // win by resolution order. A monotonic request sequence (NOT a clock):
+  // only the LATEST issued read may set the gate. ONE counter shared by
+  // both load lanes (mount + SSE refresh) so cross-lane overlaps are
+  // discriminated too.
+  const loadGenRef = useRef(0);
 
   useEffect(() => {
     if (!campaignName) {
       setEnabled(true);
       return undefined;
     }
+    const generation = ++loadGenRef.current;
     let cancelled = false;
     loadCampaignMeta(campaignName)
-      .then((meta) => { if (!cancelled) setEnabled(meta.journeyChoices); })
+      .then((meta) => { if (!cancelled && loadGenRef.current === generation) setEnabled(meta.journeyChoices); })
       .catch((error) => {
         console.error('[journeyChoices] load failed — keeping the ON default:', error);
       });
@@ -48,9 +58,10 @@ export default function useJourneyChoices(campaignName) {
       // Re-read on every meta 'updated' (the journey write shares the event
       // with toolbelt/type writes; an idempotent GET keeps this tab identical
       // to the rest — our own toggle's echo included).
+      const generation = ++loadGenRef.current;
       loadCampaignMeta(campaignName)
         .then((meta) => {
-          if (campaignRef.current === campaignName) setEnabled(meta.journeyChoices);
+          if (campaignRef.current === campaignName && loadGenRef.current === generation) setEnabled(meta.journeyChoices);
         })
         .catch((error) => {
           console.error('[journeyChoices] live refresh failed — keeping last-known:', error);

@@ -3,7 +3,7 @@ import { rollExpression, rollExpressionMaximized } from '../../../../services/di
 import { resolveScaling } from '../../../../services/combat/automation/automationExpressions.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
-import { applyDamageToTarget, computeDamageAfterEvasion, computeDamageAfterResistancesWithDetails, hasEvasionForSave, normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
+import { applyDamageToTarget, computeDamageAfterEvasion, computeDamageAfterResistancesWithDetails, addElementalAbsorptionResistances, hasEvasionForSave, normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
@@ -148,7 +148,10 @@ async function applySecondaryNpcDamageLeg({ ctx, success, saveBonus, saveRoll, s
     const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [damageType], resistances, immunities, ignoreResistance: false });
     const finalDamage = carefulSpellProtected ? 0 : resResult.finalDamage;
     if (finalDamage > 0) {
-        await applyDamageToTarget(ctx.combatSummary, ctx.targetName, finalDamage, [damageType], { campaignName: ctx.campaignName, characters: ctx.characters, ignoreResistance: true, attackerName: ctx.playerStats.name, suppressHpLog: false });
+        // W8(a) owner ruling (2026-12-18): pre-reduced + ignoreResistance:true convention
+        // WITH the preResistanceRawDamage marker — the armed Elemental Absorption consumer
+        // sees/consumes on this save instance (the engine must not halve twice).
+        await applyDamageToTarget(ctx.combatSummary, ctx.targetName, finalDamage, [damageType], { campaignName: ctx.campaignName, characters: ctx.characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: ctx.playerStats.name, suppressHpLog: false });
         addEntry(ctx.campaignName, buildNpcSaveLogEntry({ action: ctx.action, playerStats: ctx.playerStats, targetDamageFormula: ctx.secondaryDamage, damageRoll, rawDamage, damageType, targetName: ctx.targetName, saveType: ctx.saveType, saveDc: ctx.saveDc, dcSuccess: ctx.dcSuccess, success, saveRoll, saveBonus, saveRollRaw1, saveRollRaw2, hasSaveDisadvantage, finalDamage })).catch((e) => { console.error('[SaveAttackAoeModal] Error logging secondary save damage:', e); });
     }
     return { rawDamage, finalDamage, damageType };
@@ -162,9 +165,16 @@ function appliedDamageTotal(finalDamage, secondary) {
     return secondary ? finalDamage + secondary.finalDamage : finalDamage;
 }
 
-function getTargetDefenses(combatSummary, targetName) {
+function getTargetDefenses(combatSummary, targetName, campaignName) {
     const targetCreature = combatSummary.creatures.find(c => c.name === targetName);
-    const resistances = targetCreature?.resistances || [];
+    // W8(a) owner ruling (2026-12-18): fold the armed Elemental Absorption
+    // (MA-0681) instance-resistance — the engine's NPC fold twin — into the save
+    // lane's local pre-reduction, so a save instance is halved exactly as the
+    // attack lane's canonical pipeline halves it. The applies at :151/:260 ride
+    // the pre-reduced + ignoreResistance:true convention WITH the
+    // preResistanceRawDamage marker so consumeElementalAbsorptionOnApply sees
+    // and consumes on save damage.
+    const resistances = addElementalAbsorptionResistances(targetCreature?.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
     const immunities = targetCreature?.immunities || [];
     const targetChar = (combatSummary.creatures?.filter(c => c.type === 'player') || []).find(c => c.name === targetName);
     return { resistances, immunities, evasionEffects: targetChar?.computedStats?.evasionEffects };
@@ -244,7 +254,7 @@ async function resolveNpcTarget(ctx) {
         empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = rollDamageFormula(targetDamageFormula, overchannelActive);
     const rawDamage = damageRoll?.total ?? 0;
-    const { resistances, immunities, evasionEffects } = getTargetDefenses(combatSummary, targetName);
+    const { resistances, immunities, evasionEffects } = getTargetDefenses(combatSummary, targetName, campaignName);
     const normalizedSaveType = normalizeSaveType(saveType);
     const evasionActive = hasEvasionForSave(evasionEffects, normalizedSaveType);
     const damageAfterSave = computeDamageAfterEvasion(rawDamage, success, dcSuccess, evasionActive);
@@ -257,7 +267,10 @@ async function resolveNpcTarget(ctx) {
     }
 
         if (finalDamage > 0) {
-            await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStats.name, suppressHpLog: false });
+            // W8(a) owner ruling (2026-12-18): pre-reduced + ignoreResistance:true convention
+            // WITH the preResistanceRawDamage marker — the armed Elemental Absorption consumer
+            // sees/consumes on this save instance (the engine must not halve twice).
+            await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerStats.name, suppressHpLog: false });
             // CLA-120: the cast-stamped INT roll has landed — consume the stamp.
             consumeEmpoweredEvocationStamp(playerStats, campaignName, isEmpoweredEvocationTarget);
             if (isRadiantSoulTarget) {

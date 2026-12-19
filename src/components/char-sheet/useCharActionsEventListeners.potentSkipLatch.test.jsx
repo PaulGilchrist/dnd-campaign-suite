@@ -10,9 +10,15 @@
 // the commit; #519 verdict HOLD (every leg of the skip is synchronous — no
 // await to release against; the modal unmounts at the flush and the closure
 // dies with it; a fresh bus event builds a fresh closure).
-// LATCH-ONLY per owner escalation E2 (gated addendum 3): the FACE question
-// (skipLabel relabel / onDismiss tier) is pending — this pin asserts the
-// commit economy ONLY, never a relabel/dismiss/ruleset gate.
+// LATCH landed under owner escalation E2 (gated addendum 3); the FACE question
+// then ruled W4(A) (SESSION 25 Wave 4): DESIGN confirmed — the HoH-idiom face
+// (skipLabel `Grant to self` + zero-write onDismiss) landed on the config and
+// is pinned in the face describe below. The 5e self-refusal rides the
+// producer gate (tempHpExpression exists only on 2024 rows — the no-dispatch
+// gate is pinned producer-side in
+// useLoggedDiceRollDamage.potent-spell.test.js); the bus detail carries no
+// rules field for a listener-side re-check. The latch pins here assert the
+// commit economy ONLY (unchanged by the face ruling).
 // Harness: hook seam (the .cleanup.test.jsx sibling pattern) — the modal
 // config is captured from the setModalState mock; setModalState is a recorder,
 // so the queued clear never unmounts the config: the same-tick double-press
@@ -146,5 +152,27 @@ describe('useCharActionsEventListeners - potent-spellcasting skip latch (fixpass
     } finally {
       errorSpy.mockRestore();
     }
+  });
+});
+
+describe('useCharActionsEventListeners - potent-spellcasting skip face (owner ruling W4(A), E2)', () => {
+  it('the picker config carries the HoH-idiom face: `Grant to self` relabel + a zero-write onDismiss tier', async () => {
+    const handlers = makeHandlers();
+    render(<Harness handlers={handlers} />);
+
+    const picker = await openPicker(handlers);
+    // The commit face is honestly relabeled (HoH idiom: `Heal self`) — a
+    // press is never a misread dismiss.
+    expect(picker.skipLabel).toBe('Grant to self');
+
+    // Zero-write dismiss: the tier only clears the modal lane — no temp-HP
+    // write, no audit row. The picker's Escape lane prefers onDismiss (the
+    // component law pinned in
+    // modals/shared/SecondaryTargetModal.escape-dismiss.test.jsx), so this
+    // tier is what makes Escape = Cancel instead of the raw face's commit.
+    picker.onDismiss();
+    expect(handlers.setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });
+    expect(setTempHp).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

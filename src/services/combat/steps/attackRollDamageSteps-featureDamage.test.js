@@ -21,6 +21,13 @@
 // the resolver) legs at the lane tail; the resolver's own bytes are owned by
 // automationExpressions.test.js (:290/:313), cited here, not re-pinned.
 //
+// W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT SEMANTICS): the disk
+// feat text is literal ('1d6 plus your Strength modifier INSTEAD OF the normal
+// damage of an Unarmed Strike' — 2024 feats.json:3248), so the rider lane's stored-
+// option composition REPLACES the base unarmed-strike damage roll (formula/total/
+// rolls), never adds to it. The #389/#390 pins below flip with the ruling same-
+// change; the modal-lane twin flips in useModalHandlers-damage.test.js.
+//
 // CANON (family #2205-#2209): the runtime fake is a strict argument-keyed store that
 // throws on unknown owner|key bytes or off-campaign traffic — a wrong-key read fails
 // loudly instead of inheriting a blanket mockReturnValue. Tripwires (must never run in
@@ -434,15 +441,16 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(r2.modal).toEqual(expectedModal);
   });
 
-  it('applies the stored Chosen Rider damage_bonus exactly and clears the selection token', async () => {
-    // stub: rollExpression('1d6') -> { total: 4, rolls: [4] }; total 4 + 4 = 8, rolls [4, 4].
+  it('REPLACES the base damage with the stored Chosen Rider damage_bonus exactly and clears the selection token', async () => {
+    // stub: rollExpression('1d6') -> { total: 4, rolls: [4] }; W6(a) replacement —
+    // the rider roll REPLACES the base 1d4 roll (total 4, rolls [4]), never adds to it.
     runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
     const ctx = makeUnarmedCtx([CHOSEN_RIDER]);
 
     const result = await step.handler(ctx);
 
     expect(result).toEqual({
-      data: { formula: '1d4 + 1d6 [force]', total: 8, rolls: [4, 4] },
+      data: { formula: '1d6 [force]', total: 4, rolls: [4] },
     });
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Chosen_Rider_selectedOption', null, 'test-campaign');
@@ -482,9 +490,10 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     const result = await step.handler(ctx);
 
     // resolveDiceExpression folds 'STR modifier' → 3 in place (non-negative:
-    // '1d6 + 3'); stub roll: 1d6 → [4], total 4 + 3 = 7 → base 4 + 7 = 11.
+    // '1d6 + 3'); stub roll: 1d6 → [4], total 4 + 3 = 7. W6(a) replacement —
+    // the rider roll REPLACES the base 1d4 roll (total 7, rolls [4]).
     expect(result).toEqual({
-      data: { formula: '1d4 + 1d6 + 3 [Bludgeoning]', total: 11, rolls: [4, 4] },
+      data: { formula: '1d6 + 3 [Bludgeoning]', total: 7, rolls: [4] },
     });
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Unarmed_Fighting_selectedOption', null, 'test-campaign');
@@ -498,9 +507,10 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
 
     // Sign-aware fold consumes the authored '+': '1d8 + STR modifier' → '1d8-2'
     // (never '+-2', which parseExpression rejects). Stub roll: 1d8 → [5],
-    // total 5 − 2 = 3 → base 4 + 3 = 7.
+    // total 5 − 2 = 3. W6(a) replacement — the rider roll REPLACES the base
+    // 1d4 roll (total 3, rolls [5]).
     expect(result).toEqual({
-      data: { formula: '1d4 + 1d8-2 [Bludgeoning]', total: 7, rolls: [4, 5] },
+      data: { formula: '1d8-2 [Bludgeoning]', total: 3, rolls: [5] },
     });
   });
 

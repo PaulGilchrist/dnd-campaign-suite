@@ -50,6 +50,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
 // fail → raw, 'half' → floor, 'full' → raw, 'none' → 0. The pre-fix leak
 // shape is exactly what the row WITHOUT dc_success produced ('half').
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
+  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
   applyDamageToTarget: vi.fn(async (_cs, _t, fd) => ({ finalDamage: fd, newHp: 999 - fd })),
   computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => {
     if (!success) return raw;

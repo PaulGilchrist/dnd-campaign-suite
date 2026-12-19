@@ -342,11 +342,11 @@ describe('attackCalc', () => {
       expect(offAttack.damage).toBe(off.damage);
     });
 
-    // Honest pin of the app-wide melee policy: ability = max(STR, DEX) with no
-    // finesse gate (buildMeleeAttacks; the 2024 twin shares the policy).
-    // Textbook 5e uses STR for non-finesse melee — divergence reported to the
-    // owner 2026-12-11; the pin stays until a ruling lands.
-    it('uses Dexterity for non-finesse melee when DEX is higher than STR', () => {
+    // W12(a) FINESSE GATE (owner ruling; run2#2731/#2732/#2733 flipped the
+    // former honest max(STR,DEX) pin): only FINESSE weapons take the
+    // STR-or-DEX choice — non-finesse melee reads Strength only, so DEX can
+    // never leak into a Longsword row even when DEX is far higher.
+    it('uses Strength for non-finesse melee (Longsword) even when DEX is higher than STR', () => {
       const playerStats = makePlayerStats({
         equipped: ['Longsword'],
         abilities: [
@@ -355,7 +355,24 @@ describe('attackCalc', () => {
         ],
       });
       const result = getAttacks(allEquipment, [], playerStats);
-      expect(result[0].damage).toBe('1d8+4');
+      expect(result[0].damage).toBe('1d8+1');
+      expect(result[0].hitBonus).toBe(4); // str(1) + prof(3)
+      expect(result[0].hitBonusFormula).toContain('Strength Bonus (1)');
+    });
+
+    // The Finesse lane KEEPS max(STR, DEX): a Finesse Shortsword with
+    // DEX > STR reads Dexterity (the tie → Dexterity face is pinned by the
+    // 2024 base lane's melee-ability-select it.each).
+    it('uses Dexterity for FINESSE melee (Shortsword) when DEX is higher than STR', () => {
+      const playerStats = makePlayerStats({
+        equipped: ['Shortsword'],
+        abilities: [
+          { name: 'Strength', bonus: 1 },
+          { name: 'Dexterity', bonus: 4 },
+        ],
+      });
+      const result = getAttacks(allEquipment, [], playerStats);
+      expect(result[0].damage).toBe('1d6+4');
       expect(result[0].hitBonus).toBe(7);
       expect(result[0].hitBonusFormula).toContain('Dexterity Bonus (4)');
     });

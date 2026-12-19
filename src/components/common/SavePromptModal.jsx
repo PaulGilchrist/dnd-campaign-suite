@@ -1,11 +1,12 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import utils from '../../services/ui/utils.js';
-import { rollD20, rollExpression } from '../../services/dice/diceRoller.js';
+import { rollExpression } from '../../services/dice/diceRoller.js';
 import { sendSaveResult, clearSavePrompt } from '../../services/combat/conditions/savePromptService.js';
 import { dropPendingSavePrompt, resolveConsumerlessSavePrompt } from '../../services/automation/common/savePrompt.js';
 import { applyReplayedSaveConsequence } from '../../services/automation/common/savePromptConsequence.js';
 import Subscriber from './Subscriber.jsx';
-import { getSaveDisadvantage, getHolyAuraSaveAdvantage, getHolyNimbusSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
+import { getSaveDisadvantage, getHolyAuraSaveAdvantage, promptQueueCounterText } from './savePromptUtils.js';
+import { computeSaveAdvantage, rollSaveDice, saveRollMode } from '../../services/shared/saveRollAdvantage.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import { usePreRollSaveBreakdown, getLiveBuffSaveBonusParts, resolveTargetSaveBonus, findTargetCharacter, signedBonus } from './savePromptBreakdown.js';
 import PreRollBreakdown from './PreRollBreakdown.jsx';
@@ -20,7 +21,6 @@ import storage from '../../services/ui/storage.js';
 import './SavePromptModal.css';
 import { getPendingPopupSetter } from '../../services/combat/auras/pendingPopupRegistry.js';
 import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/circleOfPowerHandler.js';
-import { hasBuffEffect } from '../../services/automation/common/buffToggle.js';
 import { useSaveRerollHandlers } from './useSaveRerollHandlers.js';
 import { buildSaveStakesLine } from './promptStakes.js';
 import './promptStakes.css';
@@ -57,72 +57,6 @@ function getEvasionContext(current, characters, campaignName) {
   const normalizedSaveType = normalizeSaveType(current.saveType);
   const hasOwnEvasion = !isIncapacitated && ownEvasion?.some(ef => ef.saveType === normalizedSaveType);
   return { isIncapacitated, hasOwnEvasion };
-}
-
-// CLA-034: conditional_advantage passives with condition:"charmed"/"frightened"
-// (Beguiling Twist, Brave, Fey Ancestry) mean "advantage on saves AGAINST that
-// condition" — key on the condition this save is rolled against (prompt
-// condition/saveConditions), never on the target merely having the condition
-// active (which over-granted on unrelated saves and missed fresh saves).
-function saveConditionsOfPrompt(current) {
-  if (current.condition) return [current.condition];
-  return current.saveConditions || [];
-}
-
-function modifierListGrantsAdvantage(current, saveModifiers, campaignName) {
-  const saveConditions = saveConditionsOfPrompt(current);
-  for (const mod of saveModifiers) {
-    if (mod.target !== 'saving_throw' || mod.effect !== 'advantage') continue;
-    if (mod.condition === 'against_spell') {
-      // CLA-324: against_spell advantage only on saves against spells — spell-origin is
-      // identifiable from the prompt flag (monster-card save attacks, spell save-damage
-      // prompts) or a spell-save-owned campaign lastAttack from the spell pipeline.
-      const lastAttackOrigin = getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
-      const spellOrigin = current.isSpellDamage === true ||
-        (lastAttackOrigin.rollType === 'spell-save' && (!current.attackerName || lastAttackOrigin.attackerName === current.attackerName));
-      if (spellOrigin) return true;
-    }
-    if (mod.condition && saveConditions.includes(mod.condition)) return true;
-  }
-  return false;
-}
-
-function isDodgeDexAdvantage(current, characters, campaignName) {
-  const targetActiveBuffs = getRuntimeValue(current?.targetName, 'activeBuffs', campaignName) || [];
-  const isDodgeActive = Array.isArray(targetActiveBuffs) && targetActiveBuffs.some(b => b.effect === 'dodge');
-  const isDexSave = (current.saveType || '').toUpperCase() === 'DEX';
-  // BA-001: 2014-only clause — 2024 Dodge grants no saving-throw benefit.
-  const is2024 = ((characters || []).find(c => c.name === current?.targetName)?.rules || '5e') === '2024';
-  return isDodgeActive && isDexSave && !is2024;
-}
-
-// SP-014: beacon te lives at campaign ROOT targetEffects (producers write
-// via writeTargetEffectsBucket — services/combat/conditions/targetEffectsBucket.js)); the
-// per-characters probe never populated. Mirrors the root-read lane
-// (useLoggedDiceRollSaves.js:315/:76) plus
-// te.target matching so another creature's beacon never grants cross-target.
-function isBeaconOfHopeAdvantage(current, campaignName) {
-  const rootTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-  return rootTargetEffects.some(te => te.target === current.targetName && te.effect === 'beacon_of_hope') && normalizeSaveType(current.saveType) === 'WIS';
-}
-
-function computeSaveAdvantage({ current, campaignName, hasDisadvantage, saveModifiers, characters }) {
-  if (current.advantage) return true;
-  if (hasDisadvantage) return false;
-  if (saveModifiers && saveModifiers.length > 0 && modifierListGrantsAdvantage(current, saveModifiers, campaignName)) return true;
-  // Dodge: advantage on Dexterity saving throws only
-  if (isDodgeDexAdvantage(current, characters, campaignName)) return true;
-  // CLA-394 Zealous Presence: blanket advantage on saving throws (buff effect
-  // advantage_attacks_and_saves) — mirrors the Dodge block shape.
-  if (hasBuffEffect(current?.targetName, 'advantage_attacks_and_saves', campaignName)) return true;
-  // Beacon of Hope: advantage on Wisdom saving throws
-  if (isBeaconOfHopeAdvantage(current, campaignName)) return true;
-  // Circle of Power: blanket advantage on saving throws
-  if (isCircleOfPowerActive(current.targetName, campaignName)) return true;
-  // Holy Aura: advantage on all saving throws for warded targets
-  if (getHolyAuraSaveAdvantage(current, campaignName)) return true;
-  // Source-restricted save advantage (e.g. Holy Nimbus: advantage against Fiends/Undead for allies)
-  return !!getHolyNimbusSaveAdvantage(current, characters, campaignName);
 }
 
 function consumeCosmicOmen(campaignName) {
@@ -165,11 +99,19 @@ function rollEffectDieContributions(allTargetEffects, current) {
   };
 }
 
-function findWardingBondSaveBonus(current, campaignName) {
+// Owner ruling 2026-12-18 (gated addendum 11, verbatim): "They do not sum or
+// take first. The highest AC is used from any single warding bond." Concurrent
+// bonds do not stack — take the MAX single-bond saveBonus (was: first via
+// .find); truthy gate preserved (zero stays hidden).
+function resolveWardingBondSaveBonus(current, campaignName) {
   const targetBuffs = getRuntimeValue(current.targetName, 'activeBuffs', campaignName);
   const targetActiveBuffs = Array.isArray(targetBuffs) ? targetBuffs : [];
-  const wardingBondBuff = targetActiveBuffs.find(b => b.effect === 'warding_bond' && b.saveBonus);
-  return wardingBondBuff ? wardingBondBuff.saveBonus : 0;
+  let highest = null;
+  for (const buff of targetActiveBuffs) {
+    if (buff.effect !== 'warding_bond' || !buff.saveBonus) continue;
+    if (highest === null || buff.saveBonus > highest) highest = buff.saveBonus;
+  }
+  return highest === null ? 0 : highest;
 }
 
 function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus }) {
@@ -246,30 +188,6 @@ function computeHasEvasion(current, campaignName, hasOwnEvasion, isIncapacitated
   return hasOwnEvasion || sharedEvasion || isCircleOfPowerActive(current.targetName, campaignName);
 }
 
-function rollSaveDice(hasAdvantage, hasDisadvantage) {
-  // RAW: advantage and disadvantage OFFSET into a plain d20 — the
-  // concentration doctrine (concentrationPromptRoll.js:81/:100) and the
-  // campaign-log wording '(advantage & disadvantage cancel)' (savePrompt.js
-  // describeSaveRoll) are the anchors. fixpass#453 flipped the old
-  // keep-the-min face (disadvantage won over an explicit advantage flag) to
-  // match: ONE physical die, never two. Plain/adv/dis faces byte-identical.
-  if (hasAdvantage === hasDisadvantage) {
-    const roll = rollD20();
-    return { roll1: roll, roll2: roll, finalRoll: roll };
-  }
-  const roll1 = rollD20();
-  const roll2 = rollD20();
-  const finalRoll = hasDisadvantage ? Math.min(roll1, roll2) : Math.max(roll1, roll2);
-  return { roll1, roll2, finalRoll };
-}
-
-function saveRollMode(hasAdvantage, hasDisadvantage) {
-  // RAW offset: equal flags (both or neither) → a plain roll — the
-  // concentration doctrine's mode expression (concentrationPromptRoll.js:104).
-  if (hasAdvantage === hasDisadvantage) return 'normal';
-  return hasAdvantage ? 'advantage' : 'disadvantage';
-}
-
 function auraBonusString(aura) {
   if (!(aura.bonus > 0)) return undefined;
   return `(+${aura.bonus} aura${aura.sourceName ? ' from ' + aura.sourceName : ''})`;
@@ -296,8 +214,9 @@ async function computeSaveRollOutcome({ current, characters, campaignName, activ
   const { baneSaveRoll, baneSavePenalty, baneAttackerBonus, baneAttackerRoll, blessSaveBonus, blessSaveRoll } =
     rollEffectDieContributions(getRuntimeValue('campaign', 'targetEffects') || [], current);
 
-  // Warding Bond: +1 flat bonus to saving throws
-  const wardingBondSaveBonus = findWardingBondSaveBonus(current, campaignName);
+  // Warding Bond: +1 flat bonus to saving throws — the highest single bond
+  // governs (owner ruling 2026-12-18: MAX, not sum/first).
+  const wardingBondSaveBonus = resolveWardingBondSaveBonus(current, campaignName);
 
   // MA-1510: Burst of Ingenuity ONE-SHOT +2 — same activeBuffs saveBonus
   // fold channel as warding_bond; consume folds + strips the armed stamp on
@@ -1073,7 +992,7 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
   // Reactive target-buff read (CharReactions live-row pattern): an SSE echo of
   // a mid-prompt activeBuffs write notifies the runtime store, re-renders
   // here, and the breakdown line re-sums from the SAME store the roll seam
-  // (findWardingBondSaveBonus / consumeBurstOfIngenuityBuff) reads at commit.
+  // (resolveWardingBondSaveBonus / consumeBurstOfIngenuityBuff) reads at commit.
   const liveTargetBuffs = useRuntimeValue(current?.targetName, 'activeBuffs', campaignName);
   const liveBuffParts = useMemo(() => getLiveBuffSaveBonusParts(liveTargetBuffs), [liveTargetBuffs]);
 

@@ -55,6 +55,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
   sendSavePrompt: vi.fn((campaignName, payload) => { promptsSent.current.push(payload); }),
 }));
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
+  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
   applyDamageToTarget: vi.fn(),
   computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
   computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),

@@ -36,6 +36,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 const savePrompts = vi.hoisted(() => ({ sendSavePrompt: vi.fn() }));
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({ sendSavePrompt: savePrompts.sendSavePrompt }));
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
+  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
   applyDamageToTarget: vi.fn(),
   computeDamageAfterEvasion: vi.fn((raw) => raw),
   computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),

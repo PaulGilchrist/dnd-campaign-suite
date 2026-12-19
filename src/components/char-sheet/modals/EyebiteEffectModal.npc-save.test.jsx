@@ -13,41 +13,47 @@
  *                             pinned THERE — this file pins only its aura-logging arm).
  * - .save-dismissed.test.jsx — the save-dismissed drain lane (pending-prompt only).
  * This lane owns: NPC auto-save math (pinned d20, missing-bonus default, >= DC threshold),
- * LIVE store writes inspected via cells directly (append / never-duplicate / dedupe byte-exact,
- * targetEffects appended), the live damageRollback recorder proving rollback state movement by
- * identity, exact full byte-exact log rows with a frozen Date.now (an extra or missing field
- * flips a pin), exact sendSaveResult payloads with the pinned promptId, the immunity gate's
- * aura channel, all three effect variants, popup copy, and the inertness contract of any
- * save-result dispatch on this seam.
+ * LIVE store writes inspected via cells directly (append / never-duplicate / dedupe-by-replace
+ * byte-exact, targetEffects written through the shared dedupe builder), the live damageRollback
+ * recorder proving rollback state movement by identity, exact full byte-exact log rows with a
+ * frozen Date.now (an extra or missing field flips a pin), exact sendSaveResult payloads with
+ * the pinned promptId, the immunity gate's aura channel, all three effect variants, popup copy,
+ * and the inertness contract of any save-result dispatch on this seam.
+ *
+ * FIXED (fixpass#728, 2026-12-18 — W3(a) owner ruling: the routing fix + the sibling batch;
+ * the pins below are flipped to the fixed behavior and regression-tested):
+ * - Routing: isNpc is now `!targetCreature || type !== 'player'` — ONLY an exact 'player'
+ *   type takes the player-prompt branch (owned by .player-save.test.jsx — every fixture
+ *   there is type 'player'); 'monster'-typed AND type-less creatures auto-roll on the
+ *   monster branch. The former `type === 'npc'` allowlist misrouted both into the PLAYER
+ *   prompt (the #560-traced quirk); the routing pin below asserts the fixed routing.
+ * - The immunity gate now delegates to the shared logCastPreamble — ONE cast-preamble
+ *   shape (storeSpellLastAttack + ability_use) for both emission lanes; the gate's
+ *   copy-pasted block (the drift-risk face) is gone. The gate's shared rows are
+ *   byte-pinned in .player-save.test.jsx; the aura-logging arm is pinned here — the
+ *   only place it is covered.
+ * - ANSWERED 'save_result' rows now carry `timestamp` (the fleet idiom — TashasLaughter
+ *   save_result rows stamp; every row of this modal now does, matching ability_use /
+ *   condition rows). The cast-time PENDING row keeps its fixpass#507 face-3 shape
+ *   (success: null + timestamp, byte-owned by .player-save.test.jsx).
+ * - campaign targetEffects now DEDUPES by replace (the TashasLaughterModal idiom:
+ *   findIndex by target+effect+source — an existing row is refreshed in place, a fresh
+ *   one pushes); the seeded-recast pin below proves no stacking.
  *
  * FLAG (pins actual behavior, not intent — never invent the catch here):
- * - EyebiteEffectModal.jsx:320-321 — isNpc is `!targetCreature || type === 'npc'`: ONLY the
- *   exact string 'npc' auto-rolls. A 'monster'-typed creature (and, by the same expression,
- *   a type-less one) routes into the PLAYER prompt branch. The routing pin below captures the
- *   actual routing; product fix: treat unknown types as NPC (or normalise type at intake).
- * - EyebiteEffectModal.jsx:338-354 — the immunity gate copy-pastes resolveSave's
- *   storeSpellLastAttack + ability_use preamble (:165-182) instead of delegating. At runtime
- *   each fires ONCE (the gate returns before resolveSave), but the byte-identical copies can
- *   drift. The gate's shared rows are byte-pinned in .player-save.test.jsx; the aura-logging
- *   arm (:335-337) is pinned here — the only place it is covered.
- * - EyebiteEffectModal.jsx:508-509 — the save-result listener NEVER registers on this lane
- *   (pendingPrompts stays empty): dispatching even with the matching promptId is a dead branch.
- *   Pinned as a no-op by the inertness test.
- * - The ANSWERED 'save_result' rows carry NO `timestamp` while 'ability_use' and 'condition'
- *   rows do (pinned byte-exact below; product fix: add timestamp to save_result rows). The
- *   cast-time PENDING row is the exception since fixpass#507 face 3 — success: null +
- *   timestamp, shape byte-owned by .player-save.test.jsx (the routing test below pins it).
- * - EyebiteEffectModal.jsx:207-216 — campaign targetEffects APPENDS unconditionally: re-casting
- *   stacks duplicate eyebrow entries (pinned by the seeded-append test). Player-fail aura
- *   suppression (resolveFailedPlayerSave :59-82) is unreachable from this lane; the player-save
- *   lane owns that arm. The `await getAuraConditionImmunities` cast gate (:327) was reviewed
- *   by the error-handling pass (2026-12-17, #507 follow-on) and DELIBERATELY carries no
- *   guard — #519 verdict: the lookup cannot reject at current bytes (lenient inert guard +
- *   a fully internally-defended delegate chain), and a hypothetical rejection is contained
- *   by SecondaryTargetModal's fireCommit (latch release + loud log + picker stays open,
- *   retryable, never fail-open), so a catch leg would be invented dead code. Full rationale:
- *   the verdict comment at the gate in EyebiteEffectModal.jsx. (Inert on THIS lane regardless
- *   — characters=[] here.)
+ * - EyebiteEffectModal.jsx — the save-result listener NEVER registers on this lane
+ *   (pendingPrompts stays empty): dispatching even with the matching promptId is a dead
+ *   branch. Pinned as a no-op by the inertness test.
+ * - The `await getAuraConditionImmunities` cast gate was reviewed by the error-handling
+ *   pass (2026-12-17, #507 follow-on) and DELIBERATELY carries no guard — #519 verdict:
+ *   the lookup cannot reject at current bytes (lenient inert guard + a fully internally-
+ *   defended delegate chain), and a hypothetical rejection is contained by
+ *   SecondaryTargetModal's fireCommit (latch release + loud log + picker stays open,
+ *   retryable, never fail-open), so a catch leg would be invented dead code. Full
+ *   rationale: the verdict comment at the gate in EyebiteEffectModal.jsx. (Inert on THIS
+ *   lane regardless — characters=[] here.) Player-fail aura suppression
+ *   (resolveFailedPlayerSave) is unreachable from this lane; the player-save lane owns
+ *   that arm.
  *
  * Anti-vacuity: live runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); live rollback mutators that move lastAttack/results which the tests
@@ -205,8 +211,9 @@ function makeProps(overrides = {}) {
     };
 }
 
-// ── Byte-exact row builders (frozen ts; ANSWERED save_result rows carry NO timestamp —
-//    see FLAG; the pending row's shape lives in .player-save.test.jsx) ──
+// ── Byte-exact row builders (frozen ts; every row stamps — the answered
+//    save_result rows carry the timestamp since fixpass#728, matching the
+//    pending row's fixpass#507 face-3 shape) ──
 
 const attackFor = (dc = SAVE_DC) => ({
     casterName: CASTER,
@@ -233,6 +240,7 @@ const saveResultRow = (success, label, dc = SAVE_DC) => ({
     saveType: 'WIS',
     success,
     description: `${NPC} ${success ? 'succeeded on' : 'failed'} WIS save against Eyebite (${label}).`,
+    timestamp: FROZEN_TS,
 });
 
 const conditionRow = (condLabel) => ({
@@ -350,7 +358,8 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
             });
             expect(auraService.logAuraConditionImmunity).not.toHaveBeenCalled();
 
-            // Every log row, byte-exact, in order, nothing extra (save_result has NO timestamp).
+            // Every log row, byte-exact, in order, nothing extra (every row
+            // stamps — fixpass#728).
             expect(logService.addEntry.mock.calls).toEqual(success
                 ? [[CAMPAIGN, abilityUseRow(label, condLabel)], [CAMPAIGN, saveResultRow(true, label)]]
                 : [[CAMPAIGN, abilityUseRow(label, condLabel)], [CAMPAIGN, saveResultRow(false, label)], [CAMPAIGN, conditionRow(condLabel)]]);
@@ -438,15 +447,31 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
             expect(cells.get(`${NPC}|activeConditions`)).toEqual(['unconscious']);
         });
 
-        it('targetEffects APPENDS without dedupe — a matching eyebrow entry is kept and a new one stacked (FLAG)', async () => {
+        // fixpass#728 (W3(a) sibling batch): the append is now the shared
+        // dedupe writer (TashasLaughter idiom) — a matching eyebrow row (same
+        // target + effect + source) is REFRESHED IN PLACE, never stacked.
+        it('targetEffects DEDUPES by replace — a re-cast refreshes the matching eyebrow row in place (fixpass#728)', async () => {
             const seedEntry = { target: NPC, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration' };
             cells.set('campaign|targetEffects', [seedEntry]);
             render(<EyebiteEffectModal {...makeProps()} />);
             await selectAndConfirm('Asleep');
 
             const effects = cells.get('campaign|targetEffects');
+            expect(effects).toHaveLength(1);
+            expect(effects[0]).toEqual({ target: NPC, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration' });
+        });
+
+        // The dedupe predicate is SOURCE-scoped (the fleet idiom): a second
+        // caster's same target+effect row is a distinct instance and pushes.
+        it('targetEffects dedupe is source-scoped — a DIFFERENT caster stacking the same effect pushes its own row', async () => {
+            const seedEntry = { target: NPC, effect: 'eyebite_asleep', source: 'OtherWarlock', condition: 'unconscious', duration: 'concentration' };
+            cells.set('campaign|targetEffects', [seedEntry]);
+            render(<EyebiteEffectModal {...makeProps()} />);
+            await selectAndConfirm('Asleep');
+
+            const effects = cells.get('campaign|targetEffects');
             expect(effects).toHaveLength(2);
-            expect(effects[0]).toBe(seedEntry); // the pre-existing entry was preserved by identity
+            expect(effects[0]).toBe(seedEntry); // the other caster's row survives by identity
             expect(effects[1]).toEqual({ target: NPC, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration' });
         });
     });
@@ -512,44 +537,41 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
         expect(props.onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('routing: a "monster"-typed creature (not the exact string "npc") routes to the PLAYER prompt branch: no auto-roll, exact prompt payload, pending log row (FLAG)', async () => {
-        // FLAG: isNpc is `type === 'npc'` only — a type-less creature fails the same
-        // expression and lands on this same branch.
-        const creature = Object.freeze({ name: NPC, type: 'monster', saveBonuses: Object.freeze({ wis: -10 }) });
+    // fixpass#728 (W3(a) FIX THE ROUTING — owner ruling 2026-12-18): ONLY an
+    // exact 'player' type takes the player-prompt branch — that arm is owned by
+    // .player-save.test.jsx (every fixture there is type 'player' and its prompt-
+    // dispatch test pins the prompt lane). This table pins the fixed routing for
+    // the two former misroute classes: 'monster'-typed AND type-less creatures
+    // auto-roll on the MONSTER branch (the old `type === 'npc'` allowlist sent
+    // both into the player prompt — the #560-traced quirk).
+    it.each([
+        { label: 'a "monster"-typed creature', creature: Object.freeze({ name: NPC, type: 'monster', saveBonuses: Object.freeze({ wis: -10 }) }) },
+        { label: 'a type-less creature', creature: Object.freeze({ name: NPC, saveBonuses: Object.freeze({ wis: -10 }) }) },
+    ])('routing: $label auto-rolls on the MONSTER branch — no prompt, exact save-result, condition applied', async ({ creature }) => {
         const props = makeProps({ combatSummary: summaryOf(creature) });
         render(<EyebiteEffectModal {...props} />);
         await selectAndConfirm('Asleep');
 
-        expect(diceRoller.rollD20).not.toHaveBeenCalled();
-        expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-        expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith(CAMPAIGN, {
-            promptId: PROMPT_ID, targetName: NPC, saveType: 'WIS', saveDc: SAVE_DC, sourceName: CASTER,
-        });
-        // resolveSave's preamble runs, then the player branch: one rollback store, but no
-        // target result, no expiration, no store writes, no popup.
-        expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()]]);
-        expect(rollback.lastAttack).toEqual({ campaign: CAMPAIGN, attack: attackFor() });
-        expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
-        expect(cells.size).toBe(0);
+        // The monster branch fired: one pinned d20, one auto save-result, NO prompt.
+        expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+        expect(savePromptService.sendSaveResult.mock.calls).toEqual([[CAMPAIGN, NPC, {
+            promptId: PROMPT_ID, success: false, roll: ROLL, total: ROLL - 10, saveBonus: -10, rawRolls: [ROLL, ROLL],
+        }]]);
+        expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+
+        // Full monster-branch resolution: condition + deduped targetEffects landed,
+        // exact rows (save_result stamps — fixpass#728), fail popup.
+        expect(cells.get(`${NPC}|activeConditions`)).toEqual(['unconscious']);
+        expect(cells.get('campaign|targetEffects')).toEqual([{
+            target: NPC, effect: 'eyebite_asleep', source: CASTER, condition: 'unconscious', duration: 'concentration',
+        }]);
         expect(logService.addEntry.mock.calls).toEqual([
             [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-            [CAMPAIGN, {
-                type: 'save_result',
-                characterName: CASTER,
-                rollType: 'save-eyebite',
-                targetName: NPC,
-                saveDc: SAVE_DC,
-                saveType: 'WIS',
-                // fixpass#507 face 3: PENDING is distinguishable — success: null
-                // (never the answered-fail's false) + timestamp.
-                success: null,
-                description: `${NPC} must make a WIS save (DC ${SAVE_DC}) against Eyebite (Asleep)...`,
-                timestamp: FROZEN_TS,
-            }],
+            [CAMPAIGN, saveResultRow(false, 'Asleep')],
+            [CAMPAIGN, conditionRow('Unconscious')],
         ]);
-        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+        expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
         expect(props.onClose).not.toHaveBeenCalled();
     });
 });

@@ -47,11 +47,16 @@
  * - Face 3 (was :195-204): the cast-time PENDING row (now :298-312) is distinguishable
  *   from an answered fail — `success: null` (never false) + timestamp.
  *
- * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:101,180,310,456 (+ gate rows :352,364; stage-two
- *   description :593) — log descriptions hard-code the literal 'Eyebite' even when
- *   featureName differs (abilityName and popup copy DO ride featureName). Pinned by the
- *   custom-featureName test. Product fix: interpolate featureName.
+ * FIXED (fixpass#728, 2026-12-18 — W3(a) sibling batch; the pins below are
+ * flipped to the fixed behavior):
+ * - The log descriptions that hard-coded the literal 'Eyebite' now interpolate
+ *   featureName (ability_use / pending / save_result / condition rows — the
+ *   former FLAG face; the custom-featureName test pins every row, flipped below).
+ *   The immunity gate delegates to the shared logCastPreamble — its shared rows
+ *   (byte-pinned here) ride the one preamble shape.
+ * - ANSWERED 'save_result' rows now carry `timestamp` (the fleet idiom —
+ *   TashasLaughter save_result rows stamp); the cast-time PENDING row keeps its
+ *   fixpass#507 face-3 shape (success: null + timestamp).
  *
  * Anti-vacuity: LIVE runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); LIVE rollback mutators moving lastAttack/results inspected directly;
@@ -211,9 +216,10 @@ function makeProps(overrides = {}) {
     };
 }
 
-// ── Byte-exact row builders (frozen ts; the PENDING row carries a timestamp and
-//    success: null — answered save_result rows still carry NO timestamp, a
-//    separate backlog observation) ──
+// ── Byte-exact row builders (frozen ts; EVERY row stamps — the answered
+//    save_result rows carry the timestamp since fixpass#728, matching the
+//    pending row's fixpass#507 face-3 shape. Descriptions interpolate the
+//    feature name — the hard-coded 'Eyebite' literal face is fixed.) ──
 
 const attackFor = (dc = SAVE_DC) => ({
     casterName: CASTER,
@@ -227,12 +233,11 @@ const abilityUseRow = (label, condLabel, dc = SAVE_DC, feature = 'Eyebite') => (
     type: 'ability_use',
     characterName: CASTER,
     abilityName: feature,
-    // FLAG: description hard-codes 'Eyebite' even when feature differs.
-    description: `${CASTER} casts Eyebite (${label})! ${PLAYER} must make a WIS save (DC ${dc}) or gain the ${condLabel} condition.`,
+    description: `${CASTER} casts ${feature} (${label})! ${PLAYER} must make a WIS save (DC ${dc}) or gain the ${condLabel} condition.`,
     timestamp: FROZEN_TS,
 });
 
-const pendingRow = (label, dc = SAVE_DC) => ({
+const pendingRow = (label, dc = SAVE_DC, feature = 'Eyebite') => ({
     type: 'save_result',
     characterName: CASTER,
     rollType: 'save-eyebite',
@@ -242,11 +247,11 @@ const pendingRow = (label, dc = SAVE_DC) => ({
     // fixpass#507 face 3: PENDING is not FAILED — success: null (never the
     // answered-fail's false) + the timestamp make this row distinguishable.
     success: null,
-    description: `${PLAYER} must make a WIS save (DC ${dc}) against Eyebite (${label})...`,
+    description: `${PLAYER} must make a WIS save (DC ${dc}) against ${feature} (${label})...`,
     timestamp: FROZEN_TS,
 });
 
-const saveResultRow = (success, label, dc = SAVE_DC) => ({
+const saveResultRow = (success, label, dc = SAVE_DC, feature = 'Eyebite') => ({
     type: 'save_result',
     characterName: CASTER,
     rollType: 'save-eyebite',
@@ -254,16 +259,17 @@ const saveResultRow = (success, label, dc = SAVE_DC) => ({
     saveDc: dc,
     saveType: 'WIS',
     success,
-    description: `${PLAYER} ${success ? 'succeeded on' : 'failed'} WIS save against Eyebite (${label}).`,
+    description: `${PLAYER} ${success ? 'succeeded on' : 'failed'} WIS save against ${feature} (${label}).`,
+    timestamp: FROZEN_TS,
 });
 
-const conditionRow = (condLabel) => ({
+const conditionRow = (condLabel, feature = 'Eyebite') => ({
     type: 'condition',
     action: 'applied',
     characterName: PLAYER,
     condition: condLabel,
-    reason: 'Eyebite spell',
-    note: `${PLAYER} gains the ${condLabel} condition from Eyebite.`,
+    reason: `${feature} spell`,
+    note: `${PLAYER} gains the ${condLabel} condition from ${feature}.`,
     timestamp: FROZEN_TS,
 });
 
@@ -412,6 +418,8 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
                     saveType: 'WIS',
                     success: true,
                     description: `${PLAYER} is immune to unconscious and automatically succeeds on the save against Eyebite (Asleep).`,
+                    // fixpass#728: the answered (auto-resolved) row stamps.
+                    timestamp: FROZEN_TS,
                 }],
             ]);
 
@@ -780,23 +788,25 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
     });
 
     describe('popup interactions', () => {
-        it('custom featureName: prompt payload carries no featureName; cast/pending/result rows hard-code "Eyebite"; popup and abilityName ride featureName (FLAG)', async () => {
+        it('custom featureName: prompt payload carries no featureName; EVERY row interpolates it (fixpass#728 — the hard-coded literal face is fixed)', async () => {
             const props = makeProps({ featureName: 'Dread Glare' });
             render(<EyebiteEffectModal {...props} />);
             await selectAndConfirm(ASLEEP.label);
             await dispatchSaveResult(FAIL_DETAIL);
 
-            // The save-prompt protocol has no featureName field at all (FLAG).
+            // The save-prompt protocol has no featureName field at all — the
+            // prompt identifies the save by type/DC/source.
             expect(savePromptService.sendSavePrompt.mock.calls).toEqual([[CAMPAIGN, {
                 promptId: PROMPT_ID, targetName: PLAYER, saveType: 'WIS', saveDc: SAVE_DC, sourceName: CASTER,
             }]]);
 
-            // abilityName respects featureName; every description hard-codes 'Eyebite' (FLAG).
+            // abilityName AND every description ride featureName (the former
+            // hard-coded-'Eyebite' FLAG face, flipped).
             expect(logService.addEntry.mock.calls).toEqual([
                 [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious', SAVE_DC, 'Dread Glare')],
-                [CAMPAIGN, pendingRow(ASLEEP.label)],
-                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
-                [CAMPAIGN, conditionRow('Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label, SAVE_DC, 'Dread Glare')],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label, SAVE_DC, 'Dread Glare')],
+                [CAMPAIGN, conditionRow('Unconscious', 'Dread Glare')],
             ]);
 
             expect(await screen.findByText(`${PLAYER} failed on WIS save against Dread Glare. ${PLAYER} gains the Unconscious condition.`)).toBeInTheDocument();

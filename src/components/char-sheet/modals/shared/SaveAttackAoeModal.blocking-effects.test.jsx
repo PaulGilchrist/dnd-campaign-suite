@@ -33,6 +33,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
+  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
   applyDamageToTarget: vi.fn(),
   computeDamageAfterSave: vi.fn((raw, _success, dcSuccess) => {
     if (!_success) return raw;

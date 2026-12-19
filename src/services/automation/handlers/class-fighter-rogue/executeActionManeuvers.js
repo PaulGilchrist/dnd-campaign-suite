@@ -890,16 +890,20 @@ async function buildCommandingPresenceTargetModal({ action, auto, maneuver, play
 // `activeConditions 'disadvantage'` write — that phantom string had no consumer folding
 // it into attack resolution, so the penalty never applied. One expiration clock removes
 // the te at the end of the source's next turn (rounds: 2, MA-0711 codification).
-async function applyCommandingPresenceDisadvantage(reactionDuration, playerStats, targetName, campaignName) {
-    // fixpass#418: log truth — one `inflicted` const feeding BOTH the te commit
-    // and the condition log row (the #416 reactionDamageHandler.applyFailInfliction
-    // / #417 bonusAttacksHandler.applyHandOfHarmDamage template): the registry
-    // label is the single source of truth for a registered token; for an
-    // unregistered token the raw value IS the data truth (getEffectDefinition
-    // returns undefined for unknown keys). This lane's token is the code-owned
-    // MN-004 constant — the maneuver data row (2024/maneuvers.json
-    // reactionEffect) carries the same token; the handler does not read it.
-    const inflicted = 'disadvantage_next_attack';
+// W16(a) data-threading (owner ruling 2026-12-18): `inflicted` is the DATA ROW's
+// reactionEffect token — public/data/2024/maneuvers.json:34 rides the automation row
+// as auto.reactionEffect, threaded from executeCommandingPresenceReaction (which
+// refuses a token-less row BEFORE any pay — the no-fallback law leaves no code-owned
+// default here), so a future data edit is honored instead of silently ignored.
+// fixpass#418 log truth (the #416 reactionDamageHandler.applyFailInfliction /
+// #417 bonusAttacksHandler.applyHandOfHarmDamage template): the single `inflicted`
+// value feeds BOTH the te commit and the condition log row — the registry label is
+// the single source of truth for a registered token; for an unregistered token the
+// raw value IS the data truth (getEffectDefinition returns undefined for unknown
+// keys). With the field threaded that UNREGISTERED leg is pinnable: a row
+// authoring a different token drives the te commit, the expiration effectKey and
+// the log row end-to-end.
+async function applyCommandingPresenceReactionEffect(inflicted, reactionDuration, playerStats, targetName, campaignName) {
     const definition = getEffectDefinition(inflicted);
     const storedEffects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
     const te = {
@@ -983,6 +987,18 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
     const auto = action.automation || {};
     const targetName = auto.targetName;
 
+    // W16(a) data-threading guard (no-fallback law): the reaction effect token
+    // is the DATA ROW's reactionEffect (public/data/2024/maneuvers.json:34,
+    // riding the automation row) — no code-owned default survives here. A row
+    // without the token FAILS CLOSED before any pay: loud console.error +
+    // refusal row + popup, zero writes, no target modal, no save prompt.
+    if (!auto.reactionEffect) {
+        console.error('[executeActionManeuvers] Refusing Commanding Presence — automation row carries no reactionEffect token:', playerStats.name, featureName);
+        return commandingPresenceRefuse(playerStats, featureName, campaignName,
+            `${featureName}: the maneuver row defines no reaction effect — nothing spent.`,
+            'no_reaction_effect');
+    }
+
     // If no target is pre-set, show a modal to select one
     if (!targetName) {
         return buildCommandingPresenceTargetModal({ action, auto, maneuver, playerStats, campaignName, maneuverName });
@@ -1019,7 +1035,7 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
     if (saveResult.success) {
         description += ` ${targetName} succeeded their ${saveType} save (DC ${saveDc}) — no effect.`;
     } else {
-        description += await applyCommandingPresenceDisadvantage(auto.reactionDuration, playerStats, targetName, campaignName);
+        description += await applyCommandingPresenceReactionEffect(auto.reactionEffect, auto.reactionDuration, playerStats, targetName, campaignName);
     }
 
     return {

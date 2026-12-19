@@ -24,14 +24,24 @@
  *  exercises the 2024 ladder at slot 7, the main row the 5e ladder at 6).
  *
  * SOURCE BUGS REPORTED (not fixed here):
- *  - no undead/construct exclusion gate anywhere despite the 5e disk text —
- *    undead get healed; current behavior pinned in the undead row.
  *  - resolveHealBaseAmount vs triggerHeal's result.formula asymmetry: an
  *    unknown slot heals at the highest-key tier (100) while result.formula
  *    reports '70'. Quirk pinned in the fallback row.
  *  - resolveTargetHpBounds null-guard asymmetry on the canonical HP pair
  *    (#1371): maxHp falls back only on null/undefined (??), currentHp
  *    additionally rejects ''. Both pinned (SP-060 row D).
+ *
+ * FIXED (W15(a) ruling, test-maintain-gated.md SESSION 25 :179): the
+ * undead/construct exclusion gap — the disk text "This spell has no effect on
+ * constructs or undead" (5e 'Heal' row) is now enforced; an undead/construct
+ * target gets NO effect (silent null, zero downstream work — no heal, no
+ * condition removal, no store reads, no log, no popup). The honest gap pin
+ * (undead healed) flipped same-change, re-shaped to the real carrier row
+ * (type:'npc' + monsterType per encounterToInitiative.js:177-178; the old
+ * type:'undead' mock matched no producer). The gate reads the carrier
+ * monsterType lowercased (fleet idiom: spellGateHelpers.js:37-38
+ * isSpareTheDyingTarget); the ruling's wording is unconditional — no ruleset
+ * branch (the 2024 disk row carries no such clause).
  *
  * Condition removal (fix#337S/#349, both FIXED in source, pinned here): the
  * remove-list is DISK-driven per ruleset — 5e disk prose set
@@ -384,8 +394,40 @@ describe('healService.triggerHeal', () => {
         expect([...reads].sort()).toEqual(expectedReads);
     });
 
-    it('undead/construct exclusion from the 5e disk description is NOT implemented — undead are healed (reported gap; pinning current behavior)', async () => {
-        combatCtx.creatures = [{ name: 'Target', type: 'undead', currentHp: 30, maxHp: 100 }];
+    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
+    // "This spell has no effect on constructs or undead" is now enforced — the
+    // honest gap pin (undead healed, "reported gap; pinning current behavior")
+    // FLIPS to the exclusion. Carrier-row shape per the fleet census
+    // (encounterToInitiative.js:177-178: type:'npc' + monsterType from
+    // monsters.json; the old type:'undead' mock matched no producer). Case
+    // faces: monsters.json ships 'Undead'/'Construct' AND 'undead'/'construct'
+    // — the gate folds consumer-side (sleepService.test.js:389 idiom). NO
+    // effect = silent null with ZERO downstream work (the strict store fake's
+    // reads census proves the gate precedes every HP/condition read).
+    it.each([
+        ['Undead carrier row (disk-canon mixed case)', { name: 'Target', type: 'npc', monsterType: 'Undead', currentHp: 30, maxHp: 100 }],
+        ['undead lowercase disk face', { name: 'Target', type: 'npc', monsterType: 'undead', currentHp: 30, maxHp: 100 }],
+        ['Construct carrier row', { name: 'Target', type: 'npc', monsterType: 'Construct', currentHp: 30, maxHp: 100 }],
+        ['CONSTRUCT uppercase fold', { name: 'Target', type: 'npc', monsterType: 'CONSTRUCT', currentHp: 30, maxHp: 100 }],
+    ])('undead/construct exclusion — %s gets NO effect (W15(a); gap pin flipped)', async (_label, creature) => {
+        combatCtx.creatures = [creature];
+
+        const result = await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
+
+        expect(result).toBeNull();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(dispatchSpy).not.toHaveBeenCalled();
+        expect(reads).toEqual([]);
+        expect(consoleSpy).not.toHaveBeenCalled();
+    });
+
+    // Control: the gate is type-specific, not a blanket npc rejection — a
+    // Humanoid carrier row (disk-canon capitalization, monsters.json census)
+    // heals exactly as the monsterType-less main fixture does.
+    it('Humanoid carrier row is NOT excluded — heals through the main path (W15(a) control)', async () => {
+        combatCtx.creatures = [{ name: 'Target', type: 'npc', monsterType: 'Humanoid', currentHp: 30, maxHp: 100 }];
 
         const result = await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
 

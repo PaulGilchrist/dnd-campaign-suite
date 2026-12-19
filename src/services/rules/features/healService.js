@@ -29,6 +29,20 @@ function isHealSpell(spell) {
     return (spell.name || '').toLowerCase() === HEAL_NAME.toLowerCase();
 }
 
+// W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text "This
+// spell has no effect on constructs or undead" (public/data/spells.json 'Heal'
+// row) is service-law — an undead/construct target gets NO effect. The type
+// read mirrors the fleet exclusion idiom (spellGateHelpers.js:37-38
+// isSpareTheDyingTarget — the same "no effect on undead or constructs" spell
+// family): the combatSummary carrier row's monsterType, lowercased
+// consumer-side (monsters.json ships both 'Construct'/'construct' faces). The
+// ruling's wording is unconditional — no ruleset branch. Player rows carry no
+// monsterType and never match.
+function isUndeadOrConstruct(creature) {
+    const monsterType = String(creature.monsterType || '').toLowerCase();
+    return monsterType.includes('undead') || monsterType.includes('construct');
+}
+
 function getConditionsToRemove(spell) {
     if (spell.status_effects && spell.status_effects.length > 0) {
         return spell.status_effects.map(e => e.toLowerCase());
@@ -130,6 +144,15 @@ export async function triggerHeal(spell, { targetName }, playerStats, campaignNa
 
     const creature = combatSummary.creatures.find(c => c.name === targetName);
     if (!creature) {
+        return null;
+    }
+
+    // W15(a): "no effect on constructs or undead" — the gate precedes every
+    // downstream leg (bonus resolution, HP bounds, store reads, condition
+    // removal, popup, dispatch): the spell simply does nothing to this target.
+    // The lane's established invalid-target shape is a silent null (cf.
+    // target-not-found above); the caller discards the result.
+    if (isUndeadOrConstruct(creature)) {
         return null;
     }
 

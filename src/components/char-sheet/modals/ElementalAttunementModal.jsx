@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
+import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, addElementalAbsorptionResistances, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { registerTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
@@ -82,15 +82,22 @@ function resolveNpcDamageResult({ combatSummary, characters, target, targetName,
     const damageRoll = rollExpression(elementData.damage);
     const rawDamage = damageRoll?.total ?? 0;
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: target.resistances || [], immunities: target.immunities || [] });
+    // W8(a) owner ruling (2026-12-18): fold the armed Elemental Absorption
+    // (MA-0681) instance-resistance into the lane's OWN pre-reduction — the
+    // engine's NPC fold twin — so a save instance is halved exactly as the
+    // attack lane's canonical pipeline halves it.
+    const absorptionResistances = addElementalAbsorptionResistances(target.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: target.immunities || [] });
     const finalDamage = resResult.finalDamage;
 
     // fixpass#645 (DOUBLE-RESISTANCE): finalDamage above is ALREADY resistance-reduced, so
     // ignoreResistance:true keeps the engine from re-applying it (applyDamage.js:1302 would
     // halve the pre-reduced value AGAIN — a resistant target took floor(raw/4) while the log
     // and summary claimed floor(raw/2)). The landed convention is SaveAttackAoeModal
-    // (:151/:260): locally pre-reduced + ignoreResistance:true.
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStatsName, suppressHpLog: false });
+    // (:151/:260): locally pre-reduced + ignoreResistance:true. W8(a): the
+    // preResistanceRawDamage marker tells consumeElementalAbsorptionOnApply the halving
+    // already happened upstream, so an armed absorption sees/consumes on this save instance.
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerStatsName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
     logEntry.rolls = damageRoll?.rolls ?? [];
@@ -151,12 +158,17 @@ function resolveNpcSpeedReductionResult({ targetName, saveRoll, saveTotal, saveB
     };
 }
 
-function resolveNpcPushDamage(elementData, success, target) {
+function resolveNpcPushDamage({ elementData, success, target, targetName, campaignName }) {
     const damageRoll = rollExpression(elementData.damage);
     const rawDamage = damageRoll?.total ?? 0;
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: target.resistances || [], immunities: target.immunities || [] });
-    return { damageRoll, rawDamage, finalDamage: resResult.finalDamage };
+    // W8(a) owner ruling (2026-12-18): same armed-absorption fold + marker
+    // convention as resolveNpcDamageResult — the fold halves the save instance
+    // exactly as the attack lane's pipeline would; the apply carries
+    // preResistanceRawDamage so the absorption consumer sees/consumes.
+    const absorptionResistances = addElementalAbsorptionResistances(target.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: target.immunities || [] });
+    return { damageRoll, rawDamage, damageAfterSave, finalDamage: resResult.finalDamage };
 }
 
 function resolveNpcEffectResult(elementData, npcCtx) {
@@ -196,11 +208,12 @@ function resolveNpcPushResult({ combatSummary, characters, target, targetName, s
         timestamp: Date.now(),
     };
 
-    const { damageRoll, rawDamage, finalDamage } = resolveNpcPushDamage(elementData, success, target);
+    const { damageRoll, rawDamage, damageAfterSave, finalDamage } = resolveNpcPushDamage({ elementData, success, target, targetName, campaignName });
 
     // fixpass#645: same convention as resolveNpcDamageResult — resolveNpcPushDamage
     // pre-reduced resistance locally, so ignoreResistance:true (the engine must not halve twice).
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerStatsName, suppressHpLog: false });
+    // W8(a): the preResistanceRawDamage marker carries the absorption consumer.
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerStatsName, suppressHpLog: false });
 
     if (!success) {
         applyNpcPush({ targetName, elementData, actionName, campaignName });
@@ -276,13 +289,19 @@ function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, raw
     // is frozen in this file), so the echoed total IS the die face.
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
     const targetCreature = combatSummary.creatures.find(c => c.name === targetName);
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: (targetCreature?.resistances || []), immunities: (targetCreature?.immunities || []) });
+    // W8(a) owner ruling (2026-12-18): same armed-absorption fold + marker convention
+    // as the NPC sites — the fold is uniform (a player target's engine-side generic
+    // buff channel folds absorption types too, so the save lane mirrors it).
+    const absorptionResistances = addElementalAbsorptionResistances(targetCreature?.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: (targetCreature?.immunities || []) });
     const finalDamage = resResult.finalDamage;
 
     const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
     // fixpass#645: same convention as resolveNpcDamageResult — the resistance pre-reduction
     // above is the ONLY halving, so ignoreResistance:true (the engine must not halve twice).
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, attackerName: playerName, suppressHpLog: false });
+    // W8(a): the preResistanceRawDamage marker tells consumeElementalAbsorptionOnApply the
+    // halving already happened upstream, so an armed absorption sees/consumes on save damage.
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
     logEntry.rolls = [rawDamage];
@@ -341,6 +360,26 @@ function applyAttunementSaveEffect({ detail, targetName, success, saveBonus, set
     }]);
 }
 
+// Player-side push resolver — Wave 7(a) (owner ruling 2026-12-18; the fixpass#35
+// documented gap CLOSED): Thunder's 10 ft push applies to PLAYER targets on a
+// FAILED save, through the SAME canonical registerTargetEffect push lane as the
+// NPC face's applyNpcPush (:174) — the REGISTERED 'push' te key lands in the
+// CAMPAIGN 'targetEffects' bucket, read by computeConditionEffects' EARLY push
+// handler (effects.pushEffect / pushDistance = te.value || 10) and the badge
+// lane. Same wiring as the fleet's save-effect push lanes (CLA-393
+// wrathOfTheSeaHandler, SaveAttackAoeModal :795/:1220). The `!success` gate
+// mirrors the NPC face's push lane (a saved target is pushed NOWHERE); the
+// effect-key guard keeps the resolver a no-op for non-push damage elements.
+function applyPlayerPush({ success, targetName, elementData, actionName, campaignName }) {
+    if (success || elementData?.effect !== 'push') return;
+    const pushDistanceFt = Number(elementData.effectValue);
+    registerTargetEffect(campaignName, targetName, 'push', actionName, {
+        value: pushDistanceFt,
+        movedDistanceFt: pushDistanceFt,
+        duration: 'instant',
+    });
+}
+
 // Neutral result row for a REFUSED save resolution — mirrors the shared
 // dismissedNoEffectResult drain shape (AreaEffectSaveFlow.utils.js) with a
 // `refused` flag: the processing/summary faces render an honest
@@ -381,6 +420,30 @@ function computeAttunementSaveDc(playerStats) {
     return 8 + (playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0) + playerStats.proficiency;
 }
 
+// W10(a) owner ruling (2026-12-18) — honest failure copy for the resolve-failure
+// face (family face 3): the screen states what happened and what the player can
+// do; it never promises what the engine cannot deliver — no "this will succeed"
+// claim, no fabricated completeness. Each clause is gated on the outcome-time
+// counts so the copy only ever asserts what actually happened (a zero-progress
+// failure says so; sent prompts say they resolve normally; resolved saves say
+// the campaign log records them).
+function resolveFailureNoteText(failure) {
+    if (failure.status === 'noCombat') {
+        return 'The combat state was unavailable when the resolution began — combat may have ended or been cleared. No saves were rolled.';
+    }
+    let note = 'An error interrupted the resolution.';
+    if (failure.resolvedCount > 0) {
+        note += ' Saves resolved before the failure stand — the campaign log records them.';
+    }
+    if (failure.promptCount > 0) {
+        note += ' Saves already prompted resolve normally — their results apply when rolled.';
+    }
+    if (failure.resolvedCount === 0 && failure.promptCount === 0) {
+        note += ' No saves were rolled.';
+    }
+    return note;
+}
+
 function ElementalCreatureSelection({ chosenElement, saveType, saveDc, elementData, targets, onConfirm, onSkip }) {
     return (
         <CreatureSelectionModal
@@ -399,6 +462,92 @@ function ElementalCreatureSelection({ chosenElement, saveType, saveDc, elementDa
     );
 }
 
+// Processing-face results list — resolved rows above, waiting-save rows below,
+// plus the transient "All targets resolved." note. The W10(a) resolve-failure
+// face renders the SAME list (its pre-failure result rows + any prompts already
+// sent), so the renderer lives here once; the gate logic (the note's
+// all-resolved condition, the failure face's Retry/Cancel exits) lives inside
+// these small components so the main component's top-level branch density stays
+// within the lint cap. Row/note bytes are unchanged.
+function ElementalProcessingResults({ results, pendingPrompts, saveDc, showAllResolved }) {
+    return (
+        <>
+            <div className="abjure-results-list">
+                {results.map(r => (
+                    <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
+                        <strong>{r.targetName}</strong>: {r.refused
+                            ? 'Save refused — no effect'
+                            : r.dismissed
+                            ? 'Save dismissed — unaffected'
+                            : r.success
+                            ? (r.finalDamage ?? 0) > 0
+                                ? `Saved — takes ${r.finalDamage} ${r.damageType || ''} damage (${saveEquationText(r, saveDc)}, halved)`
+                                : 'Saved — no effect (' + saveEquationText(r, saveDc) + ')'
+                            : 'Failed — ' + (r.effect === 'speed_reduction' ? 'speed reduced by 15 ft.' : 'takes ' + (r.finalDamage ?? 0) + ' ' + (r.damageType ?? '') + ' damage (' + saveEquationText(r, saveDc) + ')') }
+                    </div>
+                ))}
+                {pendingPrompts.map(p => (
+                    <div key={p.promptId} className="abjure-result abjure-result-pending">
+                        <strong>{p.targetName}</strong>: <em>Waiting for save roll...</em>
+                    </div>
+                ))}
+            </div>
+            {showAllResolved && pendingPrompts.length === 0 && results.length > 0 && (
+                <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+            )}
+        </>
+    );
+}
+
+// W10(a) owner ruling (2026-12-18) — family face 3 failure exits. Cancel is
+// gated on pendingPrompts DRAINING: closing while a player save prompt is
+// outstanding would unmount the save-result listener and orphan that prompt
+// again (the exact defect this face fixes) — the waiting saves resolve through
+// the normal lane first. Retry is offered ONLY on a zero-progress failure (no
+// result rows, no prompts sent at outcome time), so a retry can never re-apply
+// damage or re-send prompts; a partial-progress failure gets Cancel only. The
+// failure face is terminal (the summary gate is blocked while resolveFailure
+// is set), so no Close ever raises here. Renders null outside the failure face.
+function ElementalResolveFailureActions({ failure, pendingCount, onRetry, onCancel }) {
+    if (!failure || pendingCount > 0) return null;
+    return (
+        <div className="sp-actions">
+            {failure.resolvedCount === 0 && failure.promptCount === 0 && (
+                <button className="sp-roll-btn" onClick={onRetry} type="button">
+                    <i className="fa-solid fa-rotate"></i> Retry
+                </button>
+            )}
+            <button className="sp-dismiss-btn" onClick={onCancel} type="button">Cancel</button>
+        </div>
+    );
+}
+
+// Summary-face results list — one row per resolved target (the d20 breakdown
+// byte text). Colocated with ElementalProcessingResults so both result-face
+// renderers live as small named components. Row bytes are unchanged.
+function ElementalSummaryResults({ results }) {
+    return (
+        <div className="aoe-results">
+            {results.map(r => {
+                const resultClass = r.success ? 'abjure-result-success' : 'abjure-result-fail';
+                return (
+                    <div key={r.targetName} className={resultClass}>
+                        <strong>{r.targetName}</strong>: {r.refused
+                            ? 'Save refused — no effect.'
+                            : r.dismissed
+                            ? 'Save dismissed — unaffected.'
+                            : r.effect === 'speed_reduction'
+                            ? r.success
+                                ? `Saved (d20 ${r.roll ?? 0}+${r.saveBonus} = ${r.total}) — no effect.`
+                                : `Failed (d20 ${r.roll ?? 0}+${r.saveBonus} = ${r.total}) — speed reduced by 15 ft.`
+                            : <span>{r.success ? 'Saved' : 'Failed'} (d20 {r.roll ?? 0}+{r.saveBonus} = {r.total}). {r.formula} {r.damageType}: <strong>{r.formula}</strong> [{(r.rolls || []).join(', ')}] = {r.rawDamage} → <strong>{r.finalDamage}</strong> {r.damageType} damage</span>}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
 function ElementalAttunementModal({ action, playerStats, campaignName, mapName, activeOverlay, onClose }) {
     const [phase, setPhase] = useState('element');
     const [chosenElement, setChosenElement] = useState(null);
@@ -414,9 +563,25 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     // claim survives the effect's re-registration on every pendingPrompts drain.
     const claimedPromptIdsRef = useRef(new Set());
 
+    // W10(a) owner ruling (2026-12-18) — stranding faces 2+3 exits. mapLoadError/
+    // mapLoadAttempt drive the map-load ERROR SCREEN (Retry re-runs the load effect
+    // via the attempt counter; Cancel is the file's own dismissal idiom). The load
+    // is the manifestation's FIRST step, so both exits are truthful: nothing was
+    // applied. resolveFailure/resolveAttempt drive the resolve-FAILURE face: Retry
+    // re-runs the resolve effect and is offered ONLY when the failed attempt
+    // committed zero progress (results AND prompts), so a retry can never
+    // double-apply; the failure face is TERMINAL — the summary gate is blocked
+    // while resolveFailure is set, so a failed manifestation never presents a
+    // clean summary and never stamps the attunement flags/clock.
+    const [mapLoadError, setMapLoadError] = useState(null);
+    const [mapLoadAttempt, setMapLoadAttempt] = useState(0);
+    const [resolveFailure, setResolveFailure] = useState(null);
+    const [resolveAttempt, setResolveAttempt] = useState(0);
+
     const elementData = chosenElement ? ELEMENT_DATA[chosenElement] : null;
     const saveType = elementData?.saveType || 'DEX';
     const saveDc = computeAttunementSaveDc(playerStats);
+    const resolveFailureNote = resolveFailure ? resolveFailureNoteText(resolveFailure) : null;
 
     // fix#229 sweep: removed no-op unmount effect resetting six LOCAL useState values
     // (setState after unmount is a React no-op; phase transitions live in other effects).
@@ -425,11 +590,15 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     // populate while resolving there). The retired `!phase.startsWith('summary')`
     // also matched 'done', so handleResultsClose's setPhase('done') instantly
     // re-armed summary and a second Close tap re-committed the deactivation.
+    // W10(a): resolveFailure BLOCKS the gate — a failed manifestation never
+    // presents a clean summary (its Close would stamp the attunement flags +
+    // duration clock for a resolution that did not complete); the failure face
+    // with its Retry/Cancel exits is terminal instead.
     useEffect(() => {
-        if (phase === 'processing' && pendingPrompts.length === 0 && results.length > 0) {
+        if (phase === 'processing' && !resolveFailure && pendingPrompts.length === 0 && results.length > 0) {
             setPhase('summary');
         }
-    }, [pendingPrompts.length, results.length, phase]);
+    }, [pendingPrompts.length, results.length, phase, resolveFailure]);
 
     const handleElementChoice = (element) => {
         setChosenElement(element);
@@ -445,46 +614,103 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
         onClose();
     }, [onClose]);
 
+    // W10(a) owner ruling (2026-12-18) — family face 3 honest exit: the resolve
+    // chain used to have NO rejection handler, so ANY throw in here rejected
+    // UNHANDLED and stranded phase 'processing' with selectedTargets > 0 (the
+    // zero-hit Cancel never showed), and any player prompts already sent
+    // server-side orphaned (pendingPrompts never set → the player's
+    // SavePromptModal result had no listener and went nowhere). The function now
+    // catches its own failure and returns a DISCRIMINATED outcome — 'resolved' /
+    // 'failed' (partial progress + the error) / 'noCombat' (the resolve-seam
+    // TOCTOU variant: combat cleared/ended between enumeration and resolve — the
+    // old graceful empty return that resolved with zero results/prompts and left
+    // the results>0 summary gate never firing) — so the promise has NO rejection
+    // path and the caller always reaches a truthful exit. Partial progress
+    // returns WITH the error: the orphaned prompts get a live listener and the
+    // pre-failure result rows surface.
     const resolveAllSavesAndDamage = useCallback(async (selectedNames) => {
-        const combatSummary = getCombatSummary(campaignName);
-        if (!combatSummary) return { results: [], prompts: [] };
-
         const results = [];
         const prompts = [];
-        const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
-
-        for (const targetName of selectedNames) {
-            const target = combatSummary.creatures.find(c => c.name === targetName);
-            if (!target) continue;
-
-            const isNpc = target.type === 'npc';
-            const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
-
-            if (isNpc) {
-                const saveRoll = Math.floor(Math.random() * 20) + 1;
-                const saveTotal = saveRoll + saveBonus;
-                const success = saveTotal >= saveDc;
-                const npcCtx = { combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, chosenElement, playerStatsName: playerStats.name, campaignName, actionName: action.name };
-                // Thunder dispatch fix (effect BEFORE damage): Thunder carries BOTH damage and
-                // effect:'push', and resolveNpcPushResult composes the two in one lane (damage
-                // roll + applyNpcPush on a failed save + the save-damage log row). Damage-first
-                // used to strand the whole push chain (:148-223) for EVERY element. An
-                // unrecognised effect falls through to the damage branch.
-                const effectResult = resolveNpcEffectResult(elementData, npcCtx);
-                if (effectResult) {
-                    results.push(effectResult);
-                } else if (elementData?.damage) {
-                    results.push(resolveNpcDamageResult(npcCtx));
-                }
-            } else {
-                const prompt = queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, playerStatsName: playerStats.name, elementData });
-                if (prompt) prompts.push(prompt);
+        try {
+            const combatSummary = getCombatSummary(campaignName);
+            if (!combatSummary) {
+                return { status: 'noCombat', results: [], prompts: [] };
             }
-        }
 
-        persistAndNotify(combatSummary, campaignName);
-        return { results, prompts };
+            const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
+
+            for (const targetName of selectedNames) {
+                const target = combatSummary.creatures.find(c => c.name === targetName);
+                if (!target) continue;
+
+                const isNpc = target.type === 'npc';
+                const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
+
+                if (isNpc) {
+                    const saveRoll = Math.floor(Math.random() * 20) + 1;
+                    const saveTotal = saveRoll + saveBonus;
+                    const success = saveTotal >= saveDc;
+                    const npcCtx = { combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, chosenElement, playerStatsName: playerStats.name, campaignName, actionName: action.name };
+                    // Thunder dispatch fix (effect BEFORE damage): Thunder carries BOTH damage and
+                    // effect:'push', and resolveNpcPushResult composes the two in one lane (damage
+                    // roll + applyNpcPush on a failed save + the save-damage log row). Damage-first
+                    // used to strand the whole push chain for EVERY element. An
+                    // unrecognised effect falls through to the damage branch.
+                    const effectResult = resolveNpcEffectResult(elementData, npcCtx);
+                    if (effectResult) {
+                        results.push(effectResult);
+                    } else if (elementData?.damage) {
+                        results.push(resolveNpcDamageResult(npcCtx));
+                    }
+                } else {
+                    const prompt = queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, playerStatsName: playerStats.name, elementData });
+                    if (prompt) prompts.push(prompt);
+                }
+            }
+
+            persistAndNotify(combatSummary, campaignName);
+            return { status: 'resolved', results, prompts };
+        } catch (error) {
+            return { status: 'failed', results, prompts, error };
+        }
     }, [campaignName, action.name, playerStats.name, chosenElement, elementData, saveType, saveDc]);
+
+    // W10(a) family face 3 failure handling: console disclosure + the
+    // table-visible refusal-family log row (EAQ-2 discipline — the failure face
+    // renders no summary, so the campaign log is the durable record), then the
+    // PARTIAL PROGRESS COMMIT: prompts already sent server-side enter
+    // pendingPrompts so the LIVE save-result listener picks them up (the
+    // player's SavePromptModal result resolves through the normal lane instead
+    // of going nowhere), and the pre-failure result rows render on the failure
+    // face. resolveFailure makes the face terminal (the summary gate is blocked).
+    const handleResolveFailure = useCallback((outcome) => {
+        if (outcome.status === 'failed') {
+            console.error('[ElementalAttunementModal] Save resolution failed:', outcome.error);
+        } else {
+            console.error('[ElementalAttunementModal] Save resolution failed — no combat summary at resolve time.');
+        }
+        const failureReason = outcome.status === 'noCombat'
+            ? 'the combat state was unavailable when the resolution began (combat may have ended or been cleared)'
+            : `an unexpected error interrupted the save resolution${outcome.error?.message ? ` (${outcome.error.message})` : ''}`;
+        const progressDetails = outcome.results.length === 0 && outcome.prompts.length === 0
+            ? 'No saves were rolled.'
+            : `Partial progress committed before the failure — ${outcome.results.length} result row(s), ${outcome.prompts.length} prompt(s). Resolved saves stand, sent prompts resolve normally, and targets without a result row were not resolved.`;
+        addEntry(campaignName, {
+            type: 'automation',
+            automationType: 'elemental_attunement_refused',
+            characterName: playerStats.name,
+            abilityName: action.name,
+            description: `Elemental Attunement (${chosenElement}) resolution failed — ${failureReason}. ${progressDetails} No summary was committed and no attunement flags or duration clock were stamped.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[ElementalAttunementModal] Error logging resolution failure:', e); });
+        setResults(outcome.results);
+        setPendingPrompts(outcome.prompts);
+        setResolveFailure({
+            status: outcome.status,
+            resolvedCount: outcome.results.length,
+            promptCount: outcome.prompts.length,
+        });
+    }, [campaignName, playerStats.name, action.name, chosenElement]);
 
     useEffect(() => {
         if (phase === 'targets') {
@@ -520,6 +746,15 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                             setPhase('processing');
                         } catch (e) {
                             console.error('[ElementalAttunementModal] Error loading map data:', e);
+                            // W10(a) owner ruling (2026-12-18) — family face 2: the
+                            // catch used to log and ABANDON — phase stayed 'targets',
+                            // which renders null, with NO exit (the strand). The ruled
+                            // honest exit is the ERROR SCREEN with Retry/Cancel: the
+                            // load is the manifestation's FIRST step, so nothing was
+                            // applied — Retry re-attempts the load (the attempt counter
+                            // re-runs this effect) and Cancel closes without applying
+                            // anything. Both exits are truthful.
+                            setMapLoadError(e);
                         }
                     })();
                 } else {
@@ -554,16 +789,26 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                 setPhase('creatureSelection');
             }
         }
-    }, [phase, activeOverlay, campaignName, mapName, playerStats.name]);
+    }, [phase, activeOverlay, campaignName, mapName, mapLoadAttempt, playerStats.name]);
 
+    // W10(a) resolve seam (family face 3): the outcome is no longer
+    // fire-and-forget — a 'failed'/'noCombat' outcome routes to the honest exit
+    // (handleResolveFailure): partial progress commits (orphaned prompts get the
+    // LIVE save-result listener), the failure is disclosed (console + the
+    // refusal-family log row), and the processing face renders the failure note
+    // with its Retry/Cancel exits. resolveAttempt re-runs the resolve for Retry.
     useEffect(() => {
         if (phase === 'processing' && selectedTargets.size > 0) {
-            resolveAllSavesAndDamage(Array.from(selectedTargets)).then(({ results: newResults, prompts: newPrompts }) => {
-                setResults(newResults);
-                setPendingPrompts(newPrompts);
+            resolveAllSavesAndDamage(Array.from(selectedTargets)).then((outcome) => {
+                if (outcome.status === 'resolved') {
+                    setResults(outcome.results);
+                    setPendingPrompts(outcome.prompts);
+                    return;
+                }
+                handleResolveFailure(outcome);
             });
         }
-    }, [phase, selectedTargets, resolveAllSavesAndDamage]);
+    }, [phase, selectedTargets, resolveAllSavesAndDamage, resolveAttempt, handleResolveFailure]);
 
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
@@ -639,13 +884,20 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
             };
 
             // PLAYER FACE stays damage-first ON PURPOSE (adjudicated 2026-12-14, Thunder
-            // dispatch fix): the player chain implements damage (applyAttunementSaveDamage)
-            // and speed_reduction (applyAttunementSaveEffect) ONLY — no player-side push
-            // resolver exists anywhere in it, and inventing one was ruled out of scope.
-            // Reordering here would route Thunder into the speed_reduction lane and drop its
-            // 1d6; Thunder's promised 10 ft push for player targets is a DOCUMENTED GAP.
+            // dispatch fix): Thunder carries BOTH damage and effect:'push', and reordering
+            // here would route Thunder into the speed_reduction lane and silently drop its
+            // 1d6. Wave 7(a) (owner ruling 2026-12-18) COMPLETED the feature: the
+            // player-side push resolver (applyPlayerPush) now wires Thunder's 10 ft push
+            // onto failed-save player targets through the SAME canonical
+            // registerTargetEffect lane as the NPC face — the fixpass#35 documented gap is
+            // CLOSED; the damage-first ordering stands.
             if (elementData?.damage) {
                 applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName: playerStats.name });
+                // Player-side push resolver (Wave 7(a) ruling): AFTER the damage (the
+                // adjudicated damage-first order). The resolver's own `!success` +
+                // push-effect gate mirrors the NPC face's push lane — Thunder's 10 ft
+                // push lands on a FAILED save only.
+                applyPlayerPush({ success, targetName, elementData, actionName: action.name, campaignName });
             } else {
                 applyAttunementSaveEffect({ detail, targetName, success, saveBonus, setResults, elementData, campaignName, playerName: playerStats.name, actionName: action.name, chosenElement, saveType, saveDc });
             }
@@ -680,6 +932,20 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     const handleSkip = useCallback(() => {
         onClose();
     }, [onClose]);
+
+    // W10(a) Retry exits: each re-runs the failed step by bumping its attempt
+    // counter (the effect dependency re-fires the load / resolve) and clearing
+    // the failure state. Cancel on both faces is the file's OWN dismissal idiom
+    // (handleSkip → onClose).
+    const handleMapLoadRetry = useCallback(() => {
+        setMapLoadError(null);
+        setMapLoadAttempt(attempt => attempt + 1);
+    }, []);
+
+    const handleResolveRetry = useCallback(() => {
+        setResolveFailure(null);
+        setResolveAttempt(attempt => attempt + 1);
+    }, []);
 
     const handleResultsClose = useCallback(() => {
         // Self-guard: the commit below is EXACTLY-ONCE per results face. Close is
@@ -774,6 +1040,35 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
 
+    // W10(a) owner ruling (2026-12-18) — family face 2: the map-load failure
+    // ERROR SCREEN. Honest copy: what happened (the map could not be loaded, so
+    // the manifestation area cannot be enumerated) + what the player can do
+    // (Retry the load, or cancel). "Nothing has been applied" is provable here:
+    // the load is the manifestation's FIRST step — no save was rolled, no effect
+    // written, no log row (the zero-partial-writes contract the stranding pin
+    // already proved).
+    if (mapLoadError) {
+        return (
+            <div className="sp-overlay" ref={overlayRef}>
+                <div className="sp-modal">
+                    <div className="sp-header">
+                        <i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement
+                    </div>
+                    <div className="sp-body">
+                        <p>The map "{mapName}" could not be loaded. Elemental Attunement cannot determine which creatures are inside the manifestation area.</p>
+                        <p className="sp-note">Nothing has been applied — no saves were rolled and no effects were written. Retry to attempt the load again, or cancel to close without applying anything.</p>
+                    </div>
+                    <div className="sp-actions">
+                        <button className="sp-roll-btn" onClick={handleMapLoadRetry} type="button">
+                            <i className="fa-solid fa-rotate"></i> Retry
+                        </button>
+                        <button className="sp-dismiss-btn" onClick={handleSkip} type="button">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
     if (phase === 'element') {
         return (
             <div className="sp-overlay" ref={overlayRef}>
@@ -839,30 +1134,12 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                         <i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement ({chosenElement})
                     </div>
                     <div className="sp-body">
-                        <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
-                        <div className="abjure-results-list">
-                            {results.map(r => (
-                                <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                                    <strong>{r.targetName}</strong>: {r.refused
-                                        ? 'Save refused — no effect'
-                                        : r.dismissed
-                                        ? 'Save dismissed — unaffected'
-                                        : r.success
-                                        ? (r.finalDamage ?? 0) > 0
-                                            ? `Saved — takes ${r.finalDamage} ${r.damageType || ''} damage (${saveEquationText(r, saveDc)}, halved)`
-                                            : 'Saved — no effect (' + saveEquationText(r, saveDc) + ')'
-                                        : 'Failed — ' + (r.effect === 'speed_reduction' ? 'speed reduced by 15 ft.' : 'takes ' + (r.finalDamage ?? 0) + ' ' + (r.damageType ?? '') + ' damage (' + saveEquationText(r, saveDc) + ')') }
-                                </div>
-                            ))}
-                            {pendingPrompts.map(p => (
-                                <div key={p.promptId} className="abjure-result abjure-result-pending">
-                                    <strong>{p.targetName}</strong>: <em>Waiting for save roll...</em>
-                                </div>
-                            ))}
-                        </div>
-                        {pendingPrompts.length === 0 && results.length > 0 && (
-                            <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
+                        {resolveFailure ? (
+                            <p className="sp-note">{resolveFailureNote}</p>
+                        ) : (
+                            <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
                         )}
+                        <ElementalProcessingResults results={results} pendingPrompts={pendingPrompts} saveDc={saveDc} showAllResolved={!resolveFailure} />
                     </div>
                     {/* fixpass#352: the resolve effect gates on selectedTargets.size > 0 — a
                         zero-hit overlay (empty manifestation area, or tokens with no map
@@ -878,6 +1155,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                             <button className="sp-dismiss-btn" onClick={handleSkip}>Cancel</button>
                         </div>
                     )}
+                    <ElementalResolveFailureActions failure={resolveFailure} pendingCount={pendingPrompts.length} onRetry={handleResolveRetry} onCancel={handleSkip} />
                 </div>
             </div>
         );
@@ -893,24 +1171,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                     <div className="sp-body">
                         <div className="aoe-summary">
                             <div className="aoe-damage-info">Save DC {saveDc} {saveType}</div>
-                            <div className="aoe-results">
-                                {results.map(r => {
-                                    const resultClass = r.success ? 'abjure-result-success' : 'abjure-result-fail';
-                                    return (
-                                        <div key={r.targetName} className={resultClass}>
-                                            <strong>{r.targetName}</strong>: {r.refused
-                                                ? 'Save refused — no effect.'
-                                                : r.dismissed
-                                                ? 'Save dismissed — unaffected.'
-                                                : r.effect === 'speed_reduction'
-                                                ? r.success
-                                                    ? `Saved (d20 ${r.roll ?? 0}+${r.saveBonus} = ${r.total}) — no effect.`
-                                                    : `Failed (d20 ${r.roll ?? 0}+${r.saveBonus} = ${r.total}) — speed reduced by 15 ft.`
-                                                : <span>{r.success ? 'Saved' : 'Failed'} (d20 {r.roll ?? 0}+{r.saveBonus} = {r.total}). {r.formula} {r.damageType}: <strong>{r.formula}</strong> [{(r.rolls || []).join(', ')}] = {r.rawDamage} → <strong>{r.finalDamage}</strong> {r.damageType} damage</span>}
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                            <ElementalSummaryResults results={results} />
                         </div>
                     </div>
                     <div className="sp-actions">

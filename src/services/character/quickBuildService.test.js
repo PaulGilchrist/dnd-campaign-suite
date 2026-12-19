@@ -329,6 +329,21 @@ describe('quickBuildService', () => {
       expect(draft.inventory.itemMeta.Handaxe.quantity).toBe(4);
     });
 
+    // fixpass#735 same-change completion (ruling W6(a) gated addendum 8): the
+    // Shield row's equipment_category was correctly changed 'Armor' → 'Shield',
+    // which exposed splitEquippedBackpack's isWorn vocabulary ('Weapon ||
+    // Armor') — the 2024 quick-built Cleric/Druid/Paladin (the only three whose
+    // 2024 starting_equipment lists a Shield) sorted the shield into the
+    // BACKPACK. A shield is equipped gear (the 5e authored defaults above it
+    // already equip 'Shield'); pre-fix the wrong 'Armor' category masked the gap.
+    it('2024: a quick-built shield sorts EQUIPPED, never into the backpack', async () => {
+      for (const className of ['Cleric', 'Druid', 'Paladin']) {
+        const draft = await generateQuickBuildDraft(seedForm({ ruleset: '2024', className }));
+        expect(draft.inventory.equipped, `${className}: Shield equipped`).toContain('Shield');
+        expect(draft.inventory.backpack, `${className}: Shield not in backpack`).not.toContain('Shield');
+      }
+    });
+
     it('5e: authored equipment lists reference real equipment.json names', async () => {
       const equipmentNames = new Set(equipment.map(e => e.name));
       for (const className of classNames) {

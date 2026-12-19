@@ -9,32 +9,12 @@
 // - the moonlightStepResource conversion branch: conversion
 //   'spell_slot_to_moonlight_step' → moonlightStepResource modal; empty /
 //   undefined conversion falls through to the default modal.
-// - giantAncestry delegation guards (action.name === 'Giant Ancestry' OR
-//   automation.type === 'giant_ancestry'): the delegate is MOCKED here so the
-//   pin is exactly "handed the same four args, result returned verbatim" —
-//   giantAncestry's internals and selection-modal payload are owned by
-//   giantAncestry-selection.test.js, never re-pinned here.
 //
-// Deterministic: pure handler behaviour over literal inputs, mocked delegate,
+// Deterministic: pure handler behaviour over literal inputs,
 // no timers, no DOM, no network.
-import { describe, it, expect, vi } from 'vitest';
-
-vi.mock('../class-other/giantAncestryHandler.js', () => ({
-  handle: vi.fn(async () => ({
-    type: 'modal',
-    modalName: 'giantAncestry',
-    payload: { delegated: 'sentinel' },
-  })),
-}));
+import { describe, it, expect } from 'vitest';
 
 import { handle } from './resourcePoolHandler.js';
-import { handle as handleGiantAncestry } from '../class-other/giantAncestryHandler.js';
-
-const DELEGATED_RESULT = {
-  type: 'modal',
-  modalName: 'giantAncestry',
-  payload: { delegated: 'sentinel' },
-};
 
 function makeAction(overrides = {}) {
   const { automation, ...rest } = overrides;
@@ -129,22 +109,6 @@ describe('resourcePoolHandler.handle', () => {
         'map',
       );
       expect(undefinedResult.modalName).toBe('resourcePool');
-    });
-  });
-
-  describe('giantAncestry delegation', () => {
-    const GUARDS = [
-      ['action.name', { name: 'Giant Ancestry', automation: { type: 'resource_pool' } }],
-      ['automation.type', { name: 'Ancestry', automation: { type: 'giant_ancestry' } }],
-    ];
-
-    it.each(GUARDS)('delegates untouched to giantAncestryHandler via %s guard', async (_label, action) => {
-      const playerStats = { name: 'Hero' };
-      const result = await handle(action, playerStats, 'testCampaign', 'map');
-
-      expect(handleGiantAncestry).toHaveBeenCalledWith(action, playerStats, 'testCampaign', 'map');
-      expect(result).toEqual(DELEGATED_RESULT);
-      expect(result.payload).not.toHaveProperty('description');
     });
   });
 });

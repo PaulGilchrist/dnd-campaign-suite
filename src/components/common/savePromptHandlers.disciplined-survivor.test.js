@@ -1,4 +1,5 @@
 // @maintained-by-ai 2026-12-17 — fixpass#454 appended the doReroll RAW flag-offset pins
+// @maintained-by-ai 2026-12-18 — W15(a) appended the doReroll passive-source census pins
 // @improved-by-ai
 // CLA-087 regression: Disciplined Survivor reroll must thread the real
 // campaignName/characters into doReroll so the save bonus (+10 all-saves-prof
@@ -7,16 +8,19 @@
 // resource spend, disadvantage path, unavailable/no-prompt guards) for both
 // Disciplined Survivor and Fanatical Focus — PLUS the doReroll RAW flag
 // offset (fixpass#454): both-flags cancel-to-plain + explicit-advantage
-// two-dice-max, the reroll-lane twin of fixpass#453's primary-lane fix.
+// two-dice-max, the reroll-lane twin of fixpass#453's primary-lane fix —
+// PLUS the doReroll passive-source census (W15(a)): the reroll reads the
+// FULL advantage census through the shared computeSaveAdvantage, not just
+// the explicit prompt flag.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createDisciplinedSurvivorHandler, createFanaticalFocusHandler } from './savePromptHandlers.js';
 import { rollD20 } from '../../services/dice/diceRoller.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import { getAbilitySaveBonus } from '../../services/combat/conditions/conditionUtils.js';
-import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue, getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { getSaveDisadvantage } from './savePromptUtils.js';
+import { getSaveDisadvantage, getHolyAuraSaveAdvantage } from './savePromptUtils.js';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
   rollD20: vi.fn(() => 19),
@@ -45,6 +49,12 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 vi.mock('./savePromptUtils.js', () => ({
   getSaveDisadvantage: vi.fn(() => false),
+  // W15(a): doReroll now reads the FULL advantage census through the shared
+  // computeSaveAdvantage (services/shared/saveRollAdvantage.js), which reads
+  // the Holy Aura / Holy Nimbus faces through savePromptUtils — the mock must
+  // carry every export the census lane touches, not just getSaveDisadvantage.
+  getHolyAuraSaveAdvantage: vi.fn(() => false),
+  getHolyNimbusSaveAdvantage: vi.fn(() => false),
 }));
 
 const CAMPAIGN = 'test-campaign';
@@ -333,6 +343,111 @@ describe('doReroll RAW flag offset (fixpass#454)', () => {
       mode: 'advantage',
       total: 27, // 17 + 10 save bonus
       success: true,
+    }));
+  });
+});
+
+// W15(a) (owner ruling, test-maintain-gated.md SESSION 25 Wave 15): "REROLLS
+// READ ALL ADVANTAGE SOURCES." fixpass#454 gave this lane the RAW flag offset
+// but read ONLY the explicit current.advantage flag — the PASSIVE sources
+// (Dodge / Holy Aura / Beacon of Hope / Circle of Power / Zealous Presence /
+// Holy Nimbus / saveModifiers) were its known remainder, so a reroll of a
+// passively-warded save rolled PLAIN where the primary roll rolled with
+// advantage. doReroll now calls the shared computeSaveAdvantage
+// (services/shared/saveRollAdvantage.js — the ONE canonical census + the
+// consolidated RAW-offset arithmetic: the primary modal, the concentration
+// twin and this lane's former rollRerollDice copies all live there now).
+// Dice discriminate every face: pre-fix these saves re-rolled ONE plain die
+// (the queued first value) and FAILED the DC; the census grants advantage —
+// two dice, keep the higher, mode 'advantage'.
+describe('doReroll passive-source advantage (W15(a))', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    rollD20.mockReset();
+    rollD20.mockReturnValue(19);
+    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
+    getAbilitySaveBonus.mockReturnValue(10);
+    getSaveDisadvantage.mockReturnValue(false);
+    getHolyAuraSaveAdvantage.mockReset();
+    getHolyAuraSaveAdvantage.mockReturnValue(false);
+    getRuntimeValue.mockReset();
+    getRuntimeValue.mockReturnValue(null);
+  });
+
+  it('rerolls a Holy-Aura-warded save with two dice keeping the HIGHER — a passive source counts with NO explicit flag', async () => {
+    getHolyAuraSaveAdvantage.mockReturnValue(true);
+    rollD20.mockReturnValueOnce(6).mockReturnValueOnce(18);
+    const { handler, submitSaveResult } = makeDisciplined();
+    await handler();
+
+    // Pre-W15(a): one plain die (6) — 6 + 10 < DC 19, the reroll FAILED the
+    // save the primary roll would have rolled with advantage.
+    expect(rollD20).toHaveBeenCalledTimes(2);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 18,
+      rawRolls: [6, 18],
+      mode: 'advantage',
+      total: 28, // 18 + 10 save bonus
+      success: true,
+    }));
+  });
+
+  it('Dodge grants the reroll advantage on a 5e DEX save (passive activeBuffs source)', async () => {
+    getRuntimeValue.mockImplementation((_name, key) => (key === 'activeBuffs' ? [{ effect: 'dodge' }] : null));
+    rollD20.mockReturnValueOnce(5).mockReturnValueOnce(16);
+    const { handler, submitSaveResult } = makeDisciplined({
+      current: { ...basePrompt, saveType: 'dex' },
+    });
+    await handler();
+
+    expect(rollD20).toHaveBeenCalledTimes(2);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 16,
+      rawRolls: [5, 16],
+      mode: 'advantage',
+      total: 26, // 16 + 10 save bonus
+      success: true,
+    }));
+  });
+
+  it('saveModifiers against_spell advantage applies on a spell-origin reroll', async () => {
+    const wardedMonk = {
+      ...monkCharacter,
+      saveModifiers: [{ target: 'saving_throw', effect: 'advantage', condition: 'against_spell' }],
+    };
+    rollD20.mockReturnValueOnce(9).mockReturnValueOnce(14);
+    const { handler, submitSaveResult } = makeDisciplined({
+      characters: [wardedMonk],
+      current: { ...basePrompt, isSpellDamage: true },
+    });
+    await handler();
+
+    expect(rollD20).toHaveBeenCalledTimes(2);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 14,
+      rawRolls: [9, 14],
+      mode: 'advantage',
+      total: 24, // 14 + 10 save bonus
+      success: true,
+    }));
+  });
+
+  it('disadvantage still cancels a passive source — census order (only the explicit flag outranks disadvantage)', async () => {
+    getHolyAuraSaveAdvantage.mockReturnValue(true);
+    getSaveDisadvantage.mockReturnValue(true);
+    rollD20.mockReturnValueOnce(15).mockReturnValueOnce(3);
+    const { handler, submitSaveResult } = makeDisciplined();
+    await handler();
+
+    // The census returns false at the disadvantage leg BEFORE the passive
+    // sources — the reroll keeps the LOWER die, exactly as the primary roll.
+    expect(rollD20).toHaveBeenCalledTimes(2);
+    expect(submitSaveResult).toHaveBeenCalledWith(expect.objectContaining({
+      roll: 3,
+      rawRolls: [15, 3],
+      mode: 'disadvantage',
+      total: 13, // 3 + 10 save bonus < DC 19
+      success: false,
     }));
   });
 });

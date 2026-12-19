@@ -30,6 +30,14 @@
 //                                                        resisted-clause falsifier (#967) + raw-0 zero-is-data leg
 // - "no armed buff: plain full damage"                 -> T4 honest baseline (#948)
 // - NEW T3 buff-shape/effect-filter falsifier (:285/:968)
+// W8(a) owner ruling (2026-12-18) — the save-lane convention: ElementalAttunementModal
+// ×3 + SaveAttackAoeModal :151/:260 locally pre-reduce (the armed absorption fold
+// included) and ride ignoreResistance:true, so the engine's details carry NO
+// 'resistant' from those instances. The lane's preResistanceRawDamage marker (the
+// instance value BEFORE its pre-reduction) is what the consumer sees: armed +
+// matched + marker → CONSUME + honest marker-numbered log. Pinned in the
+// save-lane describe at the file bottom; the attack-lane pins above are the
+// unchanged twin (the ruling scopes the attack lane — its behavior does not move).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // diceRoller: rollD20 imported directly by applyDamage.js:3; rollExpression stays
@@ -161,5 +169,64 @@ describe('MA-0681 applyDamage — elemental absorption NPC fold + one-shot consu
     expect(absorptionLogs()).toHaveLength(1);
     expect(absorptionLogs()[0].description).toBe(`${CULTIST} absorbs this instance of Fire damage — 22 halved to 11; 10 Temporary Hit Points standing.`);
     expect(absorptionLogs()[0].tempHp).toBe(10);
+  });
+});
+
+// ── W8(a) owner ruling (2026-12-18): the save-lane convention ──
+// The save lanes (ElementalAttunementModal ×3 + SaveAttackAoeModal :151/:260) fold the
+// armed absorption instance-resistance into their OWN local pre-reduction and ride the
+// pre-reduced value with ignoreResistance:true + the preResistanceRawDamage marker. The
+// engine applies the pre-reduced value UNCHANGED (no second halve — fixpass#645) and the
+// consumer fires off the marker: the RAW "when you take damage" reading consumes an armed
+// absorption on save damage too. The log's raw number is the marker (the value the
+// halving acted ON) — the engine-side raw there equals the output, so claiming it would
+// print "X halved to X".
+describe('MA-0681 save-lane convention (W8(a)) — preResistanceRawDamage marker', () => {
+  it('armed + matched + marker: CONSUMES on the save instance — stamp stripped, log carries the marker raw (not the halved input)', async () => {
+    armedFire(10);
+    const cs = { round: 1, creatures: [cultist()] };
+    // The lane pre-reduced 22 → 11 (save halve + the absorption fold) and rides the
+    // pre-reduced 11 with ignoreResistance:true + the marker. The engine applies 11
+    // unchanged; the consumer sees the marker and consumes.
+    const result = await applyDamageToTarget(cs, CULTIST, 11, ['Fire'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
+    expect(result.finalDamage).toBe(11);
+    // one-shot consume: exact campaign-keyed write tuple, decoy survives byte-distinct.
+    expect(setRuntimeValue).toHaveBeenCalledWith(CULTIST, 'activeBuffs', [DECOY], CAMPAIGN);
+    expect(buffStore()).toEqual([DECOY]);
+    expect(absorptionLogs()).toHaveLength(1);
+    expect(absorptionLogs()[0]).toMatchObject({
+      automationType: 'elemental_absorption_applied',
+      characterName: CULTIST,
+      damageTypes: ['Fire'],
+      rawDamage: 22,
+      appliedDamage: 11,
+      tempHp: 10,
+    });
+    expect(absorptionLogs()[0].description).toBe(`${CULTIST} absorbs this instance of Fire damage — 22 halved to 11; 10 Temporary Hit Points standing.`);
+  });
+
+  it('marker + innate immunity is immunity, not absorption — damage 0, stamp stays armed, no log', async () => {
+    armedFire(0);
+    const cs = { round: 1, creatures: [cultist({ immunities: ['Fire'] })] };
+    const result = await applyDamageToTarget(cs, CULTIST, 0, ['Fire'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
+    expect(result.finalDamage).toBe(0);
+    expect(stampArmed()).toBe(true);
+    expect(absorptionLogs()).toHaveLength(0);
+  });
+
+  it('marker + unmatched type: stamp stays armed, no log', async () => {
+    armedFire(0);
+    const cs = { round: 1, creatures: [cultist()] };
+    const result = await applyDamageToTarget(cs, CULTIST, 11, ['Cold'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
+    expect(result.finalDamage).toBe(11);
+    expect(stampArmed()).toBe(true);
+    expect(absorptionLogs()).toHaveLength(0);
+  });
+
+  it('marker + no armed buff: plain passthrough, no consume, no log', async () => {
+    const cs = { round: 1, creatures: [cultist()] };
+    const result = await applyDamageToTarget(cs, CULTIST, 11, ['Fire'], { campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 22 });
+    expect(result.finalDamage).toBe(11);
+    expect(absorptionLogs()).toHaveLength(0);
   });
 });

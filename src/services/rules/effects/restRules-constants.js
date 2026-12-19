@@ -252,6 +252,12 @@ export const LONG_REST_RESOURCES = [
      'illusorySelfUses',
      'healinglightPool',
      'searingVengeanceUses',
+    // Dark One's Own Luck: LR re-arm for BOTH rulesets. The 5e row text
+    // ("...until you finish a short or long rest") ALSO demands a short-rest
+    // re-arm — that leg is the ruleset-gated owned-only helper in
+    // restRules-shortRest.js (addDarkOnesLuckShortRestReArm, owner ruling
+    // gated addendum 6), NOT SHORT_REST_RESOURCES: that array fans out
+    // unconditionally, and the 2024 row is LR-only ("Regain on Long Rest").
     'darkOnesLuckUses',
     '_fiendishResilienceUsed',
    '_boonOfEnergyResistanceUsedThisRest',

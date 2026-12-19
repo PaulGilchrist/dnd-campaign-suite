@@ -47,6 +47,32 @@ describe('getWardingBondAcBonus', () => {
         expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(0);
     });
 
+    // fixpass#739 (owner ruling 2026-12-18, gated addendum 11, verbatim):
+    // "They do not sum or take first. The highest AC is used from any single
+    // warding bond." Concurrent bonds do not stack — the reader takes the MAX.
+    it('takes the HIGHEST single bond across concurrent bonds (MAX — not sum, not first, not last)', () => {
+        // Three bonds with the max in the MIDDLE: first=3, sum=9, last=1 — a
+        // first/sum/last reader returns 3/9/1 instead of the ruling's 5.
+        getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs'
+            ? [
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 3, sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 5, sourceCharacter: 'Elder_Paladin' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: 1, sourceCharacter: 'Wizard' },
+            ]
+            : null));
+        expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(5);
+
+        // Negative bonds compare honestly: the highest of {-2, -1} is -1 (a
+        // "most negative wins" or first-wins reader returns -2).
+        getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs'
+            ? [
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: -2, sourceCharacter: 'Divine_Cleric' },
+                { name: 'Warding Bond', effect: 'warding_bond', acBonus: -1, sourceCharacter: 'Elder_Paladin' },
+            ]
+            : null));
+        expect(getWardingBondAcBonus('EvasiveFighter', 'test-campaign')).toBe(-1);
+    });
+
     it('returns 0 without a target name and skips the runtime read', () => {
         expect(getWardingBondAcBonus(null, 'test-campaign')).toBe(0);
         expect(getRuntimeValue).not.toHaveBeenCalled();

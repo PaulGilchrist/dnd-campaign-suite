@@ -239,15 +239,19 @@ describe('attackCalc2024 - full abilities byte-intact through guard', () => {
     expect(errSpy).not.toHaveBeenCalled();
   });
 
-  it('Longsword STR +4 vs DEX +2 — max-select arithmetic through the guarded melee ctx bytes-intact', () => {
-    const result = getAttacks([LONGSWORD], [], char({ abilities: [str(4), dex(2)], equipped: ['Longsword'] }));
+  it('Longsword STR +2 vs DEX +4 — W12(a) Finesse gate reads Strength through the guarded melee ctx bytes-intact', () => {
+    // Falsifier flip (run2#2731/#2732/#2733): the pre-gate max(STR,DEX) pair
+    // would have driven this row with DEX +4; the Finesse gate reads the
+    // non-finesse Longsword's Strength only — and the guard is still
+    // behavior-neutral (both rows resolve, zero console.error).
+    const result = getAttacks([LONGSWORD], [], char({ abilities: [str(2), dex(4)], equipped: ['Longsword'] }));
 
     expect(result).toHaveLength(1);
     const row = result[0];
     expect(row.name).toBe('Longsword');
-    expect(row.hitBonus).toBe(6);
-    expect(row.hitBonusFormula).toBe('To Hit Bonus Formula = Strength Bonus (4) + Proficiency (2)');
-    expect(row.damage).toBe('1d8+4');
+    expect(row.hitBonus).toBe(4);
+    expect(row.hitBonusFormula).toBe('To Hit Bonus Formula = Strength Bonus (2) + Proficiency (2)');
+    expect(row.damage).toBe('1d8+2');
     expect(errSpy).not.toHaveBeenCalled();
   });
 });

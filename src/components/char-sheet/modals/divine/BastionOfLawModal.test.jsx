@@ -5,7 +5,9 @@ import BastionOfLawModal from './BastionOfLawModal.jsx';
 
 // ── Ownership ──
 // This file owns the CREATE-ward modal UI in isolation: target radio selection,
-// SP input bounds/clamping, Create-Ward gating, the confirm seam emitting
+// SP input bounds/clamping (the LIVE pool-aware bound — W16 ruling, backlog
+// #404 Face A: remaining shown, input clamped to the pool, button disabled
+// when pool < minSP), Create-Ward gating, the confirm seam emitting
 // exactly (spAmount, selectedTargetName) before onClose, and the committed
 // latch during the host apply (fixpass#517).
 // Deferred to owners:
@@ -21,7 +23,7 @@ import BastionOfLawModal from './BastionOfLawModal.jsx';
 // ── Mocked modules ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(),
+  useRuntimeValue: vi.fn(),
 }));
 
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -42,6 +44,7 @@ function makeProps(overrides = {}) {
     ],
     playerName: 'Sorcerer1',
     campaignName: 'test-campaign',
+    sorceryPointMax: 5,
     auto: { maxSP: 5, minSP: 1, range: '30_ft' },
     onClose: vi.fn(),
     onConfirm: vi.fn().mockResolvedValue(undefined),
@@ -62,13 +65,17 @@ const targetRadio = (name) => screen.getByRole('radio', { name: new RegExp(name)
 describe('BastionOfLawModal', () => {
   beforeEach(() => {
     spStore = { sorceryPoints: 10 };
-    runtimeState.getRuntimeValue.mockImplementation(
-      (_player, key) => spStore[key]
-    );
+    // Mirror the real hook's absent-key contract (null, never a fabricated
+    // number): a stored 0 stays 0 — the falsy-swallow that made the old bound
+    // pool-blind is the defect this lane pins away.
+    runtimeState.useRuntimeValue.mockImplementation((_player, key) => {
+      const value = spStore[key];
+      return value === undefined ? null : value;
+    });
   });
 
   afterEach(() => {
-    runtimeState.getRuntimeValue.mockReset();
+    runtimeState.useRuntimeValue.mockReset();
   });
 
   // ── Rendering ──
@@ -99,14 +106,82 @@ describe('BastionOfLawModal', () => {
       expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument();
     });
 
-    it('reads the sorcery point pool from the runtime store once with exact arguments', () => {
+    it('subscribes to the sorcery point pool live via useRuntimeValue with exact arguments', () => {
       renderModal();
-      expect(runtimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
-      // Two-arg call — the pre-#517 third campaignName arg was silently
-      // ignored (getRuntimeValue takes no campaign arg; fixpass⚠#404 Face C).
-      expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(
-        'Sorcerer1', 'sorceryPoints'
+      // W16 ruling (backlog #404 Face A): the pool-aware bound reads through
+      // the runtime-store subscription — event-driven (SSE echoes re-render),
+      // never a mount-only one-shot read.
+      expect(runtimeState.useRuntimeValue).toHaveBeenCalledWith(
+        'Sorcerer1', 'sorceryPoints', 'test-campaign'
       );
+    });
+  });
+
+  // ── Pool-aware bound (W16 ruling — backlog #404 Face A) ──
+  // The spendable bound consults the LIVE pool: the remaining count renders,
+  // the input clamps to the pool, and the button disables when the pool cannot
+  // meet minSP. The handler stays the backstop gate (its own suite pins the
+  // refusal) — the modal never offers a spend the handler would refuse.
+
+  describe('pool-aware bound', () => {
+    it('spent-all pool disables Create Ward and shows the remaining count', () => {
+      spStore.sorceryPoints = 0;
+      renderModal();
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      expect(screen.getByText('Sorcery Points remaining: 0')).toBeInTheDocument();
+      expect(spInput().max).toBe('0');
+      expect(createBtn()).toBeDisabled();
+    });
+
+    it('pool below minSP disables Create Ward even with a target selected', () => {
+      spStore.sorceryPoints = 1;
+      renderModal({ auto: { maxSP: 5, minSP: 2, range: '30_ft' } });
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      expect(screen.getByText('Sorcery Points remaining: 1')).toBeInTheDocument();
+      expect(createBtn()).toBeDisabled();
+    });
+
+    it('pool at minSP with a target selected enables Create Ward', () => {
+      spStore.sorceryPoints = 2;
+      renderModal({ auto: { maxSP: 5, minSP: 2, range: '30_ft' } });
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      expect(screen.getByText('Sorcery Points remaining: 2')).toBeInTheDocument();
+      expect(createBtn()).toBeEnabled();
+    });
+
+    it('clamps the input max to a pool below the feature cap', () => {
+      spStore.sorceryPoints = 3;
+      renderModal();
+
+      expect(spInput().max).toBe('3');
+
+      fireEvent.change(spInput(), { target: { value: '5' } });
+      expect(spInput().value).toBe('3');
+      expect(screen.getByText('Creates 3d8 ward')).toBeInTheDocument();
+    });
+
+    it('an unset pool falls through to the payload sheet max (the retired spMax=10 face)', () => {
+      spStore.sorceryPoints = undefined;
+      renderModal({ sorceryPointMax: 4 });
+
+      expect(screen.getByText('Sorcery Points remaining: 4')).toBeInTheDocument();
+      expect(spInput().max).toBe('4');
+    });
+
+    it.each([
+      ['an unset pool with no payload max', { sp: undefined, sorceryPointMax: undefined }],
+      ['a corrupt (non-finite) pool bucket', { sp: 'abc', sorceryPointMax: 5 }],
+    ])('fails closed to zero spendable with %s', (_label, { sp, sorceryPointMax }) => {
+      spStore.sorceryPoints = sp;
+      renderModal({ sorceryPointMax });
+      fireEvent.click(targetRadio('AllyWarrior'));
+
+      expect(screen.getByText('Sorcery Points remaining: 0')).toBeInTheDocument();
+      expect(spInput().max).toBe('0');
+      expect(createBtn()).toBeDisabled();
     });
   });
 

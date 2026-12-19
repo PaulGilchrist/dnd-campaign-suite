@@ -18,18 +18,22 @@
  * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order,
  *                                double-commit defect pin, mid-processing unmount inertness.
  * This lane owns ONLY failure behavior: every in-flight addEntry .catch lane the component can
- * actually reach (NPC save / speed reduction / expiration / attunement refusal) proves the caught
- * log rejection never strands or rolls back the game-state commit; the loadMapData catch's
- * stranded inert view; and the PINNED unhandled-rejection behavior of the unguarded .then at
- * jsx:477-480 (a future fix adding .catch there flips these pins).
+ * actually reach (NPC save / speed reduction / expiration / attunement refusal / resolution
+ * failure) proves the caught log rejection never strands or rolls back the game-state commit;
+ * and the W10(a) stranding exits (owner ruling 2026-12-18) — the map-load ERROR SCREEN (Retry
+ * re-loads / Cancel exits cleanly / zero partial writes), the resolve-failure face (the dice-throw
+ * and persist-throw exits), the orphaned-player-prompt drain, the TOCTOU noCombat exit, and the
+ * resolve-Retry re-run — with the Promise.prototype.then guard proving the resolve chain can no
+ * longer reject unhandled (the guard records NOTHING on the flipped arms — the strongest form).
  *
  * DELETED (subsumed elsewhere): the prior single mega-test "handles logging, map loading, and
  * expiration errors without crashing" — its speed-reduction case is subsumed by the parameterised
  * NPC log-rejection lane (Fire arm also covers the previously untested 'Error logging NPC save:'
  * catch), its expiration case by the dedicated expiration lane (now also asserting the commit
  * survives through the LIVE store, which the mega-test never checked), and its map case by the
- * map lane (now pinning the stranded null render + no-retry + zero-partial-writes that the
- * mega-test skipped). Also DELETED: the Thunder log-rejection arm — under a rejected log Thunder
+ * map lane (then pinning the stranded null render + no-retry + zero-partial-writes that the
+ * mega-test skipped — superseded by the W10(a) error-screen pins below). Also DELETED: the
+ * Thunder log-rejection arm — under a rejected log Thunder
  * takes the byte-identical Fire path (elementData.damage → resolveNpcDamageResult → the same
  * 'Error logging NPC save:' catch), and the Thunder push-drop dead-code pin it also carried
  * already lives in its strongest form in .npc-save.test.jsx (:212-224, happy-path store
@@ -42,27 +46,38 @@
  * asserted with its exact full-line prefix AND the exact rejected Error instance (identity, not
  * expect.any); role-scoped queries; no bare setTimeout.
  *
- * FLAG (component, not fixed here; push dead-code pin lives in .npc-save.test.jsx):
- * - ElementalAttunementModal.jsx:425-445 — unguarded async IIFE (map path): the catch (:442-444)
- *   logs and abandons. Phase stays 'targets', which renders null — the user gets NO error
- *   feedback, NO retry, and no way out except remount. Pinned as current behavior. Product fix:
- *   surface an error screen with Retry/Cancel.
- * - ElementalAttunementModal.jsx:477-480 — unguarded .then(setResults): ANY throw inside
- *   resolveAllSavesAndDamage rejects unhandled and strands the 'Resolving…' processing view
- *   forever (no Close, no results). Pinned via the Promise.prototype.then rejection guard
- *   (below) on the dice lane and the persist lane; persist also shows the silent data-loss
- *   window (in-memory damage applied, persist skipped). Product fix: .catch → console.error + error phase.
- * - ElementalAttunementModal.jsx:477 — even when the dice lane had a guard, results/persist are
- *   not atomic: applyDamageToTarget mutates the summary (:86) before persistAndNotify (:411)
- *   runs, so a persist failure loses HP silently.
- * - ElementalAttunementModal.jsx:147-153,161-222 — DEAD CODE (found live): resolveAllSavesAndDamage
- *   (:399-404) routes every element WITH damage — including Thunder, which carries effect:'push' —
- *   through resolveNpcDamageResult, so resolveNpcPushResult/applyNpcPush/resolveNpcPushDamage and
- *   the 'Error logging Thunder save:' catch (:207) never run for NPCs. Thunder push is silently
- *   lost on NPC targets. Pinned in .npc-save.test.jsx. Product fix: dispatch on `effect` first
- *   (or compose push with damage) instead of `damage` first.
+ * FIXED — W10(a) owner ruling (2026-12-18; the former FLAG pins flipped same-change, this
+ * lane's header above cites them):
+ * - MAP-LOAD STRANDING (was: the IIFE catch logged and ABANDONED — phase 'targets' rendered
+ *   null, no error feedback, no retry, no exit): the catch now raises the ruled ERROR SCREEN —
+ *   the copy states what happened + that nothing was applied (the load is the manifestation's
+ *   FIRST step — the zero-partial-writes census is re-proved); Retry re-runs the load via the
+ *   attempt-counter dep (the player owns the retry loop — no auto-retry, no timer), Cancel is
+ *   the file's dismissal idiom. Pinned: error screen / Retry re-loads / Cancel exits cleanly.
+ * - RESOLVE .then STRANDING (was: ANY throw in resolveAllSavesAndDamage rejected UNHANDLED —
+ *   'processing' stranded with size > 0, results never committed): the function now catches its
+ *   own failure and returns a DISCRIMINATED outcome ('resolved' / 'failed' / 'noCombat'), so the
+ *   chain has NO rejection path — the guard below sees NOTHING on both arms. The failure face
+ *   is TERMINAL (the summary gate is blocked while resolveFailure is set): honest note + Cancel,
+ *   Retry ONLY on a zero-progress failure (a retry can never double-apply damage or re-send
+ *   prompts); the Resolve-Retry re-run is pinned. The TOCTOU variant (combat cleared between
+ *   enumeration and resolve — the old graceful empty return that left the results>0 gate never
+ *   firing) is the declared 'noCombat' outcome, pinned.
+ * - ORPHANED PLAYER PROMPTS (was: prompts sent server-side before the throw never entered
+ *   pendingPrompts → the player's SavePromptModal result had no listener and went nowhere):
+ *   the failure handler COMMITS the partial progress — the sent prompts get the LIVE
+ *   save-result listener and resolve through the normal lane; Cancel is gated on the prompts
+ *   draining (closing earlier would re-orphan them). Pinned end-to-end.
+ * OPEN RESIDUAL (engine-level, NOT this file's lane): results/persist are not atomic —
+ * applyDamageToTarget mutates the summary before persistAndNotify runs, so a persist failure
+ * leaves in-memory damage unpersisted. The failure face + the refusal-family log row now
+ * DISCLOSE the failure (the persist-arm pin proves the window is no longer disguised as a
+ * clean summary), but closing the window itself needs an engine-level persist-order change.
+ * REMOVED (stale): the Thunder dead-code FLAG — the effect-before-damage dispatch + canonical
+ * registerTargetEffect push lane landed 2026-12-14; the FIXED behavior is pinned in
+ * .npc-save.test.jsx.
  */
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 
@@ -148,6 +163,7 @@ import * as aoeService from '../../../services/rules/combat/aoeService.js';
 import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
 import * as mapsService from '../../../services/maps/mapsService.js';
+import * as savePromptService from '../../../services/combat/conditions/savePromptService.js';
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
 
@@ -196,6 +212,17 @@ const NPC_GOBLIN = Object.freeze({
 // consumed THIS fixture, not a mock echoing its own input.
 const combatNpc = Object.freeze({ creatures: Object.freeze([NPC_GOBLIN]) });
 
+// Orphaned-prompt fixture: ONE player + ONE NPC, player FIRST — the loop queues
+// the player's prompt (its queue-time damage roll consumes the pinned
+// rollExpression), then the NPC's damage roll throws: the exact orphaned-prompt
+// position (sendSavePrompt already fired server-side when the throw happens).
+const combatWithPlayer = Object.freeze({
+    creatures: Object.freeze([
+        Object.freeze({ name: 'Player1', type: 'player', currentHp: 10, maxHp: 10, saveBonuses: Object.freeze({ dex: 3 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
+        NPC_GOBLIN,
+    ]),
+});
+
 // Fresh vi.fn per render (house rule: no shared module-level onClose).
 function makeProps(overrides = {}) {
     return {
@@ -212,16 +239,18 @@ function seedOverlayCombat(fixture) {
     aoeService.getAffectedCreatures.mockReturnValue(fixture.creatures.map(c => ({ creature: c })));
 }
 
-// ── Rejection guard for the pins (see header :477-480 flag).
+// ── Rejection guard for the flipped pins (W10(a) resolve chain).
 //    Vitest 5 runs tests in a separate realm: process/window 'unhandledrejection'
 //    listeners registered from test code never fire (verified live), and any truly
 //    unhandled rejection fails the whole run at vitest's collector. So the guard is
-//    a scope-limited Promise.prototype.then patch, armed ONLY around the pinned clicks:
-//    chains that pass NO rejection handler — exactly jsx:477 — get a recording no-op
-//    injected (component behavior byte-identical: setResults still never runs, the view
-//    still strands), while the exact stranded reason is captured. The component's own
-//    .catch lanes pass through untouched. A future fix adding a real .catch at :477
-//    means the guard sees nothing and these pins flip. ──
+//    a scope-limited Promise.prototype.then patch, armed ONLY around the pinned flows:
+//    chains that pass NO rejection handler get a recording no-op injected. The OLD
+//    pins armed it to capture the exact unhandled rejection of the unguarded .then;
+//    the FIXED resolve chain has NO rejection path (the outcome-discriminated
+//    resolveAllSavesAndDamage catches its own failure and returns the partial
+//    progress), so the guard now records NOTHING — `expect(rejections).toEqual([])`
+//    on each arm is the flip's strongest form. The component's own .catch lanes pass
+//    through untouched. ──
 
 let rejections;
 let originalThen = null;
@@ -263,6 +292,7 @@ afterEach(() => {
     aoeService.getAffectedCreatures.mockReset().mockReturnValue([]);
     logService.addEntry.mockReset().mockResolvedValue(undefined);
     mapsService.loadMapData.mockReset().mockResolvedValue(null);
+    savePromptService.sendSavePrompt.mockReset();
     persistAndNotify.mockReset();
     applyDamageToTarget.mockReset();
 });
@@ -279,7 +309,7 @@ describe('ElementalAttunementModal — error handling', () => {
                 assertCommitSurvived: () => {
                     // Damage still applied with exact args, against the identity-seeded summary.
                     expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
-                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
                     });
                     expect(persistAndNotify.mock.calls[0][0]).toBe(combatNpc);
                     expect(persistAndNotify).toHaveBeenCalledWith(combatNpc, CAMPAIGN);
@@ -374,26 +404,28 @@ describe('ElementalAttunementModal — error handling', () => {
         });
     });
 
-    it('FLAG pinned: loadMapData rejection logs the exact error and strands an INVISIBLE view — no retry, no feedback, zero partial writes', async () => {
+    it('FIXED (was FLAG, W10(a) face 2): loadMapData rejection raises the ERROR SCREEN — exact console error, Retry + Cancel, zero partial writes', async () => {
         const err = new Error('map load failed');
         mapsService.loadMapData.mockRejectedValue(err);
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         seedOverlayCombat(combatNpc);
 
-        const { container } = render(<ElementalAttunementModal {...makeProps({ mapName: 'test-map', activeOverlay: OVERLAY })} />);
+        render(<ElementalAttunementModal {...makeProps({ mapName: 'test-map', activeOverlay: OVERLAY })} />);
         fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
 
         await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Error loading map data:', err));
-        // The console identity proves the try/catch at jsx:426-444 claimed it — had it not,
+        // The console identity proves the try/catch claimed the rejection — had it not,
         // vitest 5 would fail this whole run with an unhandled rejection at its collector.
-        // Exactly ONE attempt with exact args: the catch never re-arms (deps unchanged) —
-        // no invented retry, and no way for the user to trigger one.
+        // Exactly ONE attempt with exact args: the error screen waits for the player
+        // (no auto-retry, no timer — the No-Game-Timers constitution).
         expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
         expect(mapsService.loadMapData).toHaveBeenCalledWith(CAMPAIGN, 'test-map');
-        // DEFECT (jsx:425-445): the catch logs and abandons — phase stays 'targets',
-        // which renders null. Stranded invisible view, pinned as current behavior.
-        expect(container.firstChild).toBeNull();
-        expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
+        // FIXED (was: phase 'targets' rendered null — the invisible stranded view): the
+        // ruled error screen renders — what happened + what the player can do.
+        expect(screen.getByText('The map "test-map" could not be loaded. Elemental Attunement cannot determine which creatures are inside the manifestation area.')).toBeInTheDocument();
+        expect(screen.getByText('Nothing has been applied — no saves were rolled and no effects were written. Retry to attempt the load again, or cancel to close without applying anything.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         // Nothing downstream of the failed load fired — the failed read wrote no partial state.
         expect(aoeService.getAffectedCreatures).not.toHaveBeenCalled();
         expect(persistAndNotify).not.toHaveBeenCalled();
@@ -402,66 +434,266 @@ describe('ElementalAttunementModal — error handling', () => {
         expect(cells.size).toBe(0);
     });
 
-    // Both arms share the SAME pin mechanism (unguarded .then at jsx:477-480) and the same
-    // strand assertions; they differ only in the injection point and the write-state
-    // consequence — consolidated 2026-12-13 into one parameterised pair.
+    it('FIXED (was FLAG, W10(a) face 2): the error screen\'s Retry RE-LOADS the map — exact args, a second failure returns to the error screen', async () => {
+        const err = new Error('map load failed');
+        mapsService.loadMapData.mockRejectedValue(err);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedOverlayCombat(combatNpc);
+
+        render(<ElementalAttunementModal {...makeProps({ mapName: 'test-map', activeOverlay: OVERLAY })} />);
+        fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+        await screen.findByRole('button', { name: /Retry/ });
+        expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+
+        await waitFor(() => expect(mapsService.loadMapData).toHaveBeenCalledTimes(2));
+        expect(mapsService.loadMapData).toHaveBeenNthCalledWith(2, CAMPAIGN, 'test-map');
+        // The second attempt failed the same way: the error screen is back — the player
+        // owns the retry loop, one attempt per click.
+        expect(screen.getByText('The map "test-map" could not be loaded. Elemental Attunement cannot determine which creatures are inside the manifestation area.')).toBeInTheDocument();
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
+        // Still zero partial writes across both attempts.
+        expect(persistAndNotify).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(cells.size).toBe(0);
+    });
+
+    it('FIXED (was FLAG, W10(a) face 2): the error screen\'s Cancel exits cleanly — onClose once, zero writes', async () => {
+        mapsService.loadMapData.mockRejectedValue(new Error('map load failed'));
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedOverlayCombat(combatNpc);
+
+        const props = makeProps({ mapName: 'test-map', activeOverlay: OVERLAY });
+        render(<ElementalAttunementModal {...props} />);
+        fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+        await screen.findByRole('button', { name: /Retry/ });
+
+        expect(props.onClose).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+        // Pure dismissal — the failed load applied nothing (the screen's own claim).
+        expect(persistAndNotify).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+        expect(cells.size).toBe(0);
+    });
+
+    // Both resolve-throw arms share the SAME flip mechanism (the outcome-discriminated
+    // resolveAllSavesAndDamage has NO rejection path — the guard records NOTHING) and the
+    // same failure-face assertions; they differ only in the injection point and the
+    // progress-state consequence. The old pin asserted the exact unhandled rejection here;
+    // the flip's strongest form is the empty recording + the honest exit.
     const diceErr = new Error('dice service unavailable');
     const persistErr = new Error('persist failed');
 
-    describe('FLAG pinned: unguarded .then(setResults) (jsx:477-480) — a rejecting resolve strands the processing view', () => {
+    describe('FIXED (was FLAG, W10(a) face 3): a resolve throw exits honestly — the failure face replaces the stranded Resolving view', () => {
         it.each([
             {
-                label: 'dice throws before the first target write',
-                injectFailure: () => diceRoller.rollExpression.mockImplementationOnce(() => { throw diceErr; }),
-                expectedRejection: diceErr,
-                assertAfterStrand: () => {
-                    // The throw hit resolveNpcDamageResult BEFORE applyDamage/addEntry/persist:
-                    // zero partial writes to store, log, or summary.
+                label: 'dice throws before the first target write — zero-progress failure',
+                injectFailure: () => diceRoller.rollExpression.mockImplementation(() => { throw diceErr; }),
+                expectedConsoleError: diceErr,
+                expectedNote: 'An error interrupted the resolution. No saves were rolled.',
+                expectedFailureLog: 'Elemental Attunement (Fire) resolution failed — an unexpected error interrupted the save resolution (dice service unavailable). No saves were rolled. No summary was committed and no attunement flags or duration clock were stamped.',
+                retryOffered: true,
+                expectedRowRows: 0,
+                assertAfterExit: () => {
+                    // The throw hit resolveNpcDamageResult BEFORE applyDamage/persist: zero
+                    // partial writes to store or summary; the failure row is the ONLY log
+                    // write — the table-visible disclosure.
                     expect(applyDamageToTarget).not.toHaveBeenCalled();
-                    expect(logService.addEntry).not.toHaveBeenCalled();
-                    expect(persistAndNotify).not.toHaveBeenCalled();
                     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
                     expect(cells.size).toBe(0);
-                    // No retry lane exists in the component: exactly one dice roll attempted.
-                    expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+                    expect(logService.addEntry).toHaveBeenCalledTimes(1);
                 },
             },
             {
-                label: 'persist throws AFTER in-memory mutation (applied damage silently lost)',
+                label: 'persist throws AFTER full progress — the resolved row stands, Retry is refused',
                 injectFailure: () => persistAndNotify.mockImplementation(() => { throw persistErr; }),
-                expectedRejection: persistErr,
-                assertAfterStrand: () => {
-                    // DATA-LOSS WINDOW (flagged in header): the 5 fire damage mutated the
-                    // in-memory summary and its log fired, but the persist that would make it
-                    // durable was skipped.
+                expectedConsoleError: persistErr,
+                expectedNote: 'An error interrupted the resolution. Saves resolved before the failure stand — the campaign log records them.',
+                expectedFailureLog: 'Elemental Attunement (Fire) resolution failed — an unexpected error interrupted the save resolution (persist failed). Partial progress committed before the failure — 1 result row(s), 0 prompt(s). Resolved saves stand, sent prompts resolve normally, and targets without a result row were not resolved. No summary was committed and no attunement flags or duration clock were stamped.',
+                retryOffered: false,
+                expectedRowRows: 1,
+                assertAfterExit: () => {
+                    // The save resolved fully before the persist throw: the damage apply and
+                    // its log row STAND. The OPEN RESIDUAL (in-memory not persisted) is
+                    // DISCLOSED by the failure face — never disguised as a clean summary.
                     expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
-                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                        campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
                     });
-                    expect(logService.addEntry.mock.calls).toHaveLength(1);
+                    expect(logService.addEntry).toHaveBeenCalledTimes(2);
                     expect(logService.addEntry.mock.calls[0][1].rollType).toBe('save-damage');
                 },
             },
-        ])('$label: exact reason strands UNHANDLED, view stuck on Resolving…', async ({ injectFailure, expectedRejection, assertAfterStrand }) => {
+        ])('$label', async ({ injectFailure, expectedConsoleError, expectedNote, expectedFailureLog, retryOffered, expectedRowRows, assertAfterExit }) => {
             injectFailure();
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             seedOverlayCombat(combatNpc);
 
-            render(<ElementalAttunementModal {...makeProps({ activeOverlay: OVERLAY })} />);
-            // Guard armed only across the click window: the effect's .then at :477 (no rejection
-            // handler) gets the recording no-op; every .catch lane inside passes through.
+            const props = makeProps({ activeOverlay: OVERLAY });
+            render(<ElementalAttunementModal {...props} />);
+            // Guard armed across the whole flow: it records NOTHING — the resolve chain
+            // has no rejection path anymore.
             armUnguardedThenGuard();
             try {
                 fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
-                // PIN: exact reason strands on a handler-less chain. A fix adding .catch at
-                // :477-480 routes it back into the component and empties this — flipping the pin.
-                await waitFor(() => expect(rejections).toEqual([expectedRejection]));
-                expect(rejections[0]).toBe(expectedRejection);
-                // Stranded forever: results never commit, auto-summary never fires, no Close.
-                expect(screen.getByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
+
+                // FIXED (was: 'Resolving…' stranded forever, results never committed):
+                // the failure face replaces the Resolving line — the honest note.
+                expect(await screen.findByText(expectedNote)).toBeInTheDocument();
+                expect(screen.queryByText('Resolving DEX saving throws (DC 12)...')).not.toBeInTheDocument();
+                expect(screen.queryByText('All targets resolved.')).not.toBeInTheDocument();
+                // The failure is disclosed: exact console identity + the refusal-family row.
+                await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Save resolution failed:', expectedConsoleError));
+                const failureRow = logService.addEntry.mock.calls.find(([type, entry]) => type === CAMPAIGN && entry.automationType === 'elemental_attunement_refused');
+                expect(failureRow[1].description).toBe(expectedFailureLog);
+                // The terminal failure face: NO summary ever raises (the gate is blocked),
+                // no Close exists; the pre-failure result rows render on the face.
+                expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
                 expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
-                assertAfterStrand();
+                expect(document.querySelectorAll('.abjure-results-list > div')).toHaveLength(expectedRowRows);
+                // Cancel is the exit (no prompts pending); Retry ONLY on zero progress —
+                // a retry can never double-apply damage or re-send prompts.
+                expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+                if (retryOffered) {
+                    expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument();
+                } else {
+                    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+                }
+                assertAfterExit();
+                // The chain never rejected — the guard recorded NOTHING across the flow.
+                expect(rejections).toEqual([]);
+                // Cancel exits cleanly.
+                fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+                expect(props.onClose).toHaveBeenCalledTimes(1);
+                expect(rejections).toEqual([]);
             } finally {
                 disarmUnguardedThenGuard();
             }
         });
+    });
+
+    it('FIXED (W10(a) face 3): the failure face\'s Retry RE-RUNS the resolve — a second throw returns to the failure face (no strand, no unhandled rejection)', async () => {
+        diceRoller.rollExpression.mockImplementation(() => { throw diceErr; });
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedOverlayCombat(combatNpc);
+
+        render(<ElementalAttunementModal {...makeProps({ activeOverlay: OVERLAY })} />);
+        armUnguardedThenGuard();
+        try {
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+            expect(await screen.findByText('An error interrupted the resolution. No saves were rolled.')).toBeInTheDocument();
+            expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+
+            fireEvent.click(screen.getByRole('button', { name: /Retry/ }));
+
+            await waitFor(() => expect(diceRoller.rollExpression).toHaveBeenCalledTimes(2));
+            // The second attempt threw the same way: the failure face is back — the player
+            // owns the retry loop, one attempt per click (no auto-retry, no timer).
+            expect(screen.getByText('An error interrupted the resolution. No saves were rolled.')).toBeInTheDocument();
+            expect(consoleSpy).toHaveBeenCalledTimes(2);
+            expect(rejections).toEqual([]);
+        } finally {
+            disarmUnguardedThenGuard();
+        }
+    });
+
+    it('FIXED (W10(a) rider): a resolve throw AFTER a player prompt was sent leaves the prompt LIVE — the failure face commits it, the save result resolves through the normal lane, Cancel appears only once it drains', async () => {
+        // Player target first (its prompt queues), NPC target second (its damage roll
+        // throws): the exact orphaned-prompt position — sendSavePrompt already fired
+        // server-side when the throw happens.
+        const orphanErr = new Error('engine failed mid-loop');
+        diceRoller.rollExpression
+            .mockImplementationOnce(() => ({ total: 5, rolls: [5], modifier: 0 }))
+            .mockImplementation(() => { throw orphanErr; });
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        seedOverlayCombat(combatWithPlayer);
+
+        const props = makeProps({ activeOverlay: OVERLAY });
+        render(<ElementalAttunementModal {...props} />);
+        armUnguardedThenGuard();
+        try {
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+
+            // The failure face: the sent prompt is committed to pendingPrompts — the
+            // LIVE save-result listener registers for it (the orphaned-prompt fix).
+            const failureNote = 'An error interrupted the resolution. Saves already prompted resolve normally — their results apply when rolled.';
+            expect(await screen.findByText(failureNote)).toBeInTheDocument();
+            expect(document.querySelector('.abjure-result-pending')).toHaveTextContent('Player1: Waiting for save roll...');
+            await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Save resolution failed:', orphanErr));
+            // The orphaned prompt got its server-side prompt with the rolled rawDamage.
+            expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
+            expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith(CAMPAIGN, {
+                promptId: expect.any(String), targetName: 'Player1', saveType: 'DEX', saveDc: 12, sourceName: PLAYER, rawDamage: 5,
+            });
+            // NO exit while the prompt is outstanding — closing now would unmount the
+            // listener and re-orphan the prompt (the exact defect the rider fixes).
+            expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+
+            // The player rolls the save — the result resolves through the NORMAL lane
+            // (flush canon: the listener registers in a passive effect — flush before dispatch).
+            const [, promptData] = savePromptService.sendSavePrompt.mock.calls[0];
+            await act(async () => {});
+            fireEvent(window, new CustomEvent('save-result', {
+                detail: { promptId: promptData.promptId, targetName: 'Player1', success: false, roll: 5, saveBonus: -3, total: 2, rawDamage: 5 },
+            }));
+
+            // The echoed rawDamage is the single source: 5 fire damage applied to Player1,
+            // the prompt drained, the resolved row renders on the failure face.
+            await waitFor(() => expect(applyDamageToTarget).toHaveBeenCalledWith(combatWithPlayer, 'Player1', 5, ['fire'], {
+                campaignName: CAMPAIGN, characters: [combatWithPlayer.creatures[0]], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
+            }));
+            expect(screen.queryByText('Waiting for save roll...', { selector: 'em' })).not.toBeInTheDocument();
+            // The failure face is TERMINAL (the gate is blocked): the note stands, the
+            // exits appear only now that the prompt drained (Cancel yes; Retry stays
+            // refused — promptCount > 0 at outcome time, so a retry would re-send).
+            expect(screen.getByText(failureNote)).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
+            expect(rejections).toEqual([]);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(rejections).toEqual([]);
+        } finally {
+            disarmUnguardedThenGuard();
+        }
+    });
+
+    it('FIXED (W10(a) face 3, TOCTOU variant): combat cleared between enumeration and resolve — the declared noCombat outcome exits honestly (no strand)', async () => {
+        // Enumeration sees the roster (mockReturnValueOnce); the resolve reads the
+        // default null — the admin-clear seam between the two reads. The OLD graceful
+        // empty return resolved with zero results/prompts and left the results>0
+        // summary gate never firing (the strand); the outcome now declares it.
+        combatData.getCombatSummary.mockReturnValueOnce(combatNpc);
+        aoeService.getAffectedCreatures.mockReturnValue(combatNpc.creatures.map(c => ({ creature: c })));
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const props = makeProps({ activeOverlay: OVERLAY });
+        render(<ElementalAttunementModal {...props} />);
+        armUnguardedThenGuard();
+        try {
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+
+            expect(await screen.findByText('The combat state was unavailable when the resolution began — combat may have ended or been cleared. No saves were rolled.')).toBeInTheDocument();
+            expect(screen.queryByText('Resolving DEX saving throws (DC 12)...')).not.toBeInTheDocument();
+            await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Save resolution failed — no combat summary at resolve time.'));
+            // The refusal-family disclosure row (exact bytes).
+            const failureRow = logService.addEntry.mock.calls.find(([type, entry]) => type === CAMPAIGN && entry.automationType === 'elemental_attunement_refused');
+            expect(failureRow[1].description).toBe('Elemental Attunement (Fire) resolution failed — the combat state was unavailable when the resolution began (combat may have ended or been cleared). No saves were rolled. No summary was committed and no attunement flags or duration clock were stamped.');
+            // Zero progress → Retry + Cancel both offered; nothing was written.
+            expect(screen.getByRole('button', { name: /Retry/ })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+            expect(cells.size).toBe(0);
+            expect(rejections).toEqual([]);
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+        } finally {
+            disarmUnguardedThenGuard();
+        }
     });
 });

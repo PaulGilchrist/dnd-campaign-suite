@@ -27,8 +27,16 @@ export async function handle(action, playerStats, campaignName) {
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
         // popup-only — sibling arms in this fleet log '<feature>_refused'.
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
-        return infoPopup(action.name, `${action.name} has no uses remaining. Recharges on a Long Rest.`, auto);
+        // Per-ruleset rest-name copy (the #586 conditional idiom — the DOOL
+        // rows carry NO `recharge` metadata, so the branch keys on the
+        // ruleset): the 5e row text says "short or long rest" and the 5e
+        // runtime now re-arms on both seams (the SR leg lives in
+        // restRules-shortRest.js addDarkOnesLuckShortRestReArm — owner
+        // ruling gated addendum 6); the 2024 row says "Regain on Long Rest"
+        // and stays LR-only.
+        const restName = playerStats.rules === '2024' ? 'a Long Rest' : 'a Short or Long Rest';
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: `no uses remaining (recharges on ${restName}).` });
+        return infoPopup(action.name, `${action.name} has no uses remaining. Recharges on ${restName}.`, auto);
     }
 
     // Find the most recent ability check or saving throw by this player

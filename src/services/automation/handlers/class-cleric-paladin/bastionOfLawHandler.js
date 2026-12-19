@@ -20,6 +20,13 @@ export async function handle(action, playerStats, campaignName) {
     const maxSP = auto.maxSP || 5;
     const minSP = auto.minSP || 1;
 
+    // Live sorcery-point sheet max for the modal's pool-aware bound (W16
+    // ruling — backlog #404 Face A). RAW thread — no `|| 0`: the falsy-clamp
+    // class on the handleApply fall-through is FG-fenced (rank 84 TRACE-FIRST,
+    // W18 ruling). An absent resource key threads undefined and the modal's
+    // finiteness gate fails closed to zero spendable — the backstop's landing.
+    const sorceryPointMax = playerStats.resources?.sorceryPoints?.max;
+
     // Get ally list for the player (includes self if no allies selected)
     const allyNames = getAllyList(playerName);
 
@@ -61,6 +68,7 @@ export async function handle(action, playerStats, campaignName) {
             auto,
             maxSP,
             minSP,
+            sorceryPointMax,
         },
     };
 }

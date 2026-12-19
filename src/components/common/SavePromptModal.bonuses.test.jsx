@@ -347,13 +347,15 @@ describe('SavePromptModal — save bonus sources', () => {
     if (dice.length) expect(rollExpression).toHaveBeenCalledWith('1d4');
   });
 
-  // ── Warding Bond flat bonus (truthy gate + first-buff selection) ──
+  // ── Warding Bond flat bonus (truthy gate + highest-buff selection — owner
+  //    ruling 2026-12-18, gated addendum 11: "They do not sum or take first.
+  //    The highest AC is used from any single warding bond.") ──
 
   it.each`
     label                       | buffs                                                          | total    | breakdown
     ${'saveBonus: 1'}           | ${[{ effect: 'warding_bond', saveBonus: 1 }]}                  | ${'16'}  | ${'d20 (15) + 1 +1 [Warding Bond]'}
     ${'missing saveBonus'}      | ${[{ effect: 'warding_bond' }]}                                | ${'15'}  | ${'d20 (15) + 0'}
-    ${'two buffs, first wins'}  | ${[{ effect: 'warding_bond', saveBonus: 1 }, { effect: 'warding_bond', saveBonus: 5 }]} | ${'16'}  | ${'d20 (15) + 1 +1 [Warding Bond]'}
+    ${'two buffs, highest wins'} | ${[{ effect: 'warding_bond', saveBonus: 1 }, { effect: 'warding_bond', saveBonus: 5 }]} | ${'20'}  | ${'d20 (15) + 5 +5 [Warding Bond]'}
   `('warding_bond buff — $label', async ({ buffs, total, breakdown }) => {
     rigDice([15]);
     mockStore({ 'testTarget.activeBuffs': buffs });
@@ -363,9 +365,11 @@ describe('SavePromptModal — save bonus sources', () => {
     const { total: visibleTotal, breakdown: visibleBreakdown } = await rollSave();
 
     // The exact breakdown pin doubles as the no-fabrication check: a missing
-    // saveBonus must not render a Warding Bond token. The 1-before-5 pair
-    // pins the `.find(effect && saveBonus)` first-truthy read — a max/last/
-    // sum-wins reader would total 20/20/21 instead of 16.
+    // saveBonus must not render a Warding Bond token. The 1-before-5 pair pins
+    // the MAX single-bond read — the old first-wins `.find` reader totaled 16
+    // and a sum-wins reader 21, both RED against 20 (a last-wins reader also
+    // totals 20 on this pair — the three-bond pin in
+    // loggedDiceRollUtils.warding-bond.test.js covers that discrimination).
     expect(visibleTotal).toBe(total);
     expect(visibleBreakdown).toBe(breakdown);
   });

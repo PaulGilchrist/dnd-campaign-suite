@@ -322,10 +322,12 @@ describe('computePlayerAc', () => {
     loadEquipment.mockResolvedValueOnce([shield()]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: -1 }, ['Shield']))).toBe(11);
 
-    // Disk-faithful shield row (equipment_category "Armor" + armor_category "Shield",
-    // public/data/equipment.json:4122-4131): recognized as shield, +2 lands.
+    // Disk-faithful shield row (equipment_category "Shield" + armor_category "Shield",
+    // public/data/equipment.json:4139-4156 — owner ruling 2026-12-18 corrected the
+    // category from "Armor": a shield is not armor): recognized as shield via the
+    // equipment_category leg, +2 lands.
     loadEquipment.mockResolvedValueOnce([{
-      name: 'Shield', equipment_category: 'Armor', armor_category: 'Shield',
+      name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield',
       armor_class: { base: 2, dex_bonus: false, max_bonus: null },
     }]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: 3 }, ['Shield']))).toBe(15);

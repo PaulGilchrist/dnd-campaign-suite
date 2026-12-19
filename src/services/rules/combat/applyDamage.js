@@ -321,8 +321,16 @@ function getEpitomeResistances(activeBuffs) {
 // NPC target's live resistances — it gives Resistance to THAT damage instance
 // (halved by computeDamageAfterResistancesWithDetails). Byte-inert for every
 // other buff/effect; players already carry the addBuffResistances channel.
-function addElementalAbsorptionResistances(resistances, activeBuffs) {
-  const types = activeBuffs
+// EXPORTED for the save-lane convention (W8(a) owner ruling 2026-12-18): the
+// pre-reduced + ignoreResistance:true save lanes (ElementalAttunementModal /
+// SaveAttackAoeModal) fold the armed instance-resistance into their OWN local
+// pre-reduction with this same reader, so a save instance is halved exactly as
+// the attack lane's canonical pipeline halves it. Accepts the raw runtime
+// activeBuffs value (a non-array normalizes to empty — the lanes read it
+// straight off the store).
+export function addElementalAbsorptionResistances(resistances, activeBuffs) {
+  const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
+  const types = buffs
     .filter(b => b && b.effect === 'elemental_absorption' && Array.isArray(b.resistanceTypes))
     .flatMap(b => b.resistanceTypes);
   return types.length > 0 ? [...new Set([...resistances, ...types])] : resistances;
@@ -1238,7 +1246,13 @@ function isUsableRawDamage(rawDamage) {
 // resistanceTypes cover one of the incoming damage types. Strips the buff so
 // the resistance covers THAT instance only, then logs the raw→halved detail
 // plus the current THP (granted at press). Zero writes when no buff stands.
-async function consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage, damageTypes, resistanceDetails, campaignName }) {
+// The halving is proven two ways (W8(a) owner ruling 2026-12-18): the ATTACK
+// lane shows it as this apply's own 'resistant' detail; the SAVE-lane convention
+// pre-applies the halving upstream (locally pre-reduced + ignoreResistance:true),
+// so the engine's details carry none — the lane's preResistanceRawDamage marker
+// (the instance value BEFORE its pre-reduction) says the halving already
+// happened. An immune instance is immunity, not absorption: the stamp stays armed.
+async function consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage, damageTypes, resistanceDetails, campaignName, preResistanceRawDamage = null }) {
   const rawBuffs = getRuntimeValue(creature.name, 'activeBuffs', campaignName);
   const activeBuffs = Array.isArray(rawBuffs) ? rawBuffs : [];
   const buff = activeBuffs.find(b => b && b.effect === 'elemental_absorption' && Array.isArray(b.resistanceTypes));
@@ -1246,18 +1260,27 @@ async function consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDam
   const lowerTypes = damageTypes.map(t => String(t).toLowerCase());
   const matched = buff.resistanceTypes.find(rt => lowerTypes.includes(String(rt).toLowerCase()));
   if (!matched) return;
-  const resisted = (resistanceDetails || []).some(rd => rd.status === 'resistant' && String(rd.damageType).toLowerCase() === String(matched).toLowerCase());
-  if (!resisted) return;
+  const details = resistanceDetails || [];
+  const matchesType = (rd) => String(rd.damageType).toLowerCase() === String(matched).toLowerCase();
+  const resistedHere = details.some(rd => rd.status === 'resistant' && matchesType(rd));
+  const immuneHere = details.some(rd => rd.status === 'immune' && matchesType(rd));
+  const preReducedByLane = preResistanceRawDamage != null && !immuneHere;
+  if (!resistedHere && !preReducedByLane) return;
   setRuntimeValue(creature.name, 'activeBuffs', activeBuffs.filter(b => !(b && b.effect === 'elemental_absorption')), campaignName);
   const tempHp = Number(getRuntimeValue(creature.name, 'tempHp', campaignName) || 0);
+  // The log's raw number is the value the halving acted ON: the attack lane's
+  // engine-side raw, or the save lane's marker — the engine only ever sees the
+  // already-halved input there (rawDamage === finalDamage), so claiming the
+  // engine-side raw would print "X halved to X".
+  const absorbedFrom = preResistanceRawDamage != null ? preResistanceRawDamage : rawDamage;
   addEntry(campaignName, {
     type: 'automation',
     automationType: 'elemental_absorption_applied',
     characterName: creature.name,
     name: 'Elemental Absorption',
-    description: `${creature.name} absorbs this instance of ${matched} damage — ${rawDamage} halved to ${finalDamage}; ${tempHp} Temporary Hit Points standing.`,
+    description: `${creature.name} absorbs this instance of ${matched} damage — ${absorbedFrom} halved to ${finalDamage}; ${tempHp} Temporary Hit Points standing.`,
     damageTypes,
-    rawDamage,
+    rawDamage: absorbedFrom,
     appliedDamage: finalDamage,
     tempHp,
     timestamp: Date.now(),
@@ -1283,7 +1306,7 @@ function buildDamageResult({ finalDamage, oldHp, newHp, rawDamage, damageReduced
   };
 }
 
-export async function applyDamageToTarget(combatSummary, targetName, rawDamage, damageTypes, { campaignName, characters, ignoreResistance = false, attackerName = null, suppressHpLog = false, ...options } = {}) {
+export async function applyDamageToTarget(combatSummary, targetName, rawDamage, damageTypes, { campaignName, characters, ignoreResistance = false, attackerName = null, suppressHpLog = false, preResistanceRawDamage, ...options } = {}) {
   if (!combatSummary) return null;
   if (!isUsableRawDamage(rawDamage)) return null;
   const creature = combatSummary.creatures.find(c => c.name === targetName);
@@ -1308,7 +1331,10 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   // (press-at-pending-hit), log the raw→halved instance detail and consume
   // the one-shot stamp so a later hit never re-halves (parry_consumed
   // MA-0341 one-shot lineage). Zero-effect when no matching armed buff.
-  await consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage: resResult.finalDamage, damageTypes, resistanceDetails: resResult.typeDetails, campaignName });
+  // W8(a) ruling: the save-lane convention rides preResistanceRawDamage (the
+  // instance value before the lane's own pre-reduction) so the consumer sees
+  // and consumes on save damage too — the engine never re-halves there.
+  await consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage: resResult.finalDamage, damageTypes, resistanceDetails: resResult.typeDetails, campaignName, preResistanceRawDamage });
 
   const absorbed = absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage: resResult.finalDamage, campaignName });
   const { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp, tempHpAbsorb } = absorbed;

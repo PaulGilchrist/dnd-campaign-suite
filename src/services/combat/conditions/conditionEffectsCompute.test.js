@@ -83,6 +83,12 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     ['modify_d20_roll defaults to 2d4', { saveModifiers: [{ target: 'saving_throw', effect: 'modify_d20_roll' }] }, { modifyD20Roll: true, modifyD20RollDice: '2d4' }],
     ['pass_without_trace default bonus 10', { saveModifiers: [{ target: 'saving_throw', effect: 'pass_without_trace' }] }, { passWithoutTraceBonus: '10' }],
     ['pass_without_trace explicit bonus', { saveModifiers: [{ target: 'saving_throw', effect: 'pass_without_trace', bonusExpression: '+5' }] }, { passWithoutTraceBonus: '+5' }],
+    // save_bonus TAGGED-TOKEN grammar (owner ruling 2026-12-18 SESSION 25 Wave
+    // 6): the appended token carries the modifier's TRUE source so the sheet
+    // chips name it; expression stringifies the bonus (token format only —
+    // value selection unchanged).
+    ['save_bonus appends a token tagged with the modifier source', { saveModifiers: [{ source: 'Racial Shifting', target: 'saving_throw', effect: 'save_bonus', bonusExpression: 'wisdom_modifier' }] }, { saveBonusExpression: [{ source: 'Racial Shifting', expression: 'wisdom_modifier' }] }],
+    ['save_bonus defaults the expression to 0 and tracks abilities', { saveModifiers: [{ source: 'Test Feature', target: 'saving_throw', effect: 'save_bonus', abilities: ['CON'] }] }, { saveBonusAbilities: ['CON'], saveBonusExpression: [{ source: 'Test Feature', expression: '0' }] }],
     ['str_check_disadvantage', { saveModifiers: [{ target: 'check', effect: 'str_check_disadvantage' }] }, { strCheckDisadvantage: true }],
     ['ray_of_enfeeble_damage_reduction', { saveModifiers: [{ target: 'saving_throw', effect: 'ray_of_enfeeble_damage_reduction' }] }, { rayOfEnfeebleDamageReduction: true }],
     // Single-flag specialEffects table (owned here per #998) — one row each

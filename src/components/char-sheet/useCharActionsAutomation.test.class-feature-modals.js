@@ -59,7 +59,6 @@ describe('useCharActionsAutomation', () => {
             ['elfishLineage', 'elfishLineageModal'],
             ['gnomishLineage', 'gnomishLineageModal'],
             ['fiendishLegacy', 'fiendishLegacyModal'],
-            ['giantAncestry', 'giantAncestryModal'],
             // target selection
             ['sweepingAttackTarget', 'sweepingAttackTargetModal'],
             ['baitAndSwitchChoice', 'baitAndSwitchChoiceModal'],

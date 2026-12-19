@@ -173,9 +173,15 @@ export default function useModalHandlers({
                 const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
                 const riderResult = rollExpression(resolved);
                 if (riderResult) {
-                    const newFormula = `${formula} + ${resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
-                    const newTotal = total + riderResult.total;
-                    const newRolls = [...rolls, ...riderResult.rolls];
+                    // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT
+                    // SEMANTICS): the rider roll REPLACES the normal unarmed-strike
+                    // damage (feat text: '1d6 plus your Strength modifier instead of
+                    // the normal damage of an Unarmed Strike' — 2024 feats.json:3248);
+                    // never added to it. One canonical composition across both lanes —
+                    // the step twin is resolveUnarmedRiderOption in attackRollPostDamage.js.
+                    const newFormula = `${resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
+                    const newTotal = riderResult.total;
+                    const newRolls = [...riderResult.rolls];
                     const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
                     setRuntimeValue(playerStats.name, usedKey, getCurrentCombatRound(campaignName), campaignName);
                     setModalState({ damageTypeChoice: null });

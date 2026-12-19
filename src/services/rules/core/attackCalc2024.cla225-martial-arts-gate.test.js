@@ -5,6 +5,16 @@
 // not wearing armor or wielding a Shield."
 // Lane owner (cited by class-features / edge-cases / light-melee / light-ranged):
 // the MA eligibility gate AND the lv1-20 d6→d12 die ladder.
+// W12(a) note (run2#2731/#2732/#2733): the melee lane's Finesse gate flipped
+// these weapon-row ability bytes from max(STR,DEX)=DEX +5 to the gated
+// Strength +3 (Quarterstaff/Club/Longsword are all non-finesse). The separate
+// Martial Arts rule "use Dexterity for your unarmed strikes AND MONK WEAPONS"
+// is NOT implemented as an ability substitution in attackCalc2024.js —
+// applyMartialArtsDie swaps the damage DIE only — so a gated-open Monk's
+// monk-weapon rows read Strength here (the MA unarmed rows keep DEX via
+// buildMonkAttacks). That MA ability-sub divergence is pre-existing and
+// reported, not fixed in this lane; these pins stay honest until its own
+// ruling lands.
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
 
@@ -59,7 +69,9 @@ const LADDER = Array.from({ length: 20 }, (_, i) => {
 
 const classLevels = () => LADDER.map(([level, die]) => ({ level, martial_arts_die: die }));
 
-// STR 16 (+3), DEX 20 (+5), PB +6 at lv20 → +11 to hit.
+// STR 16 (+3), DEX 20 (+5), PB +6 at lv20. W12(a) Finesse gate: weapon rows
+// read Strength (+3 → +9 to hit); DEX 20 no longer drives non-Finesse Monk
+// weapons (the pre-gate max(STR,DEX) pair fed them DEX +5).
 const monk = (equipped, level = 20) => ({
   name: 'Disciplined_Monk',
   level,
@@ -87,28 +99,30 @@ describe('CLA-225 armor/shield gate', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff', 'Leather']));
 
     expect(unarmedRows(result)).toHaveLength(0);
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+5');
+    // W12(a) gate: Quarterstaff is not Finesse → Strength +3 (was DEX +5
+    // under the pre-gate max(STR,DEX) pair).
+    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
   });
 
   it('closes the gate with a Shield alone (no armor)', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff', 'Shield']));
 
     expect(unarmedRows(result)).toHaveLength(0);
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+5');
+    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
   });
 
   it('closes the gate while wielding a non-Monk weapon (Longsword)', () => {
     const result = getAttacks(CATALOG, [], monk(['Longsword']));
 
     expect(unarmedRows(result)).toHaveLength(0);
-    expect(rowFor(result, 'Longsword').damage).toBe('1d8+5');
+    expect(rowFor(result, 'Longsword').damage).toBe('1d8+3');
   });
 
   it('keeps the gate open for equipped items that are not weapons', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff', 'Bedroll']));
 
     expect(unarmedRows(result)).toHaveLength(2);
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d12+5');
+    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d12+3');
   });
 
   it('non-Monk classes never receive MA rows (Fighter in Leather)', () => {
@@ -124,10 +138,10 @@ describe('CLA-225 armor/shield gate', () => {
     });
 
     expect(unarmedRows(armored)).toHaveLength(0);
-    expect(rowFor(armored, 'Quarterstaff').damage).toBe('1d6+5');
+    expect(rowFor(armored, 'Quarterstaff').damage).toBe('1d6+3');
     expect(unarmedRows(unarmed)).toHaveLength(0);
     // Fighter staff keeps its normal damage — no MA d12 swap either.
-    expect(rowFor(unarmed, 'Quarterstaff').damage).toBe('1d6+5');
+    expect(rowFor(unarmed, 'Quarterstaff').damage).toBe('1d6+3');
   });
 });
 
@@ -137,13 +151,16 @@ describe('CLA-225 armor/shield gate', () => {
 // ---------------------------------------------------------------------------
 
 describe('CLA-225 MA die replaces Monk weapon damage', () => {
-  it('lv20 Quarterstaff-only: quarterstaff row is 1d12+DEX, MA unarmed rows present', () => {
+  it('lv20 Quarterstaff-only: quarterstaff row is 1d12+STR (gated), MA unarmed rows keep DEX', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff']));
 
     const staff = rowFor(result, 'Quarterstaff');
-    expect(staff.damage).toBe('1d12+5');
+    // W12(a) gate: Quarterstaff is non-finesse → STR +3 (was DEX +5 under the
+    // pre-gate max(STR,DEX) policy). The MA UNARMED rows below keep DEX —
+    // buildMonkAttacks is the Martial Arts unarmed lane, not the weapon gate.
+    expect(staff.damage).toBe('1d12+3');
     expect(staff.damageFormula).toContain('1d12');
-    expect(staff.hitBonus).toBe(11); // Math.max(STR 3, DEX 5) + PB 6
+    expect(staff.hitBonus).toBe(9); // STR 3 + PB 6 (W12(a) gate — non-finesse)
 
     const unarmed = unarmedRows(result);
     expect(unarmed).toHaveLength(2);
@@ -154,7 +171,7 @@ describe('CLA-225 MA die replaces Monk weapon damage', () => {
   it.each(LADDER)('lv%i: MA die 1d%i applies to Quarterstaff row', (level, die) => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff'], level));
 
-    expect(rowFor(result, 'Quarterstaff').damage).toBe(`1d${die}+5`);
+    expect(rowFor(result, 'Quarterstaff').damage).toBe(`1d${die}+3`);
     const unarmed = unarmedRows(result);
     expect(unarmed.length).toBeGreaterThan(0);
     expect(unarmed[0].damage).toBe(`1d${die}+5`);
@@ -163,7 +180,8 @@ describe('CLA-225 MA die replaces Monk weapon damage', () => {
   it('light Monk weapon (Club) row also receives the MA die', () => {
     const result = getAttacks(CATALOG, [], monk(['Quarterstaff', 'Club']));
 
-    expect(rowFor(result, 'Club').damage).toBe('1d12+5');
-    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d12+5');
+    // Both weapons are non-finesse → W12(a) gate reads STR +3 on both rows.
+    expect(rowFor(result, 'Club').damage).toBe('1d12+3');
+    expect(rowFor(result, 'Quarterstaff').damage).toBe('1d12+3');
   });
 });

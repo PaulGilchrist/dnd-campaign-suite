@@ -44,6 +44,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
 // the failed-save branch is exercised here (all prompts fail); evasion/resist
 // arithmetic is owned by applyDamage.helpers.test.js and evasionUtils.test.js.
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
+  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
   applyDamageToTarget: vi.fn((cs, name, dmg) => ({ finalDamage: dmg, newHp: 143 - dmg })),
   computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess) => {
     if (!success) return raw;

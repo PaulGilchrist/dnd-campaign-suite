@@ -141,11 +141,12 @@ describe('attackCalc2024 - getAttacks base seams', () => {
     ]);
   });
 
-  // Melee ability select (attackCalc2024.js:285-290 resolveMeleeAbilityPair):
-  // max(STR, DEX), tie → Dexterity. This is the base lane's owned axis —
-  // light-melee uses a fixed STR 0/DEX 3 (seam placement only), and the
-  // non-finesse DEX>STR textbook divergence is honestly pinned in
-  // attackCalc.test.js (owner-ruling candidate, test-maintain-bugs.md).
+  // Melee ability select (attackCalc2024.js resolveMeleeAbilityPair — W12(a)
+  // FINESSE GATE, owner ruling run2#2731/#2732/#2733): only FINESSE weapons
+  // take the STR-or-DEX choice (max, tie → Dexterity); non-finesse melee
+  // reads Strength only. This is the base lane's owned axis — light-melee
+  // covers the Finesse light-weapon seam, and the 5e twin's gate is pinned
+  // in attackCalc.test.js.
   it.each([
     {
       label: 'STR +4 > DEX +0 → Strength drives hit and damage',
@@ -161,7 +162,20 @@ describe('attackCalc2024 - getAttacks base seams', () => {
       },
     },
     {
-      label: 'DEX +4 > STR +0 → Dexterity drives hit and damage',
+      label: 'non-finesse Longsword with DEX +4 > STR +0 → Strength drives (W12(a) gate falsifier)',
+      abilities: { str: 0, dex: 4 },
+      equipped: ['Longsword'],
+      row: {
+        name: 'Longsword', damage: '1d8+0', damageType: 'Slashing',
+        damageFormula: 'Damage Formula = Weapon (1d8) + Strength Bonus (0)',
+        hitBonus: 2,
+        hitBonusFormula: 'To Hit Bonus Formula = Strength Bonus (0) + Proficiency (2)',
+        range: 5, type: 'Action', weaponType: 'melee', mastery: 'Sap',
+        properties: ['Versatile'],
+      },
+    },
+    {
+      label: 'DEX +4 > STR +0 → Dexterity drives hit and damage (Finesse keeps the choice)',
       abilities: { str: 0, dex: 4 },
       equipped: ['Rapier'],
       row: {
@@ -174,7 +188,7 @@ describe('attackCalc2024 - getAttacks base seams', () => {
       },
     },
     {
-      label: 'tie STR +2 = DEX +2 → Dexterity wins the tie',
+      label: 'tie STR +2 = DEX +2 → Dexterity wins the tie (Finesse)',
       abilities: { str: 2, dex: 2 },
       equipped: ['Shortsword'],
       row: {

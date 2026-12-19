@@ -68,7 +68,9 @@ const HANDAXE = {
 
 const CATALOG = [DAGGER, SICKLE, HANDAXE];
 
-// lv1 Fighter, PB +2. DEX +3 > STR +0 → Dexterity drives every row.
+// lv1 Fighter, PB +2. DEX +3 > STR +0: the W12(a) Finesse gate — the Finesse
+// Dagger reads Dexterity +3, while the non-finesse Sickle/Handaxe rows read
+// Strength +0 (the pre-gate max(STR,DEX) policy fed them DEX +3).
 // No campaignName → resolveOffHandActionType takes its pure 'Bonus Action'
 // branch (Nick latch lives in the nick lanes), so no runtime mocks needed.
 const TWF = [{ effect: 'two_weapon_fighting', name: 'Dual Wielding' }];
@@ -119,10 +121,12 @@ describe('attackCalc2024 - light melee weapons', () => {
       equipped: ['Handaxe', 'Dagger'], passives: [],
       rows: [
         {
-          name: 'Handaxe', damage: '1d6+3', damageType: 'Slashing',
-          damageFormula: 'Damage Formula = Weapon (1d6) + Dexterity Bonus (3)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
+          // W12(a) gate: Handaxe is non-finesse → STR 0 (was DEX 3 under the
+          // pre-gate max policy); the Finesse Dagger off-hand keeps DEX 3.
+          name: 'Handaxe', damage: '1d6+0', damageType: 'Slashing',
+          damageFormula: 'Damage Formula = Weapon (1d6) + Strength Bonus (0)',
+          hitBonus: 2,
+          hitBonusFormula: 'To Hit Bonus Formula = Strength Bonus (0) + Proficiency (2)',
           range: 5, type: 'Action', weaponType: 'melee', mastery: 'Vex',
           properties: ['Light', 'Thrown', 'Monk'],
         },
@@ -141,10 +145,12 @@ describe('attackCalc2024 - light melee weapons', () => {
       equipped: ['Handaxe', 'Dagger'], passives: TWF,
       rows: [
         {
-          name: 'Handaxe', damage: '1d6+3', damageType: 'Slashing',
-          damageFormula: 'Damage Formula = Weapon (1d6) + Dexterity Bonus (3)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
+          // W12(a) gate: Handaxe is non-finesse → STR 0 (was DEX 3 under the
+          // pre-gate max policy); the Finesse Dagger off-hand keeps DEX 3.
+          name: 'Handaxe', damage: '1d6+0', damageType: 'Slashing',
+          damageFormula: 'Damage Formula = Weapon (1d6) + Strength Bonus (0)',
+          hitBonus: 2,
+          hitBonusFormula: 'To Hit Bonus Formula = Strength Bonus (0) + Proficiency (2)',
           range: 5, type: 'Action', weaponType: 'melee', mastery: 'Vex',
           properties: ['Light', 'Thrown', 'Monk'],
         },
@@ -171,10 +177,11 @@ describe('attackCalc2024 - light melee weapons', () => {
           properties: ['Finesse', 'Light', 'Thrown', 'Monk'],
         },
         {
+          // W12(a) gate: Sickle is non-finesse → the off-hand row reads STR 0.
           name: 'Sickle', damage: '1d4', damageType: 'Slashing',
           damageFormula: 'Damage Formula = Weapon (1d4)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
+          hitBonus: 2,
+          hitBonusFormula: 'To Hit Bonus Formula = Strength Bonus (0) + Proficiency (2)',
           range: 5, type: 'Bonus Action', weaponType: 'melee', mastery: 'Nick',
           properties: ['Light', 'Monk'],
         },

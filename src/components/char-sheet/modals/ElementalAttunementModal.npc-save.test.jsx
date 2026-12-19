@@ -85,6 +85,18 @@
  * the incoming value unless the caller set ignoreResistance, so the new RESISTANT-target
  * regressions prove halve-ONCE behaviorally: reverting the convention makes the mirror halve
  * the pre-reduced value AGAIN (HP moves by floor(raw/4) — RED).
+ * FIXED (W8(a) owner ruling 2026-12-18 — Elemental Absorption vs save damage): the
+ * convention gained TWO legs. (1) Every apply on this lane now carries the
+ * `preResistanceRawDamage` marker (the instance value BEFORE the lane's own
+ * pre-reduction) — the engine's consumeElementalAbsorptionOnApply sees/consumes on save
+ * damage (the RAW "when you take damage" reading; ignoreResistance:true produces no
+ * 'resistant' detail, so the marker is what the consumer sees). (2) The lane FOLDS the
+ * armed elemental_absorption (MA-0681) instance-resistance into its OWN local
+ * pre-reduction (addElementalAbsorptionResistances — the engine's NPC fold twin), so a
+ * save instance is halved exactly ONCE as the attack lane's canonical pipeline halves it
+ * (resistance never stacks). The 6 convention arg pins flipped with the marker field;
+ * the armed fold is pinned below. The consume itself (stamp strip + honest log) is
+ * engine-side — pinned in applyDamage.elemental-absorption.test.js.
  *
  * Anti-vacuity: live runtime store (cells inspected directly — a never-issued commit is a missing
  * cell, not a call-recorder echo); live applyDamage mock mutates the ONE by-identity combat
@@ -326,7 +338,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             }]]);
             // Damage applied UNHALVED through the live mutator: exact call args AND the moved HP.
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 5, [damageType], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(2);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith(formula);
@@ -373,11 +385,57 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['fire'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             // HP moved exactly the halve-ONCE amount: 7 − 2 = 5 (the mirror's second halve
             // under the reverted convention would land 6 — the behavioral RED).
             expect(npc.currentHp).toBe(5);
+            await expectSingleSummaryRow('abjure-result-fail', 'Goblin1: Failed (d20 11+-10 = 1). 1d10 fire: 1d10 [5] = 5 → 2 fire damage');
+        });
+
+        // W8(a) owner ruling (2026-12-18) — the save lane FOLDS the armed Elemental
+        // Absorption (MA-0681) instance-resistance into its OWN pre-reduction: an armed
+        // Fire-absorbing NPC takes the save instance HALVED (the fold — resistance never
+        // stacks, so the halve is exactly ONCE), and the apply rides the folded value with
+        // the preResistanceRawDamage marker (the PRE-fold instance value) so the engine's
+        // absorption consumer sees/consumes. The consume itself (stamp strip + honest log)
+        // is pinned engine-side in applyDamage.elemental-absorption.test.js — this file's
+        // stub is the harness engine mirror, not the rules consumer.
+        it('armed Elemental Absorption (MA-0681): the save instance folds HALVED locally and rides the preResistanceRawDamage marker', async () => {
+            cells.set(`${NPC}|activeBuffs`, [{ effect: 'elemental_absorption', resistanceTypes: ['Fire'] }]);
+            const { npc, summary } = seedNpc();
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Fire');
+
+            await waitFor(() => expect(logService.addEntry).toHaveBeenCalled());
+            // The fold halved the failed-save 5 → 2 ONCE; the marker carries the PRE-fold
+            // instance value (the absorption consumer's honest raw), NOT the folded 2.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['fire'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(npc.currentHp).toBe(5); // 7 − 2, through the live mutator
+            // The log row claims the folded number (#628 discipline: claim ≤ applied).
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: NPC,
+                saveType: 'dex',
+                saveDc: 12,
+                saveResult: 'failure',
+                saveRoll: 11,
+                saveBonus: -10,
+                saveRawRolls: [11],
+                timestamp: FROZEN_TS,
+                formula: '1d10',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'fire',
+                finalDamage: 2,
+            }]]);
             await expectSingleSummaryRow('abjure-result-fail', 'Goblin1: Failed (d20 11+-10 = 1). 1d10 fire: 1d10 [5] = 5 → 2 fire damage');
         });
     });
@@ -419,7 +477,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             }]]);
             // Damage applied UNHALVED through the live mutator: exact call args AND the moved HP.
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 5, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(2);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
@@ -478,7 +536,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 2, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(5);
             // The push gate: a saved target is pushed NOWHERE — zero store writes.
@@ -521,7 +579,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(5);
             const pushEffect = {
@@ -572,7 +630,7 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
                 finalDamage: 2,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['fire'], {
-                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 2, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(npc.currentHp).toBe(5);
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();

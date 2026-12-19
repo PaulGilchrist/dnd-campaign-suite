@@ -5,6 +5,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { sendDeathSavePrompt } from '../../../combat/conditions/savePromptService.js';
 import utils from '../../../ui/utils.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { isRageActive } from '../../../shared/isRageActive.js';
 
 function barbarianLevelOf(playerStats) {
     return playerStats.class?.class_levels?.find(cl => cl.name === 'Barbarian')?.level || playerStats.level || 1;
@@ -62,7 +63,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const rawBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(rawBuffs) ? rawBuffs : [];
-    const rageActive = activeBuffs.some(b => b.name === 'Rage');
+    const rageActive = isRageActive(activeBuffs);
     if (!rageActive) {
         return {
             type: 'popup',

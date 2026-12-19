@@ -25,9 +25,10 @@
  * This lane owns: the exact prompt payloads per element branch (damage / speed_reduction), unique
  * promptIds, save-result resolution — exact 'roll' and 'ability_use' log rows, exact HP writes
  * THROUGH the live summary fixture (half on save / full on fail), speed_reduction written through
- * the live store on the TARGET's key, the pending-gate per promptId (out-of-order dispatch),
- * junk/unknown-promptId drops, listener teardown on unmount, and the player addEntry rejection
- * lanes.
+ * the live store on the TARGET's key, the Thunder player-side push te (Wave 7(a) — canonical
+ * campaign-bucket registerTargetEffect lane + the `if (!success)` gate), the pending-gate per
+ * promptId (out-of-order dispatch), junk/unknown-promptId drops, listener teardown on unmount,
+ * and the player addEntry rejection lanes.
  *
  * TRIMMED (2026-12-13 audit):
  * - Lightning arm of the DISPATCH it.each — REMOVED, the describe is now a single Fire `it`:
@@ -57,21 +58,20 @@
  * - combatData mock key `setCombatSummaryCache` — PURGED phantom (#1910): the component
  *   imports getCombatSummary ONLY; nothing in this file touches the cache setter.
  *
- * FLAG (defects, pinned not fixed — found live, owned here as the player resolution lane;
- * line refs re-verified against current component bytes 2026-12-13, Thunder bullet re-verified
- * post-fix 2026-12-14 — the other bullets' refs ride the queued stale-cross-ref cleanup):
- * - ElementalAttunementModal.jsx:225-254,:532 — Thunder push has NO player-side
- *   IMPLEMENTATION (ADJUDICATED 2026-12-14, Thunder dispatch fix): the NPC face was fixed by
- *   dispatching `effect` before `damage` (see .npc-save FIXED note — resolveNpcPushResult now
- *   composes damage + applyNpcPush), but the PLAYER chain (queuePlayerSavePrompt → save-result →
- *   applyAttunementSaveDamage/applyAttunementSaveEffect) implements damage and speed_reduction
- *   ONLY — no push resolver exists anywhere in it, and inventing one was ruled OUT OF SCOPE.
- *   The player face therefore STAYS damage-first on purpose: Thunder queues the damage prompt
- *   and the failed save lands the 1d6; the promised 10 ft push remains a DOCUMENTED GAP.
- *   Reordering the player dispatch without a push implementation would route Thunder into the
- *   speed_reduction lane and silently drop its damage — strictly worse. The Thunder arm below
- *   pins this honest post-fix player behavior (damage lands, push still absent — a gap, not
- *   dead-code dispatch ordering).
+ * FIXED (Wave 7(a), owner ruling 2026-12-18 — was: FLAG 'Thunder push has NO player-side
+ * IMPLEMENTATION', adjudicated 2026-12-14 and pinned-not-fixed in the Thunder arm): the
+ * PLAYER chain (queuePlayerSavePrompt → save-result → applyAttunementSaveDamage/Effect)
+ * implemented damage + speed_reduction ONLY — the NPC face got its push chain in the
+ * 2026-12-14 Thunder dispatch fix (.npc-save FIXED note: resolveNpcPushResult composes
+ * damage + applyNpcPush), but PLAYER targets never received Thunder's 10 ft push. The owner
+ * ruled W7(a) BUILD THE PLAYER-SIDE PUSH RESOLVER: the player face now wires the SAME
+ * canonical registerTargetEffect push lane as the NPC face's applyNpcPush (fixpass#35 —
+ * precedents WM-006 applyPushMastery + CLA-393 wrathOfTheSeaHandler) via applyPlayerPush,
+ * gated on the FAILED save and applied AFTER the damage — the adjudicated damage-first
+ * ordering STANDS (reordering would route Thunder into the speed_reduction lane and
+ * silently drop its 1d6). The Thunder arm below pins the completed feature: the failed save
+ * lands the 1d6 AND the canonical campaign-bucket push te (exact row, live cell — the
+ * .npc-save Thunder pin idiom); the saved arm pins the `if (!success)` push gate.
  * FIXED (run2#1977 — ElementalAttunementModal player save-result listener integrity, THREE
  * legs in ONE dispatch 2026-12-15; each leg re-verified live at current component bytes first,
  * each honest pin below flipped to the FIXED behavior — never deleted):
@@ -164,6 +164,13 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
         cells,
         getRuntimeValue: vi.fn(read),
         setRuntimeValue: vi.fn(write),
+        // Wave 7(a): the player-side push resolver loads the REAL
+        // targetEffectDefinitions → targetEffectsBucket chain, whose empty-bucket
+        // evict branch imports deleteRuntimeKey. This lane never empties the bucket
+        // (the push te is a one-row append), so it stays uncalled — declared so the
+        // mock stays store-faithful to the module surface instead of a missing-export
+        // undefined (.npc-save precedent).
+        deleteRuntimeKey: vi.fn(),
     };
 });
 
@@ -459,18 +466,18 @@ describe('ElementalAttunementModal — player save resolution', () => {
             {
                 element: 'Fire', formula: '1d10', damageType: 'fire',
                 detail: { success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 5 },
-                saveResult: 'failure', finalDamage: 5, expectedHp: 15,
+                saveResult: 'failure', finalDamage: 5, expectedHp: 15, preResistanceRawDamage: 5,
                 line: 'Player1: Failed (d20 5+3 = 8). 1d10 fire: 1d10 [5] = 5 → 5 fire damage',
             },
             {
                 element: 'Fire', formula: '1d10', damageType: 'fire',
                 detail: { success: true, roll: 15, saveBonus: 3, total: 18, rawDamage: 5 },
-                saveResult: 'success', finalDamage: 2, expectedHp: 18,
+                saveResult: 'success', finalDamage: 2, expectedHp: 18, preResistanceRawDamage: 2,
                 line: 'Player1: Saved (d20 15+3 = 18). 1d10 fire: 1d10 [5] = 5 → 2 fire damage',
             },
             // TRIMMED (2026-11-27): Lightning arm removed — its '1d8'→dice + payload bytes
             // are pinned by the Lightning DISPATCH arm; resolution shape is pinned by Fire.
-        ])('$element $saveResult: exact roll row, exact applyDamage opts, HP moved THROUGH the live fixture', async ({ element, formula, damageType, detail, saveResult, finalDamage, expectedHp, line }) => {
+        ])('$element $saveResult: exact roll row, exact applyDamage opts, HP moved THROUGH the live fixture', async ({ element, formula, damageType, detail, saveResult, finalDamage, expectedHp, preResistanceRawDamage, line }) => {
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
@@ -507,7 +514,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
             // creatures of the summary) AND the HP that actually moved on the fixture.
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', finalDamage, [damageType], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, preResistanceRawDamage, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(expectedHp);
             // No conditions on a damage element; target's condition cell stays unwritten.
@@ -555,7 +562,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 finalDamage: 8,
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 8, ['fire'], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, preResistanceRawDamage: 8, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(12); // 20 − echo(8), full on a failed save
             // The dice rolled EXACTLY ONCE — at the queue. The resolver rolls NOTHING
@@ -612,7 +619,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
             }]]);
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 2, ['fire'], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             // HP moved exactly the halve-ONCE amount: 20 − 2 = 18 (the mirror's second halve
             // under the reverted convention would land 19 — the behavioral RED).
@@ -710,17 +717,22 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(results.textContent).toBe('Player1: Save refused — no effect.');
         });
 
-        it('Thunder: failed save lands damage; the 10 ft push stays a DOCUMENTED GAP — the player chain has NO push implementation (adjudicated 2026-12-14)', async () => {
-            // (header flag :225-254,:532 — the NPC face's dead-push FLAG is FIXED by
-            // effect-before-damage dispatch, see .npc-save; the player face deliberately keeps
-            // damage-first because no player-side push resolver exists to dispatch TO)
+        // Wave 7(a) — the player-side push resolver (was: the documented-gap FLAG arm;
+        // header FIXED note). The player face STAYS damage-first (adjudicated 2026-12-14):
+        // applyAttunementSaveDamage lands the 1d6, then applyPlayerPush wires the 10 ft
+        // push through the canonical registerTargetEffect lane on the FAILED save — the
+        // same lane/shape as the NPC face's applyNpcPush (.npc-save Thunder arm) and the
+        // fleet's save-effect push lanes (CLA-393 wrathOfTheSeaHandler, SaveAttackAoeModal).
+        it('Thunder: failed save lands the 1d6 AND the canonical campaign-bucket push te (Wave 7(a) player-side push resolver)', async () => {
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
             render(<ElementalAttunementModal {...makeProps()} />);
             await clickElementAndWaitForPrompt('Thunder');
 
-            // Queued WITHOUT the effect: same damage-branch payload shape as Fire/Lightning.
+            // Queued WITHOUT the effect: same damage-branch payload shape as Fire/Lightning
+            // (Thunder carries damage, so the queue's damage branch — rawDamage — is the one
+            // it has always taken; the push rides the save-result face).
             expect(savePromptService.sendSavePrompt.mock.calls).toEqual([[CAMPAIGN, {
                 promptId: PROMPT_ID_1,
                 targetName: 'Player1',
@@ -737,15 +749,51 @@ describe('ElementalAttunementModal — player save resolution', () => {
             // flushed by dispatchSaveResult's act — direct asserts, no polling.
             expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 5, ['thunder'], {
-                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, attackerName: PLAYER, suppressHpLog: false,
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(15);
-            // THE PIN (gap adjudication): the failed CON save still owes a 10 ft push, but the
-            // player chain has NO push implementation — targetEffects NEVER appears. This is a
-            // documented product gap, NOT dead-code dispatch ordering (the NPC face's ordering
-            // defect was fixed 2026-12-14; see .npc-save FIXED note).
-            expect(cells.has('Player1|targetEffects')).toBe(false);
+            // THE FLIPPED PIN (Wave 7(a) — was: 'targetEffects NEVER appears — a documented
+            // product gap'): the failed CON save now OWES its 10 ft push. applyPlayerPush
+            // rides the CANONICAL registerTargetEffect lane: the REGISTERED 'push' te row
+            // lands in the CAMPAIGN 'targetEffects' bucket — the lane
+            // computeConditionEffects' EARLY push handler (te.value || 10) and the badge
+            // lane read. Source = the feature name; value/movedDistanceFt = the authored
+            // effectValue '10' as a NUMBER; duration 'instant'. Written through the REAL
+            // registerTargetEffect (read-findIndex-merge + writeTargetEffectsBucket) onto
+            // the live cells — the stored row is inspected directly, not a call-recorder
+            // echo (.npc-save Thunder pin idiom, byte-identical shape).
+            const pushEffect = {
+                target: 'Player1',
+                effect: 'push',
+                source: 'Elemental Attunement',
+                duration: 'instant',
+                value: 10,
+                movedDistanceFt: 10,
+            };
+            expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [pushEffect], CAMPAIGN, true);
+            expect(cells.get('campaign|targetEffects')).toEqual([pushEffect]);
+            expect(cells.size).toBe(1);
+        });
+
+        it('Thunder: saved save takes HALF damage and NO push te — the `if (!success)` push gate holds (Wave 7(a))', async () => {
+            const p1 = makePlayer('Player1', 20, 3);
+            const summary = seedPlayers(p1);
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            await clickElementAndWaitForPrompt('Thunder');
+
+            await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', success: true, roll: 15, saveBonus: 3, total: 18, rawDamage: 5 });
+
+            // Half on save (dcSuccess 'half'): 20 − 2 = 18, through the live mutator.
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 2, ['thunder'], {
+                campaignName: CAMPAIGN, characters: [p1], ignoreResistance: true, preResistanceRawDamage: 2, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(p1.currentHp).toBe(18);
+            // The push gate: a saved target is pushed NOWHERE — zero store writes.
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+            expect(cells.size).toBe(0);
         });
     });
 

@@ -97,6 +97,62 @@ describe('useJourneyChoices — live convergence via the campaigns-list event', 
     expect(loadMeta).toHaveBeenCalledTimes(1);
     expect(result.current.journeyChoices).toBe(true);
   });
+
+  // Same-campaign overlap (SESSION 21 addendum 9 ruling — the request-
+  // generation counter): campaignRef discriminates campaign IDENTITY, but
+  // two overlapping reads for the SAME campaign (back-to-back 'updated'
+  // events) share the name — the earlier-issued, slower response can still
+  // win by resolution order. The LATEST ISSUED read wins.
+  it('two overlapping same-campaign refreshes: the earlier-issued slower read never lands after the latest', async () => {
+    loadMeta.mockResolvedValueOnce({ journeyChoices: false });
+    const { result } = renderHook(() => useJourneyChoices('test-campaign'));
+    await waitFor(() => expect(result.current.journeyChoices).toBe(false));
+
+    // Back-to-back 'updated' events → two overlapping reads. The LATEST
+    // read resolves normally; the earlier-issued read is still in flight
+    // carrying the older value.
+    let resolveFirst;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ journeyChoices: false });
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+    await waitFor(() => expect(loadMeta).toHaveBeenCalledTimes(3));
+
+    // The earlier-issued read lands LAST with the older value: the
+    // generation guard discards it — the stale gate must never flip back.
+    await act(async () => { resolveFirst({ journeyChoices: true }); });
+    expect(result.current.journeyChoices).toBe(false);
+  });
+
+  it('an earlier-issued refresh that resolves FIRST is still superseded — the stale gate never paints', async () => {
+    // Mount keeps the default ON; both overlapping reads carry the newer
+    // OFF value.
+    const { result } = renderHook(() => useJourneyChoices('test-campaign'));
+    await waitFor(() => expect(result.current.journeyChoices).toBe(true));
+
+    let resolveFirst;
+    let resolveSecond;
+    loadMeta
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+    act(() => { fireCampaignsList('test-campaign'); });
+    act(() => { fireCampaignsList('test-campaign'); });
+
+    // The EARLIER-issued read resolves first: the generation guard must
+    // still refuse it (the latest read is already current) — the gate stays
+    // ON until the latest read lands.
+    await act(async () => {
+      resolveFirst({ journeyChoices: false });
+    });
+    expect(result.current.journeyChoices).toBe(true);
+
+    // The latest read then lands and applies.
+    await act(async () => {
+      resolveSecond({ journeyChoices: false });
+    });
+    expect(result.current.journeyChoices).toBe(false);
+  });
 });
 
 describe('useJourneyChoices — save round-trip', () => {
