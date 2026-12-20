@@ -3,8 +3,11 @@
 // combat_superiority_commanding_presence_reaction entry, so the collector's
 // `if (!info) continue` dropped the feature before it reached automation.reactions.
 // The router already mapped the type to reactions; only the builder was missing.
-// Envelope values anchored VERBATIM to the public/data/2024/maneuvers.json disk row
-// (WIS save, disadvantage_next_attack until_end_of_next_turn, 30_ft, Charisma → CHA).
+// Envelope values anchored to the public/data/2024/maneuvers.json disk row
+// (WIS save, disadvantage_next_attack until_end_of_next_turn, 30_ft). saveAbility
+// 'CHA' is the lane constant (the disk row authors NO saveAbility; the 2024 class
+// data says STR/DEX for the maneuver DC — BATCH 4 STAY+REPORT, owner ruling
+// 2026-12-19).
 // Routing breadth lives in automationCollector.types.test.js, but that matrix has no
 // row for this type — test 3 pins this lane's bucket exclusivity end-to-end.
 import { describe, it, expect } from 'vitest'
@@ -81,23 +84,27 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
             saveAbility: 'WIS',
         })
 
-        // Minimal automation: the sibling reaction fields still default (and CHA
-        // matches the disk row's Charisma save anchor), maneuverName falls back to
-        // feature name — but reactionEffect has NO builder default (no-fallback law,
-        // Q14 2026-12-19): a missing token rides the routed row through as exactly
-        // undefined so executeActionManeuvers.js's W16(a) guard (`!auto.reactionEffect`
-        // → loud refusal before any pay, pinned in commandingPresenceReaction.mn004.test.js)
-        // refuses the bad row instead of being silently masked as 'disadvantage_next_attack'.
+        // Minimal automation — the BATCH 4 (owner ruling 2026-12-19) verdicts on
+        // one face: maneuverName rides VERBATIM (the retired `|| feature.name`
+        // fallback fabricated the display name "… (Reaction)", which is not a
+        // maneuvers.json row name — the dispatcher refuses a missing name before
+        // any pay), reactionEffect has NO builder default (#802, no-fallback law:
+        // a missing token rides through as exactly undefined to the W16(a) guard,
+        // pinned in commandingPresenceReaction.mn004.test.js), and the sibling
+        // reaction fields keep their rules-defined constants (2024 PHB Commanding
+        // Presence: WIS save / 30_ft / until_end_of_next_turn — STAY+documented).
         const minimal = builder({ name: MINIMAL_NAME, automation: { type: AUTO.type } })
         expect(minimal).toEqual({
             ...FULL_ENVELOPE,
             reactionEffect: undefined,
             name: MINIMAL_NAME,
             description: '',
-            maneuverName: MINIMAL_NAME,
+            maneuverName: undefined,
         })
         expect('reactionEffect' in minimal).toBe(true)
         expect(minimal.reactionEffect).toBeUndefined()
+        expect('maneuverName' in minimal).toBe(true)
+        expect(minimal.maneuverName).toBeUndefined()
     })
 
     it('collector keeps the row, routes it into automation.reactions and nowhere else, envelope intact', () => {

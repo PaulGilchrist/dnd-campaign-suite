@@ -104,7 +104,34 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const usesKey = getRuntimeUsesKey(featureName);
-    const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? 0);
+    const storedUses = getRuntimeValue(playerName, usesKey);
+    const currentUses = Number(storedUses ?? 0);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE B lane 6 —
+    // the ESCALATING-DC lane): a corrupt stored bucket coerces to NaN, and
+    // this handler has NO zero gate — the NaN would flow straight into the
+    // DC scaling below (saveDc = baseDc + NaN × scaling = a FABRICATED NaN
+    // save DC reaching the prompt) and into the commit-time `currentUses + 1`
+    // write (NaN+1 = NaN wiping the escalation ladder). The default leg is
+    // the literal 0 — provably finite — so non-finite can ONLY be a corrupt
+    // stored bucket: the BARE single-operand form applies (the
+    // useLoggedDiceRollSaves gloriousDefenseUses twin is the same shape).
+    // The guard sits BEFORE the DC scaling: a corrupt face refuses with a
+    // defect-naming popup, ZERO writes, NO save prompt (no NaN DC ever
+    // reaches it), no log row (developer guard — a corrupt store is NOT an
+    // exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[reactionSaveHeal] Refusing ${featureName} — stored ${usesKey} bucket is not a finite number:`, playerName, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // No uses cap: the disk automation block declares no uses/usesMax — the
     // feature text makes the escalating DC the only limiter ("Each time you use

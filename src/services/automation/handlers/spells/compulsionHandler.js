@@ -8,6 +8,27 @@ import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
+
+// Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2): NPC targets
+// auto-resolve at cast time — this lane rolls the d20 itself
+// (rollNpcCompulsionSave), so an armed holder within 60 ft who can see the
+// roller cancels the save's Advantage to a single normal d20, mirroring the
+// #777 save lanes (useLoggedDiceRollSaves.js maybeCancelSaveForcedMode). The
+// PLAYER branch routes through the extended SavePromptModal, which carries its
+// own consume — never consulted here. The NPC auto-roll consumes saveAdvantage
+// ALONE (the pinned Heightened asymmetry: the NPC dice never carry
+// disadvantage — the saveConfig disadvantage flag rides the PLAYER prompt
+// only), so the consult gates on the ONE flag the roll actually carries: a
+// Heightened-only NPC save is a plain d20 and NEVER spends the reaction.
+// All-or-nothing: the flag clears on consumption. A plain save is never
+// consulted (the reaction stays armed). The consume owns the campaign-log row
+// (restoreBalanceState.js addEntry); this lane stamps NO second row.
+async function maybeCancelSaveForcedMode({ isNpcTarget, campaignName, combatSummary, rollerName, rollName, saveAdvantage }) {
+    if (!isNpcTarget || !saveAdvantage) return saveAdvantage;
+    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, rollerName, rollName, 'save');
+    return cancelledBy ? false : saveAdvantage;
+}
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Compulsion
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -69,7 +90,7 @@ async function applyCompulsionSaveSuccess({ campaignName, casterName, actionName
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
-    const saveAdvantage = auto.advantage || false;
+    let saveAdvantage = auto.advantage || false;
 
     const casterName = playerStats.name;
 
@@ -95,6 +116,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
+    // Restore Balance (CLA-295, BATCH-2): the armed flag is consumed here too —
+    // saves are d20 rolls, so the reaction answers them like the attack lane.
+    const isNpcTarget = targetInfo?.target?.type === 'npc';
+    saveAdvantage = await maybeCancelSaveForcedMode({
+        isNpcTarget,
+        campaignName,
+        combatSummary: targetInfo.cs,
+        rollerName: targetName,
+        rollName: action.name,
+        saveAdvantage,
+    });
+
     const saveConfig = {
         targetName,
         attackerName: casterName,
@@ -108,7 +141,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
     // a save this handler rolls itself never arms a prompt.
-    const isNpcTarget = targetInfo?.target?.type === 'npc';
     const npcSave = isNpcTarget ? rollNpcCompulsionSave(targetInfo, targetName, dc, saveAdvantage) : null;
 
     const { promptId, promise } = isNpcTarget

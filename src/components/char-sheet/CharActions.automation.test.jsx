@@ -15,6 +15,8 @@ import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import CharActions from './CharActions.jsx';
 import { executeHandler } from '../../services/automation/index.js';
 import { getEmpoweredSpellDescription } from '../../services/rules/spells/empoweredSpellService.js';
+import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
+import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
 
 // --- Mocks ---
 
@@ -337,5 +339,35 @@ describe('CharActions - feature action rows', () => {
     expect(getByText('Reroll damage dice.')).toBeInTheDocument();
     expect(queryByText(/Modify spell/)).not.toBeInTheDocument();
     expect(getEmpoweredSpellDescription).toHaveBeenCalledWith(stats.actions[0], '5e');
+  });
+});
+
+// PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold):
+// CharActions' cast seam — the useSpellMetamagicFlow onExecute handoff —
+// delivers the LAZY roll-flags carrier (metaCtx.attackRollFlags = () =>
+// buildCtx output) to the executor for EVERY gate path (damage cell,
+// spellbook modal, sorcerer confirm AND skip). The hub (noSavePath.js) folds
+// it at the roll decision point (pinned in noSavePath.test.js); this pin owns
+// the delivery wiring — the carrier is attached, NOT fired here (#820
+// latch-theft law: the provider fires only where the roll is decided).
+describe('CharActions - PP127 carrier delivery', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    _syncedStore.clear();
+    setupFetchMock();
+  });
+
+  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+    render(<CharActions {...baseProps} />);
+
+    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+    flowProps.onExecute({ name: 'Scorching Ray', level: 2 }, {});
+
+    expect(castAction).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Scorching Ray' }),
+      expect.objectContaining({ attackRollFlags: expect.any(Function) }),
+    );
   });
 });

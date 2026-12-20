@@ -8,6 +8,7 @@ import { getMonsterSaveBonuses } from '../../../encounters/encounterToInitiative
 import { rollExpression, rollD20 } from '../../../dice/diceRoller.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 export const BESTIAL_FURY_STRIKES_KEY = 'bestialFuryStrikes';
 export const BESTIAL_FURY_MARK_LATCH_KEY = '_BestialFury_markBonusRound';
@@ -437,6 +438,17 @@ export async function handleCommand(action, playerStats, campaignName) {
     };
 }
 
+// fixpass#849 census F3 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the canonical
+// { round, ... } latch read (null leg = provably finite 0; a non-record face
+// or corrupt .round resolves non-finite). File-local reader: SHARED by the
+// strike-economy gate and the Hunter's Mark rider below, and
+// resolveBestialFuryMarkStrike sits AT the complexity ratchet (14), so the
+// ternary lives here instead of inline (Batch A/B precedent:
+// assassinate/crusher) — semantics identical to the inline fleet shape.
+function readLatchRound(storedLatch) {
+    return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 // CLA-036 lane (a): double-strike economy gate for the companion card's
 // Beast's Strike chip press (MonsterCardModal.handleAttack). Byte-inert for
 // every row without the structured `bestial_fury_double_strike` stamp.
@@ -448,6 +460,32 @@ export function resolveBestialFuryStrikeGate({ campaignName, monsterName, action
     if (action?.bestial_fury_double_strike !== true) return false;
     const round = getCurrentCombatRound(campaignName);
     const stored = getRuntimeValue(monsterName, BESTIAL_FURY_STRIKES_KEY, campaignName);
+    const latchRound = readLatchRound(stored);
+    // Validate-first guard (fixpass#849 census F3 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored strike counter resolves to a non-finite round
+    // (a non-record face has no .round; a record's .round can be NaN/'abc'/
+    // Infinity), and the old `(stored && stored.round === round) ? stored :
+    // { round, used: 0 }` face FAILED OPEN TO FRESH — the strike counter
+    // RESET to zero and granted 2 MORE strikes this round (a DECISION leak,
+    // not a NaN write — the writer stamps a finite record). The null-leg 0
+    // default is provably finite, so non-finite can ONLY be a corrupt stored
+    // bucket. FAIL CLOSED: loud console.error + this lane's popup refusal
+    // face naming the defect; the strike does NOT fire (return true — NOT a
+    // fresh reset), ZERO writes (no counter stamp, corrupt face never
+    // repaired), NO bestial_fury_refused row (a corrupt store is NOT a
+    // 2-strikes-already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[primalCompanionHandler] Refusing Bestial Fury strike — stored round latch is not a finite number:', monsterName, BESTIAL_FURY_STRIKES_KEY);
+        if (setPopupHtml) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'Bestial Fury',
+                description: `${monsterName} cannot strike — its stored round latch is invalid. Nothing was spent.`,
+            });
+        }
+        return true;
+    }
     const state = (stored && stored.round === round) ? stored : { round, used: 0 };
     if (state.used >= 2) {
         if (setPopupHtml) {
@@ -457,14 +495,14 @@ export function resolveBestialFuryStrikeGate({ campaignName, monsterName, action
                 description: `${monsterName} has already taken both Beast's Strike attacks granted by the command this turn — attack refused.`,
             });
         }
-        addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'bestial_fury_refused',
-            characterName: monsterName,
-            abilityName: action.name || "Beast's Strike",
-            description: `${monsterName}: Beast's Strike refused (bestial_fury_refused — 2 strikes already used this command).`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[primalCompanionHandler:refusal-log-error]', e); });
+        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+        // the hand-rolled row (token embedded in the description, no machine
+        // `reason` field, no 'Nothing spent.') is replaced by the fleet
+        // logFeatureRefusal row — featureName 'Bestial Fury' PRESERVES the
+        // automationType (featureSlug('Bestial Fury') = bestial_fury; the attack
+        // name moves into the why clause); popup unchanged; nothing spent (the
+        // refusal sits BEFORE the counter stamp).
+        logFeatureRefusal(campaignName, { featureName: 'Bestial Fury', characterName: monsterName, reason: 'already_used_this_turn', why: `both Beast's Strike attacks granted by the command this turn are already spent — the third press of ${action.name || "Beast's Strike"} refuses (2-strike economy).` });
         return true;
     }
     setRuntimeValue(monsterName, BESTIAL_FURY_STRIKES_KEY, { round, used: state.used + 1 }, campaignName);
@@ -523,15 +561,30 @@ export async function resolveBestialFuryMarkStrike({ campaignName, monsterName, 
 
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
     const usedRound = getRuntimeValue(monsterName, BESTIAL_FURY_MARK_LATCH_KEY, campaignName);
-    if (usedRound?.round === round) {
-        await addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'bestial_fury_refused',
-            characterName: monsterName,
-            abilityName: attackName,
-            description: `${monsterName}: Bestial Fury Hunter's Mark bonus already applied this turn (once per turn) — no extra damage.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[primalCompanionHandler:refusal-log-error]', e); });
+    const latchRound = readLatchRound(usedRound);
+    // Validate-first guard (fixpass#849 census F3 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round, and the
+    // old `usedRound?.round === round` FAILED OPEN — the extra 1d6 Force
+    // re-applied to a later qualifying hit the same round (a DECISION leak,
+    // not a NaN write — the stamp below writes a finite record). The null-leg
+    // 0 default is provably finite, so non-finite can ONLY be a corrupt
+    // stored bucket. FAIL CLOSED: loud console.error + this lane's null
+    // refusal face (the bonus does not fold), ZERO writes (no latch stamp,
+    // corrupt face never repaired), NO bestial_fury_refused row (a corrupt
+    // store is NOT an already-applied row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[primalCompanionHandler] Refusing Bestial Fury Hunter\'s Mark bonus — stored round latch is not a finite number:', monsterName, BESTIAL_FURY_MARK_LATCH_KEY);
+        return null;
+    }
+    if (latchRound === round) {
+        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+        // the hand-rolled row (token embedded in the description, no machine
+        // `reason` field, no 'Nothing spent.') is replaced by the fleet
+        // logFeatureRefusal row — featureName 'Bestial Fury' PRESERVES the
+        // automationType; nothing spent (the rider declines the second fold —
+        // no roll, no damage).
+        logFeatureRefusal(campaignName, { featureName: 'Bestial Fury', characterName: monsterName, reason: 'already_used_this_turn', why: "Hunter's Mark bonus already applied this turn (once per turn) — no extra damage." });
         return null;
     }
 

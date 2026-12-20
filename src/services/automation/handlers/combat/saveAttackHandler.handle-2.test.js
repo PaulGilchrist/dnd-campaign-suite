@@ -392,13 +392,19 @@ describe('saveAttackHandler - handle (part 2)', () => {
     it('ships the full saveAttackHeal payload with default CON save and half dcSuccess', async () => {
       damageUtils.getCombatContext.mockResolvedValue({ round: 2 });
       const action = makeAction({ shape: 'cone', healExpression: '2d4', damage: '1d6' });
+      const ps = makePlayerStats();
 
-      const result = await handle(action, makePlayerStats(), campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
       expect(result).toEqual({
         type: 'modal',
         modalName: 'saveAttackHeal',
         payload: {
+          // W10(a) spend-on-confirm transport (BATCH 5 item 5): the picker
+          // confirm leg re-runs the cost at APPLY, so the payload carries the
+          // action + playerStats the confirm needs (saveAttackAoe's shape).
+          action,
+          playerStats: ps,
           combatSummary: { round: 2 },
           attackerName: 'TestCaster',
           attackerPos: null,
@@ -515,13 +521,19 @@ describe('saveAttackHandler - handle (part 2)', () => {
     it('ships the full setCondition modal payload with default WIS save', async () => {
       damageUtils.getCombatContext.mockResolvedValue({ round: 2 });
       const action = makeAction({ shape: 'cone', conditionInflicted: 'Poisoned' });
+      const ps = makePlayerStats();
 
-      const result = await handle(action, makePlayerStats(), campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
       expect(result).toEqual({
         type: 'modal',
         modalName: 'setCondition',
         payload: {
+          // W10(a) spend-on-confirm transport (BATCH 5 item 5): the picker
+          // confirm leg re-runs the cost at APPLY, so the payload carries the
+          // action + playerStats the confirm needs (saveAttackAoe's shape).
+          action,
+          playerStats: ps,
           combatSummary: { round: 2 },
           attackerName: 'TestCaster',
           attackerPos: null,

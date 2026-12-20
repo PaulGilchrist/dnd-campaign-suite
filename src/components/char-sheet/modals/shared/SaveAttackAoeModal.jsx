@@ -8,7 +8,7 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
-import { logSaveDismissed, registerLiveSaveListener, unregisterLiveSaveListener } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, registerLiveSaveListener, unregisterLiveSaveListener, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { triggerBewitchingMagic } from '../../../../services/rules/spells/postCastRiderService.js';
 import { registerTargetEffect, abilitySaveDisadvantageActive, getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
 import { isZonesEnforced } from '../../../../services/rules/features/zoneRepeatTurnEndService.js';
@@ -24,6 +24,7 @@ import { grantWeakeningBreath } from '../../../../services/rules/features/weaken
 import { stagePetrifyingBiteTargets } from '../../../../services/rules/features/cockatricePetrifyService.js';
 import { armDurationClockIfEnforced, durationArmNote } from '../../../../services/rules/effects/zoneDurationClock.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
+import Subscriber from '../../../common/Subscriber.jsx';
 import AreaEffectTargetModalBase, { TRAP_BLOCKING_EFFECTS, trapEffectBlocksAttack } from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { saveEquationText } from './AreaEffectSaveFlow.utils.js';
@@ -32,6 +33,8 @@ import { hasSoulstitchProtection, clearSoulstitchStamp } from '../../../../hooks
 import { setTempHp } from '../../../../services/automation/handlers/buffs/tempHpService.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 import { writeTargetEffectsBucket } from '../../../../services/combat/conditions/targetEffectsBucket.js'
+import { confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from '../../../../services/automation/handlers/combat/saveAttackHandler.js';
+import { setApplyBusy } from './areaEffectModalInstances.js';
 
 // CLA-037: spell-origin school stamp for the Bewitching Magic manual gate.
 function resolveActionSpellSchool(action) {
@@ -1373,6 +1376,10 @@ function damageTotalsText(r, damageType) {
 // prompt resolves to a neutral row — wrapped here so the outcome-text
 // complexity below stays under the lint cap.
 function resultRowText(r, damage, damageType, opts) {
+    // fixpass#871: the external-clear refusal row — checked ahead of
+    // dismissed/success (a refused save is NEVER adjudicated: no roll, no
+    // damage, honest "no effect" copy).
+    if (r.refused) return 'Save refused — no effect';
     if (r.dismissed) return 'Save dismissed — unaffected';
     return saveOutcomeRowText(r, damage, damageType, opts);
 }
@@ -1632,6 +1639,52 @@ function DamageNote({ damage, damageType, secondaryDamage, secondaryDamageType, 
     return <p className="sp-note">On a failed save, target takes {pickerDamagePhrase(damage, damageType, secondaryDamage, secondaryDamageType)} damage. On a successful save, target takes {successText}.</p>;
 }
 
+// fixpass#871 (:1127 BATCH-4 fleet — #295 law behavior-preserving extraction):
+// the PICKER lane's external-clear TERMINAL face, moved verbatim out of
+// SaveAttackAoeModal's tail (the ElementalProcessingResults/
+// ElementalResolveFailureActions face-extraction pattern) so the modal's
+// own-scope branch density stays within the lint ceiling — the branch that
+// SELECTS this face lives in PickerLaneTerminal below. Row bytes are
+// unchanged: honest note + the refusal rows + Cancel-only (the zero-progress
+// doctrine gates Retry off; the summary commit is ref-gated upstream).
+function PickerExternalClearFace({ actionName, results, damage, damageType, sleepStaging, stagedParalysis, stagedPetrify, saveDc, onClose, containerRef }) {
+    return (
+        <div className="sp-overlay" ref={containerRef}>
+            <div className="sp-modal">
+                <div className="sp-header">
+                    <i className="fa-solid fa-bomb"></i> {actionName}
+                </div>
+                <div className="sp-body">
+                    <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                        <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                    </p>
+                    <div className="abjure-results-list">
+                        {results.map(r => (
+                            <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
+                                <strong>{r.targetName}</strong>: {resultRowText(r, damage, damageType, { sleepStaging, stagedParalysis, stagedPetrify, saveDc })}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div className="sp-actions">
+                    <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+// fixpass#871 (#295 law): owns the picker lane's terminal-face branch — the
+// external-clear face REPLACES the picker (the former `if (clearedExternally)
+// return` early-return semantics preserved as a child swap: React unmounts the
+// spent picker and mounts the face exactly as before). The branch counts
+// against THIS module-level component's own scope, keeping SaveAttackAoeModal
+// within the lint ceiling (#680's MusicUploadLane guard-ownership shape).
+function PickerLaneTerminal({ clearedExternally, externalClearFace, children }) {
+    if (clearedExternally) return externalClearFace;
+    return children;
+}
+
 function SaveAttackAoeModal({
     action,
     playerStats,
@@ -1640,7 +1693,10 @@ function SaveAttackAoeModal({
     // from for PC targets (combatSummary player entries are minimal stubs).
     characters,
     campaignName,
-    _shape,
+    // W10(a) spend-on-confirm: the resolved shape rides the payload (the
+    // handler's resolvedShape) — the confirm legs hand it to
+    // confirmSaveAttackPickerSpend for the Wild Shape expiration arming.
+    shape,
     range,
     damage,
     damageType,
@@ -1770,6 +1826,13 @@ function SaveAttackAoeModal({
     const [pendingPrompts, setPendingPrompts] = useState([]);
     const [results, setResults] = useState([]);
     const [heightenTarget, setHeightenTarget] = useState(null);
+    // W10(a) unpaid-refusal face (SP-005 transport, LOCAL variant for the
+    // AreaEffectTargetModalBase overlay lane — the picker lane rides
+    // CreatureSelectionModal's built-in refusal-string transport instead):
+    // the confirm leg's cost refusal (bucket drained while the picker
+    // dwelled) keeps the overlay picker open with the honest copy. Zero
+    // writes; a retry re-arms (the note clears on the next confirm attempt).
+    const [unpaidRefusal, setUnpaidRefusal] = useState(null);
     // picker-confirm-live-while-prompts-stack: once the picker dispatches a
     // cast it stays mounted behind the save-prompt/evasion/Results overlay
     // stack until Close. Without this latch the confirm button stays live
@@ -1785,6 +1848,17 @@ function SaveAttackAoeModal({
     // would both pass the findIndex in handleSaveResult and double-resolve
     // (double damage application + duplicate target results + duplicate log rows).
     const claimedPromptIdsRef = useRef(new Set());
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate +
+    // the OVERLAY-lane ctx mirror (stashed during renderBody/renderActions —
+    // the base's own ctxRef idiom; the picker lane keeps its LOCAL queue, no
+    // mirror). See the detector comment below for the full stranding/falsifier
+    // law. The summary commit gates (the picker-lane drain effect +
+    // handleAllResolved) read the synchronous ref — a refused cast never
+    // presents the clean summary face.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+    const overlayLaneRef = useRef(null);
 
     const isCarefulSpell = metamagicCareful || false;
     const allyList = isCarefulSpell ? getAllyList(playerStats.name) : null;
@@ -1794,7 +1868,11 @@ function SaveAttackAoeModal({
     // values (setState after unmount is a React no-op; no subscription inside).
 
     useEffect(() => {
-        if (pendingPrompts.length === 0 && results.length > 0 && !summary) {
+        // fixpass#871: the external-clear face is TERMINAL — the synchronous
+        // ref gate blocks the summary commit for a refused cast (the ref is
+        // set in the same detector call that drains the queue, so the effect
+        // re-running on the drain already sees it).
+        if (pendingPrompts.length === 0 && results.length > 0 && !summary && !clearedExternallyRaisedRef.current) {
             const selectedNames = results.map(r => r.targetName);
             setSummary({ results, selected: new Set(selectedNames) });
         }
@@ -2110,6 +2188,59 @@ function SaveAttackAoeModal({
         }, detail.promptId);
     }, [campaignName, action, playerStats, saveDc, saveType, pendingPrompts]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand BOTH lanes: the picker lane never opened its summary
+    // (confirm stays latched behind "Waiting for save roll...") and the
+    // overlay lane's all-resolved gate never drained (the buttonless freeze).
+    // Detection rides the ONE shared campaign SSE connection (Subscriber;
+    // never a second EventSource). TWO homes of state (the #525 pendingQueueFor
+    // law): the OVERLAY lane reads the base's LIVE queue through overlayLaneRef
+    // (stashed during renderBody/renderActions — the base's own ctxRef idiom)
+    // and drains through the ctx setters; the PICKER lane reads/drain its LOCAL
+    // queue. A normal save can NEVER false-positive: the drain runs
+    // synchronously on the window event BEFORE SavePromptModal's clearPrompt
+    // DELETE publishes the cleared-key echo — the membership check misses a
+    // drained prompt (the #816 falsifier, pinned per-face). Honest exit:
+    // refuse-drain through this file's own row vocabulary (refusal row +
+    // save_refused log row + queue drain) + the TERMINAL Cancel-only face
+    // (the summary commit gates — the picker-lane drain effect +
+    // handleAllResolved — read the synchronous ref and never present the
+    // clean summary for a refused cast). No damage applied.
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const pendingList = pendingQueueFor(overlayLaneRef.current, pendingPrompts);
+        const orphaned = findPendingSavePromptByKeySuffix(pendingList, keySuffix);
+        if (!orphaned) return;
+        const drainSetters = overlayLaneRef.current
+            ? { setResults: overlayLaneRef.current.setResults, setPendingPrompts: overlayLaneRef.current.setPendingPrompts }
+            : { setResults, setPendingPrompts };
+
+        console.error(`[SaveAttackAoeModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        drainSetters.setResults(prev => (prev.some(r => r.targetName === orphaned.targetName) ? prev : [...prev, refusedNoEffectResult(orphaned.targetName)]));
+        drainSetters.setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: playerStats.name, abilityName: action.name, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[SaveAttackAoeModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${action.name} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No damage was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, pendingPrompts]);
+
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
         // Live-consumer registration (bug-aoe-live-save-stamped-reload-lapse):
@@ -2142,6 +2273,26 @@ function SaveAttackAoeModal({
 
     const handleApply = useCallback(async (ctx) => {
         if (!summary) {
+            // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5,
+            // overlay lane): the overlay apply IS this picker's confirm — the
+            // saveAttackHandler cost lane spends HERE (handle() gated only, so
+            // a Cancel/dwell wastes nothing). Lane-less actions (the
+            // MonsterCardModal monster host, uses-less rows) take NO await —
+            // their confirm dispatch stays byte-identical.
+            if (hasSaveAttackPickerSpendLane(action)) {
+                const refusal = await confirmSaveAttackPickerSpend(action, playerStats, campaignName, shape);
+                if (refusal) {
+                    // Honest refusal, ZERO spend: release the base's page-wide
+                    // apply latch (the refusal committed nothing — the base's
+                    // own catch-release takes this exact release, minus the
+                    // misleading error log for an honest refusal), keep the
+                    // picker open with the danger face, retry or Cancel.
+                    setApplyBusy(false);
+                    setUnpaidRefusal(refusal.payload.description);
+                    return;
+                }
+            }
+            setUnpaidRefusal(null);
             ctx.setProcessing(true);
             addEntry(campaignName, {
                 type: 'ability_use',
@@ -2178,7 +2329,7 @@ function SaveAttackAoeModal({
                 console.error('[SaveAttackAoeModal] overlay apply rejected:', e);
             }
         }
-    }, [summary, campaignName, playerStats.name, action.name, saveDc, saveType, resolveAllSavesAndDamage]);
+    }, [summary, campaignName, action, playerStats, shape, saveDc, saveType, resolveAllSavesAndDamage]);
 
     // #226 overlay apply race — commit seam. This used to be a setSummary call
     // inside renderActions (a setState during the base's render, which drew
@@ -2190,6 +2341,10 @@ function SaveAttackAoeModal({
     // once allResolved holds against the effective (extraState-merged)
     // selection with the results array carrying every resolved row.
     const handleAllResolved = useCallback(({ results: resolvedResults, selected: resolvedSelected }) => {
+        // fixpass#871: the overlay lane's summary commit rides the base's
+        // onAllResolved effect — the same synchronous ref gate blocks it for
+        // a refused cast (the terminal Cancel-only face stands instead).
+        if (clearedExternallyRaisedRef.current) return;
         setSummary(prev => (prev === null ? { results: [...resolvedResults], selected: resolvedSelected } : prev));
     }, []);
 
@@ -2217,6 +2372,20 @@ function SaveAttackAoeModal({
 
     const handleCreatureSelectionConfirm = useCallback(async (selectedNames) => {
         if (dispatchedRef.current) return;
+
+        // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5,
+        // picker lane): CreatureSelectionModal's handleConfirm latches BEFORE
+        // it calls this (the double-press window is the host's), so the spend
+        // runs ahead of the commit latch. A cost refusal (bucket drained while
+        // the picker dwelled) returns the SP-005 refusal string — the host
+        // unlatches its CTA, keeps the selection, and draws its own danger
+        // face. ZERO writes, zero commit on this leg; the commit latch below
+        // was never taken. Lane-less actions take no await.
+        if (hasSaveAttackPickerSpendLane(action)) {
+            const refusal = await confirmSaveAttackPickerSpend(action, playerStats, campaignName, shape);
+            if (refusal) return refusal.payload.description;
+        }
+
         dispatchedRef.current = true;
         setDispatched(true);
         setSelected(new Set(selectedNames));
@@ -2267,7 +2436,7 @@ function SaveAttackAoeModal({
             console.error('[SaveAttackAoeModal] creature-selection confirm rejected:', e);
             throw e;
         }
-    }, [campaignName, playerStats.name, action.name, saveDc, saveType, zoneOnly, zoneTe, resolveAllSavesAndDamage]);
+    }, [campaignName, action, playerStats, shape, saveDc, saveType, zoneOnly, zoneTe, resolveAllSavesAndDamage]);
 
     const handleCreatureSelectionSkip = useCallback(() => {
         onClose();
@@ -2277,9 +2446,18 @@ function SaveAttackAoeModal({
     useOverlayEntranceFocus(overlayRef);
 
     const renderBody = (ctx) => {
+        // fixpass#871: mirror the base's fresh ctx during render (the base's
+        // own ctxRef idiom) — the overlay-lane retire-echo detector reads the
+        // LIVE queue from here, never a stale closure.
+        overlayLaneRef.current = ctx;
         if (!ctx.processing && !ctx.allResolved && !summary) {
             return (
                 <>
+                    {unpaidRefusal && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="picker-unpaid-refusal">
+                            <i className="fa-solid fa-triangle-exclamation"></i> {unpaidRefusal} Nothing was spent — adjust your selection and confirm again, or Cancel.
+                        </p>
+                    )}
                     <p>Select creatures in the area of effect. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}).</p>
                     <DamageNote damage={damage} damageType={damageType} secondaryDamage={secondaryDamage} secondaryDamageType={secondaryDamageType} dcSuccess={dcSuccess} />
                     {metamagicHeighten && <p className="sp-note">Heightened Spell: select one target for disadvantage on its first save.</p>}
@@ -2293,6 +2471,11 @@ function SaveAttackAoeModal({
         if (ctx.processing || ctx.pendingPrompts.length > 0) {
             return (
                 <>
+                    {clearedExternally && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                            <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                        </p>
+                    )}
                     <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
                     <div className="abjure-results-list">
                         {ctx.results.map(r => (
@@ -2306,7 +2489,7 @@ function SaveAttackAoeModal({
                             </div>
                         ))}
                     </div>
-                    {ctx.allResolved && (
+                    {ctx.allResolved && !clearedExternally && (
                         <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
                     )}
                 </>
@@ -2317,6 +2500,15 @@ function SaveAttackAoeModal({
     };
 
     const renderActions = (ctx) => {
+        // fixpass#871: the external-clear face is TERMINAL Cancel-only — the
+        // landed zero-progress doctrine gates Retry off, and the summary
+        // commit (handleAllResolved) is ref-gated, so the base's null-actions
+        // path never presents for a refused cast.
+        if (clearedExternally) {
+            return (
+                <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+            );
+        }
         if (!ctx.processing && !ctx.allResolved && !summary) {
             return (
                 <>
@@ -2368,56 +2560,101 @@ function SaveAttackAoeModal({
 
     if (isOverlayTargeted && activeOverlay) {
         return (
-            <AreaEffectTargetModalBase
-                combatSummary={combatSummary}
-                attackerName={playerStats.name}
-                attackerPos={null}
-                saveDc={saveDc}
-                campaignName={campaignName}
-                mapData={null}
-                featureName={action.name}
-                saveType={saveType}
-                rangeFeet={range}
-                onClose={onClose}
-                icon="fa-solid fa-bomb"
-                handleApplyOverride={handleApply}
-                handleSaveResultOverride={handleSaveResult}
-                handleSaveDismissedOverride={handleSaveDismissed}
-                extraState={extraState}
-                onAllResolved={handleAllResolved}
-                renderBody={renderBody}
-                renderActions={renderActions}
-            />
+            <>
+                <AreaEffectTargetModalBase
+                    combatSummary={combatSummary}
+                    attackerName={playerStats.name}
+                    attackerPos={null}
+                    saveDc={saveDc}
+                    campaignName={campaignName}
+                    mapData={null}
+                    featureName={action.name}
+                    saveType={saveType}
+                    rangeFeet={range}
+                    onClose={onClose}
+                    icon="fa-solid fa-bomb"
+                    handleApplyOverride={handleApply}
+                    handleSaveResultOverride={handleSaveResult}
+                    handleSaveDismissedOverride={handleSaveDismissed}
+                    extraState={extraState}
+                    onAllResolved={handleAllResolved}
+                    renderBody={renderBody}
+                    renderActions={renderActions}
+                />
+                {/* fixpass#871: the prompt-retire-echo detection lane rides the
+                    ONE shared campaign SSE connection (sseClient multiplexes)
+                    and stays mounted for the modal's whole life — subsequent
+                    orphan echoes drain one prompt each against the live queue
+                    while the terminal face stands. */}
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
         );
     }
+
+    // fixpass#871: the PICKER lane's external-clear TERMINAL face is selected
+    // by PickerLaneTerminal (module-level — the #295-law extraction keeps this
+    // component's own-scope branch density within the lint ceiling; the face
+    // bytes live in PickerExternalClearFace above). The summary commit is
+    // ref-gated (the drain effect above), so this face is the picker lane's
+    // terminal: honest note + the refusal rows + Cancel-only (the
+    // zero-progress doctrine gates Retry off). The picker host unmounts (its
+    // selection state is spent — the cast committed at confirm); the modal's
+    // LOCAL queue/results state stays alive for subsequent orphan echoes (the
+    // Subscriber — hoisted beside the gate, mounted for the modal's whole
+    // life exactly as the per-branch copies kept it).
 
     const pickerCopy = buildPickerCopy({ zoneOnly, zoneTe, range, saveType, saveDc, damage, damageType, secondaryDamage, secondaryDamageType, metamagicHeighten, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, slowedClauses, weakeningBreath, dcSuccess });
 
     return (
-        <CreatureSelectionModal
-            title={aoePickerTitle(action, titleOverride)}
-            icon={pickerCopy.icon}
-            targets={toPickerTargets(eligibleTargets, rangeAllowed)}
-            description={pickerCopy.description}
-            note={pickerCopy.note}
-            confirmLabel={action.name}
-            confirmIcon="fa-bomb"
-            confirmDisabled={dispatched}
-            onConfirm={handleCreatureSelectionConfirm}
-            onSkip={handleCreatureSelectionSkip}
-            metamagicHeighten={metamagicHeighten}
-            heightenTarget={heightenTarget}
-            setHeightenTarget={setHeightenTarget}
-            // Overlay auto-select + distance badges (mirrors the working single-target
-            // CreatureTargetPopups.jsx:25-27 lane): CreatureSelectionModal's own effect
-            // resolves the attacker's armed `overlay-<id>` cs target via
-            // getCurrentOverlayTarget and pre-selects the creatures inside it. Without
-            // these three props the effect early-returns and arming an overlay was
-            // silently inert for AoE casts.
-            campaignName={campaignName}
-            attackerName={playerStats.name}
-            rangeFt={range}
-        />
+        <>
+            <PickerLaneTerminal
+                clearedExternally={clearedExternally}
+                externalClearFace={
+                    <PickerExternalClearFace
+                        actionName={action.name}
+                        results={results}
+                        damage={damage}
+                        damageType={damageType}
+                        sleepStaging={sleepStaging}
+                        stagedParalysis={stagedParalysis}
+                        stagedPetrify={stagedPetrify}
+                        saveDc={saveDc}
+                        onClose={onClose}
+                        containerRef={overlayRef}
+                    />
+                }
+            >
+                <CreatureSelectionModal
+                    title={aoePickerTitle(action, titleOverride)}
+                    icon={pickerCopy.icon}
+                    targets={toPickerTargets(eligibleTargets, rangeAllowed)}
+                    description={pickerCopy.description}
+                    note={pickerCopy.note}
+                    confirmLabel={action.name}
+                    confirmIcon="fa-bomb"
+                    confirmDisabled={dispatched}
+                    onConfirm={handleCreatureSelectionConfirm}
+                    onSkip={handleCreatureSelectionSkip}
+                    metamagicHeighten={metamagicHeighten}
+                    heightenTarget={heightenTarget}
+                    setHeightenTarget={setHeightenTarget}
+                    // Overlay auto-select + distance badges (mirrors the working single-target
+                    // CreatureTargetPopups.jsx:25-27 lane): CreatureSelectionModal's own effect
+                    // resolves the attacker's armed `overlay-<id>` cs target via
+                    // getCurrentOverlayTarget and pre-selects the creatures inside it. Without
+                    // these three props the effect early-returns and arming an overlay was
+                    // silently inert for AoE casts.
+                    campaignName={campaignName}
+                    attackerName={playerStats.name}
+                    rangeFt={range}
+                />
+            </PickerLaneTerminal>
+            {/* fixpass#871: the prompt-retire-echo detection lane — the picker
+                lane reads the LOCAL queue; the Subscriber stays mounted while
+                the picker dwells post-confirm so orphan echoes drain one
+                prompt each against the live queue. */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

@@ -421,4 +421,53 @@ describe('computeOverchannel — maximize tag + use-count writer (damageCalculat
       expect(vi.mocked(setRuntimeValue), row.label).not.toHaveBeenCalled();
     }
   });
+
+  it('corrupt stored count refuses the charge BEFORE the arithmetic — deny-table off-shape, exact-zero-write census, one defect-naming console.error; the finite face still increments (fence R)', () => {
+    // fixpass#842 NaN-GATE TIER-2 FENCE R lane 2: 'abc' under
+    // Overchannel_useCount coerces to NaN through Number('abc' ?? 0) — the
+    // armed leg would compute NaN + 1 and WRITE it (pool reset to the NaN
+    // face; getOverchannelNecroticDamage would bake 'NaNd12'). The bare
+    // guard (the ?? 0 default leg is the provably finite literal —
+    // non-finite can ONLY be a corrupt stored bucket) refuses BEFORE the
+    // arithmetic: deny-table off-shape (base formula rides through
+    // untouched — the spell still fires via the consumer fallback), the
+    // read still happens (it surfaced the defect), ZERO setRuntimeValue
+    // calls, ONE console.error naming the defect.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const armedArgs = (grv) => ({ spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 3 }, playerStats: { name: 'TestWizard', automation: { passives: [OC_PASSIVE] } }, campaignName: 'test-campaign', getRuntimeValue: grv, empEvocFormula: null, baseFormula: FB });
+    for (const stored of ['abc', {}, Infinity]) {
+      vi.mocked(setRuntimeValue).mockClear();
+      errSpy.mockClear();
+      const grv = vi.fn(() => stored);
+      const result = computeOverchannel(armedArgs(grv));
+      expect(result, String(stored)).toStrictEqual({ overchannelFormula: FB, overchannelActive: false, overchannelUseCount: 0 });
+      expect(grv.mock.calls, String(stored)).toHaveLength(1); // read happened; the WRITE leg refused
+      expect(vi.mocked(setRuntimeValue), String(stored)).not.toHaveBeenCalled();
+      expect(errSpy, String(stored)).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('Overchannel_useCount');
+      expect(errSpy.mock.calls[0][0]).toContain('not a finite number');
+      expect(errSpy.mock.calls[0].slice(1)).toEqual(['TestWizard', stored]);
+    }
+    // The finite face still increments through the guard (pass-through
+    // proven beside the refusal rows): stored 2 -> charged 3, one write.
+    vi.mocked(setRuntimeValue).mockClear();
+    errSpy.mockClear();
+    const finite = computeOverchannel(armedArgs(vi.fn(() => 2)));
+    expect(finite).toStrictEqual({ overchannelFormula: '8d6 [Overchannel Maximize]', overchannelActive: true, overchannelUseCount: 3 });
+    expect(errSpy).not.toHaveBeenCalled();
+    expect(vi.mocked(setRuntimeValue)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(setRuntimeValue)).toHaveBeenCalledWith('TestWizard', 'Overchannel_useCount', 3, 'test-campaign');
+    errSpy.mockRestore();
+  });
+
+  it('absent stored count (fresh store, key never written) keeps the rules-true 0 baseline — the first charge writes exactly 1 (fence R)', () => {
+    // The ?? 0 default leg is provably finite — the bare guard must NOT
+    // brick the fresh charge face: undefined → 0 → armed → writes exactly 1.
+    const grv = vi.fn(() => undefined);
+    const result = computeOverchannel({ spell: FIREBALL24, metaCtx: { overchannel: true, slotLevel: 3 }, playerStats: { name: 'TestWizard', automation: { passives: [OC_PASSIVE] } }, campaignName: 'test-campaign', getRuntimeValue: grv, empEvocFormula: null, baseFormula: FB });
+    expect(result).toStrictEqual({ overchannelFormula: '8d6 [Overchannel Maximize]', overchannelActive: true, overchannelUseCount: 1 });
+    const setMock = vi.mocked(setRuntimeValue);
+    expect(setMock).toHaveBeenCalledTimes(1);
+    expect(setMock).toHaveBeenCalledWith('TestWizard', 'Overchannel_useCount', 1, 'test-campaign');
+  });
 });

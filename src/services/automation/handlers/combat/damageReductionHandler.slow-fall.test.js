@@ -6,6 +6,7 @@
 //   - zero_on_success effect (Intervene Shield)                  -> damageReductionHandler.zero-on-success.test.js
 //   - non-falling matchesTrigger table, deflect heal/log/popup  -> damageReductionHandler.normal.test.js
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
+//   - redirectAttack missile-throw leg (2014 ki→ranged attack) -> damageReductionHandler.missile-throw.test.js
 //   - THIS FILE: triggerRefusal falling-vs-generic wording, falling trigger gate,
 //     reaction round latch (stamp / same-round refusal / re-arm), latch never stamped
 //     for non-falling triggers. Latch is cleared at round-wrap by initiative.jsx /
@@ -23,6 +24,13 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
+  // BATCH-3 (:1110) additive: the redirectAttack missile-throw leg resolves
+  // through these canonical d20/dice primitives — carried so the handler's
+  // static imports bind (the leg itself is pinned in .missile-throw.test.js).
+  rollD20: vi.fn(),
+  rollDisadvantage: vi.fn(),
+  rollExpressionDoubled: vi.fn(),
+  canRollExpression: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -158,11 +166,16 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
 
       await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
 
+      // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+      // fleet row shape — abilityName (was name:), machine `reason` token; the
+      // automationType is PRESERVED for this row (featureSlug('Slow Fall') =
+      // slow_fall → slow_fall_refused).
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         characterName: 'TestHero',
         automationType: 'slow_fall_refused',
-        name: 'Slow Fall',
+        reason: 'not_falling',
+        abilityName: 'Slow Fall',
       }));
       const loggedTypes = addEntry.mock.calls.map(c => c[1].type);
       expect(loggedTypes).not.toContain('ability_use');
@@ -205,6 +218,17 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
       expect(result.payload.description).toContain('already used Slow Fall this round');
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+      // the latch row is now the fleet shape — machine `reason` token + 'Nothing
+      // spent.' framing (popup unchanged, pinned above).
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'slow_fall_refused',
+        reason: 'already_used_this_round',
+        characterName: 'TestHero',
+        abilityName: 'Slow Fall',
+        description: 'Slow Fall refused: You have already used Slow Fall this round — your Reaction is spent until your next turn. Nothing spent.',
+      }));
       const loggedTypes = addEntry.mock.calls.map(c => c[1].type);
       expect(loggedTypes).not.toContain('ability_use');
       expect(loggedTypes).not.toContain('hp_change');

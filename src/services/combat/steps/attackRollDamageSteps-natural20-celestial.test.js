@@ -560,6 +560,40 @@ describe('buildAttackRollDamageSteps - natural20Bonuses, celestialRevelation', (
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
+    // corrupt-latch NaN gate on the DYNAMIC celestial _<rider>_usedRound key.
+    // Non-record faces and corrupt-.round records are BOTH corrupt under the
+    // canonical { round, activeCreature } shape — the guard must fail closed
+    // (the spent skip face: rider skipped, zero writes) instead of answering
+    // "not spent" and re-applying Heavenly Wings/Inner Radiance/Necrotic Shroud
+    // in the same round. Pre-fix the '1d8' rider APPLIES on every corrupt face
+    // (the 'Heavenly Wings rolls 1d8 and stamps' arm below pins those exact
+    // bytes). The corrupt face is never repaired or overwritten; the unset
+    // baseline is already CANON at that same stamp arm.
+    it.each([
+      ['a non-record string', 'Heavenly Wings'],
+      ['a raw number', 4],
+      ['a record with a non-numeric round', { round: 'abc' }],
+      ['a record with a NaN round', { round: NaN }],
+      ['a record with an Infinity round', { round: Infinity }],
+    ])('round-latch NaN gate: corrupt _Heavenly_Wings_usedRound (%s) fails closed — no roll, no stamp, one loud console.error', async (_label, face) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      getActiveBuffs.mockReturnValue([{ name: 'Heavenly Wings' }]);
+      const latchSeed = { _Heavenly_Wings_usedRound: face };
+      getRuntimeValue.mockImplementation((_key, prop) => (prop === '_Heavenly_Wings_usedRound' ? latchSeed._Heavenly_Wings_usedRound : null));
+      try {
+        const r = await steps[13].handler(celCtx([rider()], { targetName: 'Goblin' }));
+        expect(r.data).toEqual({});
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // no stamp (no repair)
+        expect(latchSeed._Heavenly_Wings_usedRound).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        expect(errSpy).toHaveBeenCalledWith('[celestialRevelation] Refusing celestial revelation rider — stored round latch is not a finite number:', 'TestChar', '_Heavenly_Wings_usedRound');
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
     // Covers BOTH reject arms of the :529 guard: roller null AND unparseable token
     // (the `bonusValue <= 0` arm is owned by automationBonuses' '0' leg).
     it('unresolvable expression (roller null, parseConstant null) → empty data, no fabricated bonus', async () => {

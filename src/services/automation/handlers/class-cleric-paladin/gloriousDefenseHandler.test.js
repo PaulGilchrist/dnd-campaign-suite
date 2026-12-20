@@ -123,6 +123,42 @@ describe('gloriousDefenseHandler.handle — guards', () => {
         }));
     });
 
+    // NaN-GATE (fixpass#842 FENCE B lane 7): a corrupt gloriousDefenseUses
+    // bucket coerces to NaN, `NaN <= 0` is FALSE — pre-fix the zero gate
+    // PASSED and the spend wrote NaN−1 (the PP130 root-cause shape). The
+    // hook twin (useLoggedDiceRollSaves:296-310) guards this SAME key with
+    // the SAME max(1, CHA) derivation single-operand — the class-derived
+    // default leg is provably finite, so non-finite can ONLY be a corrupt
+    // stored bucket. The guard sits BEFORE the attack lookup: defect-naming
+    // popup, ZERO writes, NO glorious_defense_refused row (developer guard
+    // — a corrupt store is NOT an exhaustion face). Finiteness, not typeof.
+    // The unset baseline leg is pinned by the uses-default test below.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('denies a corrupt uses bucket (%s) — no attack lookup, no writes, no refusal row', async (_label, stored) => {
+        mockRuntime({ [`${playerName}|gloriousDefenseUses`]: stored });
+        const action = makeAction();
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual(popupFor('Glorious Defense', 'Glorious Defense could not be used — its stored gloriousDefenseUses counter is invalid. Nothing was spent.', action.automation));
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[gloriousDefenseHandler] Refusing Glorious Defense — stored gloriousDefenseUses bucket is not a finite number:',
+                playerName,
+                stored,
+            );
+            expect(findLastAttack).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('denies when there is no recent attack — missing record or null attackEvent', async () => {
         const action = makeAction();
         for (const record of [

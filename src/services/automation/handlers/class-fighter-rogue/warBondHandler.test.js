@@ -86,10 +86,16 @@ describe('warBondHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+            // idiom): fleet row shape — machine `reason` + abilityName + 'Nothing
+            // spent.'; popup bytes unchanged (pinned above).
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 type: 'automation',
                 automationType: 'war_bond_refused',
+                reason: 'no_bonded_weapons',
                 characterName: 'TestFighter',
+                abilityName: 'War Bond',
+                description: 'War Bond refused: no bonded weapons — use "Bond Weapon:" to bond a weapon first (up to 2). Nothing spent.',
             }));
         });
 
@@ -267,7 +273,8 @@ describe('warBondHandler', () => {
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                     automationType: 'war_bond_refused',
-                    description: 'War Bond refused — No weapon selected.',
+                    reason: 'no_weapon_selected',
+                    description: 'War Bond refused: no weapon selected. Nothing spent.',
                 }));
             }
         });
@@ -327,7 +334,8 @@ describe('warBondHandler', () => {
             expect(result.payload.description).toBe('No weapon selected to bond.');
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 automationType: 'war_bond_refused',
-                description: 'War Bond refused — No weapon selected to bond.',
+                reason: 'no_weapon_selected',
+                description: 'War Bond refused: no weapon selected to bond. Nothing spent.',
             }));
         });
 
@@ -343,7 +351,8 @@ describe('warBondHandler', () => {
             );
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 automationType: 'war_bond_refused',
-                description: 'War Bond refused — Not in inventory: Greataxe. Bond only weapons you carry.',
+                reason: 'not_in_inventory',
+                description: 'War Bond refused: not in inventory: Greataxe — bond only weapons you carry. Nothing spent.',
             }));
         });
     });

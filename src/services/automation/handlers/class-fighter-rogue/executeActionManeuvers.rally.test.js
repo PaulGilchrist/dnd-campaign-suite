@@ -1,8 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-10-15: 2026-12-20
 // MN-016 Rally lane for executeActionManeuvers.js ONLY — the executeBonusActionManeuver
 // temp_hp path: gateRallyAllies refusal (popup + refusal log, zero roll/spend/stamp),
 // buildRallyModal payload (allyOptions, extraHp via extraHpExpression, totalHp), the
-// rallyChoice envelope, die expend, and Relentless free-roll wiring through this executor.
+// rallyChoice envelope, and Relentless free-roll wiring through this executor.
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder item 7):
+// the temp_hp open leg ROLLS but spends NOTHING — the spend intent (expendedDie) +
+// the rolled face transport via the payload to the picker's confirm leg
+// (spendSuperiorityDieOnConfirm); a cancelled pick wastes nothing. The open-time
+// exhaustion refusal (nothing rolls) is pinned here; the confirm-leg spend faces
+// live in executeActionManeuvers.confirmSpend.test.js + the routing-seam suite.
 // Source-dup flags (continuation only, NOT fixed here): buildRallyModal/gateRallyAllies
 // twins live in executeManeuver.js — pinned by combatSuperiorityHandlerManeuver-modals;
 // the confirm side (executeRallyChoice) is owned by combatSuperiorityChoices — no
@@ -74,7 +80,7 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
         });
     });
 
-    it('returns rallyChoice modal with ally options and die + fighter_level/2 temp HP, expending a die', async () => {
+    it('returns rallyChoice modal with ally options and die + fighter_level/2 temp HP — ZERO spend at open (W10(a): the face + spend intent transport to confirm)', async () => {
         const playerStats = makePlayerStats();
         const result = await executeBonusActionManeuver({ name: 'Rally' }, playerStats, 'test-campaign', 'Rally');
 
@@ -85,7 +91,12 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
         expect(result.payload.extraHp).toBe(9);
         expect(result.payload.totalHp).toBe(16);
         expect(rollExpression).toHaveBeenCalledWith('1d12');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
+        // W10(a) spend-on-confirm: the open leg rolls + displays the face but
+        // spends NOTHING — a cancelled pick (onSkip is a pure unmount) wastes
+        // nothing. The spend intent rides the payload; the picker's confirm leg
+        // (spendSuperiorityDieOnConfirm) is the ONE spend leg.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.payload.expendedDie).toBe(true);
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].description).toBe('Rally: Choose an ally to gain temporary hit points.');
         expect(result.payload.description).toBe('<b>Rally</b> (Bonus Action)<br/>Rolled d12 for 7.');
@@ -104,6 +115,28 @@ describe('executeBonusActionManeuver — MN-016 Rally', () => {
         expect(result.payload.description).toBe('<b>Rally</b> (Bonus Action)<br/>Rolled d8 for 5 (Relentless).');
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
+        // W10(a): the Relentless free roll owes NO die — the spend intent
+        // transports as false and the confirm leg applies the face with zero
+        // pool writes.
+        expect(result.payload.expendedDie).toBe(false);
+    });
+
+    it('with no Superiority Dice remaining: refusal popup BEFORE anything rolls — zero spend, zero writes (open-time exhaustion gate)', async () => {
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key === 'superiorityDice') return 0;
+            return null;
+        });
+        const playerStats = makePlayerStats();
+        const result = await executeBonusActionManeuver({ name: 'Rally' }, playerStats, 'test-campaign', 'Rally');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Rally' });
+        expect(result.payload.description).toBe('Rally: No Superiority Dice remaining. Recharges on a Short or Long Rest.');
+        // Gate-at-handle: the honest refusal lands before the roll — nothing
+        // rolls, nothing spends, nothing stamps.
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('with no allies: no roll, no die spend, no Relentless latch — popup + refusal log entry only', async () => {

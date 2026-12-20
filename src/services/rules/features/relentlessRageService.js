@@ -148,7 +148,29 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
     }
 
     const usesKey = getRuntimeUsesKey('Relentless Rage');
-    const currentUses = Number(getRuntimeValue(creature.name, usesKey) ?? 0);
+    const storedUses = getRuntimeValue(creature.name, usesKey);
+    const currentUses = Number(storedUses ?? 0);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE R lane 1 —
+    // the ESCALATING-DC lane, the reactionSaveHealHandler fence-B lane-6
+    // twin): a corrupt stored bucket coerces to NaN through Number(), and
+    // this check has NO gate — the NaN would flow straight into the DC
+    // scaling below (saveDc = baseDc + NaN × scaling = a FABRICATED NaN save
+    // DC reaching the player's prompt) and into the save-result commit's
+    // `currentUses + 1` write (NaN+1 = NaN wiping the escalation ladder).
+    // The monster buckets ride the same unregistered-key pass-through
+    // transport (keyValidators.js:538-545) — guard-worth identical to the
+    // player buckets. The default leg is the literal 0 — provably finite —
+    // so non-finite can ONLY be a corrupt stored bucket: the BARE
+    // single-operand form applies. The guard sits BEFORE the DC scaling: a
+    // corrupt face refuses with {intercepted:false} — NO save prompt (no NaN
+    // DC ever reaches it), no trigger-log row (developer guard — a corrupt
+    // store is NOT an exhaustion face), zero state writes. Finiteness, not
+    // typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[relentlessRage] Refusing Relentless Rage — stored ${usesKey} bucket is not a finite number:`, creature.name, storedUses);
+        return { intercepted: false };
+    }
 
     const baseDc = featureAutomation.saveDc || 10;
     const scaling = featureAutomation.dcScaling || 0;

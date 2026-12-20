@@ -200,7 +200,31 @@ function computeOverchannel({ spell, metaCtx, playerStats, campaignName, getRunt
         const hasDamage = !!spell.damage;
         const isSlotLevelValid = spellLevel >= 1 && spellLevel <= 5;
         const usesKey = 'Overchannel_useCount';
-        const currentUseCount = Number(getRuntimeValue(playerStats.name, usesKey) ?? 0);
+        const storedUseCount = getRuntimeValue(playerStats.name, usesKey);
+        const currentUseCount = Number(storedUseCount ?? 0);
+
+        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE R lane 2 —
+        // the Overchannel consumption leg; the fence-M handler-side guard in
+        // overchannelHandler.js is the defense-in-depth PAIR — disjoint file,
+        // both guards stay): a corrupt stored bucket coerces to NaN through
+        // Number(), and the armed leg below has NO gate — NaN + 1 would be
+        // WRITTEN (pool reset to the NaN face) and the NaN count returned
+        // downstream (getOverchannelNecroticDamage would bake 'NaNd12'). This
+        // is the WRITE-LEG guard: it closes the fabrication face even if the
+        // handler guard is ever bypassed. The default leg is the literal 0 —
+        // provably finite — so non-finite can ONLY be a corrupt stored
+        // bucket: the BARE single-operand form applies. Refuse BEFORE the
+        // arithmetic with the deny-table off-shape (base formula rides
+        // through untouched — the spell still fires via the consumer
+        // fallback, savePath.js:255; fix#126 law: a failing NON-CRITICAL
+        // resolution costs its own bonus, never the spell), ZERO writes, no
+        // refusal-log row (developer guard — a corrupt store is NOT an
+        // exhaustion face). Finiteness, not typeof.
+        if (!Number.isFinite(currentUseCount)) {
+            console.error(`[spellCast] Refusing Overchannel charge — stored ${usesKey} bucket is not a finite number:`, playerStats.name, storedUseCount);
+            return { overchannelFormula, overchannelActive, overchannelUseCount };
+        }
+
         if (hasDamage && isSlotLevelValid && metaCtx?.overchannel) {
             overchannelActive = true;
             overchannelUseCount = currentUseCount + 1;

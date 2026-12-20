@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharReactions from './CharReactions.jsx';
+import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
+import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
 
 const { mockSetPopupHtml } = vi.hoisted(() => ({ mockSetPopupHtml: vi.fn() }));
 
@@ -263,5 +265,40 @@ describe('CharReactions - Stand (Power Word Heal) click', () => {
         expect(addEntry).not.toHaveBeenCalled();
         expect(mockSetPopupHtml).toHaveBeenCalledTimes(1);
         expect(mockSetPopupHtml).toHaveBeenCalledWith(CANNOT_ACT_REASON);
+    });
+});
+
+// PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold):
+// CharReactions' cast seam — the useSpellMetamagicFlow onExecute handoff —
+// delivers the LAZY roll-flags carrier (metaCtx.attackRollFlags) to the
+// executor for the reaction-spell cast paths. The hub (noSavePath.js) folds
+// it at the roll decision point (pinned in noSavePath.test.js); this pin owns
+// the delivery wiring — the carrier is attached, NOT fired here (#820
+// latch-theft law). This lane carries NEITHER conditionAttackMode NOR
+// conditionEffects (CharSheet owns both, outside this fence), so the
+// attacker-own-condition face and the CLA-216 Lucky triple are reported
+// follow-ons; the runtime-store forcedMode/advantageReason leg (Moonlight
+// Step / Blur) folds today.
+describe('CharReactions - PP127 carrier delivery', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        runtimeWith();
+        getRuntimeValue.mockReturnValue(null);
+        useLoggedDiceRoll.mockReturnValue({ rollAttack: vi.fn(), rollDamage: vi.fn() });
+        chargeSlot.mockReturnValue(false);
+    });
+
+    it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+        render(<CharReactions {...createProps()} />);
+
+        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+
+        expect(castAction).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'Shocking Grasp' }),
+            expect.objectContaining({ attackRollFlags: expect.any(Function) }),
+        );
     });
 });

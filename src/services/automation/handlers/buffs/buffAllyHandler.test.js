@@ -194,6 +194,51 @@ describe('buffAllyHandler.handle', () => {
     });
   });
 
+  // ── NaN-GATE corrupt stored bucket (fixpass#842 FENCE B lane 1) ───
+
+  // A corrupt stored bucket coerces to NaN through the ?? default, and
+  // `NaN <= 0` is FALSE — pre-fix the zero gate PASSED and the spend wrote
+  // NaN−1 (counter back to "full" = infinite uses). The TWO-operand guard
+  // (default leg = the automation-data fallback chain auto.usesMax ?? auto.uses
+  // ?? 0, not provably finite — the celestialRevelationHandler fence-S twin)
+  // refuses a PRESENT non-finite bucket: defect-naming popup, ZERO writes,
+  // no toggle/expiration, NO no_uses_remaining refusal row (developer guard —
+  // a corrupt store is NOT an exhaustion face). Finiteness, not typeof. The
+  // unset (null) baseline leg is pinned by the tracking matrix below.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('NaN-GATE corrupt uses bucket (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+    const action = makeAction({ usesMax: 3 });
+    useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: ACTION_NAME,
+          description: `${ACTION_NAME} could not be used — its stored tacticalWarningUses counter is invalid. Nothing was spent.`,
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        `[buffAllyHandler] Refusing ${ACTION_NAME} uses gate — stored tacticalWarningUses is not a finite number:`,
+        'Fighter',
+        stored,
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   // ── Uses tracking (not exhausted) ──────────────────────────────
 
   it.each([

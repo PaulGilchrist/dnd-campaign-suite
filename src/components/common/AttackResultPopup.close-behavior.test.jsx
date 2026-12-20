@@ -28,6 +28,8 @@ vi.mock('../../services/ui/sanitize.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(() => Promise.resolve()),
+  // :1124 DRL gate: FeatureTriggerButtons live-reads darkOnesLuckUses (null = no bucket → no offer row)
+  useRuntimeValue: vi.fn(() => null),
 }));
 
 vi.mock('../../services/ui/logService.js', () => ({

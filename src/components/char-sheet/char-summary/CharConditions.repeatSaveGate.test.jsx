@@ -147,13 +147,13 @@ describe('CharConditions - Blindness/Deafness repeat-save click gate', () => {
     fireEvent.click(badge);
 
     // The latch is consumed SYNCHRONOUSLY at dispatch (before the async roll).
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toBe(3);
+    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
     expect(rollD20).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a SECOND click the same round (latch consumed): no roll, one honest refusal row', () => {
     mockCombatSummary = { activeCreatureName: 'Test Character' };
-    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = 3;
+    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = { round: 3, activeCreature: 'Test Character' };
     render(<CharConditions {...defaultProps} />);
 
     fireEvent.click(screen.getByText('Blinded DC 14'));
@@ -169,13 +169,13 @@ describe('CharConditions - Blindness/Deafness repeat-save click gate', () => {
 
   it('re-opens the click at the next round (the round latch self-disarms — no cleanup pass)', () => {
     mockCombatSummary = { activeCreatureName: 'Test Character' };
-    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = 2; // previous round
+    runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound'] = { round: 2, activeCreature: 'Test Character' }; // previous round
     render(<CharConditions {...defaultProps} />);
 
     fireEvent.click(screen.getByText('Blinded DC 14'));
 
     expect(rollD20).toHaveBeenCalledTimes(1);
-    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toBe(3);
+    expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
   });
 
   it('leaves an UNMARKED condition badge ungated even outside the active turn (existing lane byte-identical)', () => {

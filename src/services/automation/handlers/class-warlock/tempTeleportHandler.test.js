@@ -213,6 +213,42 @@ describe('tempTeleportHandler', () => {
             expect(result.modalName).toBe('teleport');
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
+
+        // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ─────
+        // fixpass#842 census FENCE W lane 5: 'abc' coerces to NaN through
+        // Number(), `NaN <= 0` is FALSE — pre-fix the gate PASSED, the teleport
+        // modal opened, and the confirm leg executed the teleport while the
+        // spend's `> 0` skip consumed NOTHING = FREE TELEPORT. The corrupt face
+        // refuses HERE — and the spell-slot fallback must NOT open either (a
+        // corrupt store is NOT an exhaustion face). Finiteness, not typeof.
+        it('refuses moonlight_step on a corrupt uses bucket even with open slots: full-shape popup, zero writes, no fallback modal', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'moonlightStepUses') return 'abc';
+                const match = /^spell_slots_level_(\d)$/.exec(key);
+                return match ? 3 : null;
+            });
+            const stats = makePlayerStats({
+                spellAbilities: { spell_slots_level_2: 3, spell_slots_level_3: 2 },
+            });
+            const action = makeAction({ automation: { effect: 'moonlight_step_teleport' } });
+
+            const result = await handle(action, stats, CAMPAIGN_NAME, 'test-map');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Shadow of Moil',
+                    automationType: 'teleport',
+                    description: 'Shadow of Moil could not be used — its stored moonlightStepUses counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
     });
 
     describe('confirmTeleport', () => {

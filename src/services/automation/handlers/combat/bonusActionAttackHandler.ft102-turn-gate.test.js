@@ -86,7 +86,7 @@ function armFreshPoleAttack({ round = 2, weapon = 'Glaive' } = {}) {
         key === '_attackActionTakenRound' ? round : null
     ));
     findLastAttack.mockResolvedValue({
-        attackEvent: { attackerName: PLAYER, attackName: weapon, bonus: 8, hit: true },
+        attackEvent: { rollType: 'attack', attackerName: PLAYER, attackName: weapon, bonus: 8, hit: true },
         targetName: 'Bandit 1',
     });
 }
@@ -148,7 +148,7 @@ describe('FT-102 Pole Strike Attack-action turn gate', () => {
     it('refuses when the last polearm attack belongs to another creature', async () => {
         armFreshPoleAttack({ round: 2 });
         findLastAttack.mockResolvedValue({
-            attackEvent: { attackerName: 'Bandit 1', attackName: 'Glaive', bonus: 5 },
+            attackEvent: { rollType: 'attack', attackerName: 'Bandit 1', attackName: 'Glaive', bonus: 5 },
             targetName: PLAYER,
         });
 

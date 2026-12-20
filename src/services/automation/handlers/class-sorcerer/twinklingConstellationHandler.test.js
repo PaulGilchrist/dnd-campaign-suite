@@ -11,7 +11,7 @@
 // starryFormHandler.test.js — not re-proven here.
 // targetEffectDefinitions.test.js owns registry internals; automationService.interactive.
 // twinkling.test.js owns isInteractive dispatch; component suites mock this handler.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -103,6 +103,10 @@ describe('twinklingConstellationHandler', () => {
     getCombatSummary.mockReturnValue(null);
     getActiveCreatureName.mockReturnValue(null);
     getCurrentCombatRound.mockReturnValue(1);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('handle', () => {
@@ -224,6 +228,32 @@ describe('twinklingConstellationHandler', () => {
         { round: 4, activeCreature: playerName },
         campaignName,
       );
+    });
+
+    // NaN-GATE FENCE S lane 15 — the #361-identical LATCH DECISION-LEAK face:
+    // a corrupt stamp (non-record face, or a record whose .round is
+    // non-finite) resolves to NaN, and `NaN >= round` is FALSE — the old read
+    // failed the gate open and admitted same-turn re-use. The damageReduction
+    // mirror now FAILS CLOSED: loud console.error + defect-naming popup, zero
+    // writes (no latch stamp), no refusal row (a corrupt latch is NOT an
+    // already-used row). The unset baseline (latch null → 0 default → press
+    // allowed) stays pinned above.
+    it.each([
+      { label: 'non-record latch face (string)', latch: 'abc' },
+      { label: 'record with corrupt .round', latch: { round: 'abc', activeCreature: playerName } },
+    ])('refuses a corrupt press latch — $label', async ({ latch }) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch });
+      getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
+      getCurrentCombatRound.mockReturnValue(4);
+
+      const action = makeAction();
+      const result = await handle(action, makePlayerStats({ level: 20 }), campaignName);
+
+      expectRefusalPopup(result, action, 'could not be used — its stored round latch is invalid. Nothing was spent.');
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
     });
   });
 

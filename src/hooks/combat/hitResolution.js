@@ -5,7 +5,8 @@ import { dispatchUnbreakableMajestySave } from './loggedDiceRollUtils.js';
 import { hasBardicInspirationDefense } from '../../services/combat/auras/bardicInspirationState.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { addEntry } from '../../services/ui/logService.js';
-import { logSaveDismissed } from '../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../services/automation/common/savePrompt.js';
+import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { getCombatContext, getTargetFromAttacker } from '../../services/rules/combat/damageUtils.js';
 import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js';
 import { computeTargetAc } from './targetAcComputation.js';
@@ -29,6 +30,7 @@ async function runUnbreakableMajesty({ target, attackerName, campaignName, logEn
     await new Promise((resolve) => {
         const handleSaveResult = (event) => {
             if (event.detail.promptId !== promptId) return;
+            detachRetireEcho();
             window.removeEventListener('save-result', handleSaveResult);
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             if (!event.detail.success) {
@@ -60,6 +62,7 @@ async function runUnbreakableMajesty({ target, attackerName, campaignName, logEn
         // the honest dismissal row instead of a fabricated save verdict.
         const handleSaveDismissed = (event) => {
             if (event.detail.promptId !== promptId) return;
+            detachRetireEcho();
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             window.removeEventListener('save-result', handleSaveResult);
             logSaveDismissed(campaignName, {
@@ -72,6 +75,40 @@ async function runUnbreakableMajesty({ target, attackerName, campaignName, logEn
             });
             resolve();
         };
+        // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+        // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+        // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+        // SavePromptModal retires its queued prompt SILENTLY on that echo —
+        // neither window event fires, so this wait used to strand the attack
+        // pipeline forever. The retire-echo listener rides the ONE shared
+        // campaign SSE connection (subscribeToSSE — never a second EventSource)
+        // and detects the null echo naming THIS pending prompt through the shared
+        // detector (parseRetiredSavePromptEcho + findPendingSavePromptByKeySuffix,
+        // the fleet's one canonical parse+match). Honest exit — the dismissed
+        // companion's doctrine verbatim: NO auto-miss (nothing adjudicated
+        // cannot punish the attacker), the attacker keeps the rolled hit, and
+        // the lane logs the honest refusal row instead of a fabricated save
+        // verdict. The falsifier: a normal resolve/dismiss dispatches its
+        // window event BEFORE the cleared-key echo publishes, so the listener
+        // is already detached — a trailing hygiene echo is inert.
+        const handleRetireEcho = (event) => {
+            const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+            if (!keySuffix) return;
+            if (!findPendingSavePromptByKeySuffix([{ targetName: attackerName, promptId }], keySuffix)) return;
+            detachRetireEcho();
+            window.removeEventListener('save-result', handleSaveResult);
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
+            logSaveRefusedExternally(campaignName, {
+                casterName: attackerName,
+                abilityName: 'Unbreakable Majesty',
+                targetName: attackerName,
+                saveDc: majSaveDc,
+                saveType: 'CHA',
+                logPrefix: '[majesty]',
+            });
+            resolve();
+        };
+        const detachRetireEcho = subscribeToSSE(campaignName, handleRetireEcho);
         window.addEventListener('save-result', handleSaveResult);
         window.addEventListener('save-dismissed', handleSaveDismissed);
         // no-timers plan T2 (was 30s fail-open): the prompt waits INDEFINITELY

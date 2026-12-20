@@ -4,6 +4,7 @@ import { isMagicMissile, executeMagicMissile } from './helpers.js';
 import { resolveSpellDamageAtLevel } from '../../../core/spellDamageUtils.js';
 import { activateSpiritualWeaponForce } from '../../../features/spiritualWeaponService.js';
 import { resolveDynamicHealToken } from '../../../combat/dynamicHeal.js';
+import { foldAttackRollFlags } from '../../../../../hooks/combat/useActionSpellMetamagic.js';
 
 function innateSorceryRollContext(playerStats, metaCtx, campaignName) {
     if (!isInnateSorceryActive(playerStats.name, campaignName) || metaCtx?.forcedMode) return metaCtx;
@@ -85,7 +86,29 @@ async function handleNoSavePath({ spell, metaCtx, playerStats, campaignName, map
     if (!(spell.attack_type || spell.damage)) return;
 
     const target = await getTargetInfo();
-    const rollCtx = innateSorceryRollContext(playerStats, metaCtx, campaignName);
+    // PP127 owner ruling 2026-12-19 [2] — HUB-SIDE FOLD at the roll decision
+    // point (rank 87 PP127 / fixpass#820 trace / #868 carrier-helper reuse).
+    // The four consumer cast seams (CharActions damage cell + spellbook modal,
+    // CharBonusActions, CharReactions, CharSpells — the hit-chip lane keeps its
+    // own #868 caller-side fold) deliver the LAZY carrier INLINE on metaCtx
+    // (metaCtx.attackRollFlags = () => buildCtx output — the canonical carrier
+    // shape). The carrier is LAZY by law: buildCtx is NOT pure (it consumes
+    // endSanctuaryOnAttackRoll / consumeStunningStrikeAdvantage / WM-008
+    // one-shot te), so the provider fires HERE — after the magic-missile gate
+    // and the attack/damage guard — and never for casts that do not roll (#820
+    // latch-theft edge stays dead: a Cure Wounds / Magic Missile / blocked cast
+    // never calls the provider).
+    // foldAttackRollFlags (#868's landed carrier helper) is REUSED, never
+    // re-implemented: its forcedMode gate (an existing metaCtx value wins —
+    // metamagic/innate-sorcery precedence) and the independent CLA-216 Lucky
+    // triple ARE the canonical shape; the carrier key itself is transport,
+    // stripped here so it never rides the roll ctx. A cast with NO carrier
+    // folds nothing — the empty-metaCtx face stays byte-identical (falsifier,
+    // T1 pins the exact key set). The executor leg stays fold-free (its
+    // verbatim metaCtx pass-through, castAction.test.js:111, is the transport).
+    const { attackRollFlags: rollFlagsProvider, ...castMetaCtx } = metaCtx ?? {};
+    const foldedMetaCtx = foldAttackRollFlags(rollFlagsProvider ? await rollFlagsProvider() : null, castMetaCtx);
+    const rollCtx = innateSorceryRollContext(playerStats, foldedMetaCtx, campaignName);
     const formulas = resolveNoSaveFormulas(spell, metaCtx, playerStats);
 
     await activateSpiritualWeaponIfNeeded(spell, metaCtx, playerStats, campaignName, formulas.finalFormula);

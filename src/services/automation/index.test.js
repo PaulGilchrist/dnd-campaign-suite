@@ -16,8 +16,9 @@
 //   • generic auto-array scan (L693-711) — actionable filter (registered type +
 //     casting_time/action/trigger; passive_rule via PASSIVE_RULE_EFFECTS), first-
 //     actionable ordering, CLA-192 replacesWarMagic prefer (L699).
-//   • PASSIVE_RULE_EFFECTS table (L293-300) — savant school 5th-arg mapping,
-//     persistent_rage / superior_defense full-arg routes.
+//   • PASSIVE_RULE_EFFECTS table (L298-309) — savant school 5th-arg mapping,
+//     persistent_rage / superior_defense / sculpt_spells_allies_auto_save
+//     full-arg routes.
 //   • spell_modifier (L337) and damage_reduction (L344-350) inline dispatchers.
 // No timers; turn-based row-click dispatch only; test-campaign only.
 import { readFileSync } from 'node:fs';
@@ -52,6 +53,9 @@ vi.mock('./handlers/class-barbarian/persistentRageHandler.js', () => ({
 vi.mock('./handlers/superiorDefenseHandler.js', () => ({
   handle: vi.fn(async () => ({ result: 'superior_defense' })),
 }));
+vi.mock('./handlers/class-wizard/sculptSpellsHandler.js', () => ({
+  handle: vi.fn(async () => ({ result: 'sculpt_spells_allies_auto_save' })),
+}));
 vi.mock('./handlers/class-fighter-rogue/warMagicCantripHandler.js', () => ({
   handle: vi.fn(async () => ({ result: 'war_magic_cantrip' })),
 }));
@@ -76,6 +80,7 @@ import { handle as damageReductionHandle } from './handlers/combat/damageReducti
 import { handle as protectiveFieldHandle } from './handlers/class-sorcerer/protectiveFieldHandler.js';
 import { handle as persistentRageHandle } from './handlers/class-barbarian/persistentRageHandler.js';
 import { handle as superiorDefenseHandle } from './handlers/superiorDefenseHandler.js';
+import { handle as sculptSpellsHandle } from './handlers/class-wizard/sculptSpellsHandler.js';
 import { handle as cantripHandle } from './handlers/class-fighter-rogue/warMagicCantripHandler.js';
 import { handle as spellHandle } from './handlers/class-fighter-rogue/warMagicSpellHandler.js';
 import { handle as eyebiteHandle } from './handlers/spells/eyebiteHandler.js';
@@ -284,9 +289,9 @@ describe('executeHandler — generic auto-array scan (L693-711)', () => {
   });
 });
 
-// ── passive_rule route mechanics (PASSIVE_RULE_EFFECTS L293-300) ───────────────
+// ── passive_rule route mechanics (PASSIVE_RULE_EFFECTS L298-309) ───────────────
 
-describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L293-300)', () => {
+describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L298-309)', () => {
   it.each([
     ['abjuration_savant', 'Abjuration'],
     ['divination_savant', 'Divination'],
@@ -306,6 +311,10 @@ describe('executeHandler — passive_rule route (PASSIVE_RULE_EFFECTS L293-300)'
   it.each([
     ['persistent_rage', persistentRageHandle, 'persistent_rage'],
     ['superior_defense', superiorDefenseHandle, 'superior_defense'],
+    // :1097 Sculpt Spells execution lane (owner ruling 2026-12-19 BATCH 5):
+    // the 5e Evocation row's effect was previously UNREGISTERED here — the
+    // disk-only-metadata face #780's trace named. Routing is now live.
+    ['sculpt_spells_allies_auto_save', sculptSpellsHandle, 'sculpt_spells_allies_auto_save'],
   ])('routes passive_rule %s with all five args (characters intact)', async (effect, handlerMock, expected) => {
     const action = makeAction({ type: 'passive_rule', effect });
     const stats = makePlayerStats();

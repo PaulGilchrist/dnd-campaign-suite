@@ -4,6 +4,7 @@ import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/d
 import { collectWeaponMastery } from '../../../combat/automation/automationService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 import { validateSizeLimit } from '../class-fighter-rogue/executeManeuver.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
@@ -239,14 +240,39 @@ export async function applyMasteryEffect(masteryName, playerStats, campaignName,
 
 async function applyNickMastery(playerStats, campaignName, targetName) {
     const currentRound = getCurrentCombatRound(campaignName);
-    if (getRuntimeValue(playerStats.name, '_Nick_UsedRound', campaignName)?.round === currentRound) {
-        addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'nick_refused',
-            characterName: playerStats.name,
-            targetName: targetName || null,
-            description: `${playerStats.name} can use Nick only once per turn.`,
-        }).catch((e) => { console.error('[weaponMasteryHandler:log-error]', e); });
+    const storedLatch = getRuntimeValue(playerStats.name, '_Nick_UsedRound', campaignName);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#849 census F2 — ROUND-LATCH FAMILY FIX WAVE
+    // BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH mirror):
+    // a corrupt stored latch resolves to a non-finite round (a non-record face
+    // has no .round; a record's .round can be NaN/'abc'), and `?.round ===
+    // currentRound` FAILED OPEN — Nick went unspent and the extra Light attack
+    // re-fired as part of the Attack action (a DECISION leak, not a NaN write —
+    // the stamp side writes a finite round). The null-leg 0 default is
+    // provably finite and getCurrentCombatRound never returns 0, so the unset
+    // baseline stays byte-identical. FAIL CLOSED: loud console.error + this
+    // lane's refused popup face with defect-naming copy, ZERO writes (no latch
+    // stamp), NO nick_refused row (developer guard — a corrupt store is NOT
+    // an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[weaponMasteryHandler] Refusing Nick — stored round latch is not a finite number:', playerStats.name, '_Nick_UsedRound');
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Nick',
+                refused: true,
+                description: 'Nick could not be used — its stored round latch is invalid. Nothing was spent.',
+            },
+        };
+    }
+    if (latchRound === currentRound) {
+        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+        // the hand-rolled nick_refused row (no machine reason, no abilityName, no
+        // 'Nothing spent.', targetName not part of the fleet shape) is replaced by
+        // the fleet logFeatureRefusal row — popup stays byte-identical; nothing
+        // spent (the refusal sits BEFORE the latch stamp below).
+        logFeatureRefusal(campaignName, { featureName: 'Nick', characterName: playerStats.name, reason: 'already_used_this_round', why: 'already used this round — Nick can only be used once per turn.' });
         return {
             type: 'popup',
             payload: {

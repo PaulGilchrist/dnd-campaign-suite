@@ -133,6 +133,35 @@ describe('CLA-004 once-per-turn latch round threading', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'actionSurgeUses', 1, campaignName, true);
     expect(spends()).toHaveLength(1);
   });
+  // fixpass#849 census F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+  // corrupt-latch NaN gate. The former gate `usedThisRound != null &&
+  // usedThisRound?.round === currentRound` was a PARTIAL guard — a corrupt
+  // RECORD face (its .round non-finite but the !=null leg holding) PASSED and
+  // Action Surge re-fired, with the write-through silently repairing the
+  // corrupt face AFTER the leak press. Non-record faces and corrupt-.round
+  // records are BOTH corrupt under the canonical { round, activeCreature }
+  // shape — fail closed: popup refusal, zero writes, zero rows. The corrupt
+  // face is never repaired or overwritten.
+  it('round-latch NaN gate: a corrupt latch fails closed — no spend, no stamp, no refusal row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Action Surge', 2, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        loadCombatSummary.mockResolvedValue({ round: 2, creatures: [] });
+        seedStore({ uses: 2, latch: face });
+        errSpy.mockClear();
+
+        const result = await handle(action, playerStats, campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Action Surge could not be used — its stored round latch is invalid. Nothing was spent.');
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // no latch stamp (no repair), no uses spend
+        expect(addEntry).not.toHaveBeenCalled(); // no refusal row, no spend row
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
 });
 
 describe('CLA-004 logging', () => {

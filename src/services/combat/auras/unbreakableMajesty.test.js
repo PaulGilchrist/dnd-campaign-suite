@@ -113,22 +113,62 @@ describe('hasAttackerTriggeredMajesty', () => {
     fakeRuntimeStore({
       unbreakableMajestyBlocked_Goblin: { round: 3 }, // fresh stamp this round
       unbreakableMajestyBlocked_Orc: { round: 2 },    // stale stamp — re-armed
-      unbreakableMajestyBlocked_Kobold: { other: 'data' }, // malformed stamp
     });
     getCurrentCombatRound.mockReturnValue(3);
 
     expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(true);
     expect(hasAttackerTriggeredMajesty('Paladin', 'Orc', 'Campaign')).toBe(false);
-    expect(hasAttackerTriggeredMajesty('Paladin', 'Kobold', 'Campaign')).toBe(false);
     expect(hasAttackerTriggeredMajesty('Paladin', 'Troll', 'Campaign')).toBe(false); // never triggered
     expect(getCurrentCombatRound).toHaveBeenCalledWith('Campaign');
   });
 
-  it('quirk: missing stamp passes the gate when current round is undefined (undefined === undefined)', () => {
+  // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C retired the
+  // undefined-round quirk this pin used to lock (`undefined === undefined` →
+  // true on a missing stamp): the canonical record read resolves the unset
+  // face to the provably finite 0 null-leg default, so `0 === undefined` is
+  // FALSE. Production never reaches the undefined-round face —
+  // getCurrentCombatRound returns `cs.round ?? 1` (combatData.js:111-115),
+  // so the round is always a real finite number and the unset baseline
+  // (never triggered) is byte-identical for every reachable face.
+  it('unset stamp reads the finite 0 null-leg: not triggered even against the synthetic undefined round', () => {
     getCurrentCombatRound.mockReturnValue(undefined);
     getRuntimeValue.mockReturnValue(undefined);
 
-    expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(true);
+    expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(false);
+  });
+
+  // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the
+  // per-attacker { round } tracker read FAILED OPEN on a corrupt stored face
+  // ("not triggered") — the Majesty save re-dispatched with a fresh log row
+  // (hitResolution.js:16). The guard FAILS CLOSED: loud console.error + the
+  // TRIGGERED face (the save is NOT re-dispatched), ZERO writes (corrupt
+  // face byte-untouched; the round-wrap clearer nulls stale faces at the
+  // seam). The former malformed-stamp face ({ other: 'data' }) moves here
+  // from the legitimate-faces pin above — it IS a corrupt face.
+  it.each([
+    ['a non-numeric string face', 'round-3'],
+    ['a raw number face', 3],
+    ['a record with a non-numeric .round', { round: 'abc' }],
+    ['a record with a NaN .round', { round: NaN }],
+    ['a record with an infinite .round', { round: Infinity }],
+    ['a record with no .round key (the former malformed-stamp pin)', { other: 'data' }],
+  ])('corrupt Majesty stamp (%s): fails closed — triggered face, zero writes', (_label, stored) => {
+    const store = fakeRuntimeStore({ unbreakableMajestyBlocked_Goblin: stored });
+    getCurrentCombatRound.mockReturnValue(3);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(hasAttackerTriggeredMajesty('Paladin', 'Goblin', 'Campaign')).toBe(true);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[unbreakableMajesty] Refusing Majesty trigger check — stored round latch is not a finite number:',
+        'Paladin', 'unbreakableMajestyBlocked_Goblin',
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      // The corrupt face is byte-untouched (never repaired).
+      expect(store['unbreakableMajestyBlocked_Goblin']).toBe(stored);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

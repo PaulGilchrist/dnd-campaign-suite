@@ -33,6 +33,42 @@ function resolveUsesKey(auto, featureName) {
     return auto.resourceKey || getRuntimeUsesKey(featureName);
 }
 
+// fixpass#842 NaN-GATE TIER-2 FENCE S (lanes 8+9, SAME key): both Warping
+// Implosion uses lanes read the SAME bucket with the SAME `auto.uses ?? 1`
+// default — ONE canonical guard shape per file, extracted here instead of
+// duplicated. The default leg reads automation data (not provably finite from
+// this expression), so the TWO-operand presence form applies: only a PRESENT
+// non-finite stored bucket is refused ('abc' → NaN, `NaN <= 0` FALSE → the
+// zero gate fails open and the spend writes NaN−1 = infinite uses); an absent
+// key keeps the rules-true default leg. Corrupt face: loud console.error
+// naming the defect + ZERO writes + honest refusal popup WITHOUT the
+// warping_implosion_refused log row (developer guard — a corrupt store is NOT
+// an exhaustion face). Finiteness, not typeof. Returns null on the corrupt
+// face; the finite currentUses otherwise.
+function readImplosionUses(playerName, usesKey, usesMax, campaignName) {
+    const stored = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(stored ?? usesMax);
+    if (stored != null && !Number.isFinite(currentUses)) {
+        console.error(`[warpingImplosionHandler] Refusing Warping Implosion uses gate — stored ${usesKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentUses;
+}
+
+// The corrupt-counter refusal face (lanes 8+9): honest popup, NO logEntries
+// row — see readImplosionUses.
+function implosionCorruptRefusal(featureName, usesKey, auto) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+            automation: auto,
+        },
+    };
+}
+
 function buildImplosionPayload({ action, playerStats, campaignName, mapData, attackerPos, saveDcValue, rangeFeet, canRestore, currentUses }) {
     const auto = action.automation;
     return {
@@ -67,7 +103,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check if already used this long rest
     const usesKey = resolveUsesKey(auto, featureName);
     const usesMax = auto.uses ?? 1;
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
+    const currentUses = readImplosionUses(playerName, usesKey, usesMax, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 FENCE S lane 8): honest refusal, zero
+    // writes, no logEntries row — the chooser never opens on a corrupt counter.
+    if (currentUses === null) {
+        return implosionCorruptRefusal(featureName, usesKey, auto);
+    }
 
     if (currentUses <= 0 && !canRestore) {
         return {
@@ -142,7 +184,12 @@ async function gateImplosionUse({ restoreWithSP, auto, featureName, playerName, 
     }
     const usesKey = resolveUsesKey(auto, featureName);
     const usesMax = auto.uses ?? 1;
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
+    const currentUses = readImplosionUses(playerName, usesKey, usesMax, campaignName);
+    // Corrupt stored bucket (fixpass#842 FENCE S lane 9): honest refusal, zero
+    // writes, no logEntries row — the spend below never runs on a corrupt counter.
+    if (currentUses === null) {
+        return implosionCorruptRefusal(featureName, usesKey, auto);
+    }
     if (currentUses <= 0) {
         return implosionRefusal(featureName,
             `${featureName}: No remaining uses. Restore with ${restoreCost} Sorcery Points or finish a Long Rest. Nothing spent.`,

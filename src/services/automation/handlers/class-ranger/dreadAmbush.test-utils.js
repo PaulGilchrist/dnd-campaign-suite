@@ -26,6 +26,9 @@ export function makeAction(overrides = {}) {
 export function makeHitAttack(overrides = {}) {
     return {
         attackEvent: {
+            // #803 rollType gate (ruling 2026-12-19 :1119): Dread Ambush is an
+            // attack-only lane, so the canonical trigger fixture is an attack record.
+            rollType: 'attack',
             attackerName: playerName,
             damageApplied: true,
             ...overrides.attackEvent,

@@ -320,6 +320,37 @@ describe('branchesOfTheTree (teleport_and_slow)', () => {
     );
   });
 
+  // fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (popup refusal, zero rows, zero writes) instead of
+  // answering "not used" and re-firing the teleport+slow reaction in the same
+  // round. The corrupt face is never repaired or overwritten.
+  it('round-latch NaN gate: a corrupt latch fails closed — no save prompt, no te, no latch stamp, no refusal row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Branches of the Tree', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        combatData.getActiveCreatureName.mockReturnValue('Bandit 1');
+        const latchSeed = { 'Thulgar._Branches_of_the_Tree_usedRound': face };
+        useRuntimeState.getRuntimeValue.mockImplementation(ragingStore(latchSeed));
+        errSpy.mockClear();
+
+        const result = await handle(makeTeleportAction(), makeBarbarianStats(), campaignName, mapName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Branches of the Tree could not be used — its stored round latch is invalid. Nothing was spent.');
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        expect(teWrites()).toHaveLength(0);
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(latchSeed['Thulgar._Branches_of_the_Tree_usedRound']).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it('returns popup when out of range (map active, both on map)', async () => {
     combatData.getActiveCreatureName.mockReturnValue('Goblin');
     useRuntimeState.getRuntimeValue.mockImplementation(ragingStore({

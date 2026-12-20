@@ -3,7 +3,9 @@
  * Feature-decision lane: steps/features/assassinate.js (CLA-016 fix).
  * Owns the assassinate decision bytes: the first-round sneak window
  * (effectiveSneakDice > 0, round 1, attacker !hasActed, unlisted token
- * still armed), the campaign-keyed once-per-round latch, rogue_level
+ * still armed), the campaign-keyed once-per-round latch + the fixpass#849
+ * census F7 corrupt-latch NaN gate (Batch A: fail closed — null refusal,
+ * zero writes, one loud console.error), rogue_level
  * token → flat bonus, bonus > 0 guard sequencing BEFORE the latch stamp,
  * damageType default, and exact log bytes (app logging mandate).
  *
@@ -164,6 +166,26 @@ describe('assassinate', () => {
       expect(await assassinate.handler(makeCtx(), makePrevData())).toBeNull();
       expect(addEntry).toHaveBeenCalledTimes(1);
       expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toEqual({ round: 1, activeCreature: 'AasimarTest' });
+    });
+
+    // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+    // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+    // BOTH corrupt under the canonical { round, activeCreature } shape — the
+    // guard must fail closed (refuse, zero writes) instead of answering
+    // "not used" and re-applying the round-1 bonus.
+    it('round-latch NaN gate: a corrupt latch fails closed — null refusal, zero writes, no log, one loud console.error', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      armed();
+
+      for (const face of ['assassinate', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        runtimeStore[`test-campaign:AasimarTest:${LATCH}`] = face;
+        errSpy.mockClear();
+
+        expect(await assassinate.handler(makeCtx(), makePrevData())).toBeNull();
+        expect(runtimeStore[`test-campaign:AasimarTest:${LATCH}`]).toBe(face); // never stamped or overwritten
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
     });
 
     it('still applies when the attacker token is not on the combat tracker, defaulting the damage type', async () => {

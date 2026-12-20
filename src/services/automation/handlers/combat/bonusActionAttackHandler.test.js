@@ -551,7 +551,7 @@ describe('bonusActionAttackHandler', () => {
         describe('polearm trigger validation', () => {
             it('should reject when isPolearmWeapon returns false', async () => {
                 isPolearmWeapon.mockResolvedValue(false);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 const action = makeAction({ automation: { trigger: 'after_attack_action_with_polearm' } });
 
                 const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
@@ -578,7 +578,7 @@ describe('bonusActionAttackHandler', () => {
             it('should lock out a second Pole Strike when lastAttack is the resolved Pole Strike itself', async () => {
                 armCombatPole();
                 findLastAttack.mockResolvedValue({
-                    attackEvent: { attackerName: 'TestHero', attackName: 'Pole Strike', bonus: 5 },
+                    attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Pole Strike', bonus: 5 },
                     targetName: 'Goblin',
                 });
                 isPolearmWeapon.mockResolvedValue(false);
@@ -601,6 +601,33 @@ describe('bonusActionAttackHandler', () => {
                     automationType: 'pole_strike_refused',
                 }));
             });
+
+            it('refuses a non-attack record at the #803 rollType gate — zero spend', async () => {
+                // The save lane stamps attackerName + attackName, so WITHOUT the
+                // rollType gate a save record could reach the weapon check. The
+                // #803 fold short-circuits: a non-attack record is never "the
+                // triggering polearm attack" — refused before the weapon lookup.
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'save', attackerName: 'TestHero', attackName: 'Pike', bonus: 8 }, targetName: 'Dragon' });
+                const action = makeAction({
+                    automation: { trigger: 'after_attack_action_with_polearm', damage: '1d4' },
+                    name: 'Pole Strike',
+                });
+                const stats = makePlayerStats({ inventory: { equipped: ['Pike'] } });
+
+                const result = await handle(action, stats, CAMPAIGN_NAME, 'map', []);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe(
+                    'Pole Strike requires you to be holding a Quarterstaff, Spear, or a weapon with the Heavy and Reach properties.',
+                );
+                // The rollType fold short-circuits BEFORE the weapon lookup.
+                expect(isPolearmWeapon).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'pole_strike_refused',
+                }));
+            });
         });
 
         describe('polearm trigger attack_roll path', () => {
@@ -613,7 +640,7 @@ describe('bonusActionAttackHandler', () => {
 
             it('should return attack_roll with Quarterstaff and explicit damage', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 7 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 7 }, targetName: 'Goblin' });
                 const action = makeAction({
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
@@ -642,7 +669,7 @@ describe('bonusActionAttackHandler', () => {
 
             it('should return attack_roll with Spear using default damage', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Orc' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Orc' });
                 const action = makeAction({
                     automation: { trigger: 'after_attack_action_with_polearm' },
                     name: 'Polearm Master',
@@ -663,7 +690,7 @@ describe('bonusActionAttackHandler', () => {
 
             it('should return attack_roll with Heavy + Reach weapon', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 6 }, targetName: 'Troll' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 6 }, targetName: 'Troll' });
                 const action = makeAction({
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
@@ -683,7 +710,7 @@ describe('bonusActionAttackHandler', () => {
 
             it('should fall back to action name "Pole Strike" when action has no name', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 const action = makeAction({
                     automation: { trigger: 'after_attack_action_with_polearm' },
                     name: undefined,
@@ -700,7 +727,7 @@ describe('bonusActionAttackHandler', () => {
 
             it('should prefer damage over extraDamageExpression', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 const action = makeAction({
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
@@ -728,7 +755,7 @@ describe('bonusActionAttackHandler', () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 getCombatContext.mockResolvedValue({ round: 1 });
                 getRuntimeValue.mockImplementation((_name, key) => (key === '_attackActionTakenRound' ? 1 : null));
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', attackName: 'Pike', bonus: 8 }, targetName: 'Dragon' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Pike', bonus: 8 }, targetName: 'Dragon' });
                 const action = makeAction({
                     automation: {
                         weaponRequirement: 'quarterstaff_spear_heavy_reach',
@@ -757,7 +784,7 @@ describe('bonusActionAttackHandler', () => {
             it('should validate polearm, decrement uses, then return attack_roll', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 getCombatContext.mockResolvedValue({ round: 2 });
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 getRuntimeValue.mockReturnValue(2);
                 const action = makeAction({
                     automation: {
@@ -786,7 +813,7 @@ describe('bonusActionAttackHandler', () => {
             it('should return popup when polearm valid but uses exhausted', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 getCombatContext.mockResolvedValue({ round: 1 });
-                findLastAttack.mockResolvedValue({ attackEvent: { attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
+                findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 // FT-102: latch armed this round; uses exhausted — gate passes,
                 // uses check pays the pinned refusal message.
                 getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? 1 : 0));

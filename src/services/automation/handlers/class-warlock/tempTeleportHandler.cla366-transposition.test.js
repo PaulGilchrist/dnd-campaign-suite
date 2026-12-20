@@ -1,6 +1,8 @@
 // CLA-366 regression: Trickster's Transposition swap was popup-only inert —
 // the row must be gated on the Invoke Duplicity create_illusion buff
-// (refusal popup + transposition_refused log when absent) and a confirmed
+// (refusal popup + tricksters_transposition_refused fleet log when absent —
+// W13=A BATCH 2 conversion of the old hand-rolled 'transposition_refused' row)
+// and a confirmed
 // swap must persist a teleport_swap_with_illusion te mirror + ability_use log
 // (CLA-357 telekinetic_movement model).
 // @maintained-by-ai 2026-10-15
@@ -89,7 +91,7 @@ describe('CLA-366 Trickster\'s Transposition', () => {
         it.each([
             ['an empty activeBuffs list', []],
             ['a null activeBuffs store', null],
-        ])('refuses with popup + transposition_refused log when %s', async (_label, buffs) => {
+        ])('refuses with popup + tricksters_transposition_refused log when %s', async (_label, buffs) => {
             getRuntimeValue.mockImplementation((name, key) => {
                 if (name === PLAYER_NAME && key === 'activeBuffs') return buffs;
                 return null;
@@ -101,13 +103,19 @@ describe('CLA-366 Trickster\'s Transposition', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('not active');
+            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+            // idiom): fleet row shape — machine `reason` + abilityName + 'Nothing
+            // spent.'; automationType follows the <feature-slug>_refused law
+            // (the old hand-rolled 'transposition_refused' abbreviation is gone).
             expect(addEntry).toHaveBeenCalledWith(
                 CAMPAIGN_NAME,
                 expect.objectContaining({
                     type: 'automation',
+                    automationType: 'tricksters_transposition_refused',
+                    reason: 'illusion_not_active',
                     characterName: PLAYER_NAME,
-                    automationType: 'transposition_refused',
-                    name: "Trickster's Transposition",
+                    abilityName: "Trickster's Transposition",
+                    description: "Trickster's Transposition refused: your Invoke Duplicity illusion is not active — there is no illusion to swap places with. Nothing spent.",
                 }),
             );
         });

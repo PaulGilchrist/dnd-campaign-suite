@@ -224,6 +224,62 @@ describe('handleInspiringMovement — uses resolution & exhaustion', () => {
   });
 });
 
+// ── handleInspiringMovement — NaN-GATE corrupt uses bucket (fixpass#842
+// FENCE B lane 4, entry leg) ─────────────────────────────────────────
+// Both legs share readInspiringMovementUses (ONE canonical guard shape per
+// file): a corrupt stored bucket coerces to NaN, `NaN <= 0` is FALSE —
+// pre-fix the zero gate PASSED and the commit spend would write NaN−1
+// (counter back to "full" = infinite uses). TWO-operand guard (default leg =
+// the uses_expression evaluator / automation-data fallback chain, not
+// provably finite — the reactionDamageHandler:690-709 and
+// celestialRevelationHandler precedents): a PRESENT non-finite bucket is
+// refused — defect-naming popup, ZERO writes, NO no_uses_remaining refusal
+// row (developer guard). Finiteness, not typeof. The unset (null) baseline
+// leg is pinned by the "prefers uses_expression" / consumption-matrix tests.
+
+describe('handleInspiringMovement — NaN-GATE corrupt uses bucket (entry leg)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses (%s) before the modal with a defect-naming popup, zero writes and no refusal row', async (_label, stored) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+    const action = makeAction({ usesMax: 3 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Inspiring Movement',
+          description: 'Inspiring Movement could not be used — its stored bardicInspirationUses counter is invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — stored bardicInspirationUses is not a finite number:',
+        'Bard',
+        stored,
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+});
+
 // ── applyInspiringMovement — grants ────────────────────────────
 
 describe('applyInspiringMovement — grants', () => {
@@ -395,6 +451,66 @@ describe('applyInspiringMovement — Bardic Inspiration consumption', () => {
     });
 
     expect(biCalls()).toHaveLength(0);
+  });
+});
+
+// ── applyInspiringMovement — NaN-GATE corrupt tracked bucket (fixpass#842
+// FENCE B lane 5, commit leg) ───────────────────────────────────────
+// The commit-time re-check refuses the WHOLE activation on the corrupt
+// face (fail-closed): consumeInspiringMovementUse returns null, the guard
+// returns the defect-naming popup BEFORE any movement stamp — no uses spend,
+// no inspiringMovement* latches, no expirations, no log row (the loud
+// console.error already fired inside readInspiringMovementUses). A corrupt
+// bucket must not grant the movement for free nor fabricate an
+// "Expended … NaN remaining" note. Finiteness, not typeof.
+
+describe('applyInspiringMovement — NaN-GATE corrupt tracked bucket (commit leg)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([]));
+  });
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses (%s) the whole commit — no stamps, no spend, no log row', async (_label, stored) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+    const action = make2024Action();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyInspiringMovement({
+        action,
+        playerStats: trackedBard(5),
+        campaignName,
+        allyName: 'HexWarlock',
+        halfSpeed: 15,
+        noOAs: true,
+      });
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Inspiring Movement',
+          description: 'Inspiring Movement could not be used — its stored bardicInspirationUses counter is invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — stored bardicInspirationUses is not a finite number:',
+        'Bard',
+        stored,
+      );
+      // Zero-write census: no uses spend, no movement stamps, no expirations,
+      // no log row.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });
 

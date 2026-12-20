@@ -191,4 +191,22 @@ describe('restoreBalanceHandler.handle', () => {
         expect(armRestoreBalance.mock.calls).toEqual([]);
         expect(addEntry.mock.calls).toEqual([]);
     });
+
+    it('corrupt stored uses refuses loudly with zero writes and never consults armed state (NaN-GATE FENCE S lane 7)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRuntime({ uses: 'abc' });
+
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual(armedPopup(
+            'Restore Balance could not be used — its stored restoreBalanceUses counter is invalid. Nothing was spent.'
+        ));
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        // Zero-spend census: nothing written, armed, or logged — and the armed
+        // check never runs (the guard sits above it, like the zero-uses face).
+        expect(isRestoreBalanceArmed).not.toHaveBeenCalled();
+        expect(setRuntimeValue.mock.calls).toEqual([]);
+        expect(armRestoreBalance.mock.calls).toEqual([]);
+        expect(addEntry.mock.calls).toEqual([]);
+    });
 });

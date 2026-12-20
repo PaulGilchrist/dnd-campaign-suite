@@ -140,7 +140,9 @@ function armedState(runtimeMap = {}) {
 
 function hitAgainst(name = 'Disciplined_Monk') {
     findLastAttack.mockResolvedValue({
-        attackEvent: { hit: true, weaponType: 'melee', d20: 19, bonus: 3, total: 22 },
+        // #803 rollType gate (ruling 2026-12-19 :1119): Hand of Harm is an
+        // attack-only lane, so the canonical trigger fixture is an attack record.
+        attackEvent: { rollType: 'attack', hit: true, weaponType: 'melee', d20: 19, bonus: 3, total: 22 },
         attackerName: 'Bandit 1',
         targetName: name,
         totalDamage: 9,
@@ -214,9 +216,37 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
         expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
     });
 
+    it.each([
+        { label: 'save record', rollType: 'save' },
+        { label: 'spell-save record', rollType: 'spell-save' },
+        { label: 'record with no rollType (fail-closed)', rollType: undefined },
+    ])('refuses a $label at the #803 rollType gate — zero spend', async ({ rollType }) => {
+        // The save lane stamps attackerName + targetName, so WITHOUT the rollType
+        // gate a save record against the holder would pass the self/target checks
+        // and fire Hand of Harm. The gate refuses it before any read.
+        findLastAttack.mockResolvedValue({
+            attackEvent: { rollType, hit: true, weaponType: 'melee', d20: 19, total: 22 },
+            attackerName: 'Bandit 1',
+            targetName: 'Disciplined_Monk',
+            totalDamage: 9,
+            damageTypes: ['Slashing'],
+        });
+        armedState({ focusPoints: 20 });
+
+        const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
+
+        expect(result.payload.description).toContain('No recent attack');
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'hand_of_harm_refused',
+        }));
+        expect(createSaveListener).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Disciplined_Monk', 'focusPoints', expect.any(Number), CAMPAIGN);
+    });
+
     it('refuses when the last attack missed', async () => {
         findLastAttack.mockResolvedValue({
-            attackEvent: { hit: false },
+            attackEvent: { rollType: 'attack', hit: false },
             attackerName: 'Bandit 1',
             targetName: 'Disciplined_Monk',
             totalDamage: 0,
@@ -244,7 +274,7 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
 
     it('refuses when the last attack was made by the holder (self-check before target check)', async () => {
         findLastAttack.mockResolvedValue({
-            attackEvent: { hit: true, weaponType: 'melee', d20: 19, total: 22 },
+            attackEvent: { rollType: 'attack', hit: true, weaponType: 'melee', d20: 19, total: 22 },
             attackerName: 'Disciplined_Monk',
             targetName: 'ElderPaladin',
             totalDamage: 9,

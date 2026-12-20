@@ -651,8 +651,15 @@ describe('superiorHunterDefenseHandler', () => {
             expect(second.payload.description).toContain('already used Uncanny Dodge this round');
             // first click: hp_change + ability_use; second click: refusal only
             expect(addEntry).toHaveBeenCalledTimes(3);
-            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'uncanny_dodge_refused')).toHaveLength(0);
-            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'superior_hunters_defense_refused')).toHaveLength(1);
+            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+            // idiom): the latch row's automationType now follows the
+            // <feature-slug>_refused law (Uncanny Dodge → uncanny_dodge_refused —
+            // aligned with this file's own buildMissRefusal slug derivation)
+            // instead of the retired hand-rolled 'superior_hunters_defense_refused'
+            // hardcode; the fleet machine reason token pins the latch face.
+            expect(addEntry.mock.calls.filter(c => c[1]?.reason === 'already_used_this_round')).toHaveLength(1);
+            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'uncanny_dodge_refused')).toHaveLength(1);
+            expect(addEntry.mock.calls.filter(c => c[1]?.automationType === 'superior_hunters_defense_refused')).toHaveLength(0);
             const abilityUseLogs = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
             expect(abilityUseLogs).toHaveLength(1);
             expect(applyHealingToTarget).toHaveBeenCalledTimes(1);

@@ -6,7 +6,8 @@ import { rollD20 } from '../../../services/dice/diceRoller.js';
 import { playerIsImmuneToCondition } from '../../../services/combat/automation/automationService.js';
 import { getAuraConditionImmunities, auraCoversCondition, logAuraConditionImmunity } from '../../../services/combat/auras/auraConditionImmunity.js';
 import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditions/savePromptService.js';
-import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../services/automation/common/savePrompt.js';
+import Subscriber from '../../common/Subscriber.jsx';
 import { addEntry } from '../../../services/ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../services/automation/common/damageRollback.js';
 import utils from '../../../services/ui/utils.js';
@@ -187,6 +188,15 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
     // at most ONE in-flight resolution per prompt, adjudication waits
     // indefinitely (no timers).
     const claimedPromptIdsRef = useRef(new Set());
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the once-per-face synchronous gate for the external-clear refusal
+    // disclosure. The face itself is this file's OWN popup terminal (the
+    // dismiss lane's vocabulary — the refusal rides the same honest popup +
+    // Done exit); the ref mutation is synchronous, so a second retire echo
+    // inside ONE flush never doubles the aggregate disclosure row (the
+    // claimedPromptIdsRef same-flush doctrine). Never needs a reset: the
+    // popup face is terminal and the ref dies with the component on close.
+    const clearedExternallyRaisedRef = useRef(false);
 
     // fix#229 sweep: removed no-op unmount effect (local useState reset after
     // unmount is a React no-op; no subscription inside).
@@ -542,6 +552,54 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
 
         setPendingPrompts(prev => prev.filter(p => p.promptId !== detail.promptId));
     }, [pendingPrompts, attackerName, campaignName, saveDc, featureName]);
+
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand with NO face at all (the SecondaryTargetModal face stays
+    // inert and the spell silently resolves nothing). Detection rides the ONE
+    // shared campaign SSE connection (Subscriber; never a second EventSource).
+    // A normal save can NEVER false-positive: the drain runs synchronously on
+    // the window event BEFORE SavePromptModal's clearPrompt DELETE publishes
+    // the cleared-key echo — the membership check misses a drained prompt (the
+    // #816 falsifier, pinned per-face). Honest exit: refuse-drain through this
+    // file's OWN popup terminal (the dismiss lane's vocabulary — the refusal
+    // popup + the Done exit) + the save_refused log rows (per-prompt refusal +
+    // the once-gated aggregate disclosure). No condition applied.
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[eyebiteEffectModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: attackerName, abilityName: featureName, targetName: orphaned.targetName, saveDc, saveType: 'WIS', logPrefix: '[eyebiteEffectModal]' });
+        setPopup({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${orphaned.targetName}'s save was refused — the campaign state was cleared or deleted externally while the save prompt was in flight. No effect applied.`,
+            },
+        });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the popup face is the terminal —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: attackerName,
+                abilityName: featureName,
+                description: `${featureName} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No effect was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[eyebiteEffectModal] Error logging external-clear refusal:', e); });
+        }
+    }, [pendingPrompts, attackerName, campaignName, saveDc, featureName]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -564,13 +622,14 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
 
     if (popup) {
         return (
-            <div className="sp-overlay" ref={overlayRef}>
-                <div className="sp-modal">
-                    <div className="sp-header">
-                        <i className="fa-solid fa-eye"></i> {featureName}
-                    </div>
-                    <div className="sp-body">
-                        {/* JSX text render — all six popup builds above are PLAIN
+            <>
+                <div className="sp-overlay" ref={overlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-eye"></i> {featureName}
+                        </div>
+                        <div className="sp-body">
+                            {/* JSX text render — all six popup builds above are PLAIN
                             prose (targetName/attackerName/featureName/conditionLabel
                             interpolations); zero intentional markup. The stage-two
                             `<strong>` description feeds SecondaryTargetModal's
@@ -579,15 +638,22 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                             GM-authored-data (injection-audit Wave C #18,
                             PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant
                             precedent shape). */}
-                        <p>{popup.payload.description}</p>
-                    </div>
-                    <div className="sp-actions">
-                        <button className="sp-roll-btn" onClick={onClose} type="button">
-                            <i className="fa-solid fa-check"></i> Done
-                        </button>
+                            <p>{popup.payload.description}</p>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-roll-btn" onClick={onClose} type="button">
+                                <i className="fa-solid fa-check"></i> Done
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
+                {/* fixpass#871: the detection lane stays mounted across the popup
+                    terminal — the resolver's drained queue keeps the handler ref
+                    fresh, so a trailing post-resolve hygiene echo misses the
+                    membership check and stays inert (the falsifier), never
+                    mistaking a healthy resolution for an external clear. */}
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
         );
     }
 
@@ -634,15 +700,24 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
     const description = `Choose a creature within <strong>${rangeFeet} feet</strong>. It must make a WIS save (DC ${saveDc}) or be affected by ${featureName} (${effectLabel}).`;
 
     return (
-        <SecondaryTargetModal
-            title={featureName}
-            targets={targets}
-            onTargetSelected={handleTargetSelected}
-            onSkip={handleSkip}
-            description={description}
-            confirmLabel={`Cast ${featureName}`}
-            confirmIcon="fa-solid fa-eye"
-        />
+        <>
+            <SecondaryTargetModal
+                title={featureName}
+                targets={targets}
+                onTargetSelected={handleTargetSelected}
+                onSkip={handleSkip}
+                description={description}
+                confirmLabel={`Cast ${featureName}`}
+                confirmIcon="fa-solid fa-eye"
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane — this is the
+                ONLY face that can hold pendingPrompts (the prompt arms during
+                handleTargetSelected while this face stands; the popup face
+                takes over at resolve/refusal). Rides the ONE shared campaign
+                SSE connection (sseClient multiplexes; never a second
+                EventSource). */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

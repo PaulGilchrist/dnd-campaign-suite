@@ -92,15 +92,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Reaction consumption: one Reaction per round (spent until your next turn).
     const currentRound = combatSummary.round || 1;
     const usedMark = getRuntimeValue(playerName, USED_ROUND_KEY);
-    if (isReactionSpent(usedMark, attackEvent, currentRound)) {
-        // W13=A (unlogged-refusal family, tail-B): round-latch denial on the
-        // same press lane (Face-D; the latch is the reaction-economy spend
-        // check — nothing written below runs). Token 'already_used_this_round'
-        // REUSED (fleet PP19 — the reactionDamage:189 twin, why byte-identical;
-        // parry mn013-pinned). Row before the unchanged popup, nothing spent.
-        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
-        return makePopup(featureName, auto, `${featureName} has already been used this round — your Reaction is spent until your next turn.`);
-    }
+    const latchRefusal = roundLatchRefusal({ usedMark, attackEvent, currentRound, featureName, auto, playerName, campaignName });
+    if (latchRefusal) return latchRefusal;
 
     if (defenderName === playerName) {
         // fixpass#20 self-exclusion twin (the reactionDebuffHandler
@@ -234,6 +227,44 @@ async function upsertProtectionEffect(defenderName, playerName, campaignName) {
         storedEffects[existingIndex] = protectionEffect;
     }
     await writeTargetEffectsBucket(storedEffects, campaignName);
+}
+
+// Round-latch gate — fixpass#849 census F2 ROUND-LATCH FAMILY FIX WAVE BATCH B:
+// the corrupt-latch NaN gate + the spent-latch refusal as ONE file-local gate
+// (handle() sits AT the complexity ratchet, cap 15 — #295 law — so the gate
+// lives here; semantics identical to the inline fleet shape, Batch A precedent:
+// the corrupt face is the defect-naming popup with ZERO rows, the spent face
+// keeps its byte-identical W13=A row + popup).
+//
+// Validate-first guard (the damageReductionHandler:165-182 #361 fail-open
+// LATCH mirror): the latch is the superset { round, activeCreature,
+// lastAttackTimestamp } record and isReactionSpent touches .round — a corrupt
+// stored latch resolves to a non-finite round (a non-record face has no .round;
+// a record's .round can be NaN/'abc'), and `usedMark.round === currentRound`
+// FAILED OPEN — the damage-reduction + heal re-fired in the same round with
+// the Reaction left unspent (a DECISION leak, not a NaN write — the stamp side
+// writes a finite round). The null-leg 0 default is provably finite and the
+// round never is 0, so the unset baseline stays byte-identical. FAIL CLOSED:
+// loud console.error + this lane's makePopup face with defect-naming copy,
+// ZERO writes (no te upsert, no expiration, no heal, no latch stamp), NO
+// already_used_this_round row (developer guard — a corrupt store is NOT an
+// already-used row). Finiteness, not typeof.
+function roundLatchRefusal({ usedMark, attackEvent, currentRound, featureName, auto, playerName, campaignName }) {
+    const latchRound = Number(usedMark == null ? 0 : usedMark.round);
+    if (!Number.isFinite(latchRound)) {
+        console.error('[interceptionHandler] Refusing ' + featureName + ' — stored round latch is not a finite number:', playerName, USED_ROUND_KEY);
+        return makePopup(featureName, auto, `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`);
+    }
+    if (isReactionSpent(usedMark, attackEvent, currentRound)) {
+        // W13=A (unlogged-refusal family, tail-B): round-latch denial on the
+        // same press lane (Face-D; the latch is the reaction-economy spend
+        // check — nothing written below runs). Token 'already_used_this_round'
+        // REUSED (fleet PP19 — the reactionDamage:189 twin, why byte-identical;
+        // parry mn013-pinned). Row before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
+        return makePopup(featureName, auto, `${featureName} has already been used this round — your Reaction is spent until your next turn.`);
+    }
+    return null;
 }
 
 function isReactionSpent(usedMark, attackEvent, currentRound) {

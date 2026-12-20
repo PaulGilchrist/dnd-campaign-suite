@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 const BONDED_KEY = 'warBondWeapons';
 const SUMMONED_KEY = 'warBondSummoned';
@@ -22,15 +23,12 @@ function logAbilityUse(campaignName, playerName, actionName, description) {
     }).catch((e) => { console.error('[warBondHandler:log-error]', e); });
 }
 
-function logRefusal(campaignName, playerName, actionName, reason) {
-    addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: 'war_bond_refused',
-        name: actionName,
-        description: `${actionName} refused — ${reason}`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error('[warBondHandler:log-error]', e); });
+function logRefusal(campaignName, playerName, actionName, reason, why) {
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled war_bond_refused row (name: not abilityName:, no machine
+    // reason, no 'Nothing spent.') is replaced by the fleet logFeatureRefusal row
+    // — popups stay byte-identical; every gate sits BEFORE any pool write.
+    logFeatureRefusal(campaignName, { featureName: actionName, characterName: playerName, reason, why });
 }
 
 function popup(action, auto, description) {
@@ -62,7 +60,7 @@ export async function handle(action, playerStats, campaignName) {
 
     if (bonded.length === 0) {
         const reason = `No bonded weapons. Use "Bond Weapon:" to bond a weapon first (up to ${maxBonded}).`;
-        logRefusal(campaignName, playerName, action.name, reason);
+        logRefusal(campaignName, playerName, action.name, 'no_bonded_weapons', `no bonded weapons — use "Bond Weapon:" to bond a weapon first (up to ${maxBonded}).`);
         return popup(action, auto, reason);
     }
 
@@ -87,7 +85,7 @@ export async function handleSummon(action, playerStats, campaignName, selectedWe
 
     if (!selectedWeapon) {
         const reason = 'No weapon selected.';
-        logRefusal(campaignName, playerName, action.name, reason);
+        logRefusal(campaignName, playerName, action.name, 'no_weapon_selected', 'no weapon selected.');
         return popup(action, auto, reason);
     }
 
@@ -104,7 +102,7 @@ export async function handleBond(selectedWeapons, playerStats, campaignName, max
 
     if (selected.length === 0) {
         const reason = 'No weapon selected to bond.';
-        logRefusal(campaignName, playerName, 'War Bond', reason);
+        logRefusal(campaignName, playerName, 'War Bond', 'no_weapon_selected', 'no weapon selected to bond.');
         return {
             type: 'popup',
             payload: {
@@ -119,7 +117,7 @@ export async function handleBond(selectedWeapons, playerStats, campaignName, max
     const invalid = selected.filter(w => !allowed.includes(w));
     if (invalid.length > 0) {
         const reason = `Not in inventory: ${invalid.join(', ')}. Bond only weapons you carry.`;
-        logRefusal(campaignName, playerName, 'War Bond', reason);
+        logRefusal(campaignName, playerName, 'War Bond', 'not_in_inventory', `not in inventory: ${invalid.join(', ')} — bond only weapons you carry.`);
         return {
             type: 'popup',
             payload: {

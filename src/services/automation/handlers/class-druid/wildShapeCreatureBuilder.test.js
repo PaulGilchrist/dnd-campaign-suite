@@ -223,6 +223,43 @@ describe('wildShapeCreatureBuilder', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'wildShapeUses', 1, campaignName);
         });
 
+        it('refuses the Wild Shape spend on a corrupt wildShapeUses bucket — no NaN−1 write, loud console.error, no activation log (FENCE M lane 9)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 9: the spend is
+            // UNGATED (no zero gate at all) — a corrupt 'abc' bucket coerces
+            // to NaN through Number() and the write would land NaN−1 = NaN
+            // (every later `<= 0` / `< cost` comparison FALSE = infinite
+            // uses). The validate-first guard (the wildShapeUses family idiom
+            // — naturesSanctuary/wrathOfTheSea/oceanicGift twins) refuses the
+            // spend: loud console.error, ZERO writes to wildShapeUses, and no
+            // activation log for a refused spend (developer guard — a corrupt
+            // store is NOT a uses-exhausted row). The activation itself is
+            // untouched (the guard sits at the spend choke point).
+            const cs = { creatures: [{ name: 'Maribelle', type: 'player' }] };
+            getCombatContext.mockResolvedValue(cs);
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === 'campaign' && key === 'targetEffects') return [];
+                if (name === 'Maribelle' && key === 'wildShapeUses') return 'abc';
+                return undefined;
+            });
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
+
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[wildShapeCreatureBuilder] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:',
+                'Maribelle',
+            );
+            // Exact-zero-write census on the uses key: no wildShapeUses write
+            // of any kind (the NaN−1 face is dead).
+            expect(setRuntimeValue.mock.calls.filter(c => c[1] === 'wildShapeUses')).toHaveLength(0);
+            // No activation log for a refused spend (the corrupt face is
+            // console-only — no log rows at all).
+            expect(addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(0);
+
+            consoleSpy.mockRestore();
+        });
+
         it('CLA-013: skips the decrement AND notes "none consumed" for 5e lv20 Archdruid', async () => {
             const cs = { creatures: [{ name: 'Maribelle', type: 'player' }] };
             getCombatContext.mockResolvedValue(cs);

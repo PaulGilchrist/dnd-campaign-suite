@@ -80,6 +80,49 @@ describe('divineInterventionHandler', () => {
             expect(result.payload.description).toBe('Divine Intervention (Wish) is on cooldown. 3 long rests remaining.');
         });
 
+        // ── Corrupt uses bucket at the ENTRY (validate-first, NaN-GATE TIER-2
+        // (c) defense-in-depth, census lane 4) ──
+        // Pre-fix the entry gate was fail-open: 'abc' → NaN, `NaN <= 0` FALSE →
+        // the spell-select modal OPENED over a corrupt counter (the bounded
+        // face: a modal that opens when it shouldn't — the onSpellSelected
+        // confirm guard, pinned below, is the backstop that refuses the spend
+        // with zero writes). BARE form (default leg provably finite — the
+        // landed confirm-guard ruling), mirroring the confirm-lane twin.
+        // Defect-naming popup, ZERO writes, no spell-list load, no refusal row.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('handle() refuses a corrupt uses bucket (%s) with a defect-naming popup — the spell-select modal never opens, zero writes', async (_label, uses) => {
+            mockUses(uses);
+            loadSpells.mockResolvedValue([{ name: 'Cure Wounds', classes: ['Cleric'], level: 1, casting_time: '1 Action' }]);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), makePlayerStats(), campaignName, 'TestMap');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Divine Intervention',
+                        description: 'Divine Intervention could not be used — its stored divineInterventionUses counter is invalid. Nothing was spent.',
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[divineIntervention] Refusing entry — stored divineInterventionUses is not a finite number:',
+                    'Player One',
+                );
+                // The modal-entry leak is dead: no spell list loaded, no modal,
+                // no writes (the confirm-lane guard stays as backstop).
+                expect(loadSpells).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('should fall back to _trackedResources when stored uses is null', async () => {
             getRuntimeValue.mockReturnValue(null);
             loadSpells.mockResolvedValue([]);

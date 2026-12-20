@@ -121,6 +121,9 @@ function makeAction() {
 
 function makeAttackEvent(timestamp) {
     return {
+        // #803 rollType gate (ruling 2026-12-19 :1119): Interception is an
+        // attack-only lane, so the canonical trigger fixture is an attack record.
+        rollType: 'attack',
         attackerName,
         targetName: defenderName,
         d20: 6,
@@ -219,6 +222,43 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
             characterName: playerName,
             description: 'Interception refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
         }));
+    });
+
+    // fixpass#849 census F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+    // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+    // BOTH corrupt under the canonical superset { round, activeCreature,
+    // lastAttackTimestamp } shape — the guard must fail closed (popup refusal,
+    // zero rows, zero writes) instead of answering "not used" and re-firing the
+    // damage-reduction + heal in the same round. The corrupt face is never
+    // repaired or overwritten.
+    it('round-latch NaN gate: a corrupt latch fails closed — no heal, no te, no expiration, no refusal row, one loud console.error', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            for (const face of ['Interception', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+                setupAttack(4, 1000);
+                const latchSeed = { interceptionUsedRound: face };
+                useRuntimeState.getRuntimeValue.mockImplementation((characterKey, propertyName) => {
+                    if (characterKey === 'campaign' && propertyName === 'targetEffects') return [];
+                    if (characterKey === playerName && propertyName === 'interceptionUsedRound') return latchSeed.interceptionUsedRound;
+                    return null;
+                });
+                errSpy.mockClear();
+
+                const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe('Interception could not be used — its stored round latch is invalid. Nothing was spent.');
+                expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+                expect(expirations.addExpiration).not.toHaveBeenCalled();
+                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+                expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+                expect(latchSeed.interceptionUsedRound).toBe(face); // never repaired or overwritten
+                expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+            }
+        } finally {
+            errSpy.mockRestore();
+        }
     });
 
     it('marks the reaction consumed with round and lastAttack timestamp', async () => {

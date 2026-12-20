@@ -14,7 +14,24 @@ function resolveOmenUsesMax(auto, playerStats) {
 
 function checkOmenUses(usesMax, playerName, featureName, campaignName, auto) {
     if (!(usesMax > 0)) return null;
-    const currentUses = Number(getRuntimeValue(playerName, getRuntimeUsesKey(featureName), campaignName) ?? usesMax);
+    const usesKey = getRuntimeUsesKey(featureName);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? usesMax);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 10 — the
+    // reactionDamageHandler:682-703 evaluator-default precedent): a corrupt
+    // stored bucket coerces to NaN, and `NaN <= 0` is FALSE — the zero gate
+    // below would PASS and consumeOmenUses would write NaN−1 (counter back to
+    // "full" = infinite uses). TWO-operand presence form: the usesMax leg can
+    // be the automation EXPRESSION evaluator (resolveOmenUsesMax — can return
+    // ±Infinity), so only a PRESENT non-finite stored bucket is refused; an
+    // absent key keeps the rules-true usesMax baseline. Refuse loudly naming
+    // the defect, ZERO writes, NO no_uses_remaining refusal row (developer
+    // guard — a corrupt store is NOT an exhaustion face). Finiteness, not
+    // typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses gate — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return infoPopup(featureName, `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
+    }
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
         // popup-only; log before the popup (nothing spent).
@@ -24,10 +41,24 @@ function checkOmenUses(usesMax, playerName, featureName, campaignName, auto) {
     return null;
 }
 
-async function consumeOmenUses(usesMax, playerName, featureName, campaignName) {
+async function consumeOmenUses(usesMax, playerName, featureName, campaignName, auto) {
     if (!(usesMax > 0)) return;
     const usesKey = getRuntimeUsesKey(featureName);
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? usesMax);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? usesMax);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 11 —
+    // UNGATED SPEND: this lane wrote IMMEDIATELY after the read with NO zero
+    // gate at all, so a corrupt stored bucket wrote NaN−1 straight through).
+    // Same TWO-operand presence form as checkOmenUses (the usesMax leg can be
+    // the expression evaluator — not provably finite); an absent key keeps the
+    // rules-true usesMax baseline. Refuse loudly naming the defect, ZERO
+    // writes; handle() propagates the popup so the pending bonus and the
+    // ability_use row are never fabricated for a refused press. Finiteness,
+    // not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return infoPopup(featureName, `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
+    }
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
 }
 
@@ -69,7 +100,12 @@ export async function handle(action, playerStats, campaignName) {
 
     const description = `<b>${featureName}</b><br/>Star Map result: <b>${omenEffect.type} (${omenEffect.isEven ? 'Even' : 'Odd'})</b>, Star Map roll: <b>${omenEffect.starMapRoll}</b><br/>1d6: <b>${d6Value}</b><br/>Next d20 test: <b>${modifierLabel}</b>`;
 
-    await consumeOmenUses(usesMax, playerName, featureName, campaignName);
+    // Lane 11 (fixpass#842 FENCE S): the spend lane guards its own read —
+    // propagate its refusal so a corrupt counter at spend time denies the
+    // whole press (no pending-bonus write, no ability_use row) instead of
+    // fabricating a free omen effect.
+    const spendRefusal = await consumeOmenUses(usesMax, playerName, featureName, campaignName, auto);
+    if (spendRefusal) return spendRefusal;
 
     // CLA-065: pending bonus lives under the canonical global 'cosmicOmen'
     // store — ALL consumer lanes (d20RollComputation attack/check/initiative,

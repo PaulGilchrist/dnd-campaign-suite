@@ -8,13 +8,55 @@ import { addEntry } from '../../../ui/logService.js';
 // The spell row consumes the latch (consumeActionFreeCastCounters), logs the
 // consumption, and honors the arm-time no-Concentration choice
 // (_Fey_Reinforcements_noConcentration) stamped here.
+
+// fixpass#842 census NaN-GATE TIER-2 FENCE W (lanes 7+8, SAME key): both Fey
+// Reinforcements lanes read the SAME _<FeatureName>_freeCastCount bucket with
+// the SAME auto.usesMax default leg — ONE canonical guard shape per file,
+// extracted here instead of duplicated. TWO-operand presence form: the default
+// leg reads automation data (auto.usesMax — not provably finite from this
+// expression), so only a PRESENT non-finite stored bucket is refused ('abc' →
+// NaN, `NaN <= 0` FALSE → the zero gate fails open and the arm stamps a latch
+// over the bucket the gate should have refused); an absent key keeps the
+// rules-true default leg. Corrupt face: loud console.error naming the defect +
+// ZERO writes + honest refusal popup WITHOUT a log row (developer guard — a
+// corrupt store is NOT an exhaustion face). Finiteness, not typeof. Returns
+// null on the corrupt face; the finite currentCount otherwise.
+function readFreeCastCount(playerName, freeCastCountKey, usesMaxDefault, campaignName) {
+    const stored = getRuntimeValue(playerName, freeCastCountKey, campaignName);
+    const currentCount = Number(stored ?? usesMaxDefault);
+    if (stored != null && !Number.isFinite(currentCount)) {
+        console.error(`[feyReinforcementsHandler] Refusing Fey Reinforcements uses gate — stored ${freeCastCountKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentCount;
+}
+
+// The corrupt-counter refusal face (lanes 7+8): honest popup — see readFreeCastCount.
+function feyReinforcementsCorruptRefusal(featureName, freeCastCountKey, auto) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName} could not be used — its stored ${freeCastCountKey} counter is invalid. Nothing was spent.`,
+            automation: auto,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Fey Reinforcements';
 
     const freeCastCountKey = `_${featureName.replace(/\s+/g, '_')}_freeCastCount`;
-    const currentCount = Number(getRuntimeValue(playerName, freeCastCountKey, campaignName) ?? auto.usesMax);
+    const currentCount = readFreeCastCount(playerName, freeCastCountKey, auto.usesMax, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 census FENCE W lane 7): honest refusal,
+    // zero writes, no log row — the modal never opens on a corrupt counter.
+    if (currentCount === null) {
+        return feyReinforcementsCorruptRefusal(featureName, freeCastCountKey, auto);
+    }
 
     if (currentCount <= 0) {
         return {
@@ -47,7 +89,13 @@ export async function confirmFeyReinforcement(action, playerStats, campaignName,
     const featureKeyPrefix = `_${featureName.replace(/\s+/g, '_')}`;
 
     const freeCastCountKey = `${featureKeyPrefix}_freeCastCount`;
-    const currentCount = Number(getRuntimeValue(playerName, freeCastCountKey, campaignName) ?? auto.usesMax);
+    const currentCount = readFreeCastCount(playerName, freeCastCountKey, auto.usesMax, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 census FENCE W lane 8): honest refusal,
+    // zero writes, no log row — the arm below never stamps over a corrupt counter.
+    if (currentCount === null) {
+        return feyReinforcementsCorruptRefusal(featureName, freeCastCountKey, auto);
+    }
 
     if (currentCount <= 0) {
         return {

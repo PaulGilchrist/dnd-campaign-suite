@@ -351,6 +351,15 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
       reachedRangeGate: false,
     },
     {
+      // #803 rollType gate (ruling 2026-12-19 :1119): a non-attack stamp is
+      // refused at the trigger — the save lane stamps attackerName, so without
+      // the gate an enemy-forced save against the cleric would fire Warding Flare.
+      title: 'last record is a save roll (rollType gate)',
+      rig: () => setupAttack({ attackEvent: resolvedAttackEvent({ rollType: 'save' }) }),
+      description: 'No recent attack roll found. Warding Flare can only be used in reaction to an attack roll.',
+      reachedRangeGate: false,
+    },
+    {
       title: 'the triggering attack is the cleric\'s own',
       rig: () => setupAttack({ attacker: 'War_Cleric' }),
       description: 'Warding Flare cannot be used against your own attack rolls.',
@@ -438,5 +447,48 @@ describe('reactionDebuffHandler — Warding Flare te-producer lane (CLA-383)', (
       ['War_Cleric', LATCH_KEY, { round: 2, activeCreature: 'War_Cleric' }, campaignName],
       ['War_Cleric', 'wardingFlareUses', 1, campaignName],
     ]);
+  });
+
+  // fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (popup refusal, zero rows, zero commits) instead of
+  // answering "not used" and re-applying the disadvantage-next-attack te in
+  // the same round. The corrupt face is never repaired or overwritten.
+  it('round-latch NaN gate: a corrupt latch fails closed — no te, no latch stamp, no expiration, no refusal row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Warding Flare', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        const latchSeed = { [LATCH_KEY]: face };
+        useRuntimeState.getRuntimeValue.mockImplementation((charKey, key) => {
+          if (key === 'targetEffects') return [];
+          if (key.endsWith('Uses')) return 3;
+          if (key === LATCH_KEY) return latchSeed[LATCH_KEY];
+          return undefined;
+        });
+        setupAttack();
+        errSpy.mockClear();
+
+        const result = await handle(makeWardingFlareAction(), makeCleric(), campaignName, mapName);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Warding Flare',
+            description: 'Warding Flare could not be used — its stored round latch is invalid. Nothing was spent.',
+            automation: BASE_AUTOMATION,
+          },
+        });
+        expect(logService.addEntry.mock.calls).toEqual([]); // no refusal row, no tail rows
+        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+        expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+        expect(expirations.addExpiration.mock.calls).toEqual([]);
+        expect(latchSeed[LATCH_KEY]).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

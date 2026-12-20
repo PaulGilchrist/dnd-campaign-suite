@@ -11,6 +11,7 @@ import { rollD20 } from '../../../dice/diceRoller.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { spellNoticePopup } from './areaSpellUtils.js';
 import { getAuraConditionImmunities, auraCoversCondition, logAuraConditionImmunity } from '../../../combat/auras/auraConditionImmunity.js';
+import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
 
 // Shared WIS NPC save (also used by Crown of Madness).
 // CLA-219: disadvantage (Heightened Spell / Magical Ambush via metaCtx
@@ -159,9 +160,28 @@ function resolveCharmTargetNames(action, auto, config) {
 async function charmOneTarget({ campaignName, casterName, action, auto, config, cs, dc, targetName, charmAdvantages, characters }) {
     const targetCreature = cs.creatures.find(c => c.name === targetName);
     const isTargetNpc = targetCreature && targetCreature.type !== 'player';
-    const targetAdvantage = charmAdvantages[targetName] || auto.advantage || false;
+    let targetAdvantage = charmAdvantages[targetName] || auto.advantage || false;
     // CLA-219: Heightened Spell / Magical Ambush transport rides the charm lane once.
-    const targetDisadvantage = !!action.metaCtx?.metamagicHeighten;
+    let targetDisadvantage = !!action.metaCtx?.metamagicHeighten;
+
+    // Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2): NPC targets
+    // auto-resolve at cast time — this lane rolls the d20 itself (rollNpcSave),
+    // so an armed holder within 60 ft who can see the roller cancels the save's
+    // Advantage/Disadvantage to a single normal d20, mirroring the #777 save
+    // lanes. The PLAYER branch routes through the extended SavePromptModal,
+    // which carries its own consume — never consulted here. rollNpcSave keeps
+    // the LOWER die when both flags are set, so EITHER flag means the roll IS
+    // affected; all-or-nothing: BOTH clear on consumption (no partial effects).
+    // A normal save is never consulted (the reaction stays armed). The consume
+    // owns the campaign-log row (restoreBalanceState.js addEntry); this lane
+    // stamps NO second row.
+    if (isTargetNpc && (targetAdvantage || targetDisadvantage)) {
+        const cancelledBy = await consumeArmedRestoreBalance(campaignName, cs, targetName, action.name, 'save');
+        if (cancelledBy) {
+            targetAdvantage = false;
+            targetDisadvantage = false;
+        }
+    }
 
     const saveConfig = {
         targetName,

@@ -278,7 +278,7 @@ describe('conditional_advantage – loose || truthiness quirks (pinned as observ
     })
 })
 
-// ── passive_rule: three-way branch on effect (=== 'ignore_resistance') ──
+// ── passive_rule: dedicated effect builders (PASSIVE_RULE_EFFECT_BUILDERS) + generic fallback ──
 
 describe('passive_rule', () => {
     it('ignore_resistance: short envelope, generic fields truncated despite poison input', () => {
@@ -304,6 +304,53 @@ describe('passive_rule', () => {
             name: 'Test Feature',
             effect: 'ignore_resistance',
             damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+            hasAutomation: true
+        })
+    })
+
+    it('sculpt_spells_allies_auto_save: dedicated envelope carries count_expression + casting_time, generic fields dropped despite poison input', () => {
+        // Verbatim disk automation public/data/classes.json:13436-13441 (5e
+        // Evocation Sculpt Spells row — the #780-landed count shape); generic
+        // fields added as poison to prove the branch keeps the row's OWN fields
+        // and drops them. The dropped-field face #780's trace named: the
+        // generic arm never emitted count_expression — the row was disk-only
+        // metadata. (:1097 owner ruling 2026-12-19 BATCH 5.)
+        const result = conditionalHandlers.passive_rule(makeFeature({
+            effect: 'sculpt_spells_allies_auto_save',
+            count_expression: '1 + spell_level',
+            casting_time: '1 action',
+            bonusExpression: '+2d6',
+            criticalRange: '18-20',
+            spells: ['fire bolt'],
+            riderSave: 'DEX',
+            skills: ['stealth'],
+            resistanceTypes: ['fire'],
+            duration: '1_minute',
+            endsOnCondition: 'blinded',
+            resource: 'ki'
+        }), BASE_STATS)
+
+        expect(result).toEqual({
+            type: 'passive_rule',
+            name: 'Test Feature',
+            effect: 'sculpt_spells_allies_auto_save',
+            count_expression: '1 + spell_level',
+            casting_time: '1 action',
+            hasAutomation: true
+        })
+    })
+
+    it('sculpt_spells_allies_auto_save: absent count_expression/casting_time fall to empty-string defaults', () => {
+        const result = conditionalHandlers.passive_rule(makeFeature({
+            effect: 'sculpt_spells_allies_auto_save'
+        }), BASE_STATS)
+
+        expect(result).toEqual({
+            type: 'passive_rule',
+            name: 'Test Feature',
+            effect: 'sculpt_spells_allies_auto_save',
+            count_expression: '',
+            casting_time: '',
             hasAutomation: true
         })
     })

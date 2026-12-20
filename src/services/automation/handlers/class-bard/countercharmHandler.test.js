@@ -187,6 +187,9 @@ function storedUsesStub(stored) {
 // zero-write sweep of every side lane (no spend, no reroll, no save-seam,
 // no condition lift, no ability_use/roll/save_result logs). `automation`
 // overrides the echoed action row (custom-range faces).
+// W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+// the row is the fleet shape — machine `reason` field (was automationDetail) +
+// 'Nothing spent.' framing; popup bytes unchanged.
 function expectRefusal(result, detail, message, automation = makeAction().automation) {
   expect(result).toEqual({
     type: 'popup',
@@ -199,11 +202,11 @@ function expectRefusal(result, detail, message, automation = makeAction().automa
   });
   expect(refusalLogs()).toEqual([{
     type: 'automation',
-    characterName: 'TestHero',
     automationType: 'countercharm_refused',
-    automationDetail: detail,
+    reason: detail,
+    characterName: 'TestHero',
     abilityName: 'Countercharm',
-    description: `Countercharm refused (${detail}): ${message}`,
+    description: `Countercharm refused: ${message} Nothing spent.`,
     timestamp: NOW,
   }]);
   expect(setRuntimeValue).not.toHaveBeenCalled();

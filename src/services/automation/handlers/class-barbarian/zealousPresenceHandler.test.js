@@ -271,6 +271,95 @@ describe('zealousPresenceHandler.handle', () => {
         }
     });
 
+    // ── Corrupt uses bucket (validate-first, NaN-GATE TIER-2 (c)
+    // defense-in-depth, census lane 1) ───
+    // The uses read coerces through Number(); `NaN > 0` is FALSE and the face
+    // falls THROUGH to the rage-payment leg — guarded only against a corrupt
+    // ragePoints bucket, so a HEALTHY rage pool would MIS-CHARGE (the bounded
+    // face: 1 rage point spent on a corrupt uses counter, then the activation
+    // commits). TWO-operand presence form (default leg = data-authored maxUses,
+    // not provably finite): only a PRESENT non-finite stored bucket is refused,
+    // BEFORE the payment-leg fall-through. Defect-naming popup, ZERO writes, no
+    // refusal-log row (a corrupt store is NOT a uses-exhausted W13=A row).
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses loudly with zero writes when stored zealousPresenceUses is %s — the mis-charge leg (rage payment) never fires', async (_label, uses) => {
+        // Healthy rage pool + expend_rage recharge: pre-fix the corrupt uses
+        // counter fell through and PAID a rage point. The guard kills that face
+        // at the entry read.
+        mockRuntime({ zealousPresenceUses: uses, ragePoints: 3 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ uses: 1, recharge: 'long_rest_or_expend_rage' });
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Zealous Presence',
+                    description: 'Zealous Presence could not be used — its stored zealousPresenceUses counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[zealousPresence] Refusing uses gate — stored zealousPresenceUses is not a finite number:',
+                playerName, uses,
+            );
+            // The bounded mis-charge face is DEAD: no rage spend, no activation,
+            // no modal, no refusal-log row.
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(getCombatContext).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('refuses at confirm with zero commit when the stored uses bucket is corrupt — the spend leg never runs', async () => {
+        // The confirm leg re-reads the SAME bucket through expendUseOrRage; the
+        // guard covers it too — no rage spend, no flag stamp, no buffs, no log.
+        mockRuntime({ zealousPresenceUses: 'abc', ragePoints: 3 });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ uses: 1, recharge: 'long_rest_or_expend_rage' });
+            const result = await confirmZealousPresence(action, makePlayerStats(), campaignName, ['Enemy1']);
+
+            expect(result.payload.description).toBe(
+                'Zealous Presence could not be used — its stored zealousPresenceUses counter is invalid. Nothing was spent.',
+            );
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(toggleBuff).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('an unset uses key keeps the rules-true maxUses baseline — the guard never refuses the absent face (unset pin)', async () => {
+        // Genuinely ABSENT key (undefined — mockRuntime resolves missing keys to
+        // undefined): the two-operand guard stands down and the data-authored
+        // maxUses baseline flows exactly as before (the handle-describe flow
+        // table pins the spend side of this baseline).
+        mockRuntime({});
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction({ usesMax: 2 });
+            const result = await handle(action, makePlayerStats(), campaignName, null);
+
+            expect(result.type).toBe('modal');
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('finite coercion faces are untouched: a numeric-string ragePoints bucket passes the gate silently at open and spends exactly 1 at confirm', async () => {
         // The new guard checks FINITENESS, not typeof — '3' coerces finite and
         // must ride the historical path exactly (no over-refusal). W10(a):

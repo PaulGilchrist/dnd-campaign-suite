@@ -5,7 +5,30 @@ const OVERCHANNEL_KEY = 'Overchannel_useCount';
 export async function handle(action, playerStats, _campaignName, _mapName) {
     const usesKey = OVERCHANNEL_KEY;
 
-    const currentUseCount = Number(getRuntimeValue(playerStats.name, usesKey) ?? 0);
+    const storedUseCount = getRuntimeValue(playerStats.name, usesKey);
+    const currentUseCount = Number(storedUseCount ?? 0);
+    // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE M lane 12
+    // idiom — BARE form): the default leg is the literal 0 (provably finite),
+    // so ANY non-finite currentUseCount can ONLY be a corrupt stored
+    // Overchannel_useCount bucket. A NaN count flows into the consumption leg
+    // below — nextUseCount = NaN + 1 — and the label legs fabricate
+    // "Use #NaN" / "take NaNd12 necrotic damage" (the fabrication this guard
+    // kills; the pipeline charge-write leg is damageCalculation.js
+    // computeOverchannel — FENCE R, a separate dispatch). Refuse loudly
+    // naming the defect with this lane's own popup, ZERO writes, no
+    // refusal-log row (developer guard). Finiteness, not typeof.
+    if (!Number.isFinite(currentUseCount)) {
+        console.error('[overchannelHandler] Refusing Overchannel use read — stored Overchannel_useCount is not a finite number:', playerStats.name, storedUseCount);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its stored Overchannel_useCount counter is invalid. Nothing was spent.`,
+                automation: action.automation,
+            },
+        };
+    }
 
     const nextUseCount = currentUseCount + 1;
     const useLabel = nextUseCount === 1 ? 'First use' : `Use #${nextUseCount}`;

@@ -264,12 +264,16 @@ describe('warMagicCantripHandler', () => {
                     automation: action.automation,
                 },
             })
+            // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+            // idiom): fleet row shape — machine `reason` + abilityName + 'Nothing
+            // spent.'; popup bytes unchanged (pinned above).
             expect(logEntries(m.addEntry).find(e => e.automationType === 'war_magic_refused')).toEqual({
                 type: 'automation',
-                characterName: 'TestFighter',
                 automationType: 'war_magic_refused',
-                name: 'War Magic',
-                description: 'War Magic: No known Wizard cantrips available.',
+                reason: 'no_spells_available',
+                characterName: 'TestFighter',
+                abilityName: 'War Magic',
+                description: 'War Magic refused: No known Wizard cantrips available. Nothing spent.',
                 timestamp: expect.any(Number),
             })
         })

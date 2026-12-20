@@ -87,12 +87,16 @@ function mockSave(saveResult) {
 const SUCCESS_SAVE = { success: true, roll: 12, total: 16, saveBonus: 4 };
 const FAILURE_SAVE = { success: false, roll: 5, total: 9, saveBonus: 4 };
 
-const refusalLog = (description) => [CAMPAIGN, {
+// W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+// the fleet <feature-slug>_refused row — machine `reason` token + abilityName +
+// 'Nothing spent.' description (twin: tacticalMindHandler.test.js expectRefusal).
+const refusalLog = (reason, why) => [CAMPAIGN, {
     type: 'automation',
-    characterName: THIEF,
     automationType: 'spell_thief_refused',
-    name: 'Spell Thief',
-    description,
+    reason,
+    characterName: THIEF,
+    abilityName: 'Spell Thief',
+    description: `Spell Thief refused: ${why} Nothing spent.`,
     timestamp: NOW,
 }];
 
@@ -208,31 +212,45 @@ describe('spellThiefHandler', () => {
 
     describe('CLA-325 trigger-gate refusals', () => {
         // Refusal family: each gate branch returns the refusal popup, logs exactly one
-        // `automation`/`spell_thief_refused` entry, and touches no runtime write, no
-        // save prompt, no rollback.
+        // fleet `automation`/`spell_thief_refused` row (machine reason token +
+        // 'Nothing spent.'), and touches no runtime write, no save prompt, no rollback.
         it.each([
             ['no combat summary',
                 () => { mockUses(1); getCombatContext.mockResolvedValue(null); },
-                'Spell Thief requires an active combat. Select a creature in combat and try again.'],
+                'Spell Thief requires an active combat. Select a creature in combat and try again.',
+                'no_active_combat',
+                'requires an active combat — select a creature in combat and try again.'],
             ['no recent attack',
                 () => mockUses(1, null),
-                'Spell Thief — no recent spell cast to respond to.'],
+                'Spell Thief — no recent spell cast to respond to.',
+                'no_recent_spell',
+                'no recent spell cast to respond to.'],
             ['last attack was a weapon attack',
                 () => mockUses(1, { attackerName: 'Goblin', targetName: THIEF, rollType: 'attack', saveType: null, saveDc: null, isSpellDamage: false, actualDamage: 5 }),
-                'Spell Thief — the most recent attack was not a spell cast. No spell to steal.'],
+                'Spell Thief — the most recent attack was not a spell cast. No spell to steal.',
+                'not_a_spell',
+                'the most recent attack was not a spell cast — no spell to steal.'],
             ['thief cast the spell themselves',
                 () => mockUses(1, spellCastStamp({ attackerName: THIEF })),
-                "Spell Thief responds to another creature's spell — you cannot steal from yourself."],
+                "Spell Thief responds to another creature's spell — you cannot steal from yourself.",
+                'own_spell',
+                'responds to another creature\'s spell — you cannot steal from yourself.'],
             ['unidentifiable caster',
                 () => mockUses(1, spellCastStamp({ attackerName: null })),
-                'Spell Thief — could not identify the spellcaster.'],
+                'Spell Thief — could not identify the spellcaster.',
+                'caster_unidentified',
+                'could not identify the spellcaster.'],
             ['spell did not target the thief',
                 () => mockUses(1, spellCastStamp({ targetName: 'Orc', affectedTargets: ['Orc'] })),
-                'Spell Thief — the most recent spell did not target you.'],
+                'Spell Thief — the most recent spell did not target you.',
+                'not_target_of_last_attack',
+                'the most recent spell did not target you.'],
             ['caster is not in combat',
                 () => mockUses(1, spellCastStamp({ attackerName: 'FarAwayCaster' })),
-                'Spell Thief — FarAwayCaster is not in combat.'],
-        ])('refuses for %s and spends nothing', async (_label, setup, description) => {
+                'Spell Thief — FarAwayCaster is not in combat.',
+                'caster_not_in_combat',
+                'FarAwayCaster is not in combat.'],
+        ])('refuses for %s and spends nothing', async (_label, setup, description, reason, why) => {
             setup();
             buildSaveDc.mockReturnValue(13);
             const action = makeAction({ casterName: null });
@@ -243,7 +261,7 @@ describe('spellThiefHandler', () => {
                 type: 'popup',
                 payload: { type: 'automation_info', name: 'Spell Thief', description, automation: action.automation },
             });
-            expect(addEntry.mock.calls).toEqual([refusalLog(description)]);
+            expect(addEntry.mock.calls).toEqual([refusalLog(reason, why)]);
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(rollbackSpellEffects).not.toHaveBeenCalled();

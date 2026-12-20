@@ -402,3 +402,105 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
     expect(d.rollAttack).toHaveBeenCalledTimes(1);
   });
 });
+
+// PP127 owner ruling 2026-12-19 [2] — HUB-SIDE FOLD at the roll decision
+// point (rank 87 PP127 / fixpass#820 trace / #868 carrier-helper reuse).
+// The four consumer cast seams (CharActions damage cell + spellbook modal,
+// CharBonusActions, CharReactions, CharSpells — the hit-chip lane keeps its
+// own #868 caller-side fold) deliver the LAZY carrier INLINE at their cast
+// seam: `metaCtx.attackRollFlags = () => buildCtx output` — the canonical
+// carrier shape these pins construct verbatim. The hub folds it through
+// #868's foldAttackRollFlags (reuse, never re-implement). These pins own the
+// FOLD side of that contract: the faces ride, the #868 gates hold, the #820
+// latch-theft safety holds, and the carrier key never leaks into the roll ctx.
+// The no-carrier falsifier face is T1 (exact BASE_KEYS for metaCtx {}) —
+// untouched by this lane.
+describe('handleNoSavePath — PP127 hub-side fold (owner ruling 2026-12-19 [2])', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isMagicMissile).mockReturnValue(false);
+    vi.mocked(isInnateSorceryActive).mockReturnValue(false);
+    vi.mocked(rollExpression).mockReturnValue(ROLL_STUB);
+  });
+
+  it('Moonlight Step/Blur face: the carrier forcedMode + advantageReason ride the roll ctx — the provider fires exactly once and the carrier key is stripped (transport, never roll content)', async () => {
+    const buildRollFlags = vi.fn(async () => ({
+      targetName: 'Orc',
+      forcedMode: 'disadvantage',
+      advantageReason: "Moonlight Step — the target's next attack misses",
+    }));
+    const { d } = await cast({ metaCtx: { attackRollFlags: buildRollFlags } });
+    expect(buildRollFlags).toHaveBeenCalledTimes(1);
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.forcedMode).toBe('disadvantage');
+    expect(ctx.advantageReason).toBe("Moonlight Step — the target's next attack misses");
+    expect(ctx.attackRollFlags).toBeUndefined();
+    expect(Object.keys(ctx).sort()).toEqual([...BASE_KEYS, 'forcedMode', 'advantageReason'].sort());
+  });
+
+  it('CLA-216 Lucky face: the armed triple rides with NO forcedMode — the independent carrier leg', async () => {
+    const buildRollFlags = vi.fn(async () => ({
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '+5',
+    }));
+    const { d } = await cast({ metaCtx: { attackRollFlags: buildRollFlags } });
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.autoReroll).toBe(true);
+    expect(ctx.autoRerollCondition).toBe('roll_equals_1');
+    expect(ctx.autoRerollBonus).toBe('+5');
+    expect(ctx.forcedMode).toBeUndefined();
+    expect(Object.keys(ctx).sort()).toEqual([...BASE_KEYS, 'autoReroll', 'autoRerollCondition', 'autoRerollBonus'].sort());
+  });
+
+  it('both faces ride together in one cast', async () => {
+    const buildRollFlags = vi.fn(async () => ({
+      forcedMode: 'advantage',
+      advantageReason: 'Moonlight Step — next attack advantage',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: null,
+    }));
+    const { d } = await cast({ metaCtx: { attackRollFlags: buildRollFlags } });
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.forcedMode).toBe('advantage');
+    expect(ctx.advantageReason).toBe('Moonlight Step — next attack advantage');
+    expect(ctx.autoReroll).toBe(true);
+    expect(ctx.autoRerollCondition).toBe('roll_equals_1');
+    expect(ctx.autoRerollBonus).toBeNull();
+    expect(ctx.attackRollFlags).toBeUndefined();
+  });
+
+  it('an existing metaCtx forcedMode wins over the carrier — the #868 gate parity (the provider still fires; the fold gates its forcedMode)', async () => {
+    const buildRollFlags = vi.fn(async () => ({ forcedMode: 'advantage', advantageReason: 'some aura' }));
+    const { d } = await cast({ metaCtx: { forcedMode: 'normal', attackRollFlags: buildRollFlags } });
+    expect(buildRollFlags).toHaveBeenCalledTimes(1);
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.forcedMode).toBe('normal');
+    expect(ctx.advantageReason).toBeUndefined();
+  });
+
+  it('innate sorcery: the carrier forcedMode outranks the sorcery advantage — the fold precedes the sorcery gate (hit-chip parity)', async () => {
+    vi.mocked(isInnateSorceryActive).mockReturnValue(true);
+    const buildRollFlags = vi.fn(async () => ({ forcedMode: 'disadvantage' }));
+    const { d } = await cast({ metaCtx: { attackRollFlags: buildRollFlags } });
+    const [, , ctx] = capturedCtx(d.rollAttack);
+    expect(ctx.forcedMode).toBe('disadvantage'); // NOT the sorcery 'advantage'
+  });
+
+  it('latch-theft safety (#820): the provider never fires for Magic Missile or the zero-content guard', async () => {
+    vi.mocked(isMagicMissile).mockReturnValue(true);
+    const missileProvider = vi.fn(async () => ({}));
+    await cast({ spell: MM, metaCtx: { attackRollFlags: missileProvider } });
+    expect(missileProvider).not.toHaveBeenCalled();
+
+    vi.mocked(isMagicMissile).mockReturnValue(false);
+    const guardProvider = vi.fn(async () => ({}));
+    const { d } = await cast({
+      spell: { name: 'Guard Gate', level: 1, school: 'Abjuration' },
+      metaCtx: { attackRollFlags: guardProvider },
+    });
+    expect(guardProvider).not.toHaveBeenCalled();
+    expect(d.rollAttack).not.toHaveBeenCalled();
+  });
+});

@@ -106,6 +106,43 @@ describe('magicalCunningHandler', () => {
             }
         })
 
+        it('refuses a corrupt stored slot bucket with the defect popup, console.error, and zero writes — no NaN slot regain (FENCE M lane 10)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 10: a corrupt
+            // spell_slots_level_1 bucket coerces to NaN through Number(), and
+            // `NaN <= 0` is FALSE — both gates would PASS and the write would
+            // land currentSlots + slotsToRegain = NaN into the key (a NaN
+            // slot pool sails past every `<= 0` comparison forever = FREE
+            // slot regain). The validate-first guard (the fontOfInspiration
+            // slot-counter twin) refuses before both gates: loud
+            // console.error + defect popup, ZERO writes (no slot restore, no
+            // magicalCunningUsed stamp), no Celestial Resilience delegation,
+            // no log row — a corrupt store is NOT a no-slots row.
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'spell_slots_level_1') return 'abc'
+                return null
+            })
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+            const result = await handle(defaultAction, makePlayerStats(), campaignName, null)
+
+            expect(result.type).toBe('popup')
+            expect(result.payload.type).toBe('automation_info')
+            expect(result.payload.description).toBe(
+                'Magical Cunning could not regain slots — its stored spell_slots_level_1 counter is invalid. Nothing was spent.',
+            )
+            expect(consoleSpy).toHaveBeenCalledTimes(1)
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[magicalCunningHandler] Refusing slot regain — stored spell_slots_level_1 is not a finite number:',
+                'TestWarlock',
+                'abc',
+            )
+            expect(setRuntimeValue).not.toHaveBeenCalled()
+            expect(addEntry).not.toHaveBeenCalled()
+            expect(handleCelestialResilience).not.toHaveBeenCalled()
+
+            consoleSpy.mockRestore()
+        })
+
         it('regains half maximum slots (round up) when slots fully expended', async () => {
             getRuntimeValue.mockImplementation((_name, key) => {
                 if (key === 'spell_slots_level_1') return 0

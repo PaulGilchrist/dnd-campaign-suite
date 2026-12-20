@@ -73,19 +73,53 @@ describe('applyMasteryEffect — Nick', () => {
     const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', 'Rug');
 
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // fleet row shape — machine `reason` + abilityName + 'Nothing spent.'; the
+    // targetName field is not part of the fleet shape (popup bytes unchanged).
     expect(addEntry).toHaveBeenCalledWith(
       'test-campaign',
       expect.objectContaining({
         type: 'automation',
         automationType: 'nick_refused',
+        reason: 'already_used_this_round',
         characterName: 'Fighter',
-        targetName: 'Rug',
-        description: 'Fighter can use Nick only once per turn.',
+        abilityName: 'Nick',
+        description: 'Nick refused: already used this round — Nick can only be used once per turn. Nothing spent.',
       })
     );
     expect(result.payload.refused).toBe(true);
     expect(result.payload.name).toBe('Nick');
     expect(result.payload.description).toBe('Fighter can use Nick only once per turn.');
+  });
+
+  // fixpass#849 census F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (refused popup, zero writes, zero rows) instead of
+  // answering "not used" and letting the extra Light attack re-fire as part
+  // of the Attack action. The corrupt face is never repaired or overwritten.
+  it('round-latch NaN gate: a corrupt latch fails closed — refused popup, no latch write, no log row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Nick', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        const latchSeed = { _Nick_UsedRound: face };
+        getRuntimeValue.mockImplementation((name, key) => (key === '_Nick_UsedRound' ? latchSeed._Nick_UsedRound : null));
+        errSpy.mockClear();
+
+        const result = await applyMasteryEffect('Nick', playerStats, 'test-campaign', 'Rug');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.refused).toBe(true);
+        expect(result.payload.name).toBe('Nick');
+        expect(result.payload.description).toBe('Nick could not be used — its stored round latch is invalid. Nothing was spent.');
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // no latch stamp (no repair)
+        expect(addEntry).not.toHaveBeenCalled(); // no nick_refused row, no ability_use row
+        expect(latchSeed._Nick_UsedRound).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('allows Nick again on a later round when the stored round is stale', async () => {

@@ -68,7 +68,9 @@ const makePlayerStats = () => ({
 
 // Qualifying trigger: Wight 1 melee hit damaging EvasiveFighter (damageApplied:true).
 const hitTrigger = {
-    attackEvent: { attackerName: 'Wight 1', targetName: 'EvasiveFighter', hit: true, damageApplied: true, weaponType: 'melee', d20: 16, bonus: 4, total: 20, primaryDamage: 8 },
+    // #803 rollType gate (ruling 2026-12-19 :1119): Parry is an attack-only lane,
+    // so the canonical trigger fixture is an attack record.
+    attackEvent: { rollType: 'attack', attackerName: 'Wight 1', targetName: 'EvasiveFighter', hit: true, damageApplied: true, weaponType: 'melee', d20: 16, bonus: 4, total: 20, primaryDamage: 8 },
     attackerName: 'Wight 1',
     targetName: 'EvasiveFighter',
     totalDamage: 8,
@@ -196,6 +198,28 @@ describe('executeReactionManeuver — MN-013 Parry reaction economy', () => {
 
     it('refuses with no pending hit (no lastAttack): parry_refused (no_qualifying_hit), zero spend', async () => {
         findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 });
+
+        const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
+
+        expect(result.payload.description).toContain('No pending hit is damaging you');
+        expect(result.logEntries[0]).toMatchObject({ type: 'automation', automationType: 'parry_refused', reason: 'no_qualifying_hit' });
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { label: 'save record', rollType: 'save' },
+        { label: 'spell-save record', rollType: 'spell-save' },
+        { label: 'record with no rollType (fail-closed)', rollType: undefined },
+    ])('refuses a $label at the #803 rollType gate — even with qualifying hit/damage fields', async ({ rollType }) => {
+        // The hit/damageApplied/target fields are set to the QUALIFYING values so
+        // this record would have fired Parry before the gate — proving the rollType
+        // discriminator (not the hit check) is what now refuses a non-attack stamp.
+        findLastAttack.mockResolvedValue({
+            attackEvent: { rollType, attackerName: 'Wight 1', targetName: 'EvasiveFighter', hit: true, damageApplied: true, weaponType: 'melee', d20: 16, bonus: 4, total: 20, primaryDamage: 8 },
+            attackerName: 'Wight 1',
+            targetName: 'EvasiveFighter',
+            totalDamage: 8,
+        });
 
         const result = await executeReactionManeuver({ name: 'Parry' }, makePlayerStats(), 'test-campaign', 'Parry');
 

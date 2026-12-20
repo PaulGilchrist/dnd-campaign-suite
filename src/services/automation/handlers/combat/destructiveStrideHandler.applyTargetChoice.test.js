@@ -250,6 +250,40 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
             }));
         });
 
+        // fixpass#849 census F1/F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+        // corrupt-latch NaN gate at the readStrideLatch normalizer. A corrupt
+        // stored latch (non-record face, or record with non-finite .round)
+        // resolves to the corrupt marker — NEVER the permissive {round:null}
+        // unset baseline — so damage can't re-apply to the same target. The
+        // corrupt face is never repaired or overwritten.
+        it('round-latch NaN gate: a corrupt latch fails closed — no damage, no stamp, no refusal row, one loud console.error', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                for (const face of ['Destructive Stride', 3, { round: 'abc', targets: ['Goblin'] }, { round: NaN, targets: ['Goblin'] }, { round: Infinity, targets: ['Goblin'] }]) {
+                    combatData.getCombatSummary.mockReturnValue({ ...combatSummaryWithTargets, round: 3 });
+                    const latchSeed = { _Destructive_Stride_usedRound: face };
+                    runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+                        if (key === '_Destructive_Stride_usedRound') return latchSeed._Destructive_Stride_usedRound;
+                        return undefined;
+                    });
+                    errSpy.mockClear();
+
+                    const result = await applyTargetChoice(strideArgs());
+
+                    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+                    expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Destructive Stride could not be used — its stored round latch is invalid. Nothing was spent.');
+                    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled(); // no latch stamp (no repair)
+                    expect(logService.addEntry).not.toHaveBeenCalled(); // no destructive_stride_refused row
+                    expect(latchSeed._Destructive_Stride_usedRound).toBe(face); // never repaired or overwritten
+                    expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+                }
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
         it('re-arms next round and allows a fresh hit; stamps {round, targets} latch', async () => {
             combatData.getCombatSummary.mockReturnValue({ ...combatSummaryWithTargets, round: 4 });
             diceRoller.rollExpression.mockReturnValue({ total: 7, rolls: [7] });

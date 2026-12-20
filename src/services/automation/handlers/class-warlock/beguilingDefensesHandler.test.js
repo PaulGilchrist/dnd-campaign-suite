@@ -222,6 +222,76 @@ describe('beguilingDefensesHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Uses remaining: 1 / 2');
         });
+
+        // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ─────
+        // fixpass#842 census FENCE W lane 6: the gate's `?? 0` default leg is
+        // provably finite, so a non-finite currentUses is ONLY a corrupt stored
+        // bucket (BARE form). Pre-fix the base `currentUses < maxUses` gate was
+        // fail-CLOSED on NaN, BUT the Pact Magic branch below spent a slot on
+        // the corrupt counter and handed the caller a proceed result whose
+        // `currentUses + 1` write landed on the hole. The guard at the gate
+        // ENTRY refuses first — zero writes, no slot spend. Finiteness, not
+        // typeof.
+        it('refuses on a corrupt uses bucket even when a Pact Magic slot is available: defect popup, zero writes, no slot spend (NaN-GATE FENCE W lane 6)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'beguilingDefensesUses') return 'abc';
+                if (key === 'warlockPactMagic') return 2;
+                return null;
+            });
+
+            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: true } });
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Beguiling Defenses',
+                    description: 'Beguiling Defenses could not be used — its stored beguilingDefensesUses counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // Zero writes: NO warlockPactMagic spend, NO beguilingDefensesUses
+            // write (the NaN+1 hole), no heal, no save listener, no log row.
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+        });
+
+        it('refuses on a corrupt uses bucket with the defect copy (not the exhaustion copy) when pactMagicRecharge is false (NaN-GATE FENCE W lane 6)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 'abc' : null));
+
+            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: false } });
+            const result = await handle(action, makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Beguiling Defenses could not be used — its stored beguilingDefensesUses counter is invalid. Nothing was spent.');
+            // A corrupt store is NOT an exhaustion face — the base gate's copy
+            // must NOT ride the corrupt bucket.
+            expect(result.payload.description).not.toContain('no uses remaining');
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('flows the 0 default when the uses bucket is unset and increments on activation (NaN-GATE FENCE W lane 6 unset pin)', async () => {
+            // The key is genuinely absent — the rules-true `?? 0` baseline flows
+            // (0 < 1 → proceed) and the activation spends the use. The UNSET
+            // baseline the guard must never refuse.
+            setupHappyPath(makeHitAttack('Goblin', playerName));
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+            expect(result.type).toBe('popup');
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 1, campaignName);
+        });
     });
 
     describe('healing', () => {

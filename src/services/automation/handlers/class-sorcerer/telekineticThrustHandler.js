@@ -7,6 +7,66 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import storage from '../../../../services/ui/storage.js';
 import { addCondition } from '../../../combat/conditions/conditionSaveService.js';
 
+// CLA-355 uses gate for the manual Thrust row (fixpass#842 NaN-GATE TIER-2
+// FENCE S lane 6 — extracted as a file-local helper: the complexity ceiling
+// forced the extraction, the guard idiom is unchanged). Returns { refusal }
+// when the row may not fire, or { thrustUses } when it may:
+//  - corrupt stored bucket: loud console.error naming the defect, ZERO
+//    writes, NO telekinetic_thrust_refused row (developer guard — a corrupt
+//    store is NOT an exhaustion face). TWO-operand presence form: the
+//    thrustMax leg reads _trackedResources (not provably finite from this
+//    expression — the autoRerollHandler:448-467 twin uses the same form for
+//    the same default shape), so only a PRESENT non-finite stored bucket is
+//    refused; an absent key keeps the rules-true default (re-armed).
+//    `NaN <= 0` is FALSE — without this guard the zero gate would PASS and
+//    the spend would write NaN−1 (counter back to "full" = infinite uses).
+//  - zero uses: the telekinetic_thrust_refused row (byte-identical copy),
+//    then the refusal popup. Finiteness, not typeof.
+async function gateThrustRowUses({ action, playerStats, campaignName }) {
+    const auto = action.automation;
+    const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
+    const storedThrustUses = getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName);
+    const thrustUses = Number(storedThrustUses ?? thrustMax);
+    if (storedThrustUses != null && !Number.isFinite(thrustUses)) {
+        console.error('[telekineticThrustHandler] Refusing Telekinetic Thrust spend — stored telekineticThrustUses is not a finite number:', playerStats.name, storedThrustUses);
+        return {
+            refusal: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name} could not be used — its stored telekineticThrustUses counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            },
+        };
+    }
+    if (thrustUses <= 0) {
+        await addEntry(campaignName, {
+            type: 'automation',
+            characterName: playerStats.name,
+            automationType: 'telekinetic_thrust_refused',
+            name: action.name,
+            description: `${action.name} has no uses remaining. Recharges when you finish a Short or Long Rest.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[telekineticThrustHandler:log-error]", e); });
+        return {
+            refusal: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name}: No uses remaining. Recharges when you finish a Short or Long Rest.`,
+                    automation: auto,
+                },
+            },
+        };
+    }
+    return { thrustUses };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const options = auto.options || [];
@@ -16,29 +76,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const targetName = target?.name || null;
 
     // CLA-355: once per Short or Long Rest uses gate (null = re-armed by rest).
+    // The helper owns the read + the FENCE S corrupt-bucket guard + the
+    // zero-uses refusal row; a refusal returns BEFORE any write.
     if (options.length > 0) {
-        const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
-        const thrustUses = Number(getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName) ?? thrustMax);
-        if (thrustUses <= 0) {
-            await addEntry(campaignName, {
-                type: 'automation',
-                characterName: playerStats.name,
-                automationType: 'telekinetic_thrust_refused',
-                name: action.name,
-                description: `${action.name} has no uses remaining. Recharges when you finish a Short or Long Rest.`,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error("[telekineticThrustHandler:log-error]", e); });
-            return {
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: action.name,
-                    automationType: auto.type,
-                    description: `${action.name}: No uses remaining. Recharges when you finish a Short or Long Rest.`,
-                    automation: auto,
-                },
-            };
-        }
+        const gate = await gateThrustRowUses({ action, playerStats, campaignName });
+        if (gate.refusal) return gate.refusal;
         if (!targetName) {
             // W13=A (unlogged-refusal residue part iv-c): adjudicated Face-D — a
             // TERMINAL denial of a press, NOT the excluded rider-skip class. The
@@ -74,7 +116,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 },
             };
         }
-        await setRuntimeValue(playerStats.name, 'telekineticThrustUses', thrustUses - 1, campaignName);
+        await setRuntimeValue(playerStats.name, 'telekineticThrustUses', gate.thrustUses - 1, campaignName);
     }
 
     await addEntry(campaignName, {

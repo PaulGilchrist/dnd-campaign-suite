@@ -56,6 +56,10 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                         type: 'combat_superiority_reaction',
                         maneuverName: m.name,
                         actionType: 'reaction',
+                        // BATCH 4 (owner ruling 2026-12-19): absence-normalization,
+                        // not a fabricated fallback — a row without a trigger stays
+                        // honestly trigger-less (null). Parry/Riposte author their
+                        // trigger tokens on the disk row.
                         trigger: m.trigger || null,
                         effect: m.effect,
                         modifierAbility: m.modifierAbility || null,
@@ -115,6 +119,9 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                         effect: m.effect,
                         damageBonus: m.damageBonus || false,
                         dieExpression: m.dieExpression || 'superiority_die',
+                        // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined
+                        // constant — 2024 PHB Bait and Switch: "When you're within
+                        // 5 feet of a creature"; the disk row authors range:'5_ft'.
                         range: m.range || '5_ft',
                         hasAutomation: true,
                     },
@@ -159,9 +166,20 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                             // so executeActionManeuvers.js's W16(a) guard refuses the row
                             // loudly instead of the default silently masking bad data.
                             reactionEffect: m.reactionEffect,
+                            // BATCH 4 (owner ruling 2026-12-19): the two sibling
+                            // defaults STAY as rules-defined constants — 2024 PHB
+                            // Commanding Presence: "within 30 feet" / "before the
+                            // end of your next turn"; the disk row
+                            // (public/data/2024/maneuvers.json) authors both fields.
                             reactionDuration: m.reactionDuration || 'until_end_of_next_turn',
                             reactionRange: m.reactionRange || '30_ft',
                             saveDc: 'ability',
+                            // BATCH 4 STAY+REPORT (ambiguous clause): lane constant,
+                            // NOT rules-defined — the 2024 class data (classes.json,
+                            // Master of Maneuvers) defines the maneuver save DC as
+                            // 8 + STR/DEX + PB. MN-004 pins the Charisma-based DC;
+                            // converting would change player-facing behavior, so it
+                            // stays and is flagged for a separate owner ruling.
                             saveAbility: 'CHA',
                             hasAutomation: true,
                         },

@@ -1,6 +1,7 @@
 import { addEntry } from '../../../ui/logService.js';
 import { logConditionEvent } from '../../../encounters/combatLoggingService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { infoPopup } from '../../common/infoPopup.js';
@@ -66,16 +67,16 @@ function refusalMessage(reason, featureName, targetName, rangeFt) {
 }
 
 async function refuseCountercharm({ campaignName, playerName, featureName, auto, reason, targetName, rangeFt }) {
-    await addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: 'countercharm_refused',
-        automationDetail: reason,
-        abilityName: featureName,
-        description: `${featureName} refused (${reason}): ${refusalMessage(reason, featureName, targetName, rangeFt)}`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error('[countercharm:refusal-log-error]', e); });
-    return infoPopup(featureName, refusalMessage(reason, featureName, targetName, rangeFt), auto);
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled row's `automationDetail` becomes the fleet machine `reason`
+    // field and the description takes the fleet framing ('Nothing spent.' — every
+    // gate sits BEFORE the uses spend in handle()). The reason values are the
+    // feature's own honest tokens (no_roll / save_succeeded / no_target /
+    // not_charmed_or_frightened / out_of_range / uses_exhausted / rollType_*).
+    // Popup bytes unchanged.
+    const message = refusalMessage(reason, featureName, targetName, rangeFt);
+    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason, why: message });
+    return infoPopup(featureName, message, auto);
 }
 
 // CLA-027 pool contract: numeric only; null/undefined = re-armed (full pool);

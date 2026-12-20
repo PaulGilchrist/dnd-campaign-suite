@@ -143,6 +143,58 @@ describe('cosmicOmenHandler.handle', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    it('corrupt stored uses refuses at the gate: exact popup, zero writes, no refusal row (NaN-GATE FENCE S lane 10)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRuntime({ uses: 'abc', omen: JSON.stringify(WEAL) });
+
+        const result = await handle(makeAction({ usesMax: 3 }), STATS, CAMPAIGN);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Cosmic Omen',
+                description: 'Cosmic Omen could not be used — its stored cosmicOmenUses counter is invalid. Nothing was spent.',
+                automation: { type: 'cosmic_omen', usesMax: 3 },
+            },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Developer guard: a corrupt store is NOT an exhaustion face — the
+        // exhausted-uses face logs a no_uses_remaining row; this face logs nothing.
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('corrupt stored uses at spend time (post-gate) refuses the whole feature: no uses write, no pending write, no log (NaN-GATE FENCE S lane 11)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // The gate read sees a finite 3; the spend read sees the corrupt bucket
+        // (the store changed between check and spend — the ungated-spend face).
+        let usesReads = 0;
+        getRuntimeValue.mockImplementation((_name, key) => {
+            if (key.endsWith('Uses')) return usesReads++ === 0 ? 3 : 'abc';
+            if (key === 'cosmicOmenEffect') return JSON.stringify(WEAL);
+            return null;
+        });
+
+        const result = await handle(makeAction({ usesMax: 3 }), STATS, CAMPAIGN);
+
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Cosmic Omen',
+                description: 'Cosmic Omen could not be used — its stored cosmicOmenUses counter is invalid. Nothing was spent.',
+                automation: { type: 'cosmic_omen', usesMax: 3 },
+            },
+        });
+        // ZERO writes: no uses decrement AND no pending-bonus write — the
+        // refused press fabricates nothing, and no ability_use row is logged.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
     it.each([
         {
             label: 'Weal (Even) arms +pending',

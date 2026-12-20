@@ -165,13 +165,13 @@ describe('CreatureCard - Blindness/Deafness repeat-save click gate', () => {
 
         expect(props.onRollConditionSave).toHaveBeenCalledTimes(1);
         expect(props.onRollConditionSave).toHaveBeenCalledWith('Alice', playerCreature.conditions[0]);
-        expect(latchStore['Alice::_bdRepeatSave_blinded_usedRound']).toBe(3);
+        expect(latchStore['Alice::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Alice' });
         expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('refuses a SECOND click the same round (latch consumed): no dispatch, one honest refusal row', () => {
         mockCombatSummary = { activeCreatureName: 'Alice' };
-        latchStore = { 'Alice::_bdRepeatSave_blinded_usedRound': 3 };
+        latchStore = { 'Alice::_bdRepeatSave_blinded_usedRound': { round: 3, activeCreature: 'Alice' } };
         render(<CreatureCard {...props} isActive />);
 
         fireEvent.click(screen.getByText('Blinded DC 14'));
@@ -187,13 +187,13 @@ describe('CreatureCard - Blindness/Deafness repeat-save click gate', () => {
 
     it('re-opens the click at the next round (the round latch self-disarms — no cleanup pass)', () => {
         mockCombatSummary = { activeCreatureName: 'Alice' };
-        latchStore = { 'Alice::_bdRepeatSave_blinded_usedRound': 2 }; // previous round
+        latchStore = { 'Alice::_bdRepeatSave_blinded_usedRound': { round: 2, activeCreature: 'Alice' } }; // previous round
         render(<CreatureCard {...props} isActive />);
 
         fireEvent.click(screen.getByText('Blinded DC 14'));
 
         expect(props.onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(latchStore['Alice::_bdRepeatSave_blinded_usedRound']).toBe(3);
+        expect(latchStore['Alice::_bdRepeatSave_blinded_usedRound']).toEqual({ round: 3, activeCreature: 'Alice' });
         expect(addEntry).not.toHaveBeenCalled();
     });
 

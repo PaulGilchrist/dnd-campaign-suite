@@ -36,7 +36,25 @@ async function expendUseOrRage(action, auto, playerStats, campaignName, consumeU
 
     const usedUpPopup = infoPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
     const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? maxUses);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? maxUses);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 (c) defense-in-depth —
+    // census lane 1; mistyWandererHandler readFreeCastCount FENCE W shape): a
+    // corrupt stored uses bucket coerces to NaN, `NaN > 0` is FALSE, and the
+    // face falls THROUGH to the rage-payment leg — which is guarded only against
+    // a corrupt ragePoints bucket, so a HEALTHY rage pool would MIS-CHARGE (the
+    // bounded face: 1 rage point spent on a corrupt uses counter, then the
+    // activation commits). The default leg is the data-authored maxUses (not
+    // provably finite from this expression), so the TWO-operand presence form
+    // applies: only a PRESENT non-finite stored bucket is refused. The guard
+    // sits BEFORE the payment-leg fall-through, covering both call legs (the
+    // handle() gate and the confirmZealousPresence spend): FAILS CLOSED with a
+    // defect-naming popup, ZERO writes, no refusal-log row (a corrupt store is
+    // NOT a uses-exhausted W13=A row). Finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[zealousPresence] Refusing uses gate — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return infoPopup(action, auto, `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`);
+    }
     if (currentUses > 0) {
         if (consumeUses) {
             await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);

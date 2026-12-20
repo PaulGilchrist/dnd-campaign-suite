@@ -127,6 +127,36 @@ describe('darkOnesLuckHandler.handle', () => {
         }));
     });
 
+    // ── Corrupt uses bucket (validate-first, NaN-GATE family face) ─────────
+    // fixpass#842 census FENCE W lane 4: 'abc' coerces to NaN through Number(),
+    // `NaN <= 0` is FALSE — pre-fix the zero gate PASSED and the spend wrote
+    // NaN−1 (counter back to "full" = infinite uses). TWO-operand presence
+    // form: the default leg is resolveMaxUses (evaluator-backed on 2024), so
+    // only the PRESENT non-finite bucket is refused; the absent-key rules-true
+    // seed is pinned in darkOnesLuckHandler.integration.test.js. The corrupt
+    // face writes NO dark_ones_own_luck_refused row (developer guard — a corrupt
+    // store is NOT a W13=A exhaustion row). Finiteness, not typeof.
+    it('refuses with a full-shape popup, one console.error, zero writes, and no refusal row when the stored uses bucket is corrupt', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRuntime('abc', makeCheck());
+
+        const action = makeAction();
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: "Dark One's Own Luck",
+                description: "Dark One's Own Luck could not be used — its stored darkOnesLuckUses counter is invalid. Nothing was spent.",
+                automation: action.automation,
+            },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
     // fix#346 ruleset-split (Q14 convergence): the 5e row carries NO CHA pool —
     // maxUses is the constant 1 and evaluateAutoExpression is never consulted;
     // the 2024 row scales by CHA with the min-1 clamp. The log denominator IS

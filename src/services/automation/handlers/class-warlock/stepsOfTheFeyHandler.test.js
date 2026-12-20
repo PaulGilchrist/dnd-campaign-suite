@@ -152,6 +152,50 @@ describe('stepsOfTheFeyHandler.handle', () => {
         });
     });
 
+    // ── Corrupt free-cast count (validate-first, NaN-GATE TIER-2 (c)
+    // defense-in-depth, census lane 6) ──
+    // Same FENCE W shape as the mistyEscape lane (same bucket family,
+    // evaluator-backed default → TWO-operand presence form). Pre-fix: 'abc' →
+    // NaN, `NaN <= 0` FALSE → the zero gate FAILED OPEN and the NaN rode into
+    // the modal payload as newCount (bounded: the modal's hasUses blocks option
+    // selection, so no decrement write lands — the visible face is a "NaN
+    // remaining" display leak plus a live free-cast Skip leg). The guard sits
+    // BEFORE the zero gate and the combat context. Defect-naming popup, ZERO
+    // writes, no log row.
+    describe('corrupt free-cast count', () => {
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses a corrupt stored count (%s) with a defect-naming popup — the zero gate never fails open, no combat context, no writes', async (_label, stored) => {
+            setupUses(stored);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+                const result = await handle(action, makePlayerStats(), campaignName, null);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.name).toBe('Steps of the Fey');
+                expect(result.payload.description).toBe(
+                    'Steps of the Fey could not be used — its stored _Steps_of_the_Fey_freeCastCount counter is invalid. Nothing was spent.'
+                );
+                expect(result.payload.automation).toBe(action.automation);
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[stepsOfTheFeyHandler] Refusing Steps of the Fey — stored _Steps_of_the_Fey_freeCastCount is not a finite number:',
+                    playerName, stored,
+                );
+                // The zero gate never fails open on a corrupt counter: no combat
+                // context consulted, no popup/modal beyond the refusal.
+                expect(getCombatContext).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+    });
+
     describe('guard: combat context', () => {
         it('returns popup with Misty Step trigger when no creatures in combat', async () => {
             setupUses(1);

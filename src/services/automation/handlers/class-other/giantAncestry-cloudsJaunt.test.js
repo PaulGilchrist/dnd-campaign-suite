@@ -10,9 +10,10 @@
 //   dead module — owner ruling 2026-12-19, :648 dead-code-retire.)
 // - uses resolution as ONE table: written counts spend normally (including
 //   the LAST use — a gate that over-refuses at 1 fails), and an unwritten key
-//   falls back to proficiency max (`?? usesMax`, inline here — other traits
-//   ride resolveAncestryUses). The fallback row uses proficiency 4 so a
-//   hardcoded 3 cannot pass. The exact key
+//   falls back to proficiency max (`?? usesMax` — the lane rides
+//   resolveAncestryUses like every other trait; the FENCE M lane-2 inline
+//   duplicate read was retired onto the resolver, fixpass#842). The fallback
+//   row uses proficiency 4 so a hardcoded 3 cannot pass. The exact key
 //   getRuntimeUsesKey("Cloud's Jaunt") === 'cloudsJauntUses' is pinned
 //   end-to-end here (read AND the decrement write); the derivation itself
 //   lives in src/services/shared/usesKey.test.js.
@@ -162,6 +163,41 @@ describe("Cloud's Jaunt", () => {
                 abilityName: "Cloud's Jaunt",
                 description: "Cloud's Jaunt refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
             }));
+        });
+
+        it('refuses a corrupt stored uses bucket with the defect popup, console.error, zero writes, and no refusal row (FENCE M lanes 1+2)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lanes 1+2: a corrupt
+            // cloudsJauntUses coerces to NaN through Number(), and `NaN <= 0`
+            // is FALSE — the zero gate would PASS and the spend would write
+            // NaN−1 (counter back to "full" = infinite uses). The resolver
+            // guard (resolveAncestryUses, lane 1 — Cloud's Jaunt's inline read
+            // now rides it, lane 2) refuses FIRST: loud console.error naming
+            // the defect + the defect-naming popup, ZERO writes, and no
+            // clouds_jaunt_refused row (a corrupt store is NOT a no-uses row).
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'cloudsJauntUses' ? 'abc' : null));
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await invoke(makePlayerStats());
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: "Cloud's Jaunt",
+                    description: "Cloud's Jaunt could not be used — its stored cloudsJauntUses counter is invalid. Nothing was spent.",
+                    automation: action.automation,
+                },
+            });
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy).toHaveBeenCalledWith(
+                "[giantAncestryUtils] Refusing Cloud's Jaunt uses read — stored cloudsJauntUses is not a finite number:",
+                'TestHero',
+                'abc',
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+
+            consoleSpy.mockRestore();
         });
     });
 });

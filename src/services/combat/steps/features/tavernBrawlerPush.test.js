@@ -4,7 +4,10 @@
  * Contract: condition is a coarse gate (unarmed weaponType + hit !== false +
  * automation.passives truthy). Handler: 'tavern_brawler_push' passive required
  * (else null, zero side effects); strict-=== once-per-turn latch on
- * _Tavern_Brawler_Push_UsedRound (refusal log + pass-through); target resolved
+ * _Tavern_Brawler_Push_UsedRound (refusal log + pass-through) + the
+ * fixpass#849 census F7 corrupt-latch NaN gate (Batch A: fail closed —
+ * pass-through with NO refusal row, zero writes, one loud console.error);
+ * target resolved
  * combat-context-first, ctx.targetName fallback, junk/unresolvable honest;
  * latch AWAITED before the te write (playbook §39); MA-0079 push te marker
  * appended to campaign targetEffects; one exact success log entry.
@@ -34,8 +37,9 @@
  *     before te' → one happy-path test pinning exact call tuples + log bytes
  *   'refuses once per turn' → strict-=== refusal, exact refusal log bytes,
  *     zero writes, bails before getCombatContext
- *   'latch from previous round' → near-miss latch-value table (stale round,
- *     string round, object latch) — strict === never false-refuses
+ *   'latch from previous round' → near-miss latch-value table — strict ===
+ *     never false-refuses (Batch A: the raw number/string faces moved to the
+ *     corrupt-latch NaN gate below — non-record faces now fail closed)
  *   'non-unarmed never fires' (dishonest: cleared passives) → honest
  *     missing-passive falsifier, null, zero reads
  *   'appends without clobbering' → kept, by-reference append pin
@@ -211,16 +215,12 @@ describe('tavernBrawlerPush.handler', () => {
     });
   });
 
-  it.each([
-    ['stale round latch (2)', 2],
-    ['string round latch ("3")', '3'],
-    // W11(a) single-shape law: a record carrying a STALE round fires (re-arms);
-    // the retired 'object from another feature\'s shape' face was a same-round
-    // record — under the canonical shape that IS the spent stamp (the refusal
-    // lane above owns it), so the non-false-refusal case rides a stale round.
-    ['stale-round record latch', { round: ROUND - 1, activeCreature: ATTACKER }],
-  ])('strict === never false-refuses: %s → fires and re-stamps latch to round 3', async (_label, latch) => {
-    stubStore({ [`${ATTACKER}.${LATCH}`]: latch });
+  // W11(a) single-shape law: a record carrying a STALE round fires (re-arms).
+  // The retired raw-number/raw-string faces ('2'/'3') were non-record faces
+  // under the canonical shape — the Batch A NaN gate below owns them (they
+  // now fail closed), so this table keeps the record-shape re-arm case only.
+  it('strict === never false-refuses: a stale-round RECORD latch fires and re-stamps latch to round 3', async () => {
+    stubStore({ [`${ATTACKER}.${LATCH}`]: { round: ROUND - 1, activeCreature: ATTACKER } });
 
     const result = await tavernBrawlerPush.handler(makeCtx(), PREV_DATA);
 
@@ -228,6 +228,29 @@ describe('tavernBrawlerPush.handler', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(ATTACKER, LATCH, { round: ROUND, activeCreature: ATTACKER }, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1].type).toBe('ability_use'); // success log, not refusal
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (pass-through, zero writes) instead of answering
+  // "not used" and re-firing the push in the same round. Unlike the used
+  // face, a corrupt store is NOT an already-used row: NO refusal log entry.
+  it('round-latch NaN gate: a corrupt latch fails closed — pass-through, NO refusal-log row, zero writes, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    for (const face of ['push', 3, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      stubStore({ [`${ATTACKER}.${LATCH}`]: face });
+      errSpy.mockClear();
+
+      const result = await tavernBrawlerPush.handler(makeCtx(), PREV_DATA);
+
+      expect(result).toEqual({ data: PREV_DATA });
+      expect(getCombatContext).not.toHaveBeenCalled(); // bails before context, like the used refusal
+      expect(setRuntimeValue).not.toHaveBeenCalled();  // zero writes — no latch stamp, no te
+      expect(addEntry).not.toHaveBeenCalled();         // developer guard: no refusal row
+      expect(errSpy).toHaveBeenCalledTimes(1);         // loud, exactly once per corrupt read
+    }
   });
 
   it('no tavern_brawler_push passive → null, bails before any store/round/context read', async () => {

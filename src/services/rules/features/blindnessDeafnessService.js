@@ -87,6 +87,15 @@ function repeatSaveLatchKey(conditionKey) {
     return `_bdRepeatSave_${conditionKey}_usedRound`;
 }
 
+// fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the canonical
+// { round, activeCreature } latch read (null leg = provably finite 0; a
+// non-record face or corrupt .round resolves non-finite). File-local reader:
+// SHARED by the turn-END consumer and the manual-click gate below — semantics
+// identical to the inline fleet shape (Batch A/B precedent).
+function readLatchRound(storedLatch) {
+    return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 // The condition meta carries the lane marker => this condition is a B/D
 // repeat-save instance. The click faces render-gate on this; the consumer
 // adjudicates on it. Condition-key lookup is case-insensitive (the meta keys
@@ -177,11 +186,31 @@ async function adjudicateMarkedCondition({ targetName, conditionKey, metaEntry, 
     }
 
     // W11(a) single-shape read (batch-2 convergence): the latch is the
-    // { round, activeCreature } record; stored?.round keeps the null leg —
-    // an absent or corrupt store reads undefined, which never matches
-    // currentRound, so the cadence stays open (the pre-convergence gate's
-    // fail-open leg, preserved).
-    if (getRuntimeValue(targetName, repeatSaveLatchKey(conditionKey), campaignName)?.round === currentRound) {
+    // { round, activeCreature } record. The #845 preservation note that lived
+    // here — an absent OR corrupt store read undefined, never matching
+    // currentRound, so the cadence stayed open (the pre-convergence gate's
+    // fail-open leg, preserved under #845's shape-only scope) — is RETIRED
+    // same-change: the fixpass#849 census F4 wave now GUARDS this leg, so
+    // only a genuinely absent latch (the provably finite 0 null-leg) keeps
+    // the cadence open.
+    const latchKey = repeatSaveLatchKey(conditionKey);
+    const storedLatch = getRuntimeValue(targetName, latchKey, campaignName);
+    const latchRound = readLatchRound(storedLatch);
+    // Validate-first guard (fixpass#849 census F4 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round, and the
+    // old `?.round === currentRound` FAILED OPEN — the turn-end seam
+    // RE-ADJUDICATED a save the manual click had already resolved (an extra
+    // save — a DECISION leak, not a NaN write — the click gate stamps a
+    // finite record). FAIL CLOSED: loud console.error + this lane's skip
+    // face (return null — the marker is skipped this seam), ZERO writes, no
+    // log row (a corrupt store is NOT an already-resolved row), corrupt face
+    // never repaired. Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[blindnessDeafnessService] Refusing repeat-save adjudication — stored round latch is not a finite number:', targetName, latchKey);
+        return null;
+    }
+    if (latchRound === currentRound) {
         return null;
     }
 
@@ -260,8 +289,28 @@ export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campa
     let refusal = null;
     if (!isActive) {
         refusal = `the repeat save belongs to ${creatureName}'s own turn — the badge is only clickable while that creature is the active combatant`;
-    } else if (getRuntimeValue(creatureName, latchKey, campaignName)?.round === currentRound) {
-        refusal = `${creatureName} already repeated this save this turn (round ${currentRound}) — RAW grants one repeat at the end of each of its turns`;
+    } else {
+        const storedLatch = getRuntimeValue(creatureName, latchKey, campaignName);
+        const latchRound = readLatchRound(storedLatch);
+        // Validate-first guard (fixpass#849 census F4 — ROUND-LATCH FAMILY FIX
+        // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open
+        // LATCH mirror): a corrupt stored latch resolves to a non-finite
+        // round, and the old `?.round === currentRound` FAILED OPEN — the
+        // click was ADMITTED, dispatch() ran, and the repeat save
+        // re-adjudicated (an extra save — a DECISION leak, not a NaN write —
+        // the spend below stamps a finite record). FAIL CLOSED: loud
+        // console.error + this lane's return-false refusal face (the click is
+        // refused), ZERO writes — NO latch stamp, the corrupt face is never
+        // repaired — and NO repeat_save_click_refused row (a corrupt store is
+        // NOT an already-repeated row; the row stays the two honest
+        // refusals' face). Finiteness, not typeof.
+        if (!Number.isFinite(latchRound)) {
+            console.error('[blindnessDeafnessService] Refusing repeat-save click — stored round latch is not a finite number:', creatureName, latchKey);
+            return false;
+        }
+        if (latchRound === currentRound) {
+            refusal = `${creatureName} already repeated this save this turn (round ${currentRound}) — RAW grants one repeat at the end of each of its turns`;
+        }
     }
     if (refusal) {
         addEntry(campaignName, {

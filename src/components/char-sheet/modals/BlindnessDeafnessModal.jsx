@@ -4,9 +4,10 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { rollD20 } from '../../../services/dice/diceRoller.js';
 import utils from '../../../services/ui/utils.js';
 import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditions/savePromptService.js';
-import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../services/automation/common/savePrompt.js';
 import { buildConditionConsequence, applyConditionConsequence } from '../../../services/automation/common/savePromptConsequence.js';
 import { dismissedNoEffectResult } from './shared/AreaEffectSaveFlow.utils.js';
+import Subscriber from '../../common/Subscriber.jsx';
 import { getEffectOptions } from '../../../services/automation/handlers/spells/blindnessDeafnessHandler.js';
 import { BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../../services/rules/features/blindnessDeafnessService.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
@@ -38,6 +39,13 @@ const EXPIRY_ROUNDS = 10;
 function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, onClose, characters, featureName = 'Blindness/Deafness', rangeFeet = 120, maxTargets }) {
     const [selectedEffect, setSelectedEffect] = useState(null);
     const [affectedTargets, setAffectedTargets] = useState([]);
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate +
+    // the live-queue mirror (the base's own ctxRef idiom). See the detector
+    // comment below for the full stranding/falsifier law.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+    const laneCtxRef = useRef(null);
 
     const effectOptions = getEffectOptions();
 
@@ -231,6 +239,50 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
         ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== detail.promptId));
     }, [campaignName, attackerName, saveDc, featureName]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand the "Waiting for save roll..." face and the base's
+    // all-resolved gate forever (the buttonless freeze). Detection rides the
+    // ONE shared campaign SSE connection (Subscriber; never a second
+    // EventSource). A normal save can NEVER false-positive: the drain runs
+    // synchronously on the window event BEFORE SavePromptModal's clearPrompt
+    // DELETE publishes the cleared-key echo, and laneCtxRef mirrors the
+    // base's re-rendered LIVE queue — the membership check misses a drained
+    // prompt (the #816 falsifier, pinned per-face). Honest exit: refuse-drain
+    // through this file's own row vocabulary (refusal row + save_refused log
+    // row + queue drain) + the TERMINAL Cancel-only face (renderActions gates
+    // Done off; no condition applied).
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const ctx = laneCtxRef.current;
+        const orphaned = findPendingSavePromptByKeySuffix(ctx?.pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[BlindnessDeafnessModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        ctx.setResults(prev => (prev.some(r => r.targetName === orphaned.targetName) ? prev : [...prev, refusedNoEffectResult(orphaned.targetName)]));
+        ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: attackerName, abilityName: featureName, targetName: orphaned.targetName, saveDc, saveType: 'CON', logPrefix: '[BlindnessDeafnessModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: attackerName,
+                abilityName: featureName,
+                description: `${featureName} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[BlindnessDeafnessModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, attackerName, featureName, saveDc]);
+
     const effectLabel = selectedEffect ? selectedEffect.label : '';
 
     useEffect(() => {
@@ -272,6 +324,10 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
     }, [attackerName, campaignName, affectedTargets]);
 
     const renderBody = (ctx) => {
+        // fixpass#871: mirror the base's fresh ctx during render (the base's
+        // own ctxRef idiom) — the retire-echo detector reads the LIVE queue
+        // from here, never a stale closure.
+        laneCtxRef.current = ctx;
         if (!ctx.selectedEffect) {
             return (
                 <>
@@ -308,11 +364,16 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
 
         return (
             <>
+                {clearedExternally && (
+                    <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                        <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                    </p>
+                )}
                 <p>Resolving CON saving throws (DC {saveDc}) for <strong>{effectLabel}</strong>...</p>
                 <div className="abjure-results-list">
                     {ctx.results.map(r => (
                         <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                            <strong>{r.targetName}</strong>: {r.dismissed ? 'Save dismissed — unaffected' : r.success ? 'Saved — unaffected' : `Failed — ${effectLabel}!`}{!r.dismissed && typeof r.roll === 'number' && <> (Roll: {r.roll}{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = {r.total})</>}
+                            <strong>{r.targetName}</strong>: {r.refused ? 'Save refused — no effect' : r.dismissed ? 'Save dismissed — unaffected' : r.success ? 'Saved — unaffected' : `Failed — ${effectLabel}!`}{!r.dismissed && !r.refused && typeof r.roll === 'number' && <> (Roll: {r.roll}{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = {r.total})</>}
                         </div>
                     ))}
                     {ctx.pendingPrompts.map(p => (
@@ -321,7 +382,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
                         </div>
                     ))}
                 </div>
-                {ctx.allResolved && (
+                {ctx.allResolved && !clearedExternally && (
                     <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
                 )}
             </>
@@ -329,6 +390,16 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
     };
 
     const renderActions = (ctx) => {
+        // fixpass#871: the external-clear face is TERMINAL Cancel-only — the
+        // landed zero-progress doctrine gates Retry off, and the Done path
+        // (allResolved) never presents for a refused cast.
+        if (clearedExternally) {
+            return (
+                <button className="sp-dismiss-btn" onClick={onClose} type="button">
+                    Cancel
+                </button>
+            );
+        }
         if (!ctx.processing) {
             if (!ctx.selectedEffect) {
                 return (
@@ -366,27 +437,35 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
     const extraState = { selectedEffect, setSelectedEffect };
 
     return (
-        <AreaEffectTargetModalBase
-            combatSummary={combatSummary}
-            attackerName={attackerName}
-            attackerPos={attackerPos}
-            saveDc={saveDc}
-            campaignName={campaignName}
-            mapData={mapData}
-            featureName={featureName}
-            saveType="CON"
-            rangeFeet={rangeFeet}
-            onClose={onClose}
-            characters={characters}
-            icon="fa-solid fa-eye"
-            maxTargets={maxTargets}
-            handleApplyOverride={handleApplyOverride}
-            handleSaveResultOverride={handleSaveResultOverride}
-            handleSaveDismissedOverride={handleSaveDismissedOverride}
-            extraState={extraState}
-            renderBody={renderBody}
-            renderActions={renderActions}
-        />
+        <>
+            <AreaEffectTargetModalBase
+                combatSummary={combatSummary}
+                attackerName={attackerName}
+                attackerPos={attackerPos}
+                saveDc={saveDc}
+                campaignName={campaignName}
+                mapData={mapData}
+                featureName={featureName}
+                saveType="CON"
+                rangeFeet={rangeFeet}
+                onClose={onClose}
+                characters={characters}
+                icon="fa-solid fa-eye"
+                maxTargets={maxTargets}
+                handleApplyOverride={handleApplyOverride}
+                handleSaveResultOverride={handleSaveResultOverride}
+                handleSaveDismissedOverride={handleSaveDismissedOverride}
+                extraState={extraState}
+                renderBody={renderBody}
+                renderActions={renderActions}
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane rides the ONE
+                shared campaign SSE connection (sseClient multiplexes) and stays
+                mounted for the modal's whole life — subsequent orphan echoes
+                drain one prompt each against the live queue while the terminal
+                face stands. */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

@@ -83,6 +83,7 @@ vi.mock('../../../automation/common/savePrompt.js', () => ({
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
+import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { expendSuperiorityDie, rollManeuverDie, checkSuperiorityDice } from './combatSuperiorityUtils.js';
 import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 
@@ -378,5 +379,30 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         } finally {
             consoleErrorSpy.mockRestore();
         }
+    });
+
+    // BATCH 4 provenance pin (owner ruling 2026-12-19, STAY verdicts): a row
+    // omitting the sibling reaction fields still runs on the rules-defined
+    // constants — the 30-ft range gate, the WIS save prompt (the retired
+    // `|| auto.saveType` alias leg must NOT read a decoy saveType), and the
+    // until_end_of_next_turn te duration (2024 PHB Commanding Presence).
+    it('rules-constant defaults flow when the row omits reactionRange/reactionSaveType/reactionDuration', async () => {
+        const promise = executeCommandingPresenceReaction(
+            { automation: {
+                ...AUTO,
+                reactionRange: undefined,
+                reactionSaveType: undefined,
+                reactionDuration: undefined,
+                saveType: 'STR',
+                targetName: 'Bandit',
+            } }, STATS, CAMPAIGN, 'Commanding Presence');
+        await armed();
+        expect(saveListenerCalls[0]).toMatchObject({ targetName: 'Bandit', saveType: 'WIS' });
+        resolveSave({ success: false, promptId: 'p1' });
+        await promise;
+        expect(rangeToFeet).toHaveBeenCalledWith('30_ft');
+        const effects = store['campaign.targetEffects'];
+        expect(effects).toHaveLength(1);
+        expect(effects[0]).toMatchObject({ duration: 'until_end_of_next_turn' });
     });
 });

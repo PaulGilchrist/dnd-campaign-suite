@@ -13,6 +13,7 @@ import {
     findManeuver,
     checkSuperiorityDice,
     expendSuperiorityDie,
+    getSuperiorityDice,
     rollManeuverDie,
     buildManeuverNotFoundPopup,
     buildNoDiceRemainingPopup,
@@ -21,6 +22,82 @@ import {
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefinitions.js';
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
+
+// ── Confirm-leg die spend (W10(a) spend-on-confirm) ─────────────────────
+
+// Owner ruling 2026-12-19 BATCH 5 (fixpass#821 fleet-audit remainder item 7):
+// the rallyChoice/commanderStrikeChoice open legs ROLL the die (the modal
+// displays the face by design) but spend NOTHING — the rolled face (dieValue)
+// and the spend intent (expendedDie) transport through the picker payload, and
+// THIS gate is the ONE spend leg at confirm, called by the picker hosts'
+// confirm legs (useCharActionsModalHandlers handleRallyChoiceConfirm /
+// handleCommanderStrikeChoiceConfirm). Cancel (the picker's onSkip) is a pure
+// unmount: the rolled die is discarded with ZERO spend.
+//
+// The bucket is re-read FRESH at confirm (the picker dwell may have drained it
+// — the confirmVitalityOfTheTree re-gate precedent): exhaustion refuses with
+// the W13=A row + popup and ZERO spend (the granted effect does not apply
+// either). expendedDie=false is the CLA-286 Relentless free-roll face — the
+// roll owed no die (its latch stamped at open, rollManeuverDie), so the
+// confirm applies the transported face with ZERO pool reads/writes. The
+// transported expendedDie — not a confirm-time re-derivation — is the honest
+// record of what the DISPLAYED roll owes: the round may have wrapped while the
+// picker was open, and a re-read of the Relentless latch there could reopen
+// the free face for a die that was already paid.
+export async function spendSuperiorityDieOnConfirm(playerStats, campaignName, expendedDie, maneuverName) {
+    if (expendedDie === false) return { ok: true };
+
+    const storedDice = getRuntimeValue(playerStats.name, 'superiorityDice', campaignName);
+    const superiorityDice = getSuperiorityDice(playerStats, campaignName);
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom, #842 two-operand
+    // presence form): a corrupt stored bucket coerces to NaN through Number()
+    // and `NaN > 0` is FALSE — the exhaustion leg below would MISATTRIBUTE the
+    // defect as an empty pool (and log a W13=A exhausted row for it). The
+    // default leg (absent bucket → computed max) is provably finite, so
+    // non-finite can ONLY be a corrupt stored bucket. FAILS CLOSED: loud
+    // console.error + defect-naming popup, ZERO writes, no refusal row (a
+    // corrupt store is NOT a dice-exhausted row). Finiteness, not typeof.
+    if (storedDice != null && !Number.isFinite(superiorityDice)) {
+        console.error('[executeActionManeuvers] Refusing confirm spend — stored superiorityDice is not a finite number:', playerStats.name, storedDice);
+        return {
+            ok: false,
+            popup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: maneuverName,
+                    description: `${maneuverName} could not be granted — its stored superiority-die counter is invalid. Nothing spent.`,
+                },
+            },
+        };
+    }
+    if (!(superiorityDice > 0)) {
+        // W13=A refusal row (picker-dwell drain): the picker opened while dice
+        // remained; the confirm re-read found the pool empty. BEFORE any write
+        // — "Nothing spent." stays honest.
+        logFeatureRefusal(campaignName, {
+            featureName: maneuverName,
+            characterName: playerStats.name,
+            reason: 'no_dice_remaining',
+            why: 'no Superiority Dice remaining (the pool drained after the picker opened). Recharges on a Short or Long Rest.',
+        });
+        return {
+            ok: false,
+            popup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: maneuverName,
+                    description: `${maneuverName}: No Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.`,
+                },
+            },
+        };
+    }
+    // ONE die, the fresh count — the open-time count never rides here.
+    await setRuntimeValue(playerStats.name, 'superiorityDice', superiorityDice - 1, campaignName);
+    return { ok: true };
+}
 
 // ── Bonus Action Maneuvers ──────────────────────────────────────────────
 
@@ -64,7 +141,7 @@ function computeRallyExtraHp(maneuver, playerStats) {
     return typeof extraHpRaw === 'number' ? Math.floor(extraHpRaw) : fallback;
 }
 
-function buildRallyModal({ maneuver, playerStats, campaignName, dieValue, rallyAllies, description }) {
+function buildRallyModal({ maneuver, playerStats, campaignName, dieValue, expendedDie, rallyAllies, description }) {
     const extraHp = computeRallyExtraHp(maneuver, playerStats);
     const totalHp = dieValue + extraHp;
     const allyOptions = rallyAllies.map(a => ({ label: a.name, value: a.name }));
@@ -80,7 +157,12 @@ function buildRallyModal({ maneuver, playerStats, campaignName, dieValue, rallyA
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-19 BATCH 5):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             allyOptions,
             totalHp,
@@ -155,7 +237,16 @@ export async function executeBonusActionManeuver(action, playerStats, campaignNa
     if (rallyGate.popup) return rallyGate.popup;
 
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName);
-    await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
+    // item 7): Rally (temp_hp) opens the rallyChoice picker — the open leg
+    // rolls (the modal displays the face) but spends NOTHING; the spend intent
+    // transports via the payload's expendedDie and the picker's confirm leg
+    // (spendSuperiorityDieOnConfirm) is the ONE spend leg, so a cancelled pick
+    // wastes nothing. The immediate-apply effects below keep the handle-time
+    // spend — no picker, no cancel face.
+    if (maneuver.effect !== 'temp_hp') {
+        await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    }
 
     const logEntry = {
         type: 'ability_use',
@@ -180,6 +271,7 @@ export async function executeBonusActionManeuver(action, playerStats, campaignNa
     playerStats,
     campaignName,
     dieValue,
+    expendedDie,
     rallyAllies: rallyGate.rallyAllies,
     description,
 });
@@ -271,7 +363,10 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
         );
     }
 
-    const { superiorityDice, hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
+    // Open-time exhaustion gate (gate-at-handle): the honest refusal lands
+    // BEFORE anything rolls. The count itself no longer rides here — the
+    // confirm-leg spend re-reads the bucket fresh (W10(a)).
+    const { hasDiceRemaining } = checkSuperiorityDice(playerStats, campaignName);
 
     if (!hasDiceRemaining) {
         return buildNoDiceRemainingPopup(maneuver.name);
@@ -300,7 +395,14 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
     }
 
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName);
-    await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
+    // item 7): this executor ALWAYS opens the commanderStrikeChoice picker —
+    // the open leg rolls (the modal displays the face) but spends NOTHING; the
+    // spend intent transports via the payload's expendedDie and the picker's
+    // confirm leg (spendSuperiorityDieOnConfirm) is the ONE spend leg, so a
+    // cancelled pick wastes nothing. The once-per-turn latch below is the
+    // rate-limit economy (not a finite pool — the #821 borderline class) and
+    // STAYS stamped at open.
     // Latch stamp awaited BEFORE consumers read (§5: races lose writes).
     // W11(a): canonical { round, activeCreature } record shape.
     await setRuntimeValue(playerStats.name, COMMANDERS_STRIKE_USED_ROUND_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
@@ -309,7 +411,11 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: maneuver.name,
-        description: `Used ${maneuver.name}. ${dieDescription} Expend 1 Superiority Die. Choose a willing companion within ${rangeFt} feet to add ${dieValue} to their next attack's damage roll on a hit.`,
+        // No spend claim at open: the row flushes while the picker is open and
+        // the die is NOT yet spent — the confirm leg's grant row records the
+        // outcome (the Rally open row's shape; the pre-fix "Expend 1 Superiority
+        // Die." claim went false the moment the spend moved to confirm).
+        description: `Used ${maneuver.name}. ${dieDescription} Choose a willing companion within ${rangeFt} feet to add ${dieValue} to their next attack's damage roll on a hit.`,
     };
 
     const description = `<b>${maneuver.name}</b><br/>${dieDescription} Choose a willing ally within ${rangeFt} feet to add ${dieValue} to their next attack's damage roll on a hit.`;
@@ -320,7 +426,12 @@ export async function executeGrantAttackManeuver(action, playerStats, campaignNa
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-19 BATCH 5):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             options,
             description,
@@ -882,6 +993,9 @@ async function buildCommandingPresenceTargetModal({ action, auto, maneuver, play
         };
     }
 
+    // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined constant — 2024 PHB
+    // Commanding Presence targets "one creature that you can see within 30 feet";
+    // the disk row authors reactionRange:'30_ft'.
     const rangeFt = rangeToFeet(auto.reactionRange || '30_ft');
     const validTargets = await collectCommandingPresenceTargets(cs, playerStats, campaignName, rangeFt);
 
@@ -892,7 +1006,11 @@ async function buildCommandingPresenceTargetModal({ action, auto, maneuver, play
 
     // MN-020: resolve the 'ability' token at prompt time, never bake at collect.
     const saveDc = buildSaveDc(auto, playerStats);
-    const saveType = auto.reactionSaveType || auto.saveType || 'WIS';
+    // BATCH 4 (owner ruling 2026-12-19): 'WIS' STAYS — rules-defined constant,
+    // 2024 PHB Commanding Presence "make a Wisdom saving throw". The retired
+    // `|| auto.saveType` alias leg was a provably dead dual-reader: this lane's
+    // automation is the builder info row, which never carries saveType.
+    const saveType = auto.reactionSaveType || 'WIS';
 
     return {
         type: 'modal',
@@ -946,6 +1064,9 @@ async function applyCommandingPresenceReactionEffect(inflicted, reactionDuration
         effect: inflicted,
         target: targetName,
         source: playerStats.name,
+        // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined constant — 2024
+        // PHB Commanding Presence "before the end of your next turn"; the disk
+        // row authors reactionDuration.
         duration: reactionDuration || 'until_end_of_next_turn',
         appliedRound: getCurrentCombatRound(campaignName),
         timestamp: Date.now(),
@@ -1043,6 +1164,8 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
         return buildCommandingPresenceTargetModal({ action, auto, maneuver, playerStats, campaignName, maneuverName });
     }
 
+    // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined constant — 2024 PHB
+    // Commanding Presence "within 30 feet"; the disk row authors reactionRange.
     const rangeFt = rangeToFeet(auto.reactionRange || '30_ft');
     const inRange = await isWithinRange(playerStats.name, targetName, rangeFt);
     if (!inRange) {
@@ -1057,7 +1180,10 @@ export async function executeCommandingPresenceReaction(action, playerStats, cam
     await setRuntimeValue(playerStats.name, COMMANDING_PRESENCE_LATCH_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
 
     const saveDc = buildSaveDc(auto, playerStats);
-    const saveType = auto.reactionSaveType || auto.saveType || 'WIS';
+    // BATCH 4 (owner ruling 2026-12-19): 'WIS' STAYS — rules-defined constant
+    // ("make a Wisdom saving throw"); the dead `|| auto.saveType` alias leg is
+    // retired (the builder info row never carries saveType — one canonical shape).
+    const saveType = auto.reactionSaveType || 'WIS';
 
     const { promise } = createSaveListener(campaignName, { targetName, attackerName: playerStats.name, saveType, saveDc });
 

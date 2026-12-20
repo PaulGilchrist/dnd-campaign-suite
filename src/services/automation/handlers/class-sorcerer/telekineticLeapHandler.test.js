@@ -48,6 +48,10 @@ describe('telekineticLeapHandler', () => {
         vi.clearAllMocks();
     });
 
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     describe('handle', () => {
         describe('initial activation (not already active)', () => {
             it('returns the full activation popup contract and writes the default buff', async () => {
@@ -236,6 +240,27 @@ describe('telekineticLeapHandler', () => {
                     7,
                     campaignName,
                 );
+            });
+
+            it('corrupt stored psionicEnergy refuses the refresh: loud console.error, zero writes (NaN-GATE FENCE S lane 5)', async () => {
+                const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+                mockAlreadyActive('abc');
+
+                const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Telekinetic Leap',
+                        automationType: 'telekinetic_leap',
+                        description: 'Telekinetic Leap could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                        automation: { type: 'telekinetic_leap', flySpeed: '2x_speed' },
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                // Zero writes: the refresh is denied — the active buff is untouched.
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             });
         });
 

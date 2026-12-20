@@ -81,7 +81,19 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
     if (sizeRefusal) return sizeRefusal;
 
     const { dieValue, dieDescription, expendedDie, superiorityDieSize } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
-    await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
+    // item 7): Rally (temp_hp) opens the rallyChoice picker — the open leg
+    // rolls (the modal displays the face) but spends NOTHING; the spend intent
+    // transports via the step ctx's expendedDie into the modal payload and the
+    // picker's confirm leg (spendSuperiorityDieOnConfirm) is the ONE spend
+    // leg, so a cancelled pick wastes nothing. Every other effect applies
+    // immediately (no picker, no cancel face) and keeps the handle-time spend.
+    // (The baitAndSwitchChoice/sweepingAttackTarget picker faces keep their
+    // handle-time spend — their confirm legs ride a follow-on dispatch,
+    // outside the BATCH 5 fence.)
+    if (maneuver.effect !== 'temp_hp') {
+        await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    }
 
     let description = `${maneuver.name}: ${dieDescription}`;
 
@@ -102,7 +114,7 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
         description += buildManeuverSaveDescription(maneuver, saveDc);
     }
 
-    const stepOutcome = await runManeuverSteps(description, maneuver, { auto, targetName, dieValue, dieDescription, superiorityDieSize, playerStats, campaignName });
+    const stepOutcome = await runManeuverSteps(description, maneuver, { auto, targetName, dieValue, dieDescription, superiorityDieSize, expendedDie, playerStats, campaignName });
     description = stepOutcome.description;
     if (stepOutcome.result) return stepOutcome.result;
 
@@ -185,6 +197,7 @@ const RUNNER_STEPS = [
     playerStats: d,
     campaignName: ctx.dieValue,
     dieValue: ctx.playerStats,
+    expendedDie: ctx.expendedDie,
     rallyAllies: ctx.campaignName,
 }),
     },
@@ -346,6 +359,7 @@ async function buildRallyModal({
     playerStats: description,
     campaignName: dieValue,
     dieValue: playerStats,
+    expendedDie,
     rallyAllies: campaignName,
 }) {
     const fighterLevel = playerStats.level || 1;
@@ -379,7 +393,12 @@ async function buildRallyModal({
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-19 BATCH 5):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             allyOptions,
             totalHp,

@@ -26,7 +26,25 @@ function resolveRegainPlan(playerStats, highestSlotLevel, isEldritchMaster, camp
     const maxRegain = Math.ceil(effectiveMaxPactMagic / 2);
 
     const slotKey = `spell_slots_level_${highestSlotLevel}`;
-    const currentSlots = Number(getRuntimeValue(playerStats.name, slotKey, campaignName) ?? maxSlots);
+    const storedSlots = getRuntimeValue(playerStats.name, slotKey, campaignName);
+    const currentSlots = Number(storedSlots ?? maxSlots);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+    // fontOfInspirationHandler.js:93 slot-counter twin — same slot-table
+    // default leg; fixpass#842 census NaN-GATE TIER-2 FENCE M lane 10): a
+    // corrupt stored spell_slots_level_N bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — BOTH handle() gates (expendedSlots
+    // / slotsToRegain) would PASS and the write would land
+    // currentSlots + slotsToRegain = NaN into the key (a NaN slot pool sails
+    // past every `<= 0` comparison forever = FREE slot regain). BARE form:
+    // the default leg is the slot table (spellAbilities ?? 0 — provably
+    // finite canon), so non-finite comes from a corrupt stored bucket or
+    // corrupt slot data — both fail closed here. Refuse loudly naming the
+    // defect, ZERO writes, no refusal-log row (a corrupt store is NOT a
+    // no-slots row). Finiteness, not typeof.
+    if (!Number.isFinite(currentSlots)) {
+        console.error(`[magicalCunningHandler] Refusing slot regain — stored ${slotKey} is not a finite number:`, playerStats.name, storedSlots);
+        return { slotKey, corrupt: true };
+    }
     const expendedSlots = maxSlots - currentSlots;
 
     // Determine how many slots to regain:
@@ -67,8 +85,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return infoPopup(action.name, `${action.name} requires Pact Magic spell slots to be available.`, auto);
     }
 
-    const { slotKey, maxSlots, currentSlots, expendedSlots, slotsToRegain } =
+    const { slotKey, maxSlots, currentSlots, expendedSlots, slotsToRegain, corrupt } =
         resolveRegainPlan(playerStats, highestSlotLevel, isEldritchMaster, campaignName);
+
+    // FENCE M lane 10 corrupt face (the resolver guard logged the defect):
+    // defect popup BEFORE both zero gates — zero writes (the slot restore and
+    // the magicalCunningUsed stamp below never run), no row, never the
+    // no-slots copy.
+    if (corrupt) {
+        return infoPopup(action.name, `${action.name} could not regain slots — its stored ${slotKey} counter is invalid. Nothing was spent.`, auto);
+    }
 
     if (expendedSlots <= 0) {
         return infoPopup(action.name, `${action.name}: No Pact Magic spell slots have been expended.`, auto);

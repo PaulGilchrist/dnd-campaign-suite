@@ -27,6 +27,19 @@ function logCleaveBlocked(ctx, targetName) {
   }).catch((e) => { console.error('[attackRollPostDamage:log-error]', e); });
 }
 
+// fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the canonical
+// { round, activeCreature } latch read, ONE per file shared by this file's two
+// dynamic-key once-per-round lanes (the damage-type modifier + the unarmed
+// rider — the preferred shape over two inline copies; the Batch A reader idiom,
+// assassinate.js:14 / crusher.js:13). Null leg = provably finite 0 and
+// getCurrentCombatRound never returns 0, so the unset baseline stays byte-
+// identical; a non-record face has no .round and a record's .round can be
+// NaN/'abc' — both resolve NON-FINITE for the callers' Number.isFinite gate.
+// Finiteness, not typeof.
+function readLatchRound(storedLatch) {
+  return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 export function buildFeatureRidersStep() {
   return {
     name: 'featureRiders',
@@ -57,7 +70,25 @@ async function applyDamageTypeModifiers(ctx, ps, dmgMods) {
     const key = `_${mod.name.replace(/\s+/g, '_')}_usedRound`;
     const round = getCurrentCombatRound(ctx.campaignName);
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
-    if (mod.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) continue;
+    if (mod.oncePerTurn) {
+      const storedLatch = getRuntimeValue(ps.name, key, ctx.campaignName);
+      const latchRound = readLatchRound(storedLatch);
+      // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+      // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+      // mirror): a corrupt stored latch resolves to a non-finite round (a non-
+      // record face has no .round; a record's .round can be NaN/'abc'), and the
+      // former `?.round === round` FAILED OPEN — the damage-type modifier re-
+      // applied in the same round (a DECISION leak, not a NaN write — the stamp
+      // side writes a finite round). FAIL CLOSED: loud console.error + this
+      // lane's continue skip, ZERO writes (no token consume/clear, no modal, no
+      // latch stamp), no refusal-log row (developer guard — a corrupt store is
+      // NOT an already-used row). Finiteness, not typeof.
+      if (!Number.isFinite(latchRound)) {
+        console.error(`[attackRollPostDamage] Refusing damage-type modifier "${mod.name}" — stored round latch is not a finite number:`, ps.name, key);
+        continue;
+      }
+      if (latchRound === round) continue;
+    }
     const stored = getRuntimeValue(ps.name, 'empoweredStrikesDamageType', ctx.campaignName);
     if (stored) { ctx.attack.damageType = stored; setRuntimeValue(ps.name, 'empoweredStrikesDamageType', null, ctx.campaignName); return DAMAGE_TYPE_BREAK; }
     if (mod.options?.length > 0) {
@@ -192,10 +223,31 @@ export function buildDamageTypeModifiersStep() {
         const round = getCurrentCombatRound(ctx.campaignName);
         // W11(a) single-shape read (converged with the Empowered arm above and
         // the modal writers — owner ruling 2026-12-19): the canonical
-        // { round, activeCreature } record. stored?.round keeps the null leg —
-        // an absent or corrupt store reads undefined, which never matches a
-        // round number (same gate comparison as the W11(a) read above).
-        if (rider.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) continue;
+        // { round, activeCreature } record — readLatchRound's null leg keeps the
+        // absent baseline byte-identical, and the finiteness gate below closes
+        // the former fail-open leg (same gate comparison as the W11(a) read
+        // above): an absent or corrupt store used to read undefined, which
+        // never matches a round number, so the gate answered "not used" and the
+        // rider re-applied in the same round.
+        if (rider.oncePerTurn) {
+          const storedLatch = getRuntimeValue(ps.name, key, ctx.campaignName);
+          const latchRound = readLatchRound(storedLatch);
+          // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY
+          // FIX WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open
+          // LATCH mirror): a corrupt stored latch resolves to a non-finite
+          // round (a non-record face has no .round; a record's .round can be
+          // NaN/'abc'), and the former `?.round === round` FAILED OPEN — the
+          // rider re-applied with the round left unspent. FAIL CLOSED: loud
+          // console.error + this lane's continue skip, ZERO writes (no selection
+          // consume/clear, no modal, no latch stamp), no refusal-log row
+          // (developer guard — a corrupt store is NOT an already-used row).
+          // Finiteness, not typeof.
+          if (!Number.isFinite(latchRound)) {
+            console.error(`[attackRollPostDamage] Refusing unarmed rider "${rider.name}" — stored round latch is not a finite number:`, ps.name, key);
+            continue;
+          }
+          if (latchRound === round) continue;
+        }
         const outcome = await resolveUnarmedRiderOption(ctx, rider, ps, damage);
         if (outcome) return outcome;
       }

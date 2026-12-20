@@ -84,6 +84,12 @@ export async function handleApply(action, playerStats, campaignName, spAmount, t
 
     // Check sorcery points availability
     const spPool = getRuntimeValue(playerName, 'sorceryPoints');
+    // WHY the `|| 0` (ruling 2026-12-19 [1] rank 84 — STAYS): a truthy default
+    // on a DERIVATION CHAIN (the malformed-sheet face: no resource max ⇒ the
+    // spend is honestly unaffordable, "have 0"), NOT the NaN-gate corrupt-row
+    // vector below (the finiteness gate is that — ruling-confirmed distinct).
+    // Dropping it would thread undefined into spCurrent and misroute the sheet
+    // defect into the corrupt-bucket refusal. FG rank 63 left it riding.
     const spMax = playerStats.resources?.sorceryPoints?.max || 0;
     const spCurrent = spPool != null ? Number(spPool) : spMax;
 
@@ -158,6 +164,23 @@ export async function handleApply(action, playerStats, campaignName, spAmount, t
 async function applyWardHeal(playerName, campaignName, playerStats, actualHeal) {
     const storedHp = getRuntimeValue(playerName, 'currentHitPoints', campaignName);
     const currentHp = storedHp ?? 0;
+    // Max-HP derivation + conditional clamp (ruling 2026-12-19 [1] rank 84 —
+    // KEEP AS-IS, design-exact). The rules-true cap is DAMAGE TAKEN (applied
+    // upstream in handleSpendDice); the max-HP clamp below is an
+    // IMPLEMENTATION ARTIFACT of delivering reduction as a heal-back-up (the
+    // fleet HP≤max rule). Leg 1 mirrors the sheet (CharSheet.jsx:435); leg 2
+    // (playerStats.hitPoints) is ALWAYS the spender's OWN sheet max — ward
+    // keys are cast onto the target and read from the spender, pinned by the
+    // lastAttack.targetName guard (#473 DESIGN-EXACT, cross-substitution
+    // structurally impossible). BOTH legs falsy ⇒ 0 fires ONLY on a malformed
+    // sheet, and must take the UNCLAMPED branch: the fleet chokepoint's
+    // canonical answer to an unknown max is NO-UPPER-CLAMP (clampHpLadder,
+    // hpModifier.js:71-80), and pre-b2879e042 the unconditional Math.min(0, x)
+    // ZEROED the character here. Adjacent corrupt-bucket faces STAY per the
+    // ruling (not live defects — need externally-corrupted buckets no live
+    // writer produces): the truthy non-numeric bucket shadow ('abc' > 0 is
+    // false ⇒ unclamped on a valid sheet) and a corrupt-currentHitPoints
+    // NaN-write. Do not "fix" any of this.
     const baseHp = getRuntimeValue(playerName, 'hitPoints', campaignName);
     const maxHp = baseHp || playerStats.hitPoints || 0;
     const newHp = maxHp > 0 ? Math.min(maxHp, Math.max(0, currentHp + actualHeal)) : currentHp + actualHeal;
@@ -224,13 +247,22 @@ export async function handleSpendDice(action, playerStats, campaignName, _mapNam
     const dicePool = wardDice.slice(0, diceToSpend);
     const remainingDice = wardDice.slice(diceToSpend);
 
-    // Roll the dice (allow pre-rolled result to avoid double-rolling)
+    // Roll the dice (allow pre-rolled result to avoid double-rolling). The
+    // roll + pool write precede the heal DELIBERATELY (ruling 2026-12-19 [1]
+    // — rejected option (b), family-canon refusal, stays rejected): gating the
+    // reaction on sheet shape would require reordering this sequence and would
+    // block a rules-legal reaction over an unrelated sheet defect.
     const totalReduction = rollWardDice(dicePool, action.preRollResult);
 
     // Update remaining dice
     await setRuntimeValue(playerName, WARD_DICE_KEY, remainingDice, campaignName);
 
-    // Clamp healing to remaining unwarded damage
+    // Clamp healing to remaining unwarded damage — the rules-true cap is
+    // DAMAGE TAKEN and holds REGARDLESS of any max (ruling 2026-12-19 [1]:
+    // the book frame "reduce damage by total rolled" — Clockwork Sorcery lv6,
+    // 2024/classes.json:11187-11198, no 5e twin — never mentions max or
+    // overheal; the max-HP clamp in applyWardHeal is the heal-back-up
+    // artifact, not the rule).
     const lastAttackDamage = getRuntimeValue(playerName, LAST_ATTACK_DAMAGE_KEY) || 0;
     const wardUsed = getRuntimeValue(playerName, WARD_USED_KEY) || 0;
     const remainingDamage = Math.max(0, lastAttackDamage - wardUsed);

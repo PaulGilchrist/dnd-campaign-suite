@@ -477,6 +477,43 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(setRuntimeValue.mock.calls[1]).toEqual([PLAYER, 'spell_slots_level_2', 0, CAMPAIGN]);
   });
 
+  // NaN-GATE (fixpass#842 FENCE B ADJACENT lane — the #458 face-2 floor's NaN
+  // face): Math.max(0, NaN−1) is NaN, so a corrupt slot cell used to write NaN
+  // into the bucket and reset the pool. readPactSlotSpend pre-validates BEFORE
+  // any write (the #458 face-5 refuse-before-the-spend idiom — the null-roll
+  // leg is the in-file twin): TWO-operand presence form (the default leg
+  // playerStats.spellAbilities?.[slotKey] ?? 0 is a character-data fallback
+  // chain) — a PRESENT non-finite cell is refused, the absent cell keeps the
+  // rules-true default (the floor test above). Finiteness, not typeof.
+  it('pact arm with a corrupt slot cell refuses before any spend — loud console, info screen intact, zero writes/prompts/rows, cell never repaired', async () => {
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cells.set(`${PLAYER}|spell_slots_level_2`, 'abc');
+    render(<HurlThroughHellModal {...makeProps({
+      currentUses: 3,
+      maxUses: 3,
+      pactMagicRecharge: true,
+      pactSlotLevel: 2,
+      pactSlotsAvailable: true,
+    })} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
+    await flush();
+
+    expect(errSpy).toHaveBeenCalledWith('[hurlThroughHell] Refusing pact slot spend — stored spell_slots_level_2 is not a finite number:', PLAYER, 'abc');
+    // Info screen intact (Cancel works) — nothing spent, no prompt, no rows.
+    expect(screen.getByRole('button', { name: /Hurl Through Hell/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    expect(popups).toEqual([]);
+    // The guard idiom never repairs: the corrupt cell is LEFT in place.
+    expect(cells.size).toBe(1);
+    expect(cells.get(`${PLAYER}|spell_slots_level_2`)).toBe('abc');
+  });
+
   it('hasUse arm short-circuits the pact else-if (slot key never read), writes only latch+uses, and opens the save prompt on the exact contract', async () => {
     render(<HurlThroughHellModal {...makeProps({
       pactMagicRecharge: true,

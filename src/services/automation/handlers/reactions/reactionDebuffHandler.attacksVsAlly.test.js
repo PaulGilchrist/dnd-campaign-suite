@@ -192,6 +192,9 @@ function makePlayerStats(overrides = {}) {
 
 function freshAttackEvent(options = {}) {
   return {
+    // #803 rollType gate (ruling 2026-12-19 :1119): the Protection fighting style
+    // is an attack-only lane, so the canonical trigger fixture is an attack record.
+    rollType: 'attack',
     d20: 15,
     bonus: 5,
     targetName: 'Goblin',
@@ -306,7 +309,7 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       },
       {
         title: 'attack event with no defender',
-        options: { attackEvent: { d20: 15, bonus: 5, hit: true, timestamp: FROZEN_NOW } },
+        options: { attackEvent: { rollType: 'attack', d20: 15, bonus: 5, hit: true, timestamp: FROZEN_NOW } },
         description: 'Could not determine who was attacked. Cannot apply Blessed Defender.',
         reachedRangeGate: false,
         reason: 'no_defender',
@@ -314,11 +317,23 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
       },
       {
         title: 'the attack targeted the player themselves',
-        options: { attackEvent: { d20: 15, bonus: 5, targetName: 'Paladin', hit: true, timestamp: FROZEN_NOW } },
+        options: { attackEvent: { rollType: 'attack', d20: 15, bonus: 5, targetName: 'Paladin', hit: true, timestamp: FROZEN_NOW } },
         description: 'Blessed Defender cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.',
         reachedRangeGate: false,
         reason: 'self_is_target',
         logDescription: 'Blessed Defender refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.',
+      },
+      {
+        // #803 rollType gate (ruling 2026-12-19 :1119): a non-attack stamp is
+        // refused at the trigger — the save lane stamps attackerName + targetName,
+        // so without the gate an enemy-forced save against the holder's ally would
+        // fire Protection. Same no_recent_attack face as the missing record.
+        title: 'last record is a save roll (rollType gate)',
+        options: { attackEvent: { rollType: 'save', d20: 15, bonus: 5, targetName: 'Goblin', hit: true, timestamp: FROZEN_NOW } },
+        description: 'No recent attack found. Blessed Defender can only be used after an attack roll.',
+        reachedRangeGate: false,
+        reason: 'no_recent_attack',
+        logDescription: 'Blessed Defender refused: no recent attack found. Nothing spent.',
       },
       {
         title: 'attacker out of the 30_ft range',

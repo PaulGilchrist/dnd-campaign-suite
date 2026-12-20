@@ -193,6 +193,12 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('rallyChoice');
         expect(result.payload.allyOptions).toHaveLength(1);
+        // W10(a) spend-on-confirm (owner ruling 2026-12-19 BATCH 5): the
+        // temp_hp open leg spends NOTHING — the spend intent rides the payload
+        // to the picker's confirm leg (spendSuperiorityDieOnConfirm); a
+        // cancelled pick wastes nothing.
+        expect(result.payload.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
     });
 
     it('handles temp_hp when no allies available', async () => {
@@ -218,6 +224,9 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('No allies available to receive Rally');
+        // W10(a): the no-allies refusal no longer wastes a die — the spend
+        // defers to the picker's confirm leg, and a refusal never opens one.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
     });
 
     it('handles damage_reduction effect with Parry', async () => {

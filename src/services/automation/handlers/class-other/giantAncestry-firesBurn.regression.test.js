@@ -10,12 +10,13 @@
 // skill-roll blocker.
 //
 // Seam vs. giantAncestry-firesBurn.test.js (main lane): the main lane MOCKS
-// findLastAttack and owns the steady-state spend pins, the zero-uses gate, and
-// the four trigger-gate refusals via dispatch (no_recent_attack /
-// not_your_attack / not_an_attack / no_armed_target — mocked shapes); it
-// explicitly defers the logged miss / no-damage refusals and every
-// record-shape pin to this file. The fire_burn info-builder envelope and
-// routeAutomation routing are pinned by
+// findLastAttack and owns the steady-state exact-key `firesBurnUses` spend
+// pin, the single attackerRollGate wiring refusal, and the resolver
+// corrupt-face pin at the direct entry (the dispatch-lane happy path + the
+// four trigger-gate refusal table retired with their dead module —
+// fixpass#838, owner ruling 2026-12-19); it explicitly defers the logged
+// miss / no-damage refusals and every record-shape pin to this file. The
+// fire_burn info-builder envelope and routeAutomation routing are pinned by
 // automationInfoBuilder/elemental-handlers.test.js and
 // automationCollector.types.test.js — not re-routed here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';

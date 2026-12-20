@@ -26,6 +26,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSpells from './CharSpells.jsx';
 import { mockPlayerStats } from './CharSpells.test-utils.js';
+import { useSpellMetamagicFlow } from '../../../hooks/combat/useSpellMetamagicFlow.js';
+import { useSpellCastExecutor } from '../../../hooks/combat/useSpellCastExecutor.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -289,4 +291,33 @@ describe('CharSpells - 2024 wizard castability gating', () => {
         expect(screen.getByText(spellName)).toHaveAttribute('title', 'Not prepared');
       }
     });
+});
+
+// PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold):
+// CharSpells' cast seam — the useSpellMetamagicFlow onExecute handoff —
+// delivers the LAZY roll-flags carrier (metaCtx.attackRollFlags) to the
+// executor for the spellbook-modal cast path. The hub (noSavePath.js) folds
+// it at the roll decision point (pinned in noSavePath.test.js); this pin owns
+// the delivery wiring — the carrier is attached, NOT fired here (#820
+// latch-theft law). This lane carries no conditionEffects prop (CharSheet
+// owns it, outside this fence), so the CLA-216 Lucky triple is a reported
+// follow-on; the forcedMode/advantageReason leg folds today.
+describe('CharSpells - PP127 carrier delivery', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+    renderCharSpells(makeStats(tableSpells()));
+
+    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+    flowProps.onExecute({ name: 'Fire Bolt', level: 0 }, {});
+
+    expect(castAction).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Fire Bolt' }),
+      expect.objectContaining({ attackRollFlags: expect.any(Function) }),
+    );
+  });
 });

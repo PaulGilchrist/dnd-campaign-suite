@@ -120,11 +120,16 @@ describe('useModalHandlers - damage type handlers', () => {
     // Divine Fury and the generic once-per-turn handler share one merge shape: append
     // 'bonusExpr [chosenType.toLowerCase()]', add totals/rolls, spend one runtime key.
     // Divine Fury hardcodes its key; the generic handler spends pending.oncePerTurnKey.
+    // Shape divergence (owner ruling 2026-12-19 BATCH-2, fixpass#847): the Divine
+    // Fury stamp is the canonical { round, activeCreature } record (converged
+    // all-or-nothing with the step lane); the GENERIC oncePerTurnKey writer is
+    // explicitly EXCLUDED from convergence (useModalHandlers.js
+    // handleGenericDamageTypeChoice) and its row's expected stamp stays BARE.
     describe('bonus-dice choice handlers (Divine Fury + generic)', () => {
         it.each([
-            ['handleDivineFuryDamageType', 'divineFuryChoice', undefined, '_divineFuryUsedRound'],
-            ['handleGenericDamageTypeChoice', 'damageTypeChoice', '_DivineStrike_usedRound', '_DivineStrike_usedRound'],
-        ])('%s appends the bonus dice with lowercased type, records the used round on %s, then proceeds with combined damage', (handlerName, modalKey, oncePerTurnKey, expectedUsedKey) => {
+            ['handleDivineFuryDamageType', 'divineFuryChoice', undefined, '_divineFuryUsedRound', { round: 4, activeCreature: 'TestFighter' }],
+            ['handleGenericDamageTypeChoice', 'damageTypeChoice', '_DivineStrike_usedRound', '_DivineStrike_usedRound', 4],
+        ])('%s appends the bonus dice with lowercased type, records the used round on %s, then proceeds with combined damage', (handlerName, modalKey, oncePerTurnKey, expectedUsedKey, expectedStamp) => {
             const pending = {
                 attack: { name: 'Fury of the Gods' },
                 formula: '2d6',
@@ -138,7 +143,7 @@ describe('useModalHandlers - damage type handlers', () => {
             };
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps)[handlerName]('Thunder');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', expectedUsedKey, 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', expectedUsedKey, expectedStamp, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ [modalKey]: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({

@@ -35,6 +35,7 @@ import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js'
 import { useSpellPositionResolver } from '../../hooks/combat/useSpellPositionResolver.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
+import { buildAttackContext } from '../../services/automation/contextBuilder.js';
 import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js'
 import { signFormatter } from '../../services/ui/formatUtils.js';
 import './CharActions.css'
@@ -312,6 +313,16 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
                     onSkip={h.handleCommandingPresenceSkip}
                 />
             )}
+            {modalState.secondaryTargetModal && (
+                // #819 follow-on (owner ruling 2026-12-19 BATCH 4): the standalone
+                // damage seam routes the cantrip temp-HP picker config here (the
+                // Reactive-Spell lane's cantripBonuses pause) — the picker's wired
+                // faces close through this same setModalState and resume the paused
+                // pipeline. Whole-config spread: the owner ruling 2026-12-19 (:1121)
+                // fulfillment idiom (CharActions.jsx:218 twin) — no per-field list
+                // that could silently drop a config face.
+                <SecondaryTargetModal {...modalState.secondaryTargetModal} />
+            )}
         </>
     );
 }
@@ -488,15 +499,24 @@ function buildOpportunityAttackRollOptions(attackRoll, speedyTargetName = null) 
 
 function CharReactions({ playerStats, campaignName, cannotAct, mapName, characters }) {
     const { setPopupHtml } = useDiceRollPopup();
+    // CharReactions owns its modal state locally (never prop-controlled).
+    // Declared above the dice-roll lane: the autoDamageRoll closure below hands
+    // this setter to resolveAttackDamageStandalone (#819 follow-on wiring).
+    const [modalState, setModalState] = React.useState({});
+    // #819 follow-on (owner ruling 2026-12-19 BATCH 4 — standalone-lane cantrip
+    // picker): the Reactive-Spell lane CAN carry the cantrip temp-HP picker pause
+    // (War Caster + lv14 Twilight Cleric Blessed Strikes — the only shipped
+    // damage_bonus+options+tempHpExpression producer) — hand the damage seam the
+    // lane's REAL setModalState so the pause routes to the ReactionModals
+    // secondaryTargetModal host instead of stranding (the pre-fix `() => {}`
+    // no-op rendered no picker and the cantrip damage never landed).
     const { rollAttack, rollDamage } = useLoggedDiceRoll(playerStats.name, campaignName, { characters, autoDamageSource: 'char-reactions', autoDamageRoll: async (autoDamage, isCrit) => {
             const { attack, ctx: ctxOverrides } = normalizeAutoDamage(autoDamage, isCrit, playerStats);
-            await resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState: () => {} });
+            await resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState });
         } });
     const [selectedSpell, setSelectedSpell] = React.useState(null);
     const [reactiveSpellEligible, setReactiveSpellEligible] = React.useState(null);
     const [isReactiveSpellFlow, setIsReactiveSpellFlow] = React.useState(false);
-    // CharReactions owns its modal state locally (never prop-controlled).
-    const [modalState, setModalState] = React.useState({});
 
     const activeBuffs = useRuntimeValue(playerStats?.name, 'activeBuffs', campaignName) ?? [];
 
@@ -743,8 +763,16 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (!modalState.deflectRedirectModal) return;
         setModalState({ deflectRedirectModal: null });
         if (!targetName) return;
-        await modalState.deflectRedirectModal.onTargetSelected(targetName);
-    }, [modalState.deflectRedirectModal, setModalState]);
+        // W10(a) spend-on-confirm (owner ruling 2026-12-19 BATCH 5 item 6, the
+        // #821 fleet pattern): the producer's confirm leg re-gates the
+        // Focus/Ki bucket fresh at confirm — surface its refusal popup
+        // (picker-dwell drain / corrupt bucket) instead of dropping it;
+        // byte-twin of handleEnergyRedirectionConfirm's leg below.
+        const result = await modalState.deflectRedirectModal.onTargetSelected(targetName);
+        if (result && result.type === 'popup') {
+            setPopupHtml(result.payload);
+        }
+    }, [modalState.deflectRedirectModal, setModalState, setPopupHtml]);
 
     // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
     // skip IS a commit face — the producer's onSkip (damageReductionHandler.js:405)
@@ -901,7 +929,27 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
 
     const { castAction: reactionCastAction } = useSpellCastExecutor({ rollAttack, rollDamage, playerStats, getTargetInfo, campaignName, mapName, characters, setPopupHtml, extraMeta: {}, cachedPosRef: cachedReactionCastPosRef, setModalState });
 
-    const { pendingMetamagic, gateMetamagic, handleConfirm, handleSkip } = useSpellMetamagicFlow({ playerStats: playerStats, campaignName: campaignName, onExecute: reactionCastAction, setSecondaryTargetModal: null, characters: characters, setPopupHtml: setPopupHtml });
+    // PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold;
+    // see CharActions' actionCastWithRollFlags for the full law). Carrier
+    // source = the canonical buildCtx shape on THIS lane's inputs: the
+    // map-variant builder (delegates to the sync builder when gridless),
+    // featRangeEffects null (the legitimate un-wired face). This lane carries
+    // NEITHER conditionAttackMode NOR conditionEffects (CharSheet owns both
+    // props and is outside this fence) — the attacker-own-condition face and
+    // the CLA-216 Lucky triple are reported follow-ons here; the
+    // forcedMode/advantageReason leg (Moonlight Step / Blur / the
+    // runtime-store faces) folds today. The provider is LAZY — the hub fires
+    // it only at the roll decision point (#820 latch-theft law), so
+    // save/heal/blocked casts never consume the attack latches.
+    const buildReactionSpellRollFlags = React.useCallback(async (attack) => buildAttackContext({
+        attack, playerStats, campaignName, mapName, featRangeEffects: null,
+    }), [playerStats, campaignName, mapName]);
+
+    const reactionCastWithRollFlags = React.useCallback((spell, metaCtx) => {
+        reactionCastAction(spell, { ...metaCtx, attackRollFlags: () => buildReactionSpellRollFlags(spell) });
+    }, [reactionCastAction, buildReactionSpellRollFlags]);
+
+    const { pendingMetamagic, gateMetamagic, handleConfirm, handleSkip } = useSpellMetamagicFlow({ playerStats: playerStats, campaignName: campaignName, onExecute: reactionCastWithRollFlags, setSecondaryTargetModal: null, characters: characters, setPopupHtml: setPopupHtml });
     const { buildUpcastLevels } = useSpellUpcastFlow(playerStats, campaignName);
 
     const handleReactionSpellCast = React.useCallback(async (spell, metaCtx) => {

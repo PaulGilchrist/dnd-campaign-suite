@@ -152,6 +152,9 @@ function makeCombatSummary() {
     return {
         players: [{ name: defenderName, hp: 50, maxHp: 50 }],
         lastAttack: {
+            // #803 rollType gate (ruling 2026-12-19 :1119): Interception is an
+            // attack-only lane, so the canonical trigger fixture is an attack record.
+            rollType: 'attack',
             attackerName,
             targetName: defenderName,
             d20: 15,
@@ -226,6 +229,40 @@ describe('interceptionHandler', () => {
                 reason: 'no_recent_attack',
                 characterName: playerName,
                 description: `${rowName} refused: no recent attack found. Nothing spent.`,
+            }));
+        });
+    });
+
+    describe('#803 rollType gate (ruling 2026-12-19 :1119)', () => {
+        it.each([
+            { label: 'save record', rollType: 'save' },
+            { label: 'spell-save record', rollType: 'spell-save' },
+            { label: 'record with no rollType (fail-closed)', rollType: undefined },
+        ])('refuses a $label with the no_recent_attack face and zero writes', async ({ rollType }) => {
+            // The record exists with an attacker, but its rollType is not 'attack' —
+            // the gate must refuse BEFORE any AC/damage/range/heal read.
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { ...makeCombatSummary().lastAttack, rollType },
+                attackerName,
+                targetName: defenderName,
+                totalDamage: 12,
+                damageTypes: ['slashing'],
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Interception: No recent attack found. Can only be used after an attack roll.');
+            expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+            expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+            expectNoCommitWrites();
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'interception_refused',
+                reason: 'no_recent_attack',
+                characterName: playerName,
             }));
         });
     });

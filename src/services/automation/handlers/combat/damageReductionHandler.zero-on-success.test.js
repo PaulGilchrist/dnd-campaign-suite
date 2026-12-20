@@ -7,6 +7,7 @@
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal/log/popup -> damageReductionHandler.normal.test.js
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
+//   - redirectAttack missile-throw leg (2014 ki→ranged attack) -> damageReductionHandler.missile-throw.test.js
 // The internal shield gate is pinned WITHOUT the requiresShield flag so the outer equipment
 // gate stays inert (its inertness is main's canon) — the refusal proves the inner gate fired.
 // Turn-based only; no game timers.
@@ -22,6 +23,13 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
+  // BATCH-3 (:1110) additive: the redirectAttack missile-throw leg resolves
+  // through these canonical d20/dice primitives — carried so the handler's
+  // static imports bind (the leg itself is pinned in .missile-throw.test.js).
+  rollD20: vi.fn(),
+  rollDisadvantage: vi.fn(),
+  rollExpressionDoubled: vi.fn(),
+  canRollExpression: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({

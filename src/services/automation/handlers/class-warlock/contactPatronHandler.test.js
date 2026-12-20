@@ -183,4 +183,36 @@ describe('contactPatronHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, KEY, 0, campaignName);
         });
     });
+
+    // ── Corrupt latch (validate-first, NaN-GATE family face) ───────────────
+    // fixpass#842 census FENCE W lane 3: 'abc' coerces to NaN through Number(),
+    // `NaN <= 0` is FALSE — pre-fix the zero gate PASSED and the spend wrote
+    // NaN−1 (counter back to "full" = infinite uses). The unset baseline is
+    // pinned above (auto.uses / 1 default legs); the corrupt face refuses
+    // loudly with zero writes. Finiteness, not typeof.
+    describe('corrupt latch', () => {
+        it('refuses with a full-shape popup, one console.error, and zero writes when the stored count is non-numeric', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                mockStoredCount('abc');
+                const action = makeAction();
+
+                const result = await handle(action, { name: PLAYER }, campaignName);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Contact Patron',
+                        description: 'Contact Patron could not be used — its stored _Contact_Patron_freeCastCount counter is invalid. Nothing was spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
+    });
 });

@@ -140,10 +140,40 @@ async function describeProximity(playerStats, targetName) {
     }
 }
 
+// fixpass#849 census F1/F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+// corrupt-latch refusal face as a file-local builder (the complexity ratchet
+// leaves applyTargetChoice exactly one notch of headroom — the guard's `if`
+// is its only added node — so the popup construction lives here; semantics
+// identical to the inline fleet shape: the lane's popup face with
+// defect-naming copy, ZERO rows).
+function corruptStridePopup(action) {
+    const featureName = action?.name || 'Destructive Stride';
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            automationType: action?.automation?.type,
+            description: `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`,
+            automation: action?.automation,
+        },
+    };
+}
+
+// fixpass#849 census F1/F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the canonical
+// record read lives HERE — the normalizer IS this lane's read face. A corrupt
+// stored latch (non-record face, or record with non-finite .round) resolves to
+// the { corrupt: true } marker instead of the permissive { round: null } unset
+// baseline, so corrupt NEVER reaches the call site's permissive leg (damage
+// re-applied to the same target). The null-leg unset baseline stays
+// byte-identical; the targets field keeps its array normalization. Finiteness,
+// not typeof.
 function readStrideLatch(playerStats, campaignName) {
     const stored = getRuntimeValue(playerStats.name, USED_KEY, campaignName);
-    if (stored && typeof stored === 'object' && Array.isArray(stored.targets)) return stored;
-    return { round: null, targets: [] };
+    if (stored == null) return { round: null, targets: [] };
+    const latchRound = Number(stored.round);
+    if (!Number.isFinite(latchRound)) return { corrupt: true };
+    return { round: latchRound, targets: Array.isArray(stored.targets) ? stored.targets : [] };
 }
 
 export async function applyTargetChoice({ action, playerStats, campaignName, targetName, chosenType, martialArtsDie }) {
@@ -176,6 +206,22 @@ export async function applyTargetChoice({ action, playerStats, campaignName, tar
     // beside _Slow_Fall_usedRound (playbook §5).
     const round = combatSummary.round || 1;
     const storedLatch = readStrideLatch(playerStats, campaignName);
+    // Validate-first guard (fixpass#849 census F1/F2 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): readStrideLatch resolves a corrupt stored latch to the corrupt
+    // marker instead of the permissive {round:null} unset baseline — a
+    // non-record face or a record with non-finite .round — so corrupt NEVER
+    // reaches the permissive leg below and re-applies damage to the same
+    // target (a DECISION leak, not a NaN write — the stamp side writes a
+    // finite round). The unset (null-leg) baseline stays byte-identical. FAIL
+    // CLOSED: loud console.error + this lane's popup refusal face with
+    // defect-naming copy, ZERO writes (no damage, no latch stamp), NO
+    // refuseStride row (developer guard — a corrupt store is NOT an
+    // already-damaged row). Finiteness, not typeof.
+    if (storedLatch.corrupt) {
+        console.error('[DestructiveStride] Refusing Destructive Stride damage — stored round latch is not a finite number:', playerStats.name, USED_KEY);
+        return corruptStridePopup(action);
+    }
     const latch = storedLatch.round === round ? storedLatch : { round, targets: [] };
     if (storedLatch.round === round && storedLatch.targets.includes(targetName)) {
         return await refuseStride({

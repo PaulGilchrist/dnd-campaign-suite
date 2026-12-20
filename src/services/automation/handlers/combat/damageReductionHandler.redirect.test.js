@@ -5,6 +5,9 @@
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal logs  -> damageReductionHandler.normal.test.js
+//   - redirectAttack dispatch (handleRedirect) + the missile-throw leg
+//     (handleRedirectAttack / executeMissileThrow, 2014 ki→ranged attack)
+//     -> damageReductionHandler.missile-throw.test.js
 //   - THIS FILE: handleRedirect / executeRedirect (the redirect-save lane —
 //     fixpass#615 replaced the fabricated 8+DEX+monkLevel+PB fallback with the
 //     rules-authorized Monk's Focus DC, 8 + WIS + PB. Q11 (owner ruling
@@ -22,6 +25,12 @@
 //     resource-cost gate is validate-first — the #708/PP143 {ok:false,
 //     corrupt:true} idiom; a non-finite stored bucket FAILS CLOSED with a
 //     defect-naming popup, zero writes, zero campaign rows.
+//     W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 6 — the
+//     #821 fleet pattern): the Focus/Ki spend moved handle()→confirm
+//     (payRedirectCostOnConfirm re-gates the bucket fresh at confirm, riding
+//     the landed resolveRedirectCost validate-first guard) — a cancelled pick
+//     spends nothing; the confirm leg refuses honestly on dwell-drain /
+//     corrupt bucket with zero spend.
 // Full-string pins here own deflectRedirect modal + executeRedirect log composition.
 // Turn-based only; no game timers.
 
@@ -38,6 +47,13 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
+  // BATCH-3 (:1110) additive: the redirectAttack missile-throw leg resolves
+  // through these canonical d20/dice primitives — carried so the handler's
+  // static imports bind (the leg itself is pinned in .missile-throw.test.js).
+  rollD20: vi.fn(),
+  rollDisadvantage: vi.fn(),
+  rollExpressionDoubled: vi.fn(),
+  canRollExpression: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -428,19 +444,163 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('deducts the focus point cost when the modal opens', async () => {
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 6 — the
+    // #821 fleet pattern): the old spend-at-open pin ('deducts the focus
+    // point cost when the modal opens') FLIPPED here — the cancelled-pick
+    // face. Opening the picker spends NOTHING, and a cancelled pick (onSkip)
+    // still spends NOTHING (the pre-picker waste class this fix removes).
+    // Mutant-discriminating: restoring the pre-fix handle-time decrement goes
+    // RED at the open leg.
+    it('spends nothing when the picker opens and nothing when the pick is cancelled (W10(a))', async () => {
       runtimeState.getRuntimeValue.mockReturnValue(3);
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
 
-      await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+      const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
 
-      // Cost is spent when the redirect offer is presented, before target choice.
+      // The picker opening spends nothing — the ONE spend lives at confirm.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+      // A cancelled pick commits only the audit row — still zero spend.
+      await result.payload.onSkip();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          abilityName: 'Deflect Attacks',
+          description: 'MonkHero used Deflect Attacks to reduce damage to 0 but chose not to redirect force.',
+        }),
+      );
+    });
+
+    // The confirm face: open (zero spend) → confirm → the bucket is re-read
+    // fresh and decremented EXACTLY ONCE. Mutant-discriminating: a confirm
+    // leg that never spends goes RED on the toHaveBeenCalledTimes(1) leg;
+    // a handle-time spend left behind goes RED on the open-leg zero-spend
+    // assertion.
+    it('spends exactly once at confirm, re-reading the bucket fresh (W10(a))', async () => {
+      runtimeState.getRuntimeValue.mockReturnValue(3);
+      damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      armRedirectExecution();
+
+      const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+      await result.payload.onTargetSelected('Goblin');
+
+      // ONE decrement at confirm: bucket 3 − cost 1 = 2, keyed by the row's
+      // data-driven resource, scoped to the campaign.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'MonkHero',
         'focus_points',
         2,
         campaignName,
       );
+    });
+
+    // W10(a) confirm re-gate (BATCH 5 item 6): the picker-dwell faces — the
+    // bucket passes the handle-time gate, then changes before confirm. The
+    // confirm leg re-reads fresh through resolveRedirectCost (the landed
+    // #810 validate-first guard rides the re-read) and refuses honestly with
+    // ZERO spend — the spent-before-pick waste class cannot recur.
+    describe('redirect - W10(a) confirm re-gate (picker-dwell faces)', () => {
+      // focus_points reads are counted: the handle-time gate reads once, the
+      // confirm re-gate reads once more (the only focus_points getRuntimeValue
+      // readers in the flow — resolveRedirectCost).
+      function stubBucketAcrossDwell(handleValue, confirmValue) {
+        let focusReads = 0;
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+          if (key === 'focus_points') {
+            focusReads += 1;
+            return focusReads === 1 ? handleValue : confirmValue;
+          }
+          return 3;
+        });
+      }
+
+      it('picker-dwell drain: confirm refuses with the W13=A row + popup, zero spend', async () => {
+        stubBucketAcrossDwell(1, 0);
+        damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+        const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+        expect(result.type).toBe('modal');
+
+        const confirmResult = await result.payload.onTargetSelected('Goblin');
+
+        expect(confirmResult.type).toBe('popup');
+        expect(confirmResult.payload.description).toBe(
+          'Deflect Attacks: You need 1 focus points to redirect force. You only have 0.',
+        );
+        // Zero spend — the confirm refusal sits before the decrement.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A honest row (token REUSED — resource_cost_unavailable).
+        const refusalRows = logService.addEntry.mock.calls
+          .map(([, entry]) => entry)
+          .filter(e => e.type === 'automation');
+        expect(refusalRows).toHaveLength(1);
+        expect(refusalRows[0]).toEqual(expect.objectContaining({
+          type: 'automation',
+          automationType: 'deflect_attacks_refused',
+          reason: 'resource_cost_unavailable',
+          characterName: 'MonkHero',
+          description: 'Deflect Attacks refused: you need 1 focus points to redirect force. You only have 0. Nothing spent.',
+        }));
+        // The refusal is terminal — no redirect executed.
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+      });
+
+      it('picker-dwell corruption: confirm refuses console-only — zero rows, zero spend', async () => {
+        // Finite at the handle-time gate, corrupt by confirm — the
+        // validate-first NaN guard must fail the confirm leg CLOSED (the
+        // #810 semantics ride the re-read; NaN < cost is false = fail-open).
+        stubBucketAcrossDwell(3, 'not-a-number');
+        damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+          expect(result.type).toBe('modal');
+
+          const confirmResult = await result.payload.onTargetSelected('Goblin');
+
+          expect(confirmResult.type).toBe('popup');
+          expect(confirmResult.payload.description).toBe(
+            'Deflect Attacks could not be used — its stored focus points counter is invalid. Nothing was spent.',
+          );
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            '[damageReductionHandler] Refusing redirect spend — stored focus_points is not a finite number:',
+            'MonkHero', 'not-a-number',
+          );
+          // PP143 family law: ZERO campaign rows on the corrupt face.
+          const refusalRows = logService.addEntry.mock.calls
+            .map(([, entry]) => entry)
+            .filter(e => e.type === 'automation');
+          expect(refusalRows).toHaveLength(0);
+          // Zero writes, zero redirect.
+          expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+          expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+        } finally {
+          consoleErrorSpy.mockRestore();
+        }
+      });
+
+      // FT-046 slice-then-gate (the radianceOfDawnHandler #821 shape): a
+      // null-target confirm never touches the bucket — the guard precedes the
+      // pay leg (the energyRedirection twin's onTargetSelected null guard,
+      // reactionDamageHandler.js:1578).
+      it('null-target confirm spends nothing (FT-046 guard precedes the pay leg)', async () => {
+        runtimeState.getRuntimeValue.mockReturnValue(3);
+        damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+
+        const result = await handle(makeRedirectAction(), makeMonkPlayerStats(), campaignName, null);
+        const confirmResult = await result.payload.onTargetSelected(null);
+
+        expect(confirmResult).toBeNull();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      });
     });
 
     it('creates save listener with the rules-authorized Focus DC (8 + WIS + PB)', async () => {

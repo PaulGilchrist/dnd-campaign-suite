@@ -24,6 +24,30 @@ function resolveMaxUses(playerStats) {
         : 1;
 }
 
+// fixpass#842 census NaN-GATE TIER-2 FENCE W lane 4 — extracted as a file-local
+// helper: the complexity ceiling (#295 law) forced the extraction, the guard
+// idiom is unchanged. Validate-first (the autoRerollHandler:320-334 Bardic
+// Inspiration twin, same evaluator-backed default leg): a corrupt stored bucket
+// coerces to NaN through Number(), and `NaN <= 0` is FALSE — the zero gate in
+// handle() would PASS and the spend would write NaN−1 (counter back to "full" =
+// infinite uses). TWO-operand presence form: the default leg is resolveMaxUses
+// (the 2024 leg evaluates 'CHA modifier' — not provably finite from this
+// expression), so only a PRESENT non-finite stored bucket is refused; an absent
+// key keeps the rules-true seed. Corrupt face: loud console.error naming the
+// defect (the caller refuses with the defect copy), ZERO writes, no
+// dark_ones_own_luck_refused row (developer guard — a corrupt store is NOT a
+// W13=A exhaustion row). Finiteness, not typeof. Returns null on the corrupt
+// face; the finite currentUses otherwise.
+function readStoredUses(playerName, usesKey, maxUses, campaignName) {
+    const stored = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(stored ?? maxUses);
+    if (stored != null && !Number.isFinite(currentUses)) {
+        console.error(`[darkOnesLuckHandler] Refusing Dark One's Own Luck spend — stored ${usesKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentUses;
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -31,7 +55,14 @@ export async function handle(action, playerStats, campaignName) {
     const maxUses = resolveMaxUses(playerStats);
 
     // Check remaining uses
-    const currentUses = Number(getRuntimeValue(playerName, 'darkOnesLuckUses', campaignName) ?? maxUses);
+    const currentUses = readStoredUses(playerName, 'darkOnesLuckUses', maxUses, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 census FENCE W lane 4): honest refusal
+    // naming the defect — never the exhaustion copy — zero writes, no refusal
+    // row; the spend below never runs on a corrupt counter.
+    if (currentUses === null) {
+        return infoPopup(action.name, `${action.name} could not be used — its stored darkOnesLuckUses counter is invalid. Nothing was spent.`, auto);
+    }
 
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was

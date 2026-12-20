@@ -125,6 +125,13 @@ export const damageHandlers = {
             // 5e Deflect Missiles row, reverted to the 2014 ki→ranged-attack
             // mechanic by #725, has no saving throw).
             redirectSave: auto.redirectSave || null,
+            // BATCH-3 (:1110, owner ruling 2026-12-19 — fixpass#872): the 2014
+            // ki→ranged-attack redirect leg (the 5e Deflect Missiles shape) —
+            // the row declares { range, damage }; ONE canonical shape, passed
+            // through verbatim (the save-model leg's redirectSave + redirectDamage
+            // is the other redirect face; the decline gate routes a row with
+            // neither).
+            redirectAttack: auto.redirectAttack || null,
             cost: auto.cost || null,
             damageTypes: auto.damageTypes || [],
             condition: auto.condition || '',

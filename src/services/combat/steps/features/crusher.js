@@ -5,6 +5,15 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { writeTargetEffectsBucket } from '../../conditions/targetEffectsBucket.js'
 
+// fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the canonical
+// { round, activeCreature } latch read (null leg = provably finite 0; a
+// non-record face or corrupt .round resolves non-finite). File-local reader:
+// applyCrusherRiderMove sits AT the complexity ratchet (15), so the ternary
+// lives here instead of inline — semantics identical to the inline fleet shape.
+function readLatchRound(storedLatch) {
+  return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 export const crusher = {
   name: 'crusher',
   condition: (ctx) => {
@@ -33,7 +42,25 @@ async function applyCrusherRiderMove(ctx, ps) {
   const key = `_${crusherFeat.name.replace(/\s+/g, '_')}_usedRound`;
   const round = getCurrentCombatRound(ctx.campaignName);
   // W11(a) single-shape read: the canonical { round, activeCreature } record.
-  if (getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) return;
+  const storedLatch = getRuntimeValue(ps.name, key, ctx.campaignName);
+  const latchRound = readLatchRound(storedLatch);
+  // Validate-first guard (fixpass#849 census F7 — ROUND-LATCH FAMILY FIX
+  // WAVE BATCH A, the damageReductionHandler:165-182 #361 fail-open LATCH
+  // mirror): a corrupt stored latch resolves to a non-finite round (a
+  // non-record face has no .round; a record's .round can be NaN/'abc'), and
+  // `?.round === round` FAILED OPEN — the push/pull/prone te was re-written in
+  // the same round (a DECISION leak, not a NaN write — the stamp side writes
+  // a finite round). The null-leg 0 default is provably finite and
+  // getCurrentCombatRound never returns 0, so the unset baseline stays
+  // byte-identical. FAIL CLOSED: loud console.error + this lane's rider-move
+  // skip face, ZERO writes (no te, no latch stamp), no refusal-log row
+  // (developer guard — a corrupt store is NOT an already-used row).
+  // Finiteness, not typeof.
+  if (!Number.isFinite(latchRound)) {
+    console.error('[crusher] Refusing bludgeoning rider move — stored round latch is not a finite number:', ps.name, key);
+    return;
+  }
+  if (latchRound === round) return;
   const cs = await getCombatContext(ctx.campaignName);
   const t = cs ? getTargetFromAttacker(cs, ps.name) : null;
   if (!t?.name || !crusherFeat.options?.length) return;

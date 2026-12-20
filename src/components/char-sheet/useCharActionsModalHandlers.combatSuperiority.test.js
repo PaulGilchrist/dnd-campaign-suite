@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28: 2026-12-16
+// @maintained-by-ai 2026-11-28: 2026-12-20
 // Routing-seam lane: combat-superiority maneuver-choice modal confirms in useCharActionsModalHandlers.
 // Pins arg-gate refusals (both falsy clauses, all four handlers), byte-exact dispatch payloads +
 // arity to the combatSuperiorityHandler execute* services, popup surfacing on result.payload only,
@@ -6,6 +6,14 @@
 // commander-strike and rally forward every entry once, keyed by modalData.campaignName; sweeping
 // attack is the one route with NO flush branch and must stay silent even when the service returns
 // logEntries. Modal clears happen unconditionally after dispatch.
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 — #821 remainder item 7): the
+// rally/commander-strike legs gate the dispatch through spendSuperiorityDieOnConfirm (the REAL
+// gate — executeActionManeuvers.js, direct import): the open legs roll the die (the modal displays
+// the face) and spend NOTHING, so the Rally/CS fixtures carry the transported spend intent
+// (expendedDie) + a dice-bearing fighter (_trackedResources max — the getSuperiorityDice default
+// leg). Confirm-time pool drain refuses honestly: W13=A row + popup, ZERO spend, the service is
+// never called, and the modal still clears. The gate's own faces (spend-once / corrupt-bucket /
+// Relentless-free / default-max) live in executeActionManeuvers.confirmSpend.test.js.
 // Handler/service internals (real grant-entry wording) are owned by combatSuperiorityHandler.test.js,
 // combatSuperiorityChoices.test.js and combatSuperiorityUtils tests; modal UI wiring
 // lives in CharActionModals.inline-choice-modals.test.jsx and
@@ -17,6 +25,7 @@
 // from combatSuperiorityHandler in the live graph (#318).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsModalHandlers from './useCharActionsModalHandlers.js';
+import { clearRuntimeState, getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -66,6 +75,13 @@ function mount() {
 
 function stats() {
   return { name: 'TestChar', class: { name: 'Fighter' } };
+}
+
+// W10(a): a dice-bearing fighter — the real gate's getSuperiorityDice default
+// leg (absent stored bucket → _trackedResources.superiorityDice.max) pays the
+// confirm spend in the routing tests.
+function fighterWithDice(max = 4) {
+  return { ...stats(), _trackedResources: { superiorityDice: { max } } };
 }
 
 // Minimal pass-through log entry: the handler must forward it verbatim; the real
@@ -121,7 +137,9 @@ const MANEUVERS = [
     target: 'Ally1',
     invoke: (h, target, data) => h.handleCommanderStrikeChoiceConfirm(target, data),
     service: executeCommanderStrikeChoice,
-    data: () => ({ playerStats: stats(), campaignName: CAMPAIGN, dieValue: 12, maneuverName: 'Commander Strike' }),
+    // W10(a): the payload transports the spend intent (expendedDie) + the
+    // rolled face (dieValue) to the confirm-leg gate.
+    data: () => ({ playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 12, maneuverName: 'Commander Strike', expendedDie: true }),
     expectedCall: (data, target) => [
       { dieValue: 12, maneuverName: 'Commander Strike' },
       data.playerStats,
@@ -137,14 +155,17 @@ const MANEUVERS = [
     target: 'Ally2',
     invoke: (h, target, data) => h.handleRallyChoiceConfirm(target, data),
     service: executeRallyChoice,
+    // W10(a): the payload transports the spend intent (expendedDie) + the
+    // rolled face (dieValue, carried into totalHp) to the confirm-leg gate.
     data: () => ({
-      playerStats: stats(),
+      playerStats: fighterWithDice(),
       campaignName: CAMPAIGN,
       dieValue: 10,
       maneuverName: 'Rally the Brave',
       totalHp: 20,
       extraHp: 5,
       description: 'Rally description',
+      expendedDie: true,
     }),
     expectedCall: (data, target) => [{
       action: { dieValue: 10, maneuverName: 'Rally the Brave' },
@@ -165,6 +186,10 @@ const MANEUVERS = [
 describe('useCharActionsModalHandlers - combat superiority routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // W10(a): the real gate writes the pool through the real runtime store —
+    // reset the lane's character bucket so every test starts from the absent
+    // bucket (the gate's default-max leg), never a previous test's spend.
+    clearRuntimeState('TestChar');
   });
 
   // Gate: `if (!targetName || !modalData) return;` in all four handlers.
@@ -225,6 +250,80 @@ describe('useCharActionsModalHandlers - combat superiority routing', () => {
       for (const entry of m.expectedFlush) {
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, entry);
       }
+    }
+  );
+});
+
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 — #821 remainder
+// item 7): the picker opened while dice remained; the pool drained during the
+// picker dwell; the confirm re-read refuses honestly — W13=A row + popup,
+// ZERO spend (the store still holds the drained bucket), the grant service is
+// never called, and the modal still clears. The rolled die dies with the pick.
+describe('useCharActionsModalHandlers - combat superiority confirm-time exhaustion refusal', () => {
+  const CASES = [
+    {
+      name: 'Rally',
+      invoke: (h, target, data) => h.handleRallyChoiceConfirm(target, data),
+      service: executeRallyChoice,
+      clearKey: 'rallyChoiceModal',
+      // featureSlug law: the refusal row's automationType derives from the
+      // TRANSPORTED maneuver name ('Rally the Brave' → multi-word slug).
+      refusalSlug: 'rally_the_brave_refused',
+      data: () => ({
+        playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 10,
+        maneuverName: 'Rally the Brave', totalHp: 20, extraHp: 5, description: 'Rally description', expendedDie: true,
+      }),
+    },
+    {
+      name: "Commander's Strike",
+      invoke: (h, target, data) => h.handleCommanderStrikeChoiceConfirm(target, data),
+      service: executeCommanderStrikeChoice,
+      clearKey: 'commanderStrikeChoiceModal',
+      // featureSlug law: the refusal row's automationType derives from the
+      // TRANSPORTED maneuver name ('Commander Strike', no apostrophe, in this
+      // fixture → 'commander_strike').
+      refusalSlug: 'commander_strike_refused',
+      data: () => ({
+        playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 12,
+        maneuverName: 'Commander Strike', expendedDie: true,
+      }),
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearRuntimeState('TestChar');
+    // The picker dwell drained the pool to zero before the confirm.
+    setRuntimeValue('TestChar', 'superiorityDice', 0, CAMPAIGN);
+  });
+
+  it.each(CASES.map(c => [c]))(
+    '$name: drained pool refuses at confirm — W13=A row + popup, zero spend, no service, modal clears',
+    async (c) => {
+      const { handlers, setPopupHtml, setModalState } = mount();
+      await c.invoke(handlers, 'Ally1', c.data());
+
+      // Zero spend: the store still holds the drained bucket — no decrement.
+      expect(getRuntimeValue('TestChar', 'superiorityDice')).toBe(0);
+      // The grant service is never called — the effect does not apply.
+      expect(c.service).not.toHaveBeenCalled();
+      // Honest popup on the lane's own channel.
+      expect(setPopupHtml).toHaveBeenCalledTimes(1);
+      const popupArg = setPopupHtml.mock.calls[0][0];
+      expect(popupArg.type).toBe('automation_info');
+      expect(popupArg.description).toContain('No Superiority Dice remaining');
+      expect(popupArg.description).toContain('Nothing spent.');
+      // W13=A refusal row (the fleet idiom — BEFORE any write).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+        type: 'automation',
+        automationType: c.refusalSlug,
+        reason: 'no_dice_remaining',
+        characterName: 'TestChar',
+        description: expect.stringContaining('Nothing spent.'),
+      }));
+      // The modal clears — the dead pick does not linger.
+      expect(setModalState).toHaveBeenCalledWith({ [c.clearKey]: null });
     }
   );
 });

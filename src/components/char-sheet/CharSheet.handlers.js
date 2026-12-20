@@ -482,7 +482,14 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
     const originalTotal = d20 + bonus;
     const modifiedTotal = originalTotal + dieValue;
 
-    const refuse = (reason) => {
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled 'attempted … — refused:' ability_use rows are GONE — each
+    // refusal path logs one fleet <feature-slug>_refused row via logFeatureRefusal
+    // (twin: tacticalMindHandler.js's three paths) alongside its byte-identical
+    // popup. Dynamic import keeps the edit inside this function (the #788
+    // precedent at handleDarkOnesLuck below).
+    const { logFeatureRefusal } = await import('../../services/automation/common/refusalLog.js');
+    const showRefusalPopup = (reason) => {
         if (setPopupHtml) {
             setPopupHtml({
                 type: 'automation_info',
@@ -490,22 +497,22 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
                 description: `<b>Tactical Mind</b><br/>${reason}`,
             });
         }
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerName,
-            abilityName: 'Tactical Mind',
-            description: `${playerName} attempted Tactical Mind on ${checkName} — refused: ${reason}`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[CharSheet] Error logging Tactical Mind refusal:', e); });
     };
 
     if (popupHtml?.success === true || d20 === 20) {
-        refuse('Tactical Mind can only be used when the ability check fails.');
+        // The check already succeeded (or came up a natural 20) — Tactical Mind
+        // only applies to a FAILED check. 'check_already_succeeded' is the honest
+        // merged token: natural_20_no_bonus does NOT cover the success===true leg
+        // (a 19 can succeed with a big bonus). Nothing spent — the spend is below.
+        showRefusalPopup('Tactical Mind can only be used when the ability check fails.');
+        logFeatureRefusal(campaignName, { featureName: 'Tactical Mind', characterName: playerName, reason: 'check_already_succeeded', why: 'the ability check already succeeded — this feature can only be used when the check fails.' });
         return;
     }
     const currentUses = Number(getRuntimeValue(playerName, 'secondWindUses', campaignName) ?? 0);
     if (!(currentUses > 0)) {
-        refuse('No Second Wind uses remaining.');
+        // CLA-352 zero-uses face — token/why twin: tacticalMindHandler.js:44.
+        showRefusalPopup('No Second Wind uses remaining.');
+        logFeatureRefusal(campaignName, { featureName: 'Tactical Mind', characterName: playerName, reason: 'no_uses_remaining', why: 'no Second Wind uses remaining (recharges on a Short or Long Rest).' });
         return;
     }
 

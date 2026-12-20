@@ -142,7 +142,8 @@ describe('interceptionHandler upsertProtectionEffect (campaign targetEffects wri
         rangeCheck.isWithinRange.mockResolvedValue(true);
         damageUtils.getCombatContext.mockResolvedValue({ round: 1, activeCreatureName: attackerName });
         damageRollback.findLastAttack.mockResolvedValue({
-            attackEvent: { targetName: defenderName, timestamp: 1000, d20: 15, bonus: 5, hit: true, targetAc: 16 },
+            // #803 rollType gate (ruling 2026-12-19 :1119): attack-only lane.
+            attackEvent: { rollType: 'attack', targetName: defenderName, timestamp: 1000, d20: 15, bonus: 5, hit: true, targetAc: 16 },
             attackerName,
             targetName: defenderName,
             totalDamage: 12,

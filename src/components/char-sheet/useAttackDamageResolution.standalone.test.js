@@ -1,15 +1,20 @@
 // @maintained-by-ai 2026-11-28
 // Lane: the STANDALONE (no-hook) path of useAttackDamageResolution.js — the only
-// entry point exercised here is resolveAttackDamageStandalone (source:33-103);
+// entry point exercised here is resolveAttackDamageStandalone;
 // every assertion is a pure function call through the pipeline seam, no React render.
-// Owned here (unique to this path, distinct from the hook twin at :360-457):
-//   • byte-exact run-ctx default + override spread (:62-99) and the exact callable
+// Owned here (unique to this path, distinct from the hook twin):
+//   • byte-exact run-ctx default + override spread and the exact callable
 //     ctx surface pipeline steps consume;
-//   • the literal `{ current: null }` resume arg (hook passes resumeRef instead);
-//   • the no-op modal-setter contract — deps are destructured as `_setModalState`
-//     (source:33) so consumers (CharSpells/CharReactions) may omit it entirely;
-//   • byte-exact minimalCtx at the rollDamage seam (:39-58), including the keys the
-//     STANDALONE path has and the hook twin (:379-394) omits: attackName, overridable
+//   • the per-call resumeRef armed with the pipelineStash BEFORE the run
+//     (#819 follow-on, owner ruling 2026-12-19 BATCH 4 — the standalone lane
+//     hosts the cantrip temp-HP picker pause; the pre-fix throwaway
+//     `{ current: null }` arg stranded it — the picker faces + resume mechanics
+//     are pinned in .standaloneCantripPicker.test.js);
+//   • the modal-setter forwarding contract — the setters write through to the
+//     lane's setModalState dep (the hook twin's shape); the pre-fix
+//     `_setModalState`-ignored no-op contract is retired with the migration;
+//   • byte-exact minimalCtx at the rollDamage seam, including the keys the
+//     STANDALONE path has and the hook twin omits: attackName, overridable
 //     attackerName (o.attackerName || attack.name), doubledRolls, playerStats,
 //     metamagicTwinTarget/metamagicHeighten.
 // Split rationale (two describes, no merge): the two it.each bodies differ beyond
@@ -45,9 +50,11 @@ function makePlayerStats() {
     return { name: 'TestFighter', level: 5, abilities: [], automation: { actions: [], passives: [] } };
 }
 
-// The exact callable surface pipeline steps may invoke on the standalone ctx.
+// The exact callable surface pipeline steps may invoke on the standalone ctx
+// (#819 follow-on: resumeAttackPipeline joined the surface — the picker's
+// resume channel).
 const CTX_FN_KEYS = [
-    'proceedWithDamage', 'rollDamage', 'setAttackRiderManeuverPrompt', 'setAttackRiderModal',
+    'proceedWithDamage', 'resumeAttackPipeline', 'rollDamage', 'setAttackRiderManeuverPrompt', 'setAttackRiderModal',
     'setDamageTypeChoice', 'setDivineFuryChoice', 'setPopupHtml', 'setSecondaryTargetModal',
     'setSweepingAttackTargetModal',
 ];
@@ -129,7 +136,12 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         expect(pipeline.run).toHaveBeenCalledTimes(1);
         const [event, ctx, resumeArg] = pipeline.run.mock.calls[0];
         expect(event).toBe('housekeeping:do');
-        expect(resumeArg).toEqual({ current: null });
+        // #819 follow-on: the run arg is the seam's per-call resumeRef, armed
+        // with the pipelineStash BEFORE the run (the hook twin :793 shape) — the
+        // picker's resume closure and the pause routing both read it back.
+        expect(resumeArg.current?.pipelineStash?.pipeline).toBe(pipeline);
+        expect(resumeArg.current?.pipelineStash?.ctx).toBe(ctx);
+        expect(typeof resumeArg.current?.pipelineStash?.ctx?.resumeAttackPipeline).toBe('function');
 
         const { data, fnKeys } = splitCtx(ctx);
         expect(data).toEqual(expected(attack, playerStats));
@@ -142,15 +154,17 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         expect(setPopupHtml).not.toHaveBeenCalled();
     });
 
-    it('modal-setter choices are absorbed silently — never forwarded to the deliberately-ignored setModalState dep, and safe when the dep is omitted', async () => {
-        // The standalone entry destructures the dep as _setModalState (source:33):
-        // consumers like CharSpells/CharReactions may omit it entirely, so forwarding
-        // a pipeline choice through these setters would TypeError. Pin both halves of
-        // the no-op contract: an injected setter stays cold, and a call with the dep
-        // fully omitted still absorbs every choice without throwing or leaking into
-        // the other injected deps.
-        const MODAL_SETTERS = ['setDamageTypeChoice', 'setDivineFuryChoice', 'setAttackRiderModal',
-            'setAttackRiderManeuverPrompt', 'setSweepingAttackTargetModal', 'setSecondaryTargetModal'];
+    it('modal setters forward to the lane setModalState dep — the hook twin shape (the pre-fix absorbed-silently no-op is retired with the #819 follow-on migration)', async () => {
+        // The #819 follow-on (owner ruling 2026-12-19 BATCH 4) retires the
+        // `_setModalState`-ignored contract: the setters are the picker's close
+        // channel (cantripBonuses closeAndResume calls ctx.setSecondaryTargetModal),
+        // so every choice must land on the lane's REAL setModalState — the same
+        // shape the hook twin writes (:768-773).
+        const SETTER_TO_KEY = {
+            setDamageTypeChoice: 'damageTypeChoice', setDivineFuryChoice: 'divineFuryChoice',
+            setAttackRiderModal: 'attackRiderModal', setAttackRiderManeuverPrompt: 'attackRiderManeuverPrompt',
+            setSweepingAttackTargetModal: 'sweepingAttackTargetModal', setSecondaryTargetModal: 'secondaryTargetModal',
+        };
 
         const setModalState = vi.fn();
         await resolveAttackDamageStandalone(makeAttack(), {}, {
@@ -159,21 +173,9 @@ describe('resolveAttackDamageStandalone — pipeline seam', () => {
         });
 
         const ctx = buildPipelineForAction.mock.results[0].value.run.mock.calls[0][1];
-        for (const setter of MODAL_SETTERS) {
+        for (const [setter, key] of Object.entries(SETTER_TO_KEY)) {
             expect(() => ctx[setter]('choice')).not.toThrow();
-        }
-        expect(setModalState).not.toHaveBeenCalled();
-        expect(rollDamage).not.toHaveBeenCalled();
-        expect(setPopupHtml).not.toHaveBeenCalled();
-
-        // Omitted-dep consumer shape: choices must still land nowhere, never throw.
-        await expect(resolveAttackDamageStandalone(makeAttack(), {}, {
-            playerStats: makePlayerStats(), campaignName: CAMPAIGN,
-            setPopupHtml, rollDamage,
-        })).resolves.toBeUndefined();
-        const ctxWithoutDep = buildPipelineForAction.mock.results[0].value.run.mock.calls[1][1];
-        for (const setter of MODAL_SETTERS) {
-            expect(() => ctxWithoutDep[setter]('choice')).not.toThrow();
+            expect(setModalState).toHaveBeenCalledWith({ [key]: 'choice' });
         }
         expect(rollDamage).not.toHaveBeenCalled();
         expect(setPopupHtml).not.toHaveBeenCalled();

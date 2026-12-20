@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-19
 // Psionic Strike rider-lane suite. Owned HERE: the CLA-273 trigger-gate matrix
 // (every refusal face + its logged `reason` token), the energy gate, the
-// round-keyed once-per-turn latch (psionicStrikeUsedThisTurn), the comprehensive
+// round-keyed once-per-turn latch (psionicStrikeUsedThisTurn) incl. the
+// FENCE-S ADDENDUM corrupt-latch pins (both latches), the comprehensive
 // happy path (damage math/spend/latch stamp/popup shape/copy/both log rows), INT
 // modifier edges, addEntry-failure resilience, the Thrust chain's round latch +
 // prone leg, and target resolution. Owned elsewhere, cited not re-probed:
@@ -358,6 +359,49 @@ describe('psionicStrikeHandler', () => {
 
             expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'customResource', 1, 'test-campaign');
         });
+
+        it('corrupt stored psionicEnergy refuses loudly with zero writes and no refusal row (NaN-GATE FENCE S lane 4)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((player, key) => {
+                if (key === 'psionicEnergy') return 'abc';
+                return null;
+            });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Psionic Strike',
+                    description: 'Psionic Strike could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                    automation: DEFAULT_ACTION.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Developer guard: a corrupt store is NOT an exhaustion face — the
+            // zero-energy face logs a no_psionic_energy row; this face logs nothing.
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('unset stored psionicEnergy flows the defaultMax baseline — fresh creature spends from the max (NaN-GATE FENCE S lane 4 unset pin)', async () => {
+            // Fresh creature: the key is absent — the rules-true defaultMax
+            // flows (6 with no tracked resources) and the strike spends from it.
+            mockSuccessfulRuntimeValues({ psionicEnergy: null });
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({ _trackedResources: null }),
+                'test-campaign'
+            );
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicEnergy', 5, 'test-campaign');
+            expect(result.payload.description).toContain('Psionic Energy: 5/6');
+        });
     });
 
     describe('once-per-turn latch (round-keyed)', () => {
@@ -386,6 +430,46 @@ describe('psionicStrikeHandler', () => {
 
             expect(result.payload.description).toContain('Dealt');
             expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicStrikeUsedThisTurn', { round: 2, activeCreature: 'Test Fighter' }, 'test-campaign');
+        });
+
+        // NaN-GATE FENCE-S ADDENDUM (owner ruling 2026-12-19; surfaced by the
+        // fixpass#846 census) — the #361-identical LATCH DECISION-LEAK face on
+        // the strike's own round latch: a corrupt stamp (non-record face, or a
+        // record whose .round is non-finite) resolves to NaN, and the old
+        // `usedRound.round === currentRound` read FAILED OPEN — the strike
+        // re-fired in the same round. The damageReductionHandler:165-182 /
+        // twinklingConstellationHandler lane-15 mirror now FAILS CLOSED: loud
+        // console.error + defect-naming popup, zero writes, no refusal row (a
+        // corrupt latch is NOT an already_used_this_turn row). The unset
+        // baseline (latch null → 0 default → strike allowed) is pinned by the
+        // happy path above (mockSuccessfulRuntimeValues defaults both latches
+        // to null).
+        it.each([
+            { label: 'non-record latch face (string)', latch: 'abc' },
+            { label: 'record with corrupt .round', latch: { round: 'abc', activeCreature: 'Test Fighter' } },
+        ])('refuses a corrupt strike round latch — $label', async ({ latch }) => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockSuccessfulRuntimeValues({ psionicStrikeUsedThisTurn: latch });
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Psionic Strike',
+                    description: 'Psionic Strike could not be used — its stored round latch is invalid. Nothing was spent.',
+                    automation: DEFAULT_ACTION.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Developer guard: a corrupt store is NOT an already-used face —
+            // the already_used_this_turn face logs one row; this face logs none.
+            expect(addEntry).not.toHaveBeenCalled();
         });
     });
 
@@ -434,6 +518,43 @@ describe('psionicStrikeHandler', () => {
                 expect(createSaveListener).not.toHaveBeenCalled();
                 expect(setRuntimeValue).not.toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUsedRound', expect.anything(), 'test-campaign');
             }
+        });
+
+        // NaN-GATE FENCE-S ADDENDUM (owner ruling 2026-12-19; surfaced by the
+        // fixpass#846 census) — the same #361 LATCH DECISION-LEAK face on the
+        // chain's own round latch: a corrupt stored latch used to fail the
+        // check open and the chain re-fired in the same round. The
+        // damageReductionHandler:165-182 / twinklingConstellationHandler
+        // lane-15 mirror now FAILS CLOSED: loud console.error, the chain does
+        // not fire (no save listener, no uses spend, no latch stamp), no
+        // refusal row (developer guard). The chain has no popup face — its
+        // refusal channel is the null return, the same channel as the
+        // stamped-round leg above. The unset baseline (null latch → 0 default →
+        // fresh fire) is owned by thrustRestGate.test.js. The strike itself
+        // still commits — the chain gate is downstream of the strike commit.
+        it.each([
+            { label: 'non-record latch face (string)', latch: 'abc' },
+            { label: 'record with corrupt .round', latch: { round: 'abc', activeCreature: 'Test Fighter' } },
+        ])('thrust chain refuses a corrupt round latch — $label', async ({ latch }) => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockSuccessfulRuntimeValues({ telekineticThrustUsedRound: latch });
+            getCurrentCombatRound.mockReturnValue(1);
+
+            await handle(makeAction(), playerWithThrust, 'test-campaign');
+
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // No re-fire: the chain's save listener never opens.
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Zero chain writes: no uses spend, no latch stamp.
+            expect(setRuntimeValue).not.toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUses', expect.anything(), 'test-campaign');
+            expect(setRuntimeValue).not.toHaveBeenCalledWith('Test Fighter', 'telekineticThrustUsedRound', expect.anything(), 'test-campaign');
+            // Developer guard: no telekinetic_thrust_refused row (the strike's
+            // own ability_use + damage-roll rows still land).
+            expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                automationType: 'telekinetic_thrust_refused',
+            }));
+            // The strike itself resolves (the chain gate is downstream).
+            expect(applyDamageToTarget).toHaveBeenCalled();
         });
 
         it('knocks the target prone on a failed save and skips an already-prone target', async () => {

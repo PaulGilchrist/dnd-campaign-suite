@@ -87,10 +87,11 @@ export async function triggerHoldMonster(spell, metaCtx, playerStats, campaignNa
 // manual retry stays an ungated app convenience (pre-#756 posture for this
 // face). (2) Single meta slot per condition: two casters holding the same
 // target last-write-wins the marker (pre-existing handler shape); the consumer
-// adjudicates what the meta carries. (3) The 5e disk Hold Monster row's prose
-// says "At the end of each round" (SRD-variant paraphrase) vs the PHB 2014
-// "end of each of its turns" — the engine implements the turn-end seam for
-// both (data observation; public/data is read-only in this lane).
+// adjudicates what the meta carries. (3) RESOLVED (fixpass#843): the 5e disk
+// Hold Monster row now reads the PHB 2014 turn-end text VERBATIM — the old
+// "At the end of each round" SRD-variant paraphrase was migrated out of
+// public/data (spells.json:5734) in the same fix — and the engine implements
+// the turn-end seam, so no data/engine divergence remains.
 //
 // No game timers: the seam is event-driven (handleNextCreature); PC prompts
 // wait indefinitely (turn-based, no-clock law). Zero damage rows; every ladder

@@ -104,6 +104,44 @@ describe('persistentRageHandler', () => {
         });
     });
 
+    describe('corrupt rage-point store', () => {
+        it('refuses a corrupt stored ragePoints bucket with the defect popup, console.error, and zero writes — no free restore (FENCE M lane 11)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 11: a corrupt
+            // ragePoints bucket coerces to NaN through Number(), and
+            // `NaN >= rageCount` is FALSE — the max gate would PASS and grant
+            // a free once-per-long-rest restore (the finite rageCount write
+            // self-heals the store, but the restore face is the fabrication
+            // this kills). The validate-first guard (the zealousPresence /
+            // saveAttack rage templates) refuses: loud console.error +
+            // defect popup, ZERO writes (neither the ragePoints restore nor
+            // the persistentRageUsed stamp runs), no log row — a corrupt store
+            // is NOT a uses row.
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'ragePoints') return 'abc';
+                return null;
+            });
+            const spy = vi.spyOn(console, 'error').mockReturnValue(undefined);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe(
+                'Persistent Rage could not be used — its stored ragePoints counter is invalid. Nothing was spent.',
+            );
+            expect(spy).toHaveBeenCalledTimes(1);
+            expect(spy).toHaveBeenCalledWith(
+                '[persistentRageHandler] Refusing rage-point restore — stored ragePoints is not a finite number:',
+                playerName,
+                'abc',
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+
+            spy.mockRestore();
+        });
+    });
+
     describe('already used this long rest', () => {
         it('blocks and returns info popup when persistentRageUsed is true', async () => {
             getRuntimeValue.mockImplementation((_name, key) => {

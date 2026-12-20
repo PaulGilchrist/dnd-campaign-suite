@@ -54,6 +54,9 @@ function setActiveVowTarget(vowTarget) {
 function setupLastAttack(attackerName) {
   findLastAttack.mockResolvedValue({
     attackEvent: {
+      // #803 rollType gate (ruling 2026-12-19 :1119): Soul of Vengeance is an
+      // attack-only lane, so the canonical trigger fixture is an attack record.
+      rollType: 'attack',
       attackerName,
       targetName: 'Ally',
       d20: 15,
@@ -109,6 +112,32 @@ describe('soulOfVengeanceHandler', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No recent attack found');
+    });
+
+    it.each([
+      { label: 'save record', rollType: 'save' },
+      { label: 'spell-save record', rollType: 'spell-save' },
+      { label: 'record with no rollType (fail-closed)', rollType: undefined },
+    ])('should refuse a $label from the Vow target — #803 rollType gate (ruling 2026-12-19 :1119)', async ({ rollType }) => {
+      setActiveVowTarget('Orc');
+      // The save lane stamps attackerName (saveProcessing stampPlayerSaveLastAttack),
+      // so WITHOUT the rollType gate a save/spell record whose attackerName is the
+      // Vow target would wrongly fire the counterattack. The gate refuses it.
+      findLastAttack.mockResolvedValue({
+        attackEvent: { rollType, attackerName: 'Orc', targetName: 'Ally', saveResult: 'failure' },
+        attackerName: 'Orc',
+        targetName: 'Ally',
+        totalDamage: 0,
+        damageTypes: [],
+      });
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+      // Exact refusal face: the "No recent attack found" popup — NOT an attack_roll.
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('No recent attack found');
+      // No counterattack logged (ability_use is the success path only).
+      expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'ability_use' }));
     });
 
     it('should return popup naming both parties when last attacker is not the Vow target', async () => {

@@ -11,7 +11,9 @@
  * ' + 1dN [Empowered Strikes]' formula/total/rolls append bytes, the
  * sideEffects-deferred campaign-pinned latch write, the strict-=== once-per-
  * round latch (0-byte near-miss, round-advance re-arm, ctx.campaignName
- * pass-through on read AND write), the roll-null guard that must not burn the
+ * pass-through on read AND write) + the fixpass#849 census F7 corrupt-latch
+ * NaN gate (Batch A: fail closed — pass-through, zero writes, one loud
+ * console.error), the roll-null guard that must not burn the
  * latch, exact log bytes (#app logging mandate), and the write-before-log
  * sideEffects ordering with its error legs.
  *
@@ -220,6 +222,28 @@ describe('epitomeEmpoweredStrikes', () => {
     getCurrentCombatRound.mockReturnValue(1);
     const result = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
     expect(result.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (refuse, zero writes) instead of answering
+  // "not used" and re-applying the die in the same round.
+  it('round-latch NaN gate: a corrupt latch fails closed — pass-through, no roll, zero writes, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    getCurrentCombatRound.mockReturnValue(4);
+
+    for (const face of ['empowered', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      runtimeStore[`Monk1:${LATCH}`] = face;
+      errSpy.mockClear();
+
+      expect(await epitomeEmpoweredStrikes.handler(makeCtx(), PREV)).toEqual({ data: PREV });
+      expect(rollExpression).not.toHaveBeenCalled();
+      expect(runtimeWrites).toEqual([]); // no latch stamp
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(runtimeStore[`Monk1:${LATCH}`]).toBe(face); // never repaired or overwritten
+      expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+    }
   });
 
   it('a refused roll grants nothing and never burns the latch — the next attack still rolls its die', async () => {

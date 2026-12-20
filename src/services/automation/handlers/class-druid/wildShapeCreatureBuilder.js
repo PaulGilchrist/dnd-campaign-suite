@@ -101,6 +101,22 @@ function spendAndLogWildShapeUse(druidName, baseMonster, druidStats, campaignNam
     if (!unlimitedWS) {
         const maxWS = druidStats.class?.class_levels?.find(cl => cl.level === druidStats.level)?.wild_shape || 0;
         const currentWS = Number(getRuntimeValue(druidName, 'wildShapeUses', campaignName) ?? maxWS);
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // naturesSanctuaryHandler.js:72 / wrathOfTheSeaHandler.js:71 /
+        // oceanicGiftHandler.js:123 templates — same wildShapeUses shape;
+        // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 9): a non-numeric
+        // wildShapeUses bucket coerces to NaN through Number(), and THIS spend
+        // has NO zero gate at all — the write would land NaN−1 = NaN (every
+        // later `<= 0` / `< cost` comparison FALSE = infinite uses). The
+        // default leg is provably finite (wild_shape || 0, coerced), so
+        // non-finite can ONLY be a corrupt stored bucket. Refuse the spend
+        // loudly — ZERO writes (no NaN−1, and no activation log for a refused
+        // spend), NO refusal-log row (a corrupt store is NOT a uses-exhausted
+        // row). Finiteness, not typeof.
+        if (!Number.isFinite(currentWS)) {
+            console.error('[wildShapeCreatureBuilder] Refusing Wild Shape spend — stored wildShapeUses is not a finite number:', druidName);
+            return;
+        }
         setRuntimeValue(druidName, 'wildShapeUses', currentWS - 1, campaignName);
     }
 

@@ -2,13 +2,54 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { addEntry } from '../../../ui/logService.js';
 
+// fixpass#842 census NaN-GATE TIER-2 FENCE W (lanes 1+2, SAME key): both
+// Misty Wanderer lanes read the SAME _<FeatureName>_freeCastCount bucket with
+// the SAME evaluator-backed usesMax default (`evaluateAutoExpression(...) || 1`
+// is not provably finite from this expression) — ONE canonical guard shape per
+// file, extracted here instead of duplicated. TWO-operand presence form: only a
+// PRESENT non-finite stored bucket is refused ('abc' → NaN, `NaN <= 0` FALSE →
+// the zero gate fails open and the spend writes NaN−1 = counter back to "full"
+// = infinite free casts); an absent key keeps the rules-true usesMax default.
+// Corrupt face: loud console.error naming the defect + ZERO writes + honest
+// refusal popup WITHOUT a log row (developer guard — a corrupt store is NOT an
+// exhaustion face). Finiteness, not typeof. Returns null on the corrupt face;
+// the finite currentCount otherwise.
+function readFreeCastCount(playerName, freeCastCountKey, usesMax, campaignName) {
+    const stored = getRuntimeValue(playerName, freeCastCountKey, campaignName);
+    const currentCount = Number(stored ?? usesMax);
+    if (stored != null && !Number.isFinite(currentCount)) {
+        console.error(`[mistyWandererHandler] Refusing Misty Wanderer uses gate — stored ${freeCastCountKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentCount;
+}
+
+// The corrupt-counter refusal face (lanes 1+2): honest popup — see readFreeCastCount.
+function mistyWandererCorruptRefusal(featureName, freeCastCountKey, auto) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName} could not be used — its stored ${freeCastCountKey} counter is invalid. Nothing was spent.`,
+            automation: auto,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const featureName = action.name || 'Misty Wanderer';
 
     const usesMax = evaluateAutoExpression(auto.uses_expression || 'WIS modifier_min_1', playerStats) || 1;
     const freeCastCountKey = `_${featureName.replace(/\s+/g, '_')}_freeCastCount`;
-    const currentCount = Number(getRuntimeValue(playerStats.name, freeCastCountKey, campaignName) ?? usesMax);
+    const currentCount = readFreeCastCount(playerStats.name, freeCastCountKey, usesMax, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 census FENCE W lane 1): honest refusal,
+    // zero writes, no log row — the modal never opens on a corrupt counter.
+    if (currentCount === null) {
+        return mistyWandererCorruptRefusal(featureName, freeCastCountKey, auto);
+    }
 
     if (currentCount <= 0) {
         return {
@@ -41,7 +82,13 @@ export async function confirmMistyWanderer(action, playerStats, campaignName, br
 
     const usesMax = evaluateAutoExpression(auto.uses_expression || 'WIS modifier_min_1', playerStats) || 1;
     const freeCastCountKey = `_${featureName.replace(/\s+/g, '_')}_freeCastCount`;
-    const currentCount = Number(getRuntimeValue(playerName, freeCastCountKey, campaignName) ?? usesMax);
+    const currentCount = readFreeCastCount(playerName, freeCastCountKey, usesMax, campaignName);
+
+    // Corrupt stored bucket (fixpass#842 census FENCE W lane 2): honest refusal,
+    // zero writes, no log row — the spend below never runs on a corrupt counter.
+    if (currentCount === null) {
+        return mistyWandererCorruptRefusal(featureName, freeCastCountKey, auto);
+    }
 
     if (currentCount <= 0) {
         return {

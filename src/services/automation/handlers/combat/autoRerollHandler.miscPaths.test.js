@@ -27,6 +27,11 @@
 // Honest gaps (do NOT re-add tests for these — they are unreachable via handle()):
 //   - handleAbilityCheck/handleSaveRoll own "No recent ... found" early returns: every
 //     router caller guards freshness/isSave BEFORE calling, so those branches are dead.
+//     (W13=A BATCH 2, owner ruling 2026-12-19: handleAttackRoll + handleAbilityCheck
+//     gained fleet <feature-slug>_refused refusal rows at those guards — still dead
+//     legs, so still no testable surface via handle(); the rows are safety-net shape,
+//     not live table events. handleSaveRoll's guard was NOT in the ruling and stays
+//     popup-only.)
 //   - handleGuardedMind branch here is legacy: the authored Guarded Mind row
 //     (2024/feats.json) carries no target:'saving_throw' and runs via SavePromptModal
 //     (findGuardedMindAction). Guarded Mind tests live in the main lane only.

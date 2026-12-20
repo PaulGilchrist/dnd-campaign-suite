@@ -6,13 +6,15 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { dismissedNoEffectResult, saveEquationText } from './AreaEffectSaveFlow.utils.js';
+import Subscriber from '../../../common/Subscriber.jsx';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import AreaEffectTargetModalBase, { TRAP_BLOCKING_EFFECTS, trapEffectBlocksAttack } from './AreaEffectTargetModalBase.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { ResultsSummaryModal, TargetListRenderer } from './AOEConditionModal.subcomponents.jsx';
+import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 import './AOEConditionModal.css';
 
 function isTargetExcludedByTraps(c, attackerName) {
@@ -356,6 +358,27 @@ function AOEConditionModal({
     const [resultsState, setResults] = useState([]);
     const [pendingPrompts, setPendingPrompts] = useState([]);
     const [showResults, setShowResults] = useState(false);
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate +
+    // the live-queue mirror for the OVERLAY lane (the base's own ctxRef
+    // idiom — the selection lane keeps its LOCAL queue, no mirror). See the
+    // detector comment below for the full stranding/falsifier law.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+    const laneCtxRef = useRef(null);
+
+    // Entrance focus + stranded-close restore for the TERMINAL face's
+    // .sp-overlay root (backlog 2026-11-17 sp-overlay adoption — the
+    // SaveAttackAoeModal terminal-face precedent, ready-gated per the hook's
+    // ListenerHost lane, the InlineChoiceModals shape): the face mounts
+    // INSIDE this component's render on the clearedExternally flip, so
+    // `ready` holds the tier until the face exists — the effect then pulls
+    // focus to the face's first focusable (Cancel) and the cleanup restores
+    // a stranded focus on close. The ref rides the face's overlay root; the
+    // overlay lane renders no face here, so that lane keeps the base's own
+    // tier untouched.
+    const overlayRef = useRef(null);
+    useOverlayEntranceFocus(overlayRef, clearedExternally);
 
     // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
     // idiom), shared by BOTH save-result lanes (selection-lane listener + overlay-
@@ -567,6 +590,10 @@ function AOEConditionModal({
     const extraState = { heightenTarget, setHeightenTarget };
 
     const renderBody = (ctx) => {
+        // fixpass#871: mirror the base's fresh ctx during render (the base's
+        // own ctxRef idiom) — the overlay-lane retire-echo detector reads the
+        // LIVE queue from here, never a stale closure.
+        laneCtxRef.current = ctx;
         if (!ctx.processing && !ctx.allResolved) {
             return (
                 <>
@@ -582,15 +609,22 @@ function AOEConditionModal({
         if (ctx.processing || ctx.pendingPrompts.length > 0) {
             return (
                 <>
+                    {clearedExternally && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                            <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                        </p>
+                    )}
                     <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
                     <div className="abjure-results-list">
                         {ctx.results.map(r => (
                             <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                                <strong>{r.targetName}</strong>: {r.dismissed
-                                    ? 'Save dismissed — unaffected'
-                                    : r.success
-                                        ? `Saved — unaffected (${saveEquationText(r, saveDc)})`
-                                        : `Failed — ${conditionLabel}! (${saveEquationText(r, saveDc)})`}
+                                <strong>{r.targetName}</strong>: {r.refused
+                                    ? 'Save refused — no effect'
+                                    : r.dismissed
+                                        ? 'Save dismissed — unaffected'
+                                        : r.success
+                                            ? `Saved — unaffected (${saveEquationText(r, saveDc)})`
+                                            : `Failed — ${conditionLabel}! (${saveEquationText(r, saveDc)})`}
                             </div>
                         ))}
                         {ctx.pendingPrompts.map(p => (
@@ -599,7 +633,7 @@ function AOEConditionModal({
                             </div>
                         ))}
                     </div>
-                    {ctx.allResolved && (
+                    {ctx.allResolved && !clearedExternally && (
                         <p className="sp-note aoe-condition-resolved-note">All targets resolved.</p>
                     )}
                 </>
@@ -610,6 +644,15 @@ function AOEConditionModal({
     };
 
     const renderActions = (ctx) => {
+        // fixpass#871: the external-clear face is TERMINAL Cancel-only — the
+        // landed zero-progress doctrine gates Retry off, and the base's null
+        // actions path (processing, prompts drained) never presents for a
+        // refused cast.
+        if (clearedExternally) {
+            return (
+                <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+            );
+        }
         if (!ctx.processing && !ctx.allResolved) {
             return (
                 <>
@@ -680,27 +723,90 @@ function AOEConditionModal({
         setPendingPrompts: ctx.setPendingPrompts,
     }), [campaignName, saveDc, saveType, action.name, playerStats.name]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand BOTH lanes: the selection lane's ResultsSummary counts
+    // froze at "0 saved, 0 failed" forever, and the overlay lane's
+    // "Waiting for save roll..." row + the base's all-resolved gate never
+    // drained (the buttonless freeze). Detection rides the ONE shared
+    // campaign SSE connection (Subscriber; never a second EventSource). TWO
+    // homes of state (the handleSaveResultCore two-homes law): the OVERLAY
+    // lane reads the base's LIVE queue through laneCtxRef (stashed during
+    // renderBody — the base's own ctxRef idiom) and drains through the ctx
+    // setters; the SELECTION lane reads/drain its LOCAL queue. A normal save
+    // can NEVER false-positive: the drain runs synchronously on the window
+    // event BEFORE SavePromptModal's clearPrompt DELETE publishes the
+    // cleared-key echo — the membership check misses a drained prompt (the
+    // #816 falsifier, pinned per-face). Honest exit: refuse-drain through
+    // this file's own row vocabulary (refusal row + save_refused log row +
+    // queue drain) + the TERMINAL Cancel-only face (overlay: renderActions
+    // gates the null-actions path; selection: the face replaces the summary
+    // — ResultsSummaryModal has no refused branch and never presents for a
+    // refused cast). No condition applied.
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const overlayLane = Boolean(isOverlayTargeted && activeOverlay);
+        const lane = overlayLane ? laneCtxRef.current : null;
+        const queue = overlayLane ? lane?.pendingPrompts : pendingPrompts;
+        const orphaned = findPendingSavePromptByKeySuffix(queue, keySuffix);
+        if (!orphaned) return;
+        const setResultsFn = lane ? lane.setResults : setResults;
+        const setPendingPromptsFn = lane ? lane.setPendingPrompts : setPendingPrompts;
+
+        console.error(`[AOEConditionModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        setResultsFn(prev => (prev.some(r => r.targetName === orphaned.targetName) ? prev : [...prev, refusedNoEffectResult(orphaned.targetName)]));
+        setPendingPromptsFn(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: playerStats.name, abilityName: action.name, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[AOEConditionModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${action.name} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[AOEConditionModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, pendingPrompts, isOverlayTargeted, activeOverlay]);
+
     if (isOverlayTargeted && activeOverlay) {
         return (
-            <AreaEffectTargetModalBase
-                combatSummary={combatSummary}
-                attackerName={playerStats.name}
-                attackerPos={null}
-                saveDc={saveDc}
-                campaignName={campaignName}
-                mapData={null}
-                featureName={action.name}
-                saveType={saveType}
-                rangeFeet={range}
-                onClose={onClose}
-                icon="fa-solid fa-dice-d20"
-                handleApplyOverride={handleApplyOverride}
-                handleSaveResultOverride={handleSaveResultOverride}
-                handleSaveDismissedOverride={handleSaveDismissedOverride}
-                extraState={extraState}
-                renderBody={renderBody}
-                renderActions={renderActions}
-            />
+            <>
+                <AreaEffectTargetModalBase
+                    combatSummary={combatSummary}
+                    attackerName={playerStats.name}
+                    attackerPos={null}
+                    saveDc={saveDc}
+                    campaignName={campaignName}
+                    mapData={null}
+                    featureName={action.name}
+                    saveType={saveType}
+                    rangeFeet={range}
+                    onClose={onClose}
+                    icon="fa-solid fa-dice-d20"
+                    handleApplyOverride={handleApplyOverride}
+                    handleSaveResultOverride={handleSaveResultOverride}
+                    handleSaveDismissedOverride={handleSaveDismissedOverride}
+                    extraState={extraState}
+                    renderBody={renderBody}
+                    renderActions={renderActions}
+                />
+                {/* fixpass#871: the prompt-retire-echo detection lane rides the
+                    ONE shared campaign SSE connection (sseClient multiplexes)
+                    and stays mounted for the modal's whole life — subsequent
+                    orphan echoes drain one prompt each against the live queue
+                    while the terminal face stands. */}
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
         );
     }
 
@@ -729,7 +835,42 @@ function AOEConditionModal({
                     rangeFt={range}
                 />
             </div>
-            {showResults ? (
+            {/* fixpass#871: the external-clear TERMINAL face REPLACES the
+                ResultsSummaryModal for a refused cast — the summary's row
+                renderer has no refused branch (success:true would read as
+                "Saved — unaffected", a lie) and its frozen counts never
+                present for a cast that was cleared mid-prompt. Cancel-only
+                (the zero-progress doctrine gates Retry off). */}
+            {clearedExternally ? (
+                <div className="sp-overlay" ref={overlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-dice-d20"></i> {action.name}
+                        </div>
+                        <div className="sp-body">
+                            <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                                <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                            </p>
+                            <div className="abjure-results-list">
+                                {resultsState.map(r => (
+                                    <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
+                                        <strong>{r.targetName}</strong>: {r.refused
+                                            ? 'Save refused — no effect'
+                                            : r.dismissed
+                                                ? 'Save dismissed — unaffected'
+                                                : r.success
+                                                    ? `Saved — unaffected (${saveEquationText(r, saveDc)})`
+                                                    : `Failed — ${conditionLabel}! (${saveEquationText(r, saveDc)})`}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+            ) : showResults ? (
                 <ResultsSummaryModal
                     results={resultsState}
                     conditionLabel={conditionLabel}
@@ -737,6 +878,10 @@ function AOEConditionModal({
                     onClose={onClose}
                 />
             ) : null}
+            {/* fixpass#871: the detection lane — selection lane reads the LOCAL
+                queue (no base mirror); stays mounted for the modal's whole
+                life so subsequent orphan echoes drain one prompt each. */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
         </>
     );
 }

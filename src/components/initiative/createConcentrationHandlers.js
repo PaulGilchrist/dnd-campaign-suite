@@ -8,6 +8,7 @@ import { logConditionEvent } from '../../services/encounters/combatLoggingServic
 import { getActiveTargetEffect } from '../../services/combat/conditions/targetEffectDefinitions.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
+import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js'
 
 function findCharacterByName(characters, name) {
     return characters.find(c => c.name === name || c.name.startsWith(name + ' ')) || null
@@ -79,8 +80,28 @@ export function createConcentrationHandlers({
         const hasConcentrationBreaker = resolveConcentrationBreaker(getSaveModifiers(attacker)) || !!teConcentrationDis
         const advantageSources = collectAdvantageSources(getSaveModifiers(findCharacterByName(characters, creatureName)))
 
+        // Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2): this lane
+        // rolls the d20 itself (the GM seam), so an armed holder within 60 ft
+        // who can see the roller cancels the save's forced mode to a single
+        // normal d20, mirroring the #777 save lanes. The roll's ONLY dice-
+        // forcing flag is the breaker disadvantage — the roller's advantage
+        // sources never reach the dice in this lane (resolveSaveMode's
+        // flattening is the lane's pinned log presentation), so the consult
+        // gates on the ONE flag the roll actually carries: an advantage-only
+        // concentration save is a plain d20 and NEVER spends the reaction.
+        // All-or-nothing: the flag clears on consumption, and the log mode
+        // resolves from the EFFECTIVE flag (a consumed save never logs
+        // 'disadvantage'). A plain save is never consulted (the reaction stays
+        // armed). The consume owns the campaign-log row (restoreBalanceState.js
+        // addEntry); this lane stamps NO second row.
+        let effectiveDisadvantage = hasConcentrationBreaker
+        if (hasConcentrationBreaker) {
+            const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creatureName, 'Concentration', 'save')
+            if (cancelledBy) effectiveDisadvantage = false
+        }
+
         const { roll: r1, success, bonus, bonusDetail, starryDragonFloor, displayRolls } = await rollConcentrationSave({
-            creature, concentration, characters, campaignNpcs, campaignName, mapName, getName: (name) => name, disadvantage: hasConcentrationBreaker
+            creature, concentration, characters, campaignNpcs, campaignName, mapName, getName: (name) => name, disadvantage: effectiveDisadvantage
         })
 
         if (!success) {
@@ -95,7 +116,7 @@ export function createConcentrationHandlers({
 
         setConditionPopup(buildConcentrationPopup({ roll: r1, bonus, bonusDetail, spellName: concentration.spell, dc: concentration.dc, success, starryDragonFloor, displayRolls }))
 
-        const mode = resolveSaveMode(hasConcentrationBreaker, advantageSources)
+        const mode = resolveSaveMode(effectiveDisadvantage, advantageSources)
         logConcentrationSave({ campaignName, creatureName, roll: r1, bonus, bonusDetail, spellName: concentration.spell, dc: concentration.dc, success, mode })
 
         if (!success) {

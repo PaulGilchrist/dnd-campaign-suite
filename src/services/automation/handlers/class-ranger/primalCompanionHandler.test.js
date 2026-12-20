@@ -1017,12 +1017,17 @@ describe('primalCompanionHandler', () => {
                     name: 'Bestial Fury',
                     description: `${companion} has already taken both Beast's Strike attacks granted by the command this turn — attack refused.`,
                 }]]);
+                // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+                // idiom): fleet row shape — machine `reason` + 'Nothing spent.'; the
+                // attack name moves into the why clause; automationType preserved
+                // (featureSlug('Bestial Fury') = bestial_fury).
                 expect(addEntry.mock.calls).toEqual([[mockCampaignName, {
                     type: 'automation',
                     automationType: 'bestial_fury_refused',
+                    reason: 'already_used_this_turn',
                     characterName: companion,
-                    abilityName: "Beast's Strike",
-                    description: `${companion}: Beast's Strike refused (bestial_fury_refused — 2 strikes already used this command).`,
+                    abilityName: 'Bestial Fury',
+                    description: `Bestial Fury refused: both Beast's Strike attacks granted by the command this turn are already spent — the third press of ${furyStrikeAction().name} refuses (2-strike economy). Nothing spent.`,
                     timestamp: FROZEN_NOW,
                 }]]);
             });
@@ -1037,6 +1042,47 @@ describe('primalCompanionHandler', () => {
                 expect(setRuntimeValue.mock.calls).toEqual([
                     [companion, BESTIAL_FURY_STRIKES_KEY, { round: 2, used: 1 }, mockCampaignName],
                 ]);
+            });
+
+            // fixpass#849 census F3 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the
+            // old `(stored && stored.round === round) ? stored : { round, used: 0 }`
+            // face FAILED OPEN TO FRESH on a corrupt counter — the strike counter
+            // RESET to zero and granted 2 MORE strikes this round. The guard
+            // FAILS CLOSED: loud console.error + defect-naming popup, the strike
+            // does NOT fire (return true — NOT a fresh reset), ZERO writes, NO
+            // bestial_fury_refused row, corrupt face byte-untouched. The finite
+            // economy pins above stay byte-identical.
+            it.each([
+                ['a non-numeric string face', 'round-1'],
+                ['a raw number face', 1],
+                ['a record with a non-numeric .round', { round: 'abc', used: 1 }],
+                ['a record with a NaN .round', { round: NaN, used: 1 }],
+                ['a record with an infinite .round', { round: Infinity, used: 1 }],
+            ])('corrupt strike latch (%s): refuses the strike, counter NOT reset, zero writes', (_label, stored) => {
+                runtimeStore[companion] = { [BESTIAL_FURY_STRIKES_KEY]: stored };
+                const setPopupHtml = vi.fn();
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const refused = resolveBestialFuryStrikeGate({
+                        campaignName: mockCampaignName, monsterName: companion, action: furyStrikeAction(), setPopupHtml,
+                    });
+
+                    expect(refused).toBe(true); // the strike does NOT fire
+                    expect(setPopupHtml).toHaveBeenCalledTimes(1);
+                    expect(setPopupHtml.mock.calls[0][0].description).toContain('stored round latch is invalid');
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[primalCompanionHandler] Refusing Bestial Fury strike — stored round latch is not a finite number:',
+                        companion, BESTIAL_FURY_STRIKES_KEY,
+                    );
+                    // Zero-write census: no counter stamp, no fresh reset, no log row.
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                    // The corrupt face is byte-untouched (never repaired).
+                    expect(runtimeStore[companion][BESTIAL_FURY_STRIKES_KEY]).toBe(stored);
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
             });
         });
 
@@ -1194,6 +1240,46 @@ describe('primalCompanionHandler', () => {
                 expect(setRuntimeValue.mock.calls).toEqual([
                     [companion, BESTIAL_FURY_MARK_LATCH_KEY, { round: 2, activeCreature: companion }, mockCampaignName],
                 ]);
+            });
+
+            // fixpass#849 census F3 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the
+            // old `usedRound?.round === round` read FAILED OPEN on a corrupt
+            // latch — the extra 1d6 Force re-applied to a later qualifying hit
+            // the same round. The guard FAILS CLOSED: loud console.error + null
+            // face, ZERO writes, no bonus row, no refused row (the trigger row
+            // still logs — it logs EVERY hit by design), corrupt face
+            // byte-untouched. The first-HIT fold + second-HIT refusal pins above
+            // stay byte-identical.
+            it.each([
+                ['a non-numeric string face', 'round-1'],
+                ['a raw number face', 1],
+                ['a record with a non-numeric .round', { round: 'abc', activeCreature: companion }],
+                ['a record with a NaN .round', { round: NaN, activeCreature: companion }],
+                ['a record with an infinite .round', { round: Infinity, activeCreature: companion }],
+            ])('corrupt mark-bonus latch (%s): refuses the bonus fold, zero writes', async (_label, stored) => {
+                seedBoard('Bandit 1');
+                runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: stored };
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const res = await resolveBestialFuryMarkStrike({ campaignName: mockCampaignName, monsterName: companion, autoDamage: autoHit('Bandit 1'), rollDamage });
+
+                    expect(res).toBeNull();
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        "[primalCompanionHandler] Refusing Bestial Fury Hunter's Mark bonus — stored round latch is not a finite number:",
+                        companion, BESTIAL_FURY_MARK_LATCH_KEY,
+                    );
+                    expect(rollDamage).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    const logs = addEntry.mock.calls.map(c => c[1]);
+                    expect(logs.find(e => e.automationType === 'companion_beasts_strike_hit')).toBeDefined();
+                    expect(logs.find(e => e.automationType === 'bestial_fury_mark_bonus')).toBeUndefined();
+                    expect(logs.find(e => e.automationType === 'bestial_fury_refused')).toBeUndefined();
+                    // The corrupt face is byte-untouched (never repaired).
+                    expect(runtimeStore[companion][BESTIAL_FURY_MARK_LATCH_KEY]).toBe(stored);
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
             });
         });
     });

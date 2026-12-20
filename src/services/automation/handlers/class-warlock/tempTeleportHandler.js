@@ -34,7 +34,33 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (auto?.effect === 'moonlight_step_teleport') {
         const usesKey = 'moonlightStepUses';
         const usesMax = evaluateAutoExpression('WIS modifier', playerStats);
-        const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+        const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
+        const currentUses = Number(storedUses ?? usesMax);
+        // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE W lane 5
+        // — the autoRerollHandler:451-467 twin, same evaluator-backed default
+        // leg): a corrupt stored bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — the gate below would PASS and the teleport modal
+        // would open; the confirm leg then executes the teleport while the
+        // spend's `> 0` skip consumes nothing = FREE TELEPORT. TWO-operand
+        // presence form: the default leg evaluates 'WIS modifier' (not provably
+        // finite from this expression), so only a PRESENT non-finite stored
+        // bucket is refused; an absent key keeps the rules-true usesMax default.
+        // Refuse loudly naming the defect, ZERO writes, no refusal row — and NO
+        // spell-slot fallback (a corrupt store is NOT an exhaustion face).
+        // Finiteness, not typeof.
+        if (storedUses != null && !Number.isFinite(currentUses)) {
+            console.error('[tempTeleportHandler] Refusing Moonlight Step uses gate — stored moonlightStepUses is not a finite number:', playerStats.name, storedUses);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
         if (currentUses <= 0) {
             const slotLevel = getAvailableSpellSlotLevel(playerStats);
             if (slotLevel !== null) {
@@ -67,15 +93,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // nothing to swap with — no modal, no state, refusal logged.
     if (auto?.effect === 'teleport_swap_with_illusion' && !isIllusionActive(playerStats.name, campaignName)) {
         const refusalText = `${action.name}: Your Invoke Duplicity illusion is not active — there is no illusion to swap places with.`;
-        addEntry(campaignName, {
-            type: 'automation',
-            characterName: playerStats.name,
-            automationType: 'transposition_refused',
-            name: action.name,
-            description: refusalText,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[tempTeleport] Error logging refusal:", e); });
-
+        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+        // the hand-rolled row (name: not abilityName:, no machine reason, no
+        // 'Nothing spent.', abbreviated automationType 'transposition_refused') is
+        // replaced by the fleet logFeatureRefusal row — automationType follows the
+        // <feature-slug>_refused law (Trickster's Transposition →
+        // tricksters_transposition_refused); popup stays byte-identical; nothing
+        // spent (the refusal sits before the modal/spend).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'illusion_not_active', why: 'your Invoke Duplicity illusion is not active — there is no illusion to swap places with.' });
         return {
             type: 'popup',
             payload: {

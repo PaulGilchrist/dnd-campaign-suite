@@ -10,7 +10,34 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const usesMax = evaluateAutoExpression(auto.uses_expression || 'CHA modifier_min_1', playerStats) || 1;
     const freeCastCountKey = `_${featureName.replace(/\s+/g, '_')}_freeCastCount`;
-    const currentCount = Number(getRuntimeValue(playerName, freeCastCountKey, campaignName) ?? usesMax);
+    const storedCount = getRuntimeValue(playerName, freeCastCountKey, campaignName);
+    const currentCount = Number(storedCount ?? usesMax);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 (c) defense-in-depth —
+    // census lane 6; mistyWandererHandler readFreeCastCount FENCE W shape — the
+    // same freeCastCount bucket family, same evaluator-backed default): a
+    // corrupt stored bucket coerces to NaN and `NaN <= 0` is FALSE — the zero
+    // gate below FAILS OPEN and the NaN rode into the modal payload as newCount
+    // (bounded: the modal's hasUses blocks option selection so no decrement
+    // write lands; the visible face is a "NaN remaining" display leak plus a
+    // live free-cast Skip leg over a corrupt counter). The TWO-operand presence
+    // form: only a PRESENT non-finite stored bucket is refused; an absent key
+    // keeps the rules-true usesMax default. The guard sits BEFORE the zero
+    // gate, the combat context, and every popup/modal: FAILS CLOSED with a
+    // defect-naming popup, ZERO writes, no log row (a corrupt store is NOT an
+    // exhaustion face). Finiteness, not typeof.
+    if (storedCount != null && !Number.isFinite(currentCount)) {
+        console.error(`[stepsOfTheFeyHandler] Refusing ${featureName} — stored ${freeCastCountKey} is not a finite number:`, playerName, storedCount);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its stored ${freeCastCountKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (currentCount <= 0) {
         return {

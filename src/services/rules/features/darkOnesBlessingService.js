@@ -114,7 +114,7 @@ const PROXIMITY_RANGE_FT = 10;
 // (the lane's documented default, applyDamage.js:1150) — neither disk clause
 // ("you reduce" / "someone else reduces") can fire, so the whole loop no-ops.
 // Distance seam: isWithinRange (rangeCheck.js — the app's single distance law)
-// with the CLA-337 recipe (giantAncestryDispatch.js:245-249): strict token
+// with the CLA-337 recipe (giantAncestryTraits.js:326-330): strict token
 // distances on a mapped rig (an unplaced face cannot satisfy the check), lenient
 // true when gridless/unpositioned/no active map. The victim's player-vs-NPC type
 // is deliberately NOT consulted (the call site's isPlayer param was dead and is

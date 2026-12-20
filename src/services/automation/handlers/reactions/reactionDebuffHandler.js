@@ -291,7 +291,25 @@ async function handleTeleportAndSlow(action, playerStats, campaignName, _mapName
     const latchKey = '_' + featureName.replace(/\s+/g, '_') + '_usedRound';
     const currentRound = combatSummary?.round ?? getCurrentCombatRound(campaignName);
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
-    if (getRuntimeValue(playerName, latchKey)?.round === currentRound) {
+    const storedLatch = getRuntimeValue(playerName, latchKey);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE
+    // BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH mirror):
+    // a corrupt stored latch resolves to a non-finite round (a non-record face
+    // has no .round; a record's .round can be NaN/'abc'), and `?.round ===
+    // currentRound` FAILED OPEN — the teleport+slow reaction re-fired in the
+    // same round with the Reaction left unspent (a DECISION leak, not a NaN
+    // write — the stamp side writes a finite round). The null-leg 0 default is
+    // provably finite and the round never is 0, so the unset baseline stays
+    // byte-identical. FAIL CLOSED: loud console.error + this lane's refusal
+    // popup face with defect-naming copy, ZERO writes (no save prompt, no
+    // latch stamp), NO branches_of_the_tree_refused row (developer guard — a
+    // corrupt store is NOT an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — stored round latch is not a finite number:', playerName, latchKey);
+        return refused(infoPopup(action.name, `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`, auto));
+    }
+    if (latchRound === currentRound) {
         return refuse(`${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`, 'reaction_spent');
     }
 
@@ -608,7 +626,25 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
 
     const latchKey = '_' + featureName.replace(/\s+/g, '_') + '_usedRound';
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
-    if (getRuntimeValue(playerName, latchKey)?.round === currentRound) {
+    const storedLatch = getRuntimeValue(playerName, latchKey);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE
+    // BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH mirror):
+    // a corrupt stored latch resolves to a non-finite round (a non-record face
+    // has no .round; a record's .round can be NaN/'abc'), and `?.round ===
+    // currentRound` FAILED OPEN — the disadvantage-next-attack te re-applied in
+    // the same round with the Reaction left unspent (a DECISION leak, not a NaN
+    // write — the stamp side writes a finite round). The null-leg 0 default is
+    // provably finite and the round never is 0, so the unset baseline stays
+    // byte-identical. FAIL CLOSED: loud console.error + this lane's refusal
+    // popup face with defect-naming copy, ZERO writes (no te, no latch stamp),
+    // NO warding_flare_refused row (developer guard — a corrupt store is NOT
+    // an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — stored round latch is not a finite number:', playerName, latchKey);
+        return refused(infoPopup(action.name, `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`, auto));
+    }
+    if (latchRound === currentRound) {
         return refuse(`${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`);
     }
 
@@ -691,7 +727,26 @@ function gateBardicReaction({ attackEvent, attackResult, attackerName, campaignN
     const appliedAttackKey = '_' + featureName.replace(/\s+/g, '_') + '_appliedAttack';
     const currentRound = combatSummary.round || 1;
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
-    if (getRuntimeValue(playerName, latchKey, campaignName)?.round === currentRound) {
+    const storedLatch = getRuntimeValue(playerName, latchKey, campaignName);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE
+    // BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH mirror):
+    // a corrupt stored latch resolves to a non-finite round (a non-record face
+    // has no .round; a record's .round can be NaN/'abc'), and `?.round ===
+    // currentRound` FAILED OPEN — the bardic bonus was subtracted again in the
+    // same round with the Reaction left unspent (a DECISION leak, not a NaN
+    // write — the stamp side writes a finite round). The null-leg 0 default is
+    // provably finite and the round never is 0, so the unset baseline stays
+    // byte-identical. FAIL CLOSED: loud console.error + the corrupt marker the
+    // caller routes to this lane's popup refusal face WITHOUT a
+    // cutting_words_refused row (developer guard — a corrupt store is NOT an
+    // already-used row), ZERO writes (no BI spend, no latch stamp), corrupt
+    // face never repaired. Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — stored round latch is not a finite number:', playerName, latchKey);
+        return { corrupt: true, refusal: `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.` };
+    }
+    if (latchRound === currentRound) {
         return { refusal: `${featureName} has already been used this round — a Reaction can only be taken once per round. It re-arms when the next round begins.`, reason: 'reaction_spent' };
     }
     const attackIdentity = bardicAttackIdentity(attackEvent, attackerName);
@@ -741,6 +796,14 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
     }
 
     const gate = gateBardicReaction({ attackEvent, attackResult, attackerName, campaignName, featureName, playerName, combatSummary });
+    // BATCH B corrupt-latch face (fixpass#849 census F1): gateBardicReaction
+    // flagged a non-finite stored round latch — route to this lane's popup
+    // refusal face WITHOUT the bardicRefuse row (a corrupt store is NOT an
+    // already-used row; the loud console.error already fired at the gate).
+    // Zero spend, zero stamp, corrupt face never repaired.
+    if (gate.corrupt) {
+        return refused(infoPopup(action.name, gate.refusal, auto));
+    }
     if (gate.refusal) {
         return bardicRefuse({ campaignName, playerName, featureName, action, auto, reason: gate.reason, description: gate.refusal });
     }

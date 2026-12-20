@@ -122,6 +122,9 @@ function makeAction(overrides = {}) {
 
 function lastAttack() {
     return {
+        // #803 rollType gate (ruling 2026-12-19 :1119): Interception is an
+        // attack-only lane, so the canonical trigger fixture is an attack record.
+        rollType: 'attack',
         attackerName,
         targetName: defenderName,
         d20: 15,

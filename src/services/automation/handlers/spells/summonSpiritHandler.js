@@ -624,6 +624,16 @@ async function performSummon(action, playerStats, campaignName, variant) {
 // + own `roll damage` log leg; dice NEVER doubled on crit.
 const THRALL_HEX_RIDER_LATCH_KEY = '_CreateThrall_usedRound';
 
+// fixpass#849 census F3 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the canonical
+// { round, activeCreature } latch read (null leg = provably finite 0; a
+// non-record face or corrupt .round resolves non-finite). File-local reader:
+// resolveCreateThrallRiderHit sits AT the complexity ratchet (14), so the
+// ternary lives here instead of inline (Batch A/B precedent:
+// assassinate/crusher) — semantics identical to the inline fleet shape.
+function readLatchRound(storedLatch) {
+    return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 export async function resolveCreateThrallRiderHit({ campaignName, monsterName, autoDamage, rollDamage }) {
     if (autoDamage?.thrallHexRider !== true) return null;
     const round = getCurrentCombatRound(campaignName);
@@ -632,7 +642,23 @@ export async function resolveCreateThrallRiderHit({ campaignName, monsterName, a
 
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
     const usedRound = getRuntimeValue(monsterName, THRALL_HEX_RIDER_LATCH_KEY, campaignName);
-    if (usedRound?.round === round) {
+    const latchRound = readLatchRound(usedRound);
+    // Validate-first guard (fixpass#849 census F3 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round, and the
+    // old `usedRound?.round === round` FAILED OPEN — the extra 1d6 Psychic
+    // re-applied to a later qualifying thrall hit the same round (a DECISION
+    // leak, not a NaN write — the stamp below writes a finite record). The
+    // null-leg 0 default is provably finite, so non-finite can ONLY be a
+    // corrupt stored bucket. FAIL CLOSED: loud console.error + this lane's
+    // null refusal face (the bonus does not fold), ZERO writes (no latch
+    // stamp, corrupt face never repaired), NO create_thrall_refused row (a
+    // corrupt store is NOT an already-applied row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[summonSpiritHandler] Refusing Create Thrall Hex bonus — stored round latch is not a finite number:', monsterName, THRALL_HEX_RIDER_LATCH_KEY);
+        return null;
+    }
+    if (latchRound === round) {
         await addEntry(campaignName, {
             type: 'automation',
             automationType: 'create_thrall_refused',

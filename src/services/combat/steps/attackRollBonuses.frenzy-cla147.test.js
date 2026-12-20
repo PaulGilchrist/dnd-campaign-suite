@@ -135,10 +135,10 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(rollExpression).toHaveBeenCalledWith('4d6');
 
-    // round + latch consulted campaign-pinned; latch stamped once with the round byte.
+    // round + latch consulted campaign-pinned; latch stamped once per turn.
     expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', { round: 1, activeCreature: 'DraconicDragon' }, 'test-campaign');
 
     // rider rides the formula only — no targetEffects/expiration side lanes.
     expect(addExpiration).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
     // Post-application state: latch stamped this round AND the incoming formula already
     // carries the rider group (the pre-fix double-application fingerprint input).
     const carried = {
-      frenzyUsedRound: 1,
+      frenzyUsedRound: { round: 1, activeCreature: 'DraconicDragon' },
       formula: '1d8+5 plus 4 + 4d6 [slashing]',
       total: 29,
       rolls: [8, 4, 4, 4, 4],
@@ -214,8 +214,8 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
       const r2 = await step.handler(laneCtx());
       expect(r2.data.formula).toBe('1d8+5 plus 4 + 4d6 [slashing]');
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
-      expect(store._frenzyUsedRound).toBe(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', { round: 1, activeCreature: 'DraconicDragon' }, 'test-campaign');
+      expect(store._frenzyUsedRound).toEqual({ round: 1, activeCreature: 'DraconicDragon' });
     });
 
     it('three frenzy actions [null, land, land]: null arm skipped, both landed groups append, latch stamped exactly once', async () => {
@@ -235,8 +235,43 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
       expect(r.data.total).toBe(41);
       expect(rollExpression).toHaveBeenCalledTimes(3); // null arm + two landed arms
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
-      expect(store._frenzyUsedRound).toBe(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', { round: 1, activeCreature: 'DraconicDragon' }, 'test-campaign');
+      expect(store._frenzyUsedRound).toEqual({ round: 1, activeCreature: 'DraconicDragon' });
+    });
+  });
+
+  // ── ROUND-LATCH FAMILY FIX WAVE BATCH D (fixpass#849 census F5/F6) ─────────
+  // The corrupt-latch NaN gate on _frenzyUsedRound: the canonical
+  // { round, activeCreature } read + Number.isFinite refusal. Non-record faces
+  // and corrupt-.round records are BOTH corrupt under the canonical shape — the
+  // guard must fail closed (no dice, no formula bytes, no stamp) instead of
+  // answering "not used" and re-firing the frenzy 4d6 in the same round. The
+  // unset baseline is already CANON at the top of this lane ('unarmed latch' —
+  // fresh fires + stamps the record; readLatchRound's null leg resolves 0,
+  // which never matches round 1).
+  describe('round-latch NaN gate: corrupt _frenzyUsedRound fails closed', () => {
+    it('five corrupt faces: no dice, no bytes, no stamp, one loud console.error, face untouched', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        for (const face of ['Frenzy', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+          const ctx = laneCtx({ frenzyUsedRound: face });
+          errSpy.mockClear();
+
+          const r = await buildAutomationBonusesStep().handler(ctx);
+
+          expect(r.data.formula).toBe('1d8+5 plus 4'); // zero rider bytes
+          expect(r.data.rolls).toEqual([8]);
+          expect(r.data.total).toBe(13);
+          expect(rollExpression).not.toHaveBeenCalled(); // no dice
+          expect(setRuntimeValue).not.toHaveBeenCalled(); // no stamp
+          expect(addExpiration).not.toHaveBeenCalled();
+          expect(getRuntimeValue('DraconicDragon', '_frenzyUsedRound')).toBe(face); // never repaired or overwritten
+          expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+          expect(errSpy).toHaveBeenCalledWith('[attackRollBonuses] Refusing frenzy bonus — stored round latch is not a finite number:', 'DraconicDragon', '_frenzyUsedRound');
+        }
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

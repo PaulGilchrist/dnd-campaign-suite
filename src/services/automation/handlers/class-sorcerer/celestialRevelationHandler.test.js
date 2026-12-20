@@ -118,6 +118,33 @@ describe('celestialRevelationHandler', () => {
         }));
     });
 
+    // NaN-GATE FENCE S lane 2: the shared uses gate guards a corrupt stored
+    // bucket on BOTH entry legs (handle + confirmCelestialRevelation) — the
+    // gate is pinned once across both, like the level gate above.
+    it('corrupt stored uses: the shared gate refuses loudly on BOTH entry points with zero writes and no refusal row', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        runtimeState.getRuntimeValue.mockReturnValue('abc');
+
+        const fromHandle = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const fromConfirm = await confirmCelestialRevelation(makePlayerStats(), 'Heavenly Wings', campaignName);
+
+        for (const result of [fromHandle, fromConfirm]) {
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Celestial Revelation');
+            expect(result.payload.description).toBe(
+                'Celestial Revelation could not be used — its stored _celestialRevelationUses counter is invalid. Nothing was spent.'
+            );
+        }
+        expect(consoleError).toHaveBeenCalledTimes(2);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+        // Developer guard: a corrupt store is NOT an exhaustion face — no
+        // no_uses_remaining refusal row on either leg.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
     describe('handle', () => {
         it('passes the gates and opens the choice modal, reading the default uses key (null runtime value defaults to maxUses)', async () => {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, null);

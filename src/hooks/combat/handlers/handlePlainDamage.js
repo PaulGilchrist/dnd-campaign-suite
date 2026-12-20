@@ -11,7 +11,8 @@ import { hasBardicInspirationOffense, getBardicInspirationDieSize, getBardicInsp
 import { hasEmpoweredSpell } from '../../../services/rules/spells/empoweredSpellService.js';
 import { getChaModifier } from '../../../services/rules/spells/metamagicRules.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
-import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../services/automation/common/savePrompt.js';
+import { subscribeToSSE } from '../../../services/ui/sseClient.js';
 import { registerTargetEffect, getEffectDefinition, getActiveTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { addExpiration } from '../../../services/rules/effects/expirationQueue.js';
 import { sweepClassForRounds } from '../../../services/rules/effects/durationLadder.js';
@@ -299,23 +300,94 @@ async function rollAndApplySecondaryPlainDamage({ context, combatSummary, target
 // same shape as StepsOfTheFeyTauntModal's waitForSaveResult. Without it the
 // damage pipeline stranded forever on an abandoned prompt and both listeners
 // leaked on the window.
-function waitForSaveResult(promptId) {
+//
+// fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+// admin-clear / campaign-DELETE lanes null-echo every live savePrompt-* key
+// before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+// SavePromptModal retires its queued prompt SILENTLY on that echo — neither
+// window event fires, so this wait used to strand the damage pipeline forever.
+// The retire-echo listener rides the ONE shared campaign SSE connection
+// (subscribeToSSE — never a second EventSource) and detects the null echo
+// naming THIS pending prompt through the shared detector
+// (parseRetiredSavePromptEcho + findPendingSavePromptByKeySuffix, the fleet's
+// one canonical parse+match). Honest exit: resolve {refused:true} — the
+// caller's neutral leg (damage NOT doubled, no fabricated save verdict) with
+// the shared save_refused row. The falsifier: a normal resolve/dismiss
+// dispatches its window event BEFORE the cleared-key echo publishes, so the
+// listener is already detached — a trailing hygiene echo is inert.
+function waitForSaveResult(campaignName, promptId, targetName) {
     return new Promise(resolve => {
         const handleSaveResult = (event) => {
             if (event.detail.promptId !== promptId) return;
+            detachRetireEcho();
             window.removeEventListener('save-result', handleSaveResult);
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             resolve(event.detail);
         };
         const handleSaveDismissed = (event) => {
             if (event.detail.promptId !== promptId) return;
+            detachRetireEcho();
             window.removeEventListener('save-dismissed', handleSaveDismissed);
             window.removeEventListener('save-result', handleSaveResult);
             resolve({ dismissed: true, success: true });
         };
+        const handleRetireEcho = (event) => {
+            const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+            if (!keySuffix) return;
+            if (!findPendingSavePromptByKeySuffix([{ targetName, promptId }], keySuffix)) return;
+            detachRetireEcho();
+            window.removeEventListener('save-result', handleSaveResult);
+            window.removeEventListener('save-dismissed', handleSaveDismissed);
+            resolve({ refused: true, promptId });
+        };
+        const detachRetireEcho = subscribeToSSE(campaignName, handleRetireEcho);
         window.addEventListener('save-result', handleSaveResult);
         window.addEventListener('save-dismissed', handleSaveDismissed);
     });
+}
+
+// fixpass#871 (#295 law — behavior-preserving extraction): the CLA-080
+// failed-save DELTA leg of resolveDeathStrike, moved VERBATIM (the #507
+// resolveFailedPlayerSave fail-arm extraction shape) so the caller's own-scope
+// branch density stays within the lint ceiling — the leg's branches now count
+// against THIS function's scope. Returns the merged apply result: the base
+// result when truthy, else the delta leg's (the former `if (!applyResult)
+// applyResult = dsApplyResult` merge).
+async function applyDeathStrikeDeltaLeg({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, dsSaveDc, dsSaveType, dsSaveBonus, dsSaveResult, setPopupHtml, logEntry }) {
+    // CLA-080: the base damage was already applied eagerly above, so a
+    // failed save pays only the EXTRA half as a delta leg — applying
+    // 2× here on top of the base dealt 3× total. RAW: total = 2× base.
+    const deltaTotal = adjustedTotal;
+    const doubledTotal = adjustedTotal * 2;
+    const ignoreResistance = (context?.playerStats && hasIgnoreResistance(context.playerStats, damageType)) || false;
+
+    logEntry({
+        type: 'roll',
+        characterName,
+        rollType: 'save-damage',
+        name: 'Death Strike',
+        formula: `+1× ${formula}`,
+        rolls,
+        total: deltaTotal,
+        modifier,
+        damageType,
+        targetName: target.name,
+        saveType: dsSaveType,
+        saveDc: dsSaveDc,
+        saveResult: dsSaveResult.success ? 'success' : 'failure',
+        saveRoll: dsSaveResult.roll,
+        saveBonus: dsSaveBonus,
+        saveRawRolls: dsSaveResult.rawRolls,
+        finalDamage: null,
+        description: `${target.name} failed the save — ${characterName}'s attack damage doubled (total ${doubledTotal}); extra ${deltaTotal} applied on top of the base already dealt.`,
+        note: 'death_strike_double_delta',
+    });
+
+    const dsApplyResult = await applyDamageToTarget(combatSummary, target.name, deltaTotal, [damageType], { campaignName, characters, ignoreResistance: ignoreResistance || false, attackerName: characterName });
+    setPopupHtml(prev => ({
+        ...prev,
+    }));
+    return applyResult ? applyResult : dsApplyResult;
 }
 
 async function resolveDeathStrike({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, setPopupHtml, logEntry }) {
@@ -325,7 +397,6 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
 
     const dsSaveDc = deathStrikeEffect.saveDc;
     const dsSaveType = deathStrikeEffect.saveType;
-    let dsApplyResult = null;
     if (dsSaveDc && dsSaveType) {
         const promptId = utils.guid();
         sendSavePrompt(campaignName, {
@@ -338,13 +409,29 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
             advantage: false,
             disadvantage: false,
         });
-        const dsSaveResult = await waitForSaveResult(promptId);
+        const dsSaveResult = await waitForSaveResult(campaignName, promptId, target.name);
         // The live save-result dispatch (SavePromptModal buildResultDispatchDetail
         // and the App.jsx redispatch) emits saveBonus — never a bare bonus.
         // ONE read shape shared by the failure delta row and the
         // success-verdict row.
         const dsSaveBonus = dsSaveResult.saveBonus ?? dsSaveResult.bonus;
-        if (dsSaveResult.dismissed) {
+        if (dsSaveResult.refused) {
+            // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit):
+            // the GM's clear/delete retired the prompt mid-flight — no roll was
+            // adjudicated, so damage is NOT doubled and no fabricated save_result
+            // row is written; only the honest refusal trace lands (the shared
+            // save_refused row). The death_strike te eviction below still runs —
+            // parity with the dismissed branch (the one-shot effect is consumed
+            // by any terminal resolution; the campaign wipe already removed it).
+            await logSaveRefusedExternally(campaignName, {
+                casterName: characterName,
+                abilityName: 'Death Strike',
+                targetName: target.name,
+                saveDc: dsSaveDc,
+                saveType: dsSaveType,
+                logPrefix: '[deathStrike]',
+            });
+        } else if (dsSaveResult.dismissed) {
             // Neutral refusal row (save-dismissed family): no roll was
             // adjudicated, so damage is NOT doubled and no fabricated
             // save_result row is written — only the honest dismissal trace.
@@ -357,43 +444,13 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
                 logPrefix: '[deathStrike]',
             });
         } else if (!dsSaveResult.success) {
-            // CLA-080: the base damage was already applied eagerly above, so a
-            // failed save pays only the EXTRA half as a delta leg — applying
-            // 2× here on top of the base dealt 3× total. RAW: total = 2× base.
-            const deltaTotal = adjustedTotal;
-            const doubledTotal = adjustedTotal * 2;
-            const ignoreResistance = (context?.playerStats && hasIgnoreResistance(context.playerStats, damageType)) || false;
-
-            logEntry({
-                type: 'roll',
-                characterName,
-                rollType: 'save-damage',
-                name: 'Death Strike',
-                formula: `+1× ${formula}`,
-                rolls,
-                total: deltaTotal,
-                modifier,
-                damageType,
-                targetName: target.name,
-                saveType: dsSaveType,
-                saveDc: dsSaveDc,
-                saveResult: dsSaveResult.success ? 'success' : 'failure',
-                saveRoll: dsSaveResult.roll,
-                saveBonus: dsSaveBonus,
-                saveRawRolls: dsSaveResult.rawRolls,
-                finalDamage: null,
-                description: `${target.name} failed the save — ${characterName}'s attack damage doubled (total ${doubledTotal}); extra ${deltaTotal} applied on top of the base already dealt.`,
-                note: 'death_strike_double_delta',
-            });
-
-            dsApplyResult = await applyDamageToTarget(combatSummary, target.name, deltaTotal, [damageType], { campaignName, characters: characters, ignoreResistance: ignoreResistance || false, attackerName: characterName });
-            if (!applyResult) {
-                applyResult = dsApplyResult;
-            }
-
-            setPopupHtml(prev => ({
-                ...prev,
-            }));
+            // fixpass#871 (#295 law — behavior-preserving extraction): the
+            // CLA-080 delta leg moved verbatim into the module-level
+            // applyDeathStrikeDeltaLeg above so THIS function's own-scope
+            // branch density stays within the lint ceiling (the leg's branches
+            // count against the helper's scope). The merged result reassigns
+            // applyResult exactly as the former in-branch merge did.
+            applyResult = await applyDeathStrikeDeltaLeg({ applyResult, context, combatSummary, target, characters, campaignName, characterName, adjustedTotal, formula, rolls, modifier, damageType, dsSaveDc, dsSaveType, dsSaveBonus, dsSaveResult, setPopupHtml, logEntry });
         } else {
             // Every adjudicated resolution logs: the success verdict gets its
             // own save_result row (mirrors the saveOnlyHandler / rider-lane

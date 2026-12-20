@@ -125,6 +125,9 @@ function makeCombatSummary() {
     return {
         players: [{ name: defenderName, hp: 50, maxHp: 50 }],
         lastAttack: {
+            // #803 rollType gate (ruling 2026-12-19 :1119): Interception is an
+            // attack-only lane, so the canonical trigger fixture is an attack record.
+            rollType: 'attack',
             attackerName,
             targetName: defenderName,
             d20: 15,

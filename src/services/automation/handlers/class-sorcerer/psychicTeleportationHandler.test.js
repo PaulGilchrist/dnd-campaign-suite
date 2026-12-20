@@ -208,6 +208,30 @@ describe('psychicTeleportationHandler', () => {
         }));
     });
 
+    it('corrupt stored psionicEnergy: guard refuses loudly with zero writes and no refusal row (NaN-GATE FENCE S lane 1)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        runtimeState.getRuntimeValue.mockReturnValue('abc');
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Soul Blades',
+                description: 'Soul Blades could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                automation: makeAction().automation,
+            },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+        expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
+        // Developer guard: a corrupt store is NOT an exhaustion face — the
+        // depleted face logs a no_psionic_energy row; this face logs nothing.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
     it('tokenMoving OFF (degrade leg): seam called with full args and null anchor, prose carries no coordinates', async () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName, 'battle-arena');
 

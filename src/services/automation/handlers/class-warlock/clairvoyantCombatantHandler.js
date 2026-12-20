@@ -17,8 +17,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const featureName = action.name || 'Clairvoyant Combatant';
 
     // Check uses remaining
-    let currentUses = Number(getRuntimeValue(playerName, 'clairvoyantCombatantUses', campaignName) ?? 0);
+    const storedUses = getRuntimeValue(playerName, 'clairvoyantCombatantUses', campaignName);
+    const currentUses = Number(storedUses ?? 0);
     const maxUses = auto.uses || 1;
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 (c) defense-in-depth —
+    // census lane 3, the exact mirror of the hurlThroughHellHandler lane 2;
+    // fence-B reactionSaveHealHandler bare-before-use shape): a corrupt stored
+    // bucket coerces to NaN; `NaN < maxUses` is FALSE and the pact arm is FALSE
+    // too (hasPactSlotAvailable requires currentUses >= maxUses — NaN fails
+    // it), so canUse refused with a FABRICATED "No uses remaining" popup over a
+    // corrupt counter and the corruption persisted unrepaired (the bounded
+    // face: a fabricated exhaustion claim, never a NaN write — the modal's
+    // hasUse arm and the pact arm both fail closed on NaN). The default leg is
+    // the literal 0 — provably finite — so non-finite can ONLY be a corrupt
+    // stored bucket: the BARE single-operand form applies. FAILS CLOSED: loud
+    // console.error + defect-naming popup, ZERO writes, no refusal-log row (a
+    // corrupt store is NOT an exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[clairvoyantCombatant] Refusing uses gate — stored clairvoyantCombatantUses bucket is not a finite number:', playerName, storedUses);
+        return infoPopup(featureName, `${featureName} could not be used — its stored clairvoyantCombatantUses counter is invalid. Nothing was spent.`, auto);
+    }
 
     // Find Pact Magic slot level (highest spell slot level the warlock has)
     const pactSlotLevel = findPactSlotLevel(playerStats);

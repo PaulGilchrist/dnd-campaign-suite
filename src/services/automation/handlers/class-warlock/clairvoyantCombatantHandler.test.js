@@ -17,7 +17,7 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 import { handle } from './clairvoyantCombatantHandler.js';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'test-campaign';
 const playerName = 'TestWarlock';
@@ -123,6 +123,94 @@ describe('clairvoyantCombatantHandler.handle', () => {
         'My Clairvoyance: No uses remaining. Recharges on a Short or Long Rest.'
       );
     });
+  });
+
+  // ── Corrupt uses bucket (validate-first, NaN-GATE TIER-2 (c)
+  // defense-in-depth, census lane 3 — the exact mirror of the
+  // hurlThroughHellHandler lane 2 pin) ──
+  // A corrupt stored bucket ('abc' → NaN) made `NaN < maxUses` FALSE and the
+  // pact arm FALSE too (hasPactSlotAvailable requires currentUses >= maxUses —
+  // NaN fails it), so canUse refused with a FABRICATED "No uses remaining"
+  // popup over a corrupt counter (bounded: never a NaN write — the modal's
+  // hasUse arm and the pact arm both fail closed on NaN). The default leg is
+  // the literal 0 (provably finite) → BARE single-operand form. Defect-naming
+  // popup, ZERO writes, no refusal-log row.
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses a corrupt uses bucket (%s) with a defect-naming popup — no modal, no writes', async (_label, uses) => {
+    mockRuntimeValues(uses, 'AwakenedTarget');
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const action = makeAction({ pactMagicRecharge: false });
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Clairvoyant Combatant');
+      expect(result.payload.description).toBe(
+        'Clairvoyant Combatant could not be used — its stored clairvoyantCombatantUses counter is invalid. Nothing was spent.'
+      );
+      expect(result.payload.automation).toBe(action.automation);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[clairvoyantCombatant] Refusing uses gate — stored clairvoyantCombatantUses bucket is not a finite number:',
+        playerName, uses,
+      );
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('the pact-arm face is dead on a corrupt counter: refuses even with pactMagicRecharge and a slot available — no slot read, no modal', async () => {
+    // Pre-fix NaN failed BOTH arms and refused with a fabricated slot-exhaustion
+    // popup. The guard kills the face at the entry read: the slot key is never
+    // even consulted.
+    mockRuntimeValues('abc', 'AwakenedTarget');
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(
+        makeAction({ pactMagicRecharge: true }),
+        makePlayerStats({
+          spellAbilities: {
+            spell_slots_level_1: 0,
+            spell_slots_level_2: 0,
+            spell_slots_level_3: 2,
+            spell_slots_level_4: 0,
+            spell_slots_level_5: 0,
+          },
+        }),
+        campaignName,
+        null,
+      );
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('could not be used');
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      // The pact arm never runs on a corrupt counter: no slot key consulted.
+      expect(getRuntimeValue).not.toHaveBeenCalledWith(playerName, 'spell_slots_level_3', campaignName);
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('an unset uses key keeps the rules-true 0 baseline — the ?? default leg opens the modal for the bonded warlock (unset pin)', async () => {
+    // Genuinely ABSENT key (null): the `?? 0` leg feeds the bare guard a finite
+    // 0, `0 < 1` is TRUE, and the modal opens (the UNSET baseline the guard
+    // must never refuse).
+    mockRuntimeValues(null, 'AwakenedTarget');
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.payload.currentUses).toBe(0);
   });
 
   describe('modal return', () => {

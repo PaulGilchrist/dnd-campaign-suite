@@ -25,6 +25,39 @@ function computeChaAdjustedOutcome(attackEvent, ac, chaMod) {
     return { newAc, wouldHit };
 }
 
+// fixpass#842 NaN-GATE TIER-2 FENCE B lane 7 — the uses gate, ONE canonical
+// shape per file, extracted as this helper (the complexity ceiling forces the
+// file-local extraction; the fleet gateFallingReaction/gateBuffUses pattern).
+// The hook twin useLoggedDiceRollSaves triggerGloriousDefenseCounterAttack
+// guards this SAME key with the SAME max(1, CHA) derivation single-operand:
+// the class-derived usesMax default leg is provably finite, so non-finite can
+// ONLY be a corrupt stored bucket. A corrupt bucket coerces to NaN,
+// `NaN <= 0` is FALSE — the zero gate would PASS and the spend would write
+// NaN−1 (the PP130 root-cause shape). Both faces refuse BEFORE the attack
+// lookup: the corrupt face loudly names the defect (console.error), ZERO
+// writes, NO no_uses_remaining refusal row (developer guard — a corrupt store
+// is NOT an exhaustion face). Finiteness, not typeof. Returns { refusal } on
+// either face; { currentUses } on the finite face.
+function gateGloriousDefenseUses({ playerName, featureName, campaignName, auto, usesMax }) {
+    const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);
+    const currentUses = Number(storedUses ?? usesMax);
+
+    // Validate-first guard — see the helper header (corrupt face).
+    if (!Number.isFinite(currentUses)) {
+        console.error('[gloriousDefenseHandler] Refusing Glorious Defense — stored gloriousDefenseUses bucket is not a finite number:', playerName, storedUses);
+        return { refusal: infoPopup(featureName, `${featureName} could not be used — its stored ${USES_KEY} counter is invalid. Nothing was spent.`, auto) };
+    }
+
+    if (currentUses <= 0) {
+        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
+        // popup-only; log before the popup (nothing spent).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
+        return { refusal: infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto) };
+    }
+
+    return { currentUses };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -33,14 +66,9 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check uses remaining
     const chaBonus = playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
     const usesMax = Math.max(1, chaBonus);
-    const currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? usesMax);
-
-    if (currentUses <= 0) {
-        // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
-        // popup-only; log before the popup (nothing spent).
-        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
-        return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a Long Rest.`, auto);
-    }
+    const usesGate = gateGloriousDefenseUses({ playerName, featureName, campaignName, auto, usesMax });
+    if (usesGate.refusal) return usesGate.refusal;
+    const currentUses = usesGate.currentUses;
 
     // Read the last attack to determine if it targeted this Paladin.
     // Q14 (owner ruling 2026-12-19): attack-records-only gate — the direct

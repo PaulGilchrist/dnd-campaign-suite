@@ -69,6 +69,38 @@ function buildMetamagicCtx(metamagicOptions, result, psionicCost) {
     return metaCtx;
 }
 
+// CLA-230 + CLA-216 fold — the ONE carrier of the press-time attack ctx's
+// roll-riding flags into the spell-attack cast metaCtx (both hit-chip cast
+// lanes call it; the carrier shape is the fence). Two independent carriers:
+//  - forcedMode (+ attribution reason, 2026-11-03): gated on the ctx carrying
+//    a forcedMode AND the metaCtx not already carrying one — an existing
+//    metaCtx value wins (metamagic/innate-sorcery precedence, mirroring
+//    handleNoSavePath's innate-sorcery `!metaCtx?.forcedMode` gate). The
+//    reason rides alongside so the popup's forced-mode chip prints the aura
+//    itself instead of the generic conditions copy.
+//  - Halfling Lucky (CLA-216): the autoReroll triple armed by
+//    applyAttackFeatureContext (CharActions.attackFeatureContext.js) rides
+//    ALONGSIDE, independent of the forcedMode gate — a Lucky press with no
+//    aura/Moonlight Step carries no forcedMode and must still thread. The
+//    fold only CARRIES the flag; the reroll itself is consumed at the single
+//    roll seam (d20RollComputation.js resolveAttackRoll reads
+//    context.autoReroll/autoRerollCondition) — no re-implementation, no latch
+//    duplication. Gated on the armed flag (absent when Lucky is not armed), so
+//    the no-flag face passes the metaCtx through byte-identical.
+function foldAttackRollFlags(attackCtx, metaCtx) {
+    const carrier = {};
+    if (attackCtx?.forcedMode && metaCtx?.forcedMode == null) {
+        carrier.forcedMode = attackCtx.forcedMode;
+        carrier.advantageReason = attackCtx.advantageReason;
+    }
+    if (attackCtx?.autoReroll) {
+        carrier.autoReroll = attackCtx.autoReroll;
+        carrier.autoRerollCondition = attackCtx.autoRerollCondition;
+        carrier.autoRerollBonus = attackCtx.autoRerollBonus;
+    }
+    return Object.keys(carrier).length > 0 ? { ...metaCtx, ...carrier } : metaCtx;
+}
+
 export function useActionSpellMetamagic({
     playerStats,
     campaignName,
@@ -253,18 +285,14 @@ export function useActionSpellMetamagic({
             isUpcast: false,
             freeCastAuthorized,
         });
-        // CLA-230: thread ctx.forcedMode (conditionAttackMode advantage/disadvantage,
-        // e.g. Moonlight Step next-attack advantage) into the spell attack roll —
-        // previously only getTargetInfo().name survived, so spell attacks never saw it.
-        // handleNoSavePath spreads metaCtx into the attack roll ctx.
-        // 2026-11-03 attribution parity: the threaded reason (resolveCoronaAura/
-        // resolveWolfAura etc.) rides the same fold so the popup's forced-mode chip
-        // prints the aura itself instead of the generic conditions copy — undefined
-        // reason keeps every legacy face byte-identical (`advantageReason || …`).
+        // CLA-230 + CLA-216: thread the press-time attack ctx's roll-riding
+        // flags (forcedMode + attribution reason; the Halfling Lucky autoReroll
+        // triple) into the spell attack roll — previously only
+        // getTargetInfo().name survived, so spell attacks never saw them.
+        // handleNoSavePath spreads metaCtx into the attack roll ctx. The fold's
+        // carriers and gates: see foldAttackRollFlags above.
         const attackCtx = await buildCtx(attack);
-        const castMetaCtx = attackCtx?.forcedMode && result.metaCtx?.forcedMode == null
-            ? { ...result.metaCtx, forcedMode: attackCtx.forcedMode, advantageReason: attackCtx.advantageReason }
-            : result.metaCtx;
+        const castMetaCtx = foldAttackRollFlags(attackCtx, result.metaCtx);
         const castResult = await executeSpellCast({ ...spell, name: attack.name, level: spellLevel }, castMetaCtx, {
             rollAttack,
             rollDamage,
@@ -293,14 +321,12 @@ export function useActionSpellMetamagic({
             isPsionic: isPsionic && hasPsionic,
             psionicCost: isPsionic && hasPsionic ? (spell.level || 0) : 0,
             action: async (metaCtx) => {
-                // CLA-230: thread ctx.forcedMode through the metamagic-resolved cast too
-                // (metamagic never sets forcedMode itself — an existing metaCtx value wins,
-                // mirroring handleNoSavePath's innate-sorcery `!metaCtx?.forcedMode` gate).
-                // Attribution parity fold for advantageReason — see castSpellAttackWithoutMetamagic.
+                // CLA-230 + CLA-216: the SAME fold as the non-metamagic lane —
+                // foldAttackRollFlags (forcedMode gate mirrors handleNoSavePath's
+                // innate-sorcery `!metaCtx?.forcedMode` gate; the Halfling Lucky
+                // autoReroll triple rides alongside). See castSpellAttackWithoutMetamagic.
                 const attackCtx = await buildCtx(attack);
-                const castMetaCtx = attackCtx?.forcedMode && metaCtx?.forcedMode == null
-                    ? { ...metaCtx, forcedMode: attackCtx.forcedMode, advantageReason: attackCtx.advantageReason }
-                    : metaCtx;
+                const castMetaCtx = foldAttackRollFlags(attackCtx, metaCtx);
                 // L5-002: metamagic confirm is the resolution seam — charge now.
                 chargeSlot({ creatureName: playerStats.name, bucket: classifyBucket(spell), campaignName });
                 const castResult = await executeSpellCast({ ...spell, level: spell.level || 0 }, castMetaCtx, {
@@ -355,3 +381,13 @@ export function useActionSpellMetamagic({
         handleSpellAttackClick,
     };
 }
+
+// PP127 carrier-helper reuse (owner ruling 2026-12-19 [2] — hub-side fold):
+// the roll-decision hub (spellCastService/execution/noSavePath.js) applies the
+// delivered carrier through THIS landed helper — reuse, never re-implement.
+// Additive seam only: #868's landed hunks above stay byte-frozen. The four
+// consumer cast seams deliver the LAZY carrier INLINE (metaCtx.attackRollFlags
+// = () => buildCtx output — the canonical shape the hub reads); no shared
+// delivery helper is imported here, so the 18 CharActions test files that
+// mock this module keep their existing (complete-for-their-imports) factories.
+export { foldAttackRollFlags };

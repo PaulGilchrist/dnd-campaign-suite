@@ -174,6 +174,7 @@ import { handle as handlePortent } from './handlers/class-wizard/portentHandler.
 import { handle as handleExpertDivination } from './handlers/class-wizard/expertDivinationHandler.js';
 import { handle as handleThirdEye } from './handlers/class-wizard/thirdEyeHandler.js';
 import { handle as handleSoulstitchSpells } from './handlers/class-wizard/soulstitchSpellsHandler.js';
+import { handle as handleSculptSpells } from './handlers/class-wizard/sculptSpellsHandler.js';
 import { handle as handleOverchannel } from './handlers/class-wizard/overchannelHandler.js';
 import { handle as handleIllusorySelf } from './handlers/class-wizard/illusorySelfHandler.js';
 import { handle as handleIllusoryReality } from './handlers/class-wizard/illusoryRealityHandler.js';
@@ -301,6 +302,10 @@ const PASSIVE_RULE_EFFECTS = {
     illusion_savant: makeSavantHandler('illusion_savant'),
     persistent_rage: handlePersistentRage,
     superior_defense: handleSuperiorDefense,
+    // :1097 Sculpt Spells execution lane (owner ruling 2026-12-19 BATCH 5):
+    // the 5e Evocation row's count_expression ('1 + spell_level') is resolved
+    // inside the handler through the cast-context spellLevel binding.
+    sculpt_spells_allies_auto_save: handleSculptSpells,
 };
 
 const HANDLER_MAP = {

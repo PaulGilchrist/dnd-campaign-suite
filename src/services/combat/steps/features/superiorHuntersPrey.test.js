@@ -18,7 +18,9 @@
  * zero-side-effect falsifiers; the Foe-Slayer die ladder (lvl-19 boundary +
  * class gate); campaign-keyed latch READ/WRITE call bytes and the round-0
  * strict-=== falsifier (0===0 blocks; a truthiness guard would wrongly
- * re-fire — integration cannot run round 0); exact applyDamageToTarget
+ * re-fire — integration cannot run round 0); the fixpass#849 census F7
+ * corrupt-latch NaN gate (Batch A: fail closed — pass-through refusal, zero
+ * writes, one loud console.error); exact applyDamageToTarget
  * opts bytes; the no-mapName → rangeCheck-never-consulted gate.
  *
  * Mock hygiene: faithful campaign-keyed store mock (value lookup by key,
@@ -221,6 +223,30 @@ describe('superiorHuntersPrey', () => {
     rt.set(`Ranger1.${LATCH}`, { round: 0, activeCreature: 'Ranger1' });
     const zero = await open();
     denied(zero.result, zero.setSecondaryTargetModal, 'round-0 record');
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (refuse, zero writes) instead of answering
+  // "not used" and re-offering the spread chooser.
+  it('round-latch NaN gate: a corrupt latch fails closed — no chooser, no roll, zero writes, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    armOffer({ round: 4 });
+
+    for (const face of ['Superior', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      rt.set(`Ranger1.${LATCH}`, face);
+      errSpy.mockClear();
+
+      const { result, setSecondaryTargetModal } = await open();
+
+      denied(result, setSecondaryTargetModal, `corrupt face ${String(face)}`);
+      expect(rollExpression).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled(); // zero writes — no latch stamp
+      expect(rt.get(`Ranger1.${LATCH}`)).toBe(face);  // the corrupt face is never repaired or overwritten
+      expect(errSpy).toHaveBeenCalledTimes(1);        // loud, exactly once per corrupt read
+    }
   });
 
   // Upgrade ladder — owner of the bytes colossusSlayer.test.js cites.

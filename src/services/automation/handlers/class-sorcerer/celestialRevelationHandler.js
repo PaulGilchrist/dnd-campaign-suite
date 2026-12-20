@@ -49,7 +49,32 @@ async function celestialRevelationGates(playerStats, auto, displayName, campaign
     const maxUses = auto.usesMax ?? auto.uses ?? 1;
     if (maxUses > 0) {
         const usesKey = auto.resourceKey || '_celestialRevelationUses';
-        const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
+        const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
+        const currentUses = Number(storedUses ?? maxUses);
+        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 2 —
+        // the reactionDamageHandler:685-703 two-operand precedent): a corrupt
+        // stored bucket coerces to NaN, and `NaN <= 0` is FALSE — the zero gate
+        // below would PASS and the consumeUses decrement would write NaN−1
+        // (counter back to "full" = infinite uses). The maxUses leg reads
+        // automation data (auto.usesMax ?? auto.uses ?? 1 — not provably
+        // finite from this expression), so only a PRESENT non-finite stored
+        // bucket is refused; an absent key keeps the rules-true maxUses
+        // baseline. Refuse loudly naming the defect, ZERO writes, no
+        // no_uses_remaining refusal row (developer guard — a corrupt store is
+        // NOT an exhaustion face). Finiteness, not typeof. The shared gate
+        // covers BOTH entry legs (handle + confirmCelestialRevelation).
+        if (storedUses != null && !Number.isFinite(currentUses)) {
+            console.error(`[celestialRevelationHandler] Refusing Celestial Revelation uses gate — stored ${usesKey} is not a finite number:`, playerStats.name, storedUses);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: displayName,
+                    description: `${displayName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
         if (currentUses <= 0) {
             // W13=A refusal row (popup kept): no_uses_remaining, why matching
             // the autoRerollHandler/tempHpBuffHandler Long Rest precedent.

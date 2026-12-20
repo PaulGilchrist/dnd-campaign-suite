@@ -22,7 +22,26 @@ export function hasAttackerTriggeredMajesty(characterName, attackerName, campaig
     const round = getCurrentCombatRound(campaignName);
     const key = `${MAJESTY_BLOCKED_KEY_PREFIX}${attackerName}`;
     const stored = getRuntimeValue(characterName, key, campaignName);
-    return stored?.round === round;
+    // Validate-first guard (fixpass#849 census F4 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): the per-attacker tracker is the { round } SUBSET record the
+    // writer stamps (no activeCreature — the reader and the round-wrap
+    // clearer only read .round, internally consistent per census; the
+    // subset-vs-canonical convergence is a separate owner call). A corrupt
+    // stored face resolves to a non-finite round, and the old
+    // `stored?.round === round` FAILED OPEN — "not triggered" — so the
+    // Majesty save RE-DISPATCHED with a fresh log row (hitResolution.js:16;
+    // a DECISION leak, not a NaN write — the writer stamps a finite round).
+    // FAIL CLOSED: loud console.error + the TRIGGERED face (return true —
+    // the save is NOT re-dispatched), ZERO writes (no stamp, corrupt face
+    // never repaired; the round-wrap clearer nulls stale faces at the seam).
+    // Finiteness, not typeof.
+    const latchRound = Number(stored == null ? 0 : stored.round);
+    if (!Number.isFinite(latchRound)) {
+        console.error('[unbreakableMajesty] Refusing Majesty trigger check — stored round latch is not a finite number:', characterName, key);
+        return true;
+    }
+    return latchRound === round;
 }
 
 export function markAttackerTriggeredMajesty(characterName, attackerName, campaignName) {

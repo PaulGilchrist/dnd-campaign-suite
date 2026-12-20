@@ -153,18 +153,37 @@ export const combatSuperiorityHandlers = {
     // VERBATIM (no-fallback law, Q14 2026-12-19): a missing token stays undefined so
     // executeActionManeuvers.js's W16(a) guard refuses the row loudly instead of the
     // builder silently defaulting it to 'disadvantage_next_attack'.
+    // BATCH 4 (owner ruling 2026-12-19, per-field no-fallback analysis):
+    // maneuverName now ALSO rides VERBATIM (the retired `|| feature.name` fallback
+    // fabricated a non-row display name; the dispatcher refuses a missing name
+    // before any pay). The sibling reaction fields keep their rules-defined
+    // constants and saveAbility keeps the lane CHA constant — the per-site
+    // comments below carry the verdicts.
     'combat_superiority_commanding_presence_reaction': (feature, _playerStats) => {
         const auto = feature.automation
         return {
             type: 'combat_superiority_commanding_presence_reaction',
             name: feature.name,
             description: feature.description || '',
-            maneuverName: auto.maneuverName || feature.name,
+            // BATCH 4 CONVERT (owner ruling 2026-12-19, #802 shape): VERBATIM — the
+            // retired `|| feature.name` fallback fabricated the display name
+            // "… (Reaction)", which is NOT a maneuvers.json row name (findManeuver
+            // would miss it). A missing maneuverName rides through undefined and the
+            // dispatcher (handleCombatSuperiorityCommandingPresenceReaction) refuses
+            // the row before any pay — zero writes.
+            maneuverName: auto.maneuverName,
+            // BATCH 4 STAY (owner ruling 2026-12-19): rules-defined constants — 2024
+            // PHB Commanding Presence: a Wisdom save, "within 30 feet", "before the
+            // end of your next turn"; the disk row authors all three fields.
             reactionSaveType: auto.reactionSaveType || 'WIS',
             reactionEffect: auto.reactionEffect,
             reactionDuration: auto.reactionDuration || 'until_end_of_next_turn',
             reactionRange: auto.reactionRange || '30_ft',
             saveDc: 'ability',
+            // BATCH 4 STAY+REPORT (ambiguous clause): mirrors the lane constant in
+            // maneuvers.js — NOT rules-defined (the 2024 class data defines the
+            // maneuver save DC as 8 + STR/DEX + PB). Flagged for owner ruling; do
+            // not convert without it (the MN-004 pins anchor the Charisma DC).
             saveAbility: auto.saveAbility || 'CHA',
             hasAutomation: true
         }

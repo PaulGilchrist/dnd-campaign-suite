@@ -5,7 +5,9 @@
  * the latch key '_Hunters_Prey_Colossus_UsedRound' (NO apostrophe) — both
  * campaign-scoped; the below-max-HP gate (null guards + >= refusal, 0 HP
  * accepted); the once-per-round latch (gate read + sideEffects-deferred stamp,
- * never burned by a refused hit or a failed roll); the +1d8 [extra] append
+ * never burned by a refused hit or a failed roll) + the fixpass#849 census F7
+ * corrupt-latch NaN gate (Batch A: fail closed — pass-through, zero writes,
+ * one loud console.error); the +1d8 [extra] append
  * bytes; and the self-log mandate (#1050): an applied trigger self-logs one
  * ability_use entry carrying the rolled values — every refusal leg stays
  * addEntry-silent. The round read carries ctx.campaignName (#1050 fix), pinned
@@ -190,6 +192,32 @@ describe('colossusSlayer', () => {
     expect(rollExpression).toHaveBeenCalledTimes(2);
     expect(addEntry).toHaveBeenCalledTimes(2); // second trigger logs again, with 0/10 gate bytes
     expect(addEntry).toHaveBeenLastCalledWith('test-campaign', triggerLog({ currentHp: 0, maxHp: 10 }));
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (refuse, zero writes) instead of answering
+  // "not used" and re-applying the +1d8 in the same round.
+  it('round-latch NaN gate: a corrupt latch fails closed — pass-through, no dice, no stamp, no log, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    arm(); // 7/10, round 3
+    const prevData = makePrevData();
+
+    try {
+      for (const face of ['Colossus', 3, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        runtimeStore[LATCH_KEY] = face;
+        errSpy.mockClear();
+
+        expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(runtimeStore[LATCH_KEY]).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore(); // this lane has no afterEach restore hook
+    }
   });
 
   it('a failed roll grants nothing and never burns the latch — the follow-up attack still gets its 1d8', async () => {

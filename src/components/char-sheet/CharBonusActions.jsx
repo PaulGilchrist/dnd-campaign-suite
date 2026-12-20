@@ -21,6 +21,8 @@ import { getCombatContext } from '../../services/rules/combat/damageUtils.js'
 import { isWithinRange } from '../../services/rules/combat/rangeCheck.js'
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js'
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js'
+import { buildAttackContext } from '../../services/automation/contextBuilder.js'
+import { applyAttackFeatureContext } from './CharActions.attackFeatureContext.js'
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js'
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js'
 import { getInnateSorceryBonus } from '../../services/combat/buffs/buffService.js';
@@ -43,6 +45,21 @@ import { handleBond as handleWarBondBind, inventoryWeaponNames } from '../../ser
 import { FLEET_STEP_GRANT_KEY, FLEET_STEP_ROW_NAME, isFleetStepEligible, consumeFleetStep } from '../../services/rules/features/fleetStepService.js';
 import { loadWeapons } from './modals/weapon-kind-mastery-cache.js';
 import './CharActions.css'
+
+// PP127 carrier source (owner ruling 2026-12-19 [2] — hub-side fold): the
+// canonical buildCtx shape on the CharBonusActions lane's inputs — the
+// map-variant builder (delegates to the sync builder when gridless) + the
+// CLA-216 Lucky arm (applyAttackFeatureContext). conditionEffects rides the
+// additive prop from CharActions (the sheet's CE pipeline owner);
+// featRangeEffects stays null — the legitimate un-wired face (CharActions
+// passes `featRangeEffects || null` while its own state loads). Module scope
+// so the component body carries no extra statement (it is at the
+// max-statements ceiling); the carrier DELIVERY is inlined at the lane's
+// useSpellMetamagicFlow onExecute seam.
+function buildBonusSpellRollFlags({ attack, playerStats, campaignName, mapName, conditionAttackMode, conditionEffects }) {
+    return buildAttackContext({ attack, playerStats, campaignName, mapName, conditionAttackMode, featRangeEffects: null })
+        .then(ctx => applyAttackFeatureContext(ctx, conditionEffects));
+}
 
 function SpellCastPopups({ selectedBonusSpell, setSelectedBonusSpell, playerStats, campaignName, buildUpcastLevels, handleBonusSpellCast, pendingMetamagic, handleConfirm, handleSkip }) {
     return (
@@ -795,7 +812,7 @@ function computeHasBonusContent(bonusActionSpells, bonusActionAttacks, hasBonusA
     return bonusActionSpells.length > 0 || bonusActionAttacks.length > 0 || hasBonusActions || !!visibleHordeBreakerItem || !!grantRows;
 }
 
-function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, conditionAttackMode, cannotAct, mapName, characters, onAttackClick, onResolveSpellDamage, onAutomationAction, getWeaponMastery, rollAttack, rollDamage, getTargetInfo, setModalState, modalState }) {
+function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, conditionAttackMode, conditionEffects, cannotAct, mapName, characters, onAttackClick, onResolveSpellDamage, onAutomationAction, getWeaponMastery, rollAttack, rollDamage, getTargetInfo, setModalState, modalState }) {
     const { popupHtml, setPopupHtml } = useDiceRollPopup();
     const [selectedBonusSpell, setSelectedBonusSpell] = useState(null);
     const [pendingHexSpell, setPendingHexSpell] = useState(null);
@@ -1014,9 +1031,20 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
 
     const { castAction: bonusCastAction } = useSpellCastExecutor({ rollAttack, rollDamage, playerStats, getTargetInfo, campaignName, mapName, characters, setPopupHtml, extraMeta: { innateSorceryActive: !!displaySaveDcBonus }, cachedPosRef: cachedBonusCastPosRef, setModalState });
 
+    // PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold;
+    // see CharActions' actionCastWithRollFlags for the full law): the cast
+    // seam hands the executor a metaCtx carrying the LAZY roll-flags carrier
+    // (buildBonusSpellRollFlags — the canonical buildCtx shape on THIS lane's
+    // inputs; conditionEffects rides the additive prop from CharActions, the
+    // sheet's CE pipeline owner; featRangeEffects stays null — the legitimate
+    // un-wired face). The provider is LAZY: the hub (noSavePath.js) fires it
+    // only at the roll decision point (#820 latch-theft law), so bonus heals /
+    // save / blocked casts never consume the attack latches. The wrap is
+    // inlined into the flow call below — this component body is at the
+    // max-statements ceiling, and the carrier shape is the canonical one.
     // SP-127: 2024 Aid is a Bonus Action — its gated chooser needs a host on this
     // lane too (row routing moved when casting_time became canonical Bonus Action).
-    const { pendingMetamagic, pendingAid, handleAidConfirm, handleAidSkip, pendingBarkskin, pendingHealingWord, pendingSanctuary, gateMetamagic, handleConfirm, handleSkip, handleBarkskinConfirm, handleBarkskinSkip, handleHealingWordConfirm, handleHealingWordSkip, handleSanctuaryConfirm, handleSanctuarySkip, pendingLesserRestoration, handleLesserRestorationConfirm, handleLesserRestorationSkip, pendingHex, handleHexConfirm, handleHexSkip } = useSpellMetamagicFlow({ playerStats: playerStats, campaignName: campaignName, onExecute: bonusCastAction, setSecondaryTargetModal: null, characters: characters, setPopupHtml: setPopupHtml });
+    const { pendingMetamagic, pendingAid, handleAidConfirm, handleAidSkip, pendingBarkskin, pendingHealingWord, pendingSanctuary, gateMetamagic, handleConfirm, handleSkip, handleBarkskinConfirm, handleBarkskinSkip, handleHealingWordConfirm, handleHealingWordSkip, handleSanctuaryConfirm, handleSanctuarySkip, pendingLesserRestoration, handleLesserRestorationConfirm, handleLesserRestorationSkip, pendingHex, handleHexConfirm, handleHexSkip } = useSpellMetamagicFlow({ playerStats: playerStats, campaignName: campaignName, onExecute: (spell, metaCtx) => bonusCastAction(spell, { ...metaCtx, attackRollFlags: () => buildBonusSpellRollFlags({ attack: spell, playerStats, campaignName, mapName, conditionAttackMode, conditionEffects }) }), setSecondaryTargetModal: null, characters: characters, setPopupHtml: setPopupHtml });
     const [pendingLesserRestorationTarget, setPendingLesserRestorationTarget] = useState(null);
     const { buildUpcastLevels } = useSpellUpcastFlow(playerStats, campaignName);
 

@@ -213,6 +213,7 @@ vi.mock('../../services/ui/formatUtils.js', () => ({
 }));
 
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js';
+import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js';
 
 const basePlayerStats = {
@@ -300,5 +301,33 @@ describe('CharBonusActions - Spell Cast Flow', () => {
       );
     });
     expect(screen.getByTestId('upcast-levels')).toHaveTextContent('[1,2,3]');
+  });
+});
+
+// PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold):
+// CharBonusActions' cast seam — the useSpellMetamagicFlow onExecute handoff —
+// delivers the LAZY roll-flags carrier (metaCtx.attackRollFlags) to the
+// executor for EVERY bonus-spell gate path (damage cell, spellbook modal,
+// Hex chooser). The hub (noSavePath.js) folds it at the roll decision point
+// (pinned in noSavePath.test.js); this pin owns the delivery wiring — the
+// carrier is attached, NOT fired here (#820 latch-theft law).
+describe('CharBonusActions - PP127 carrier delivery', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    localStorage.clear();
+  });
+
+  it('the cast seam hands the executor a metaCtx carrying the lazy roll-flags carrier', () => {
+    render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [{ name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' }] } })} />);
+
+    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+    flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+
+    expect(castAction).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Shocking Grasp' }),
+      expect.objectContaining({ attackRollFlags: expect.any(Function) }),
+    );
   });
 });

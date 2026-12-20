@@ -6,7 +6,9 @@
  * applyCrusherRiderMove re-check), the oncePerTurn attack_rider lookup
  * bytes, the `_<name>_usedRound` latch key construction (spaces →
  * underscores), the campaign-keyed targetEffects append and latch stamp
- * bytes, the same-round refusal, and applyCrusherEnhancedCritical's te /
+ * bytes, the same-round refusal, the fixpass#849 census F7 corrupt-latch
+ * NaN gate (Batch A: fail closed — rider-move skip, zero writes, one loud
+ * console.error), and applyCrusherEnhancedCritical's te /
  * addExpiration / log bytes.
  *
  * ROUND READ (#1050 FIXED, same class as colossusSlayer.js:17 and
@@ -207,6 +209,27 @@ describe('crusher', () => {
     await crusher.handler(makeCtx(), PREV);
     latch = runtimeWrites.find((w) => w[1] === LATCH);
     expect(latch).toEqual(['Barbarian1', LATCH, { round: 5, activeCreature: 'Barbarian1' }, CAMPAIGN]);
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (skip the rider, zero writes) instead of answering
+  // "not used" and re-writing the push/pull/prone te in the same round.
+  it('round-latch NaN gate: a corrupt latch fails closed — no te, no latch stamp, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    arm({ round: 4 });
+
+    for (const face of ['Crusher', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      runtimeStore[`Barbarian1:${LATCH}`] = face;
+      errSpy.mockClear();
+
+      expect(await crusher.handler(makeCtx(), PREV)).toEqual({ data: PREV });
+      expect(runtimeWrites).toEqual([]); // no te write, no latch stamp
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(runtimeStore[`Barbarian1:${LATCH}`]).toBe(face); // never repaired or overwritten
+      expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+    }
   });
 
   it('gates refuse the move without writes: non-bludgeoning, missing feat, missing oncePerTurn, no target, no options', async () => {

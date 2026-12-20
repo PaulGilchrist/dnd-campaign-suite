@@ -33,7 +33,36 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Read Steps of the Fey count for the modal
     const usesMax = evaluateAutoExpression(auto.uses_expression || 'CHA modifier_min_1', playerStats) || 1;
     const freeCastCountKey = '_Steps_of_the_Fey_freeCastCount';
-    const currentCount = Number(getRuntimeValue(playerName, freeCastCountKey, campaignName) ?? usesMax);
+    const storedCount = getRuntimeValue(playerName, freeCastCountKey, campaignName);
+    const currentCount = Number(storedCount ?? usesMax);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 (c) defense-in-depth —
+    // census lane 5; mistyWandererHandler readFreeCastCount FENCE W shape — the
+    // SAME _Steps_of_the_Fey_freeCastCount bucket family): a corrupt stored
+    // bucket coerces to NaN; this handler has NO zero gate (exhaustion is the
+    // taunt modal's presentation — its hasUses blocks option selection), so the
+    // NaN rode into the modal payload as newCount: a "NaN remaining" display
+    // leak plus a live free-cast Skip leg over a corrupt counter (bounded: the
+    // modal blocks selection so no decrement write lands). The default leg is
+    // the evaluator-backed usesMax (NOT provably finite from this expression —
+    // the FENCE W ruling), so the TWO-operand presence form applies: only a
+    // PRESENT non-finite stored bucket is refused; an absent key keeps the
+    // rules-true usesMax default. The guard sits BEFORE the combat context,
+    // the save DC, and the ability_use log row: FAILS CLOSED with a
+    // defect-naming popup, ZERO writes, no log row (a corrupt store is NOT an
+    // exhaustion face). Finiteness, not typeof.
+    if (storedCount != null && !Number.isFinite(currentCount)) {
+        console.error(`[mistyEscapeHandler] Refusing ${featureName} — stored ${freeCastCountKey} is not a finite number:`, playerName, storedCount);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its stored ${freeCastCountKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // Get combat context for eligible targets (creatures within 5 ft of the space you left/appear in)
     const cs = await getCombatContext(campaignName);

@@ -16,6 +16,22 @@ async function gateBeguilingUses(auto, playerName, featureName, campaignName) {
     const maxUses = auto.uses || 1;
     const currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
 
+    // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE W lane 6 —
+    // the damageReductionHandler:179-182 twin, same provably-finite default
+    // leg): the `?? 0` null leg is provably finite, so a non-finite currentUses
+    // can ONLY be a corrupt stored bucket (BARE form). The base
+    // `currentUses < maxUses` gate is fail-CLOSED on NaN (NaN < 1 is FALSE →
+    // falls to the exhaustion leg), BUT the Pact Magic branch below would spend
+    // a slot on a corrupt counter and hand the caller a proceed result whose
+    // `currentUses + 1` write lands on the hole. Refuse loudly naming the
+    // defect, ZERO writes (no slot spend, no uses write), no log row (developer
+    // guard — a corrupt store is NOT an exhaustion face). Finiteness, not
+    // typeof. The fail-closed base below stays byte-identical for honest faces.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[beguilingDefensesHandler] Refusing Beguiling Defenses activation — stored beguilingDefensesUses is not a finite number:', playerName);
+        return { popup: infoPopup(featureName, `${featureName} could not be used — its stored ${USES_KEY} counter is invalid. Nothing was spent.`, auto) };
+    }
+
     if (currentUses < maxUses) return { currentUses, maxUses };
 
     if (!auto.pactMagicRecharge) {

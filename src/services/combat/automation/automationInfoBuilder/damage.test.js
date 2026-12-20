@@ -204,6 +204,9 @@ describe('damageHandlers – damage_reduction', () => {
         // Q11/#725: no fabricated 'DEX' default — a row authoring no redirect
         // save model (the 5e Deflect Missiles shape) passes through as null.
         expect(result.redirectSave).toBeNull()
+        // BATCH-3 (:1110): the 2014 ki→ranged-attack leg passes through as
+        // null when the row authors no redirectAttack model.
+        expect(result.redirectAttack).toBeNull()
         expect(result.cost).toBeNull()
         expect(result.damageTypes).toEqual([])
         expect(result.condition).toBe('')
@@ -222,6 +225,8 @@ describe('damageHandlers – damage_reduction', () => {
             redirectCost: 1,
             redirectDamage: '1d6',
             redirectSave: 'CON',
+            // BATCH-3 (:1110): the 2014 ki→ranged-attack leg's canonical shape.
+            redirectAttack: { range: '20/60 ft.', damage: '1d6 + DEX modifier' },
             cost: 2,
             damageTypes: ['fire', 'cold'],
             condition: 'wearing_heavy_armor',
@@ -236,6 +241,7 @@ describe('damageHandlers – damage_reduction', () => {
         expect(result.redirectCost).toBe(1)
         expect(result.redirectDamage).toBe('1d6')
         expect(result.redirectSave).toBe('CON')
+        expect(result.redirectAttack).toEqual({ range: '20/60 ft.', damage: '1d6 + DEX modifier' })
         expect(result.cost).toBe(2)
         expect(result.damageTypes).toEqual(['fire', 'cold'])
         expect(result.condition).toBe('wearing_heavy_armor')

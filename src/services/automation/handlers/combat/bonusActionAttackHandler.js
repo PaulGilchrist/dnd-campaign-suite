@@ -50,11 +50,15 @@ async function checkPolearmRequirement(action, playerStats, campaignName, logRef
     // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): the Pole Strike
     // trigger is ATTACK-ONLY — 2024 Polearm Master "immediately after you take the
     // Attack action and attack with a Quarterstaff, a Spear, or a weapon that has
-    // the Heavy and Reach properties". The discriminator folds into the weapon
-    // check: a non-attack stamp (save, spell-save, check, …) or a missing rollType
-    // can never BE the triggering polearm attack — fail-closed, #689 canonical
-    // shape, routed to the existing polearm refusal face below.
-    const isPolearm = lastAttack?.rollType === 'attack' && (await isPolearmWeapon(weaponName));
+    // the Heavy and Reach properties". An EXISTING non-attack stamp (save,
+    // spell-save, check, …) or a missing rollType can never BE the triggering
+    // polearm attack — fail-closed, #689 canonical shape, routed to the existing
+    // polearm refusal face below. A NULL record (no lastAttack) is NOT a wrong-type
+    // stamp: it falls through to the attacker-identity leg (the FT-102 turn gate),
+    // preserving that leg's pinned refusal — the gate targets wrong-type records,
+    // not the missing-record case.
+    const passesRollTypeGate = !lastAttack || lastAttack.rollType === 'attack';
+    const isPolearm = passesRollTypeGate && (await isPolearmWeapon(weaponName));
     if (!isPolearm) {
         const reason = `${action.name} requires you to be holding a Quarterstaff, Spear, or a weapon with the Heavy and Reach properties.`;
         await logRefusal(reason);

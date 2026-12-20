@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { findLastAttack, rollbackSpellEffects } from '../../common/damageRollback.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
@@ -103,21 +104,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // CLA-315 Slow Fall refusal pattern) — the Reaction may only be taken
     // immediately after a SPELL cast by ANOTHER creature that targeted the thief.
     // Refusals spend nothing and log to the campaign log.
-    const refuse = (reason) => {
-        addEntry(campaignName, {
-            type: 'automation',
-            characterName: playerName,
-            automationType: 'spell_thief_refused',
-            name: featureName,
-            description: reason,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[spellThief] Error logging refusal:", e); });
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled spell_thief_refused row (name: not abilityName:, no machine
+    // reason, no 'Nothing spent.') is replaced by the fleet logFeatureRefusal row
+    // — popups stay byte-identical; every gate sits BEFORE the uses spend below.
+    const refuse = (popupText, reason, why) => {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason, why });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: reason,
+                description: popupText,
                 automation: auto,
             },
         };
@@ -125,7 +123,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const cs = await getCombatContext(campaignName);
     if (!cs) {
-        return refuse(`${featureName} requires an active combat. Select a creature in combat and try again.`);
+        return refuse(`${featureName} requires an active combat. Select a creature in combat and try again.`, 'no_active_combat', 'requires an active combat — select a creature in combat and try again.');
     }
 
     // Intentional non-attack reader — ungated per ruling 2026-12-19 :1119.
@@ -137,28 +135,28 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const lastAttack = await findLastAttack(campaignName);
     const attackEvent = lastAttack.attackEvent;
     if (!attackEvent) {
-        return refuse(`${featureName} — no recent spell cast to respond to.`);
+        return refuse(`${featureName} — no recent spell cast to respond to.`, 'no_recent_spell', 'no recent spell cast to respond to.');
     }
 
     if (!isSpellOrigin(attackEvent)) {
-        return refuse(`${featureName} — the most recent attack was not a spell cast. No spell to steal.`);
+        return refuse(`${featureName} — the most recent attack was not a spell cast. No spell to steal.`, 'not_a_spell', 'the most recent attack was not a spell cast — no spell to steal.');
     }
 
     const casterName = action.casterName || attackEvent.attackerName || null;
     if (!casterName) {
-        return refuse(`${featureName} — could not identify the spellcaster.`);
+        return refuse(`${featureName} — could not identify the spellcaster.`, 'caster_unidentified', 'could not identify the spellcaster.');
     }
     if (casterName === playerName) {
-        return refuse(`${featureName} responds to another creature's spell — you cannot steal from yourself.`);
+        return refuse(`${featureName} responds to another creature's spell — you cannot steal from yourself.`, 'own_spell', 'responds to another creature\'s spell — you cannot steal from yourself.');
     }
 
     if (!didTargetThief(attackEvent, playerName)) {
-        return refuse(`${featureName} — the most recent spell did not target you.`);
+        return refuse(`${featureName} — the most recent spell did not target you.`, 'not_target_of_last_attack', 'the most recent spell did not target you.');
     }
 
     const casterCreature = cs.creatures?.find(c => c.name === casterName);
     if (!casterCreature) {
-        return refuse(`${featureName} — ${casterName} is not in combat.`);
+        return refuse(`${featureName} — ${casterName} is not in combat.`, 'caster_not_in_combat', `${casterName} is not in combat.`);
     }
     const isMonsterCaster = casterCreature.type !== 'player';
 

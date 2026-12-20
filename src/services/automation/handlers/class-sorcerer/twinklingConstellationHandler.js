@@ -111,10 +111,29 @@ export async function handle(action, playerStats, campaignName) {
     }
 
     const round = getCurrentCombatRound(campaignName);
-    // W11(a) single-shape read: the stamp is the canonical { round, activeCreature }
-    // record (or absent — the record read of a non-record face is undefined, which
-    // fails the >= gate open exactly as the old 0 default did).
-    const latchRound = getRuntimeValue(playerName, TURN_LATCH_KEY, campaignName)?.round;
+    // W11(a) single-shape read (#822 record-shape convergence — the
+    // damageReductionHandler:157-198 falling-latch twin): the stamp is the
+    // canonical { round, activeCreature } record (or absent — the null leg
+    // keeps the provably finite 0 default; the round-wrap / initiative-roll
+    // clear lanes null this key unconditionally, so the guard below can never
+    // brick the latch).
+    const storedLatch = getRuntimeValue(playerName, TURN_LATCH_KEY, campaignName);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 15 — the
+    // damageReductionHandler:165-182 #361 fail-open LATCH mirror): a corrupt
+    // stored latch resolves to a non-finite round (a non-record face has no
+    // .round; a record's .round can be NaN/'abc'), and `NaN >= round` is
+    // FALSE — the inverted once-per-turn gate FAILS OPEN and admits same-turn
+    // re-use (a DECISION leak, not a NaN write — the stamp side writes a
+    // finite round). The null-leg 0 default is provably finite, so non-finite
+    // can ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+    // defect-naming popup, ZERO writes (no latch stamp), NO
+    // twinkling_constellations_refused row (a corrupt store is NOT an
+    // already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[twinklingConstellationHandler] Refusing constellation switch — stored round latch is not a finite number:', playerName, TURN_LATCH_KEY);
+        return refusal('could not be used — its stored round latch is invalid. Nothing was spent.');
+    }
     if (latchRound >= round) {
         const reason = 'You have already changed constellation this turn.';
         await logRefusal(reason);

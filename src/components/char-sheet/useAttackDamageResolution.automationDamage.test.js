@@ -250,7 +250,7 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
             // featureRiders step null-clears unrelated keys on every attack —
             // pin the one frenzy latch write it must make.
             const stampCalls = setRuntimeValue.mock.calls.filter(c => c[1] === '_frenzyUsedRound');
-            expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', 1, mockCampaignName]]);
+            expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', { round: 1, activeCreature: 'TestFighter' }, mockCampaignName]]);
             // inline rider: no modal may open on the triggering hit
             const modalOpens = setModalState.mock.calls.filter(([u]) => Object.values(u || {}).some(Boolean));
             expect(modalOpens).toHaveLength(0);
@@ -260,7 +260,7 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
             {
                 label: 'skips when already used this round, latch untouched',
                 setup: () => getRuntimeValue.mockImplementation((_n, key) => {
-                    if (key === '_frenzyUsedRound') return 1;
+                    if (key === '_frenzyUsedRound') return { round: 1, activeCreature: 'TestFighter' };
                     return defaultRuntimeValue(_n, key);
                 }),
                 formula: '1d12+3 [slashing]', total: 15, stamped: false,
@@ -270,7 +270,7 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
                 setup: () => {
                     getCurrentCombatRound.mockReturnValue(2);
                     getRuntimeValue.mockImplementation((_n, key) => {
-                        if (key === '_frenzyUsedRound') return 1;
+                        if (key === '_frenzyUsedRound') return { round: 1, activeCreature: 'TestFighter' };
                         return defaultRuntimeValue(_n, key);
                     });
                 },
@@ -303,7 +303,7 @@ describe('useAttackDamageResolution - automation damage trigger dispatch', () =>
             expect(rollDamage).toHaveBeenCalledWith(expect.objectContaining({ formula, total }));
             const stampCalls = setRuntimeValue.mock.calls.filter(c => c[1] === '_frenzyUsedRound');
             if (stamped) {
-                expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', round ?? 1, mockCampaignName]]);
+                expect(stampCalls).toEqual([['TestFighter', '_frenzyUsedRound', { round: round ?? 1, activeCreature: 'TestFighter' }, mockCampaignName]]);
             } else {
                 expect(stampCalls).toHaveLength(0);
             }

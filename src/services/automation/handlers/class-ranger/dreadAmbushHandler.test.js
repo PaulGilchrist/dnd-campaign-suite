@@ -210,7 +210,7 @@ describe('dreadAmbushHandler', () => {
         [
             'last attack made by another creature',
             () => findLastAttack.mockResolvedValue(
-                makeHitAttack({ attackEvent: { attackerName: 'Goblin', damageApplied: true } }),
+                makeHitAttack({ attackEvent: { attackerName: 'Goblin', damageApplied: true, rollType: 'attack' } }),
             ),
             makeAction().automation,
             'Dread Ambush: You must be the attacker to use this feature.',
@@ -219,11 +219,31 @@ describe('dreadAmbushHandler', () => {
         [
             'last attack applied no damage',
             () => findLastAttack.mockResolvedValue(
-                makeHitAttack({ attackEvent: { attackerName: playerName, damageApplied: false } }),
+                makeHitAttack({ attackEvent: { attackerName: playerName, damageApplied: false, rollType: 'attack' } }),
             ),
             makeAction().automation,
             'Dread Ambush: No damage was applied by your last attack.',
             { reason: 'no_damage_dealt', why: 'the last attack dealt no damage.' },
+        ],
+        [
+            // #803 rollType gate (ruling 2026-12-19 :1119): a non-attack stamp is
+            // refused at the trigger even when the attacker/damage fields would pass.
+            'last record is a save roll (rollType gate)',
+            () => findLastAttack.mockResolvedValue(
+                makeHitAttack({ attackEvent: { attackerName: playerName, damageApplied: true, rollType: 'save' } }),
+            ),
+            makeAction().automation,
+            'Dread Ambush: No recent attack found. Must be used after you deal damage with a weapon attack.',
+            { reason: 'no_recent_attack', why: 'no recent attack found.' },
+        ],
+        [
+            'last record lacks rollType (fail-closed)',
+            () => findLastAttack.mockResolvedValue(
+                makeHitAttack({ attackEvent: { attackerName: playerName, damageApplied: true, rollType: undefined } }),
+            ),
+            makeAction().automation,
+            'Dread Ambush: No recent attack found. Must be used after you deal damage with a weapon attack.',
+            { reason: 'no_recent_attack', why: 'no recent attack found.' },
         ],
     ])('refuses with %s: exact refusal popup and zero-spend write census', async (_label, setup, automation, description, refusal) => {
         setup();
@@ -259,6 +279,46 @@ describe('dreadAmbushHandler', () => {
             description: `Dread Ambush refused: ${refusal.why} Nothing spent.`,
         }));
         expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('refuses a corrupt stored uses bucket loudly with the defect popup, console.error, and zero writes — no refusal row (FENCE M lane 8)', async () => {
+        // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 8: a corrupt
+        // dreadAmbushUses coerces to NaN through Number(), and `NaN <= 0` is
+        // FALSE — the uses gate would PASS and the spend would write NaN−1
+        // (counter back to "full" = infinite uses). TWO-operand guard (the
+        // default leg is the automation expression evaluator): loud
+        // console.error + defect popup, ZERO writes, and NO
+        // dread_ambush_refused row — a corrupt store is NOT an exhaustion row
+        // (developer guard). Distinct from the refusal table above: every row
+        // there logs; this face logs NOTHING.
+        const action = makeAction();
+        getRuntimeValue.mockImplementation((_p, key) =>
+            key === 'dreadAmbushUses' ? 'abc' : key === 'characters' ? [] : undefined);
+        const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const result = await handle(action, makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Dread Ambush',
+                description: 'Dread Ambush could not be used — its stored dreadAmbushUses counter is invalid. Nothing was spent.',
+                automation: action.automation,
+            },
+        });
+        expect(consoleSpy).toHaveBeenCalledTimes(1);
+        expect(consoleSpy).toHaveBeenCalledWith(
+            '[dreadAmbushHandler] Refusing Dread Ambush uses read — stored dreadAmbushUses is not a finite number:',
+            playerName,
+            'abc',
+        );
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+
+        consoleSpy.mockRestore();
     });
 
     it('allows a once-per-turn use in a later round and marks the new round', async () => {

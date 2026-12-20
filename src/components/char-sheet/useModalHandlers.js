@@ -65,7 +65,14 @@ export default function useModalHandlers({
         const newRolls = [...rolls, ...bonusRolls];
         const playerName = playerStats.name;
         const currentRound = getCurrentCombatRound(campaignName);
-        setRuntimeValue(playerName, '_divineFuryUsedRound', currentRound, campaignName);
+        // Shape convergence (owner ruling 2026-12-19 BATCH-2, fixpass#847): the
+        // Divine Fury latch joins the canonical { round, activeCreature } record —
+        // this lane was self-consistent bare-on-bare with the step writer, but ONE
+        // canonical shape is the law; the all-or-nothing lane converges BOTH faces
+        // together (the step reader + writer in attackRollBonuses.js flip to the
+        // record + stored?.round in the same change). activeCreature is the
+        // HOLDER's name (FT-082).
+        setRuntimeValue(playerName, '_divineFuryUsedRound', { round: currentRound, activeCreature: playerName }, campaignName);
         setModalState({ divineFuryChoice: null });
         setPendingDamage(null);
         proceedWithDamage({ attack, formula: newFormula, total: newTotal, rolls: newRolls, modifier });

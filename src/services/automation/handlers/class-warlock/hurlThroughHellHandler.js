@@ -110,8 +110,27 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const damageTotal = dieRoll?.total || 0;
 
     // Check uses remaining
-    let currentUses = Number(getRuntimeValue(playerName, USES_KEY, campaignName) ?? 0);
+    const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);
+    const currentUses = Number(storedUses ?? 0);
     const maxUses = auto.uses || 1;
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 (c) defense-in-depth —
+    // census lane 2; fence-B reactionSaveHealHandler bare-before-use shape): a
+    // corrupt stored bucket coerces to NaN; `NaN < maxUses` is FALSE and the
+    // pact arm is FALSE too (hasPactSlotAvailable requires currentUses >=
+    // maxUses — NaN fails it), so canUse refused with a FABRICATED
+    // no_uses_remaining exhaustion row over a corrupt counter and the
+    // corruption persisted unrepaired (the bounded face: a fabricated
+    // exhaustion claim, never a NaN write — the modal's hasUse floor and the
+    // fence-B readPactSlotSpend guard hold the write lane). The default leg is
+    // the literal 0 — provably finite — so non-finite can ONLY be a corrupt
+    // stored bucket: the BARE single-operand form applies. FAILS CLOSED: loud
+    // console.error + defect-naming popup, ZERO writes, NO refusal-log row (a
+    // corrupt store is NOT an exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[hurlThroughHell] Refusing uses gate — stored ${USES_KEY} bucket is not a finite number:`, playerName, storedUses);
+        return hurlPopup(featureName, auto, `${featureName} could not be used — its stored ${USES_KEY} counter is invalid. Nothing was spent.`);
+    }
 
     // Find Pact Magic slot level (highest spell slot level the warlock has)
     const pactSlotLevel = findPactSlotLevel(playerStats);

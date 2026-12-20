@@ -48,7 +48,7 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
 
 // ── Re-import after mocking ────────────────────────────────────
 
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -242,6 +242,89 @@ describe('hurlThroughHellHandler.handle', () => {
                 abilityName: 'Hurl Through Hell',
             }));
         });
+    });
+
+    // ── Corrupt uses bucket (validate-first, NaN-GATE TIER-2 (c)
+    // defense-in-depth, census lane 2) ──
+    // A corrupt stored bucket ('abc' → NaN) made `NaN < maxUses` FALSE and the
+    // pact arm FALSE too (hasPactSlotAvailable requires currentUses >= maxUses —
+    // NaN fails it), so canUse refused with a FABRICATED no_uses_remaining
+    // exhaustion row over a corrupt counter and the corruption persisted
+    // unrepaired (the bounded face: a fabricated exhaustion claim, never a NaN
+    // write — the modal's hasUse floor and the fence-B readPactSlotSpend guard
+    // hold the write lane). The default leg is the literal 0 (provably finite)
+    // → BARE single-operand form. Defect-naming popup, ZERO writes, NO
+    // refusal-log row (a corrupt store is NOT an exhaustion face).
+
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['an object', {}],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('refuses a corrupt uses bucket (%s) with a defect-naming popup — no fabricated exhaustion row, no writes', async (_label, uses) => {
+        mockRuntime({ uses });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction();
+            const result = await handle(action, makePlayerStats(), CAMPAIGN, MAP);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe(
+                'Hurl Through Hell could not be used — its stored hurlThroughHellUses counter is invalid. Nothing was spent.'
+            );
+            expect(result.payload.automation).toEqual(action.automation);
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[hurlThroughHell] Refusing uses gate — stored hurlThroughHellUses bucket is not a finite number:',
+                PLAYER_NAME, uses,
+            );
+            // Zero writes + NO refusal-log row (the fabricated
+            // no_uses_remaining exhaustion row is dead).
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('the pact-arm face is dead on a corrupt counter: refuses even with pactMagicRecharge and a slot available — no slot read, no spend', async () => {
+        // Pre-fix NaN failed BOTH arms (NaN < maxUses FALSE; hasPactSlotAvailable
+        // requires currentUses >= maxUses — FALSE) and refused with a fabricated
+        // slot-exhaustion popup. The guard kills the face at the entry read:
+        // the slot key is never even consulted.
+        mockRuntime({ uses: 'abc', slots: { 5: 1 } });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(
+                makeAction({ automation: { pactMagicRecharge: true } }),
+                makePlayerStats({ spellAbilities: { spell_slots_level_5: 1 } }),
+                CAMPAIGN,
+                MAP,
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('could not be used');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(getRuntimeValue).not.toHaveBeenCalledWith(PLAYER_NAME, 'spell_slots_level_5', CAMPAIGN);
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    it('an unset uses key keeps the rules-true 0 baseline — the ?? default leg opens the modal for a fresh warlock (unset pin)', async () => {
+        // Genuinely ABSENT key (null — the destructure default only fires on
+        // undefined): the `?? 0` leg feeds the bare guard a finite 0, `0 < 1`
+        // is TRUE, and the modal opens with the rules-true fresh baseline (the
+        // UNSET baseline the guard must never refuse).
+        mockRuntime({ uses: null });
+
+        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, MAP);
+
+        expect(result.type).toBe('modal');
+        expect(result.payload.currentUses).toBe(0);
     });
 
     it('re-arms on the next round: a stored latch from a previous round allows use', async () => {

@@ -5,21 +5,26 @@ import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
-import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
-import { ancestryNoUsesPopup, frostsChillAttackerGate, stormsThunderTargetGate, attackerRollGate, resolveAncestryUses, applyAncestryDamage, ancestryDamagePopup, applySpeedReductionEffect, logSpeedReductionCondition, stormsThunderRangeRefusal, stonesEnduranceDamageGate, stonesEnduranceRoundRefusal, stonesEnduranceCapNote, applyHillsTumbleEffect } from './giantAncestryUtils.js';
+import { ancestryNoUsesPopup, ancestryCorruptUsesPopup, ancestryInfoPopup, frostsChillAttackerGate, stormsThunderTargetGate, attackerRollGate, resolveAncestryUses, applyAncestryDamage, ancestryDamagePopup, applySpeedReductionEffect, logSpeedReductionCondition, stormsThunderRangeRefusal, stonesEnduranceDamageGate, stonesEnduranceRoundRefusal, stonesEnduranceCapNote, applyHillsTumbleEffect } from './giantAncestryUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 
 export async function handleCloudsJauntDirect(action, playerStats, campaignName) {
-    const usesKey = getRuntimeUsesKey("Cloud's Jaunt");
-    const usesMax = playerStats.proficiency || 0;
-    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+    const optName = "Cloud's Jaunt";
+    // FENCE M lane 2 (fixpass#842 census NaN-GATE TIER-2): the inline
+    // proficiency-max read was a byte-identical duplicate of
+    // resolveAncestryUses — it now rides the resolver so lane 1's
+    // validate-first guard closes this gate too (repo law: one canonical
+    // read/guard per family). Honest-path behaviour is unchanged.
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     // W13=A part iv-d: the zero-uses refusal was an inline popup-only build
     // bypassing ancestryNoUsesPopup — now routed through the shared helper like
     // every other ancestor's uses gate (W13=G12c): byte-identical popup + the
     // logged clouds_jaunt_refused row (reason no_uses_remaining), before any spend.
-    if (currentUses <= 0) return ancestryNoUsesPopup("Cloud's Jaunt", action.automation, currentUses, playerStats.name, campaignName);
+    if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
@@ -44,7 +49,12 @@ export async function handleCloudsJauntDirect(action, playerStats, campaignName)
 
 export async function handleFiresBurnDirect(action, playerStats, campaignName) {
     const optName = "Fire's Burn";
-    const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    // FENCE M lane 3 corrupt face (the resolver guard logged the defect):
+    // defect popup before the zero gate — zero writes, no row, never the
+    // exhaustion copy.
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
 
@@ -81,7 +91,12 @@ export async function handleFiresBurnDirect(action, playerStats, campaignName) {
 
 export async function handleFrostsChillDirect(action, playerStats, campaignName) {
     const optName = "Frost's Chill";
-    const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    // FENCE M lane 4 corrupt face (the resolver guard logged the defect):
+    // defect popup before the zero gate — zero writes, no row, never the
+    // exhaustion copy.
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
@@ -127,7 +142,12 @@ export async function handleFrostsChillDirect(action, playerStats, campaignName)
 // hills_tumble_refused (attack_missed / no_damage_dealt) and ZERO spend.
 export async function handleHillsTumbleDirect(action, playerStats, campaignName) {
     const optName = "Hill's Tumble";
-    const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    // FENCE M lane 5 corrupt face (the resolver guard logged the defect):
+    // defect popup before the zero gate — zero writes, no row, never the
+    // exhaustion copy.
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
@@ -170,9 +190,29 @@ export async function handleHillsTumbleDirect(action, playerStats, campaignName)
     };
 }
 
+// FENCE M complexity relief (#295 law — fixpass#842 census FENCE M lane 6):
+// the corrupt-face guard pushed handleStonesEnduranceDirect over the
+// complexity ratchet; the cap-note composition (two ternaries, one concept —
+// the log suffix and the popup suffix both derive from the same capNote)
+// moves here unchanged: behavior-preserving extraction per the #846/#851
+// complexity-forced precedent. The guard idiom and every landed hunk (the
+// CLA-335 round latch, the damage gate, the spend) stay byte-identical.
+function stonesEnduranceCapSuffixes(totalHeal, rawHeal, finalHeal) {
+    const capNote = stonesEnduranceCapNote(totalHeal, rawHeal, finalHeal);
+    return {
+        logSuffix: capNote ? `, ${capNote}` : '',
+        popupSuffix: capNote ? ` (${capNote})` : '',
+    };
+}
+
 export async function handleStonesEnduranceDirect(action, playerStats, campaignName) {
     const optName = "Stone's Endurance";
-    const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    // FENCE M lane 6 corrupt face (the resolver guard logged the defect):
+    // defect popup before the zero gate — zero writes, no row, never the
+    // exhaustion copy.
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;
@@ -192,7 +232,32 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRoundKey = '_Stones_Endurance_usedRound';
-    const usedRound = getRuntimeValue(playerStats.name, usedRoundKey, campaignName)?.round;
+    // W11(a) single-shape read (#822 record-shape convergence — the
+    // damageReductionHandler:160-164 twin): the stamp is the canonical
+    // { round, activeCreature } record (or absent — the null leg keeps the
+    // provably finite 0 default; the round-wrap / initiative-roll clear lanes
+    // null this key unconditionally, so the guard below can never brick the
+    // latch).
+    const storedLatch = getRuntimeValue(playerStats.name, usedRoundKey, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Round-latch ADDENDUM guard (fixpass#860 — the #854 cross-fence finding,
+    // the round-latch family's undisputed sibling; the landed Batch A-D
+    // canonical shape, the damageReductionHandler:165-182 #361 fail-open
+    // LATCH mirror): a corrupt stored latch resolves to a non-finite round (a
+    // non-record face has no .round; a record's .round can be NaN/'abc'), and
+    // `?.round === currentRound` FAILED OPEN — the trait re-fired in the same
+    // round (a DECISION leak, not a NaN write — the markOncePerTurn stamp side
+    // writes a finite round). The null-leg 0 default is provably finite and
+    // currentRound (`|| 1`) is never 0, so the unset baseline stays
+    // byte-identical. FAIL CLOSED: loud console.error + the lane's
+    // defect-naming popup — NEVER the stonesEnduranceRoundRefusal exhaustion
+    // face (a corrupt store is NOT an already-used row), ZERO writes (no uses
+    // spend, no latch stamp), NO stones_endurance_refused row. Finiteness,
+    // not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error("[giantAncestryTraits] Refusing Stone's Endurance — stored round latch is not a finite number:", playerStats.name, usedRoundKey);
+        return ancestryInfoPopup(optName, `${optName} could not be used — its stored round latch is invalid. Nothing was spent.`, action.automation);
+    }
     if (usedRound === currentRound) {
         return stonesEnduranceRoundRefusal(campaignName, playerStats, optName, action.automation);
     }
@@ -210,14 +275,13 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
     const healResult = applyHealingToTarget(cs, playerStats.name, rawHeal, campaignName);
     const finalHeal = healResult?.actualHeal ?? rawHeal;
 
-    const capNote = stonesEnduranceCapNote(totalHeal, rawHeal, finalHeal);
-    const capText = capNote ? `, ${capNote}` : '';
+    const capSuffixes = stonesEnduranceCapSuffixes(totalHeal, rawHeal, finalHeal);
 
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: optName,
-        description: `${playerStats.name} used ${optName} to heal ${finalHeal} HP (rolled ${enduranceRoll.total} + ${conMod} CON modifier = ${totalHeal}${capText}).`,
+        description: `${playerStats.name} used ${optName} to heal ${finalHeal} HP (rolled ${enduranceRoll.total} + ${conMod} CON modifier = ${totalHeal}${capSuffixes.logSuffix}).`,
     }).catch((e) => { console.error("[giantAncestry] Error:", e); });
 
     await addEntry(campaignName, {
@@ -235,7 +299,7 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
             type: 'automation_info',
             name: optName,
             automationType: 'stones_endurance',
-            description: `${optName}: Rolled <strong>${enduranceRoll.total}</strong> + ${conMod} CON = <strong>${totalHeal}</strong>${capText ? ` (${capNote})` : ''}. Healed <strong>${finalHeal}</strong> HP.`,
+            description: `${optName}: Rolled <strong>${enduranceRoll.total}</strong> + ${conMod} CON = <strong>${totalHeal}</strong>${capSuffixes.popupSuffix}. Healed <strong>${finalHeal}</strong> HP.`,
             automation: action.automation,
         },
     };
@@ -243,7 +307,12 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
 
 export async function handleStormsThunderDirect(action, playerStats, campaignName, _mapName) {
     const optName = "Storm's Thunder";
-    const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);
+    const { usesKey, currentUses, corrupt } = resolveAncestryUses(playerStats, optName, campaignName);
+
+    // FENCE M lane 7 corrupt face (the resolver guard logged the defect):
+    // defect popup before the zero gate — zero writes, no row, never the
+    // exhaustion copy.
+    if (corrupt) return ancestryCorruptUsesPopup(optName, action.automation, usesKey);
 
     const noUses = ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
     if (noUses) return noUses;

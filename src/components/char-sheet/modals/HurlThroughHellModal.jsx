@@ -9,6 +9,29 @@ import { addExpiration } from '../../../services/rules/effects/expirations.js';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
+// fixpass#842 NaN-GATE TIER-2 FENCE B (ADJACENT lane — the #458 face-2
+// floor's NaN face): the pact-spend decrement reads the slot bucket with a
+// `?? playerStats.spellAbilities?.[slotKey] ?? 0` default (a character-data
+// fallback chain — NOT provably finite from this expression), so the
+// TWO-operand presence form applies (the celestialRevelationHandler fence-S
+// precedent): a PRESENT non-finite stored bucket is refused ('abc' → NaN —
+// the #458 Math.max(0, NaN−1) floor MISSES the NaN face and writes NaN,
+// resetting the slot pool); an absent key keeps the rules-true data/0
+// default. The finite floor (#458 face 2) stays inside the helper. Corrupt
+// face: loud console.error naming the defect + null — the caller refuses
+// BEFORE any write (the #458 face-5 refuse-before-the-spend idiom, the roll
+// gate in handleConfirm is the in-file twin); NO refusal-log row (developer
+// guard — a corrupt store is NOT an exhaustion face). Finiteness, not
+// typeof. Returns the finite post-spend slot count otherwise.
+function readPactSlotSpend(slotKey, playerName, storedSlots, dataSlots) {
+    const currentSlots = Number(storedSlots ?? dataSlots ?? 0);
+    if (storedSlots != null && !Number.isFinite(currentSlots)) {
+        console.error(`[hurlThroughHell] Refusing pact slot spend — stored ${slotKey} is not a finite number:`, playerName, storedSlots);
+        return null;
+    }
+    return Math.max(0, currentSlots - 1);
+}
+
 function HurlThroughHellModal({ action, playerStats, campaignName, targetName, saveType, saveDc, damageType, damageExpression, damageTotal, _dieRoll, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
     const [result, setResult] = useState(null);
@@ -80,6 +103,24 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
         }
         const actualDamageTotal = actualDieRoll.total;
 
+        // fixpass#842 FENCE B (ADJACENT lane) — pact-slot pre-validation
+        // BEFORE any write (the #458 face-5 refuse-before-the-spend idiom —
+        // the roll gate above is the in-file twin): a corrupt slot cell
+        // ('abc' → NaN) used to sail past the #458 Math.max(0, NaN−1) floor
+        // (which misses the NaN face) and write NaN into the slot — resetting
+        // the pool. The corrupt face refuses HERE: info screen intact, nothing
+        // spent, Cancel works; the loud console.error already fired inside
+        // readPactSlotSpend. The read runs only on the needsPactSlot face
+        // (the same condition as the spend branch — needsPactSlot implies
+        // !hasUse), so the hasUse and no-pact arms never touch the bucket.
+        const slotKey = `spell_slots_level_${pactSlotLevel}`;
+        let pactSlotSpend = null;
+        if (needsPactSlot) {
+            const storedSlots = getRuntimeValue(playerName, slotKey, campaignName);
+            pactSlotSpend = readPactSlotSpend(slotKey, playerName, storedSlots, playerStats.spellAbilities?.[slotKey]);
+            if (pactSlotSpend === null) return;
+        }
+
         dispatchedRef.current = true;
         setStep('result');
 
@@ -92,15 +133,12 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
         if (hasUse) {
             await setRuntimeValue(playerName, 'hurlThroughHellUses', currentUses + 1, campaignName);
         } else if (needsPactSlot) {
-            const slotKey = `spell_slots_level_${pactSlotLevel}`;
-            const currentSlots = Number(getRuntimeValue(playerName, slotKey, campaignName) ?? playerStats.spellAbilities?.[slotKey] ?? 0);
-            // Floor at 0 (fixpass#458 face 2): the gate (hasPactSlotAvailable,
-            // pactMagicUtils.js) and this read share one expression, but a slot
-            // consumed/corrupted between the two reached currentSlots−1 — a
-            // negative-count write into an absent cell. The counter stays in
-            // its honest domain (>= 0); the TOCTOU window itself is the
-            // recorded residual (backlog :1929 item 5), not this write's job.
-            await setRuntimeValue(playerName, slotKey, Math.max(0, currentSlots - 1), campaignName);
+            // Spend amount pre-validated + floored by readPactSlotSpend (#842
+            // adjacent lane; the #458 face-2 floor lives in the helper — the
+            // gate (hasPactSlotAvailable, pactMagicUtils.js) and the read
+            // share one expression, and the TOCTOU window between them is the
+            // recorded residual, backlog :1929 item 5). Finite by contract.
+            await setRuntimeValue(playerName, slotKey, pactSlotSpend, campaignName);
             // The slot PAYS for this activation (fixpass#324; #322/PP92 twin):
             // this arm fires only at an exhausted counter (hasUse is false) and
             // never writes hurlThroughHellUses — only the hasUse arm does — so

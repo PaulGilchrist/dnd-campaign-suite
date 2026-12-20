@@ -284,6 +284,41 @@ describe('buildCunningStrikeStep (CLA-188)', () => {
     expect(result.modal?.type).toBe('cunningStrike');
   });
 
+  // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
+  // corrupt-latch NaN gate on the Cunning Strike offer seam. The former
+  // resolveRoundStamp `raw?.round ?? null` face answered "not used" for every
+  // corrupt face — the chooser RE-OFFERED and the sneak dice re-applied. The
+  // canonical read + Number.isFinite guard fails closed: the chooser does NOT
+  // re-offer, and the corrupt face is never repaired or overwritten. The unset
+  // baseline is already CANON at 'qualifying hit' above (fresh → offer + sink
+  // bytes; readLatchRound's null leg resolves 0, which never matches the round).
+  it.each([
+    ['a non-record string', 'Cunning Strike'],
+    ['a raw number', 4],
+    ['a record with a non-numeric round', { round: 'abc' }],
+    ['a record with a NaN round', { round: NaN }],
+    ['a record with an Infinity round', { round: Infinity }],
+  ])('round-latch NaN gate: corrupt _CunningStrike_usedRound (%s) → the chooser does NOT re-offer, zero writes, one loud console.error', async (_label, face) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // A stale skip stamp rides alongside: the round-wrap hygiene eviction
+      // would WRITE (null the skip) if the corrupt-face guard did not fail
+      // closed BEFORE it — zero writes is only falsifiable with this seed.
+      runtimeValues({ lastAttack: { hit: true }, _CunningStrike_usedRound: face, _cunningStrikeSkippedRound: { round: 1, activeCreature: HOLDER } });
+      getCurrentCombatRound.mockReturnValue(2);
+      const ctx = makeCtx();
+      const result = await csStep.handler(ctx);
+      expect(result).toEqual({ data: { sneakDice: 7 } }); // pass-through — no _cunningStrike offer
+      expect(ctx.setAttackRiderModal).not.toHaveBeenCalled(); // chooser does not re-offer
+      expect(setRuntimeValue).not.toHaveBeenCalled(); // no hygiene eviction, no stamp
+      expect(getRuntimeValue(HOLDER, '_CunningStrike_usedRound')).toBe(face); // never repaired or overwritten
+      expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      expect(errSpy).toHaveBeenCalledWith('[attackRollRiders] Refusing Cunning Strike chooser offer — stored round latch is not a finite number:', HOLDER, '_CunningStrike_usedRound');
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it.each([
     ['no Cunning Strike passive', [], 7],
     ['sneak dice unavailable', [csPassive], 0],

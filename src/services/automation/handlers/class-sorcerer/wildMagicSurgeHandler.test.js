@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-19
 // Main lane: steady-state wild magic surge behaviour — roll-mode modals, autoSurge
 // bypass, once-per-turn latch, and use-marking/consumption happy paths.
 // CLA-389 gate-vs-chooser orderings (armed flag/passive meeting a gate MISS, the
 // lv14 controlledChaos affirmative pin) live in wildMagicSurgeHandler.cla389-gate.test.js
 // and are deliberately NOT re-pinned here.
 //
-// SHAPES (2026-11-27 trim; 2026-12-13 tighten — 18 tests, count was stale at "20"):
+// SHAPES (2026-11-27 trim; 2026-12-13 tighten; 2026-12-19 FENCE-S ADDENDUM — 23 tests):
 // every popup/modal is pinned FULL-SHAPE (toEqual, so an added/renamed payload key is
 // a failure) and every handler makes an EXACT ORDERED COMMIT CENSUS
 // (`setRuntimeValue.mock.calls` toEqual) plus an EXACT log-row census (no
 // objectContaining slack). Date.now is frozen so recorded surge rows carry a
 // pin-able timestamp. Negative/garbage use-counts were folded away where they hit the
-// SAME branch as zero — except the consume composite's NaN cell, which survives
-// because a `!== 0`-style guard passes NaN where zero fails. The empty-table default
+// SAME branch as zero; the consume face's corrupt cell is no longer folded — the
+// FENCE-S ADDENDUM guard gives it its own loud-refusal pin (the old fold pinned a
+// fail-open consume: NaN skipped the spend but still deactivated + reported
+// consumed). The empty-table default
 // is pinned ONCE for both surge modals instead of once per lane. The double-roll
 // PASSIVE arming lane and the gate-MISS cells are the gate sibling's; not restated
 // here.
@@ -364,6 +366,28 @@ describe('wildMagicSurgeHandler', () => {
             });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
         });
+
+        it('should refuse loudly with zero writes and no refusal row when the stored use count is corrupt (NaN-GATE FENCE S lane 12)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            seedRuntime({ tamedSurgeUses: 'abc' });
+
+            const result = await handleTamedSurge(makeAction(), makePlayerStats(), 'campaign', 'map');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Wild Magic Surge',
+                    description: 'Wild Magic Surge could not be used — its stored tamedSurgeUses counter is invalid. Nothing was spent.',
+                    automation: { type: 'wild_magic_surge' },
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+            // Developer guard: a corrupt store is NOT an exhaustion face — the
+            // exhausted face logs a no_uses_remaining row; this face logs nothing.
+            expect(logService.addEntry.mock.calls).toEqual([]);
+        });
     });
 
     describe('onTamedSurgeSelected', () => {
@@ -375,6 +399,33 @@ describe('wildMagicSurgeHandler', () => {
             expect(result).toBeNull();
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
             expect(logService.addEntry).not.toHaveBeenCalled();
+        });
+
+        it('should return null and write nothing when the stored use count is corrupt (NaN-GATE FENCE S lane 13)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            seedRuntime({ tamedSurgeUses: 'abc' });
+
+            const result = await onTamedSurgeSelected(makeAction(), makePlayerStats(), 'campaign', { effect: 'Test effect' });
+
+            expect(result).toBeNull();
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // Zero writes: no effect append, no counter spend, no log row.
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+            expect(logService.addEntry).not.toHaveBeenCalled();
+        });
+
+        it('should spend the default one use when nothing is recorded (NaN-GATE FENCE S lane 13 unset pin)', async () => {
+            // Fresh creature: the null→1 default flows — the effect appends and
+            // the counter writes 0 (the rules-true unset baseline is preserved).
+            seedRuntime();
+
+            const result = await onTamedSurgeSelected(makeAction(), makePlayerStats(), 'campaign', { effect: 'Test effect' });
+
+            expect(result.type).toBe('popup');
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+                ['TestSorcerer', 'wildMagicSurgeEffects', [{ roll: 'tamed', effect: 'Test effect', duration: null, timestamp: NOW }], 'campaign', true],
+                ['TestSorcerer', 'tamedSurgeUses', 0, 'campaign', true],
+            ]);
         });
 
         it('should append the tamed effect before decrementing uses, log, and fall back to the tamed automation type', async () => {
@@ -558,6 +609,29 @@ describe('wildMagicSurgeHandler', () => {
             }]]);
         });
 
+        it('should refuse loudly with zero writes and no refusal row when the stored use count is corrupt (NaN-GATE FENCE S lane 14)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            seedRuntime({ featsOfChaosUses: 'abc' });
+
+            const result = await handleFeatsOfChaos(makeFoCAction(), makePlayerStats(), 'campaign', 'map');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Feats of Chaos',
+                    description: 'Feats of Chaos could not be used — its stored featsOfChaosUses counter is invalid. Nothing was spent.',
+                    automation: { type: 'feats_of_chaos' },
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // Zero writes: no uses spend, no active flag. Developer guard: a
+            // corrupt store is NOT an exhaustion face — the exhausted face logs
+            // a feats_of_chaos_refused row; this face logs nothing.
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+            expect(logService.addEntry.mock.calls).toEqual([]);
+        });
+
         it('should decrement a recorded use and arm the feature, defaulting to one use when none is recorded', async () => {
             seedRuntime({ featsOfChaosUses: 2 });
 
@@ -619,21 +693,39 @@ describe('wildMagicSurgeHandler', () => {
             ]);
         });
 
-        it('should deactivate without touching uses when the stored count is exhausted or non-numeric', async () => {
-            // 0 and a garbage string both fail the `> 0` spend guard, so the only
-            // commit each time is the deactivation — never a negative use count.
+        it('should deactivate without touching uses when the stored count is exhausted', async () => {
+            // 0 fails the `> 0` spend guard, so the only commit is the
+            // deactivation — never a negative use count.
             seedRuntime({ featsOfChaosUses: 0 });
             const exhausted = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
 
-            seedRuntime({ featsOfChaosUses: 'not-a-number' });
-            const garbage = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
-
             expect(exhausted).toEqual({ featsOfChaosConsumed: true });
-            expect(garbage).toEqual({ featsOfChaosConsumed: true });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
                 ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
-                ['TestSorcerer', 'featsOfChaosActive', false, 'campaign', true],
             ]);
+        });
+
+        // NaN-GATE FENCE-S ADDENDUM (owner ruling 2026-12-19; surfaced by the
+        // fixpass#846 census): the garbage-string cell used to pin the FAIL-OPEN
+        // consume — NaN failed the `> 0` spend guard (no spend write) but the
+        // leg still cleared featsOfChaosActive and returned consumed: the player
+        // lost the feature for free and the corrupt value silently survived.
+        // The pin flips with the guard: the corrupt face refuses loudly, consumes
+        // nothing, and LEAVES the corrupt bucket in place (zero writes — the
+        // guard idiom never repairs).
+        it('should refuse loudly with zero writes when the stored use count is corrupt — nothing consumed, corrupt value left in place', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            seedRuntime({ featsOfChaosUses: 'not-a-number' });
+
+            const result = await onFeatsOfChaosConsume(makeAction(), makePlayerStats(), 'campaign', 'map');
+
+            expect(result).toEqual({ featsOfChaosConsumed: false });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // Zero writes: no uses spend, no active-flag clear — the feature
+            // survives and the corrupt bucket is left for the GM. Developer
+            // guard: no log rows on this face.
+            expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+            expect(logService.addEntry.mock.calls).toEqual([]);
         });
     });
 });

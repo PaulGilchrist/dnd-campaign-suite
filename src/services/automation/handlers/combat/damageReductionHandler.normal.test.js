@@ -5,6 +5,7 @@
 //   - zero_on_success effect (Intervene Shield)                 -> damageReductionHandler.zero-on-success.test.js
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / redirectSaveDc) -> damageReductionHandler.redirect.test.js
+//   - redirectAttack missile-throw leg (2014 ki→ranged attack) -> damageReductionHandler.missile-throw.test.js
 //   - THIS FILE: attackTriggerRefusal, matchesTrigger (non-falling — canonical home),
 //     rollReductionExpression, applyDeflectHeal + logDeflectHeal, ability_use logging, popup composition.
 //     fixpass#709 (OWNER RULING SESSION 25 WAVE 1 — Dampen Elements "resistance"
@@ -27,6 +28,13 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
 
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
+  // BATCH-3 (:1110) additive: the redirectAttack missile-throw leg resolves
+  // through these canonical d20/dice primitives — carried so the handler's
+  // static imports bind (the leg itself is pinned in .missile-throw.test.js).
+  rollD20: vi.fn(),
+  rollDisadvantage: vi.fn(),
+  rollExpressionDoubled: vi.fn(),
+  canRollExpression: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -54,8 +62,13 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
 // fleet range check. Default fail-closed (false) — the ally-in-scope tests
 // arm true explicitly; the holder path never consults it (targetName ===
 // playerName short-circuits the scope branch before isWithinRange).
+// BATCH-3 (:1110) additive: the handler now also imports rangeValidation
+// (rangePairToFeet — the redirectAttack range vocabulary), which itself
+// imports isDistanceInRange from this module — carried so the transitive
+// named import binds.
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
   isWithinRange: vi.fn(),
+  isDistanceInRange: vi.fn(),
 }));
 
 // ── Imports ────────────────────────────────────────────────────
@@ -285,11 +298,16 @@ describe('damageReductionHandler - normal damage reduction', () => {
 
       await handle(makeAction({ reductionExpression: '1d4', trigger: 'bludgeoning_piercing_slashing_damage' }), makePlayerStats(), campaignName, null);
 
+      // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+      // automationType now follows the <feature-slug>_refused law — this row is
+      // named 'Defensive Reaction', so the type is defensive_reaction_refused
+      // (the retired hand-rolled bucket hardcode was damage_reduction_refused).
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         characterName: 'TestHero',
-        automationType: 'damage_reduction_refused',
-        name: 'Defensive Reaction',
+        automationType: 'defensive_reaction_refused',
+        reason: 'trigger_condition_not_met',
+        abilityName: 'Defensive Reaction',
         description: expect.stringContaining('does not match the trigger condition'),
       }));
     });
@@ -447,9 +465,13 @@ describe('damageReductionHandler - normal damage reduction', () => {
 
       expect(result.payload.description).toContain('does not match the trigger condition');
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      // W13=A conversion (same batch): <feature-slug>_refused law — this row is
+      // named 'Dampen Elements' → dampen_elements_refused (the retired bucket
+      // hardcode was damage_reduction_refused).
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
-        automationType: 'damage_reduction_refused',
+        automationType: 'dampen_elements_refused',
+        reason: 'trigger_condition_not_met',
       }));
     });
 

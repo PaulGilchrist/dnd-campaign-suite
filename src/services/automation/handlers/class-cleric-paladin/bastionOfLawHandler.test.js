@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-20
 // Unit lane for the Bastion of Law handler (sorcery-point-funded ward cast on an ally).
 // Pins the runtime-key write contract (exact keys: bastionOfLawActive/WardDice/WardSource/
 // WardUsed/LastAttackDamage/WardTarget), modal/popup shapes, SP clamp/deduct semantics,
 // spend-dice guards, dice-pool clamping, pre-roll pass-through, heal clamping (remaining
 // unwarded damage and max HP), ward-used accumulation, and full deactivation cleanup.
+// Ruling 2026-12-19 [1] (rank 84) pins: the falsy-derived-max face heals UNCLAMPED
+// (the b2879e042 zeroing face stays dead), the damage-taken cap binds regardless of
+// max, the roll + pool write precede the heal (rejected-option-(b) ordering stays),
+// and the handleApply spMax || 0 derivation default refuses honestly.
 // Long-rest cleanup of these keys is covered by restRules-longRest.test.js; modal UI
 // wiring lives in CharActionModals/CharReactions suites (handler mocked there).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -325,6 +329,24 @@ describe('bastionOfLawHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'sorceryPoints', 7, campaignName);
         });
 
+        it('refuses honestly with zero writes when the SP pool AND the sheet max are both absent — the spMax || 0 derivation-default face', async () => {
+            // Ruling 2026-12-19 [1] rank 84: the `|| 0` is a truthy default on
+            // the DERIVATION CHAIN (the malformed-sheet face ⇒ honestly
+            // unaffordable), NOT the NaN-gate corrupt-row vector — ruling-
+            // confirmed distinct, and it STAYS: dropping it would thread
+            // undefined into spCurrent and misroute the sheet defect into the
+            // corrupt-bucket refusal above.
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await handleApply(makeAction(), makePlayerStats({ resources: {} }), campaignName, 2, targetName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('Not enough Sorcery Points');
+            expect(result.payload.description).toContain('Need 2, have 0');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
         it('logs ability use on apply', async () => {
             await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
 
@@ -473,6 +495,81 @@ describe('bastionOfLawHandler', () => {
 
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', expectedNewHp, campaignName);
             expect(result.actualHeal).toBe(expectedActualHeal);
+        });
+
+        // Ruling 2026-12-19 [1] (rank 84) pins — the falsy-derived-max face:
+        // runtime `hitPoints` bucket absent AND playerStats.hitPoints absent
+        // (a MALFORMED sheet — the bucket mirrors the sheet, CharSheet.jsx:435,
+        // so a valid sheet can never land here) ⇒ the maxHp derivation lands 0
+        // ⇒ the UNCLAMPED branch heals with no upper clamp — the fleet
+        // chokepoint's canonical answer to an unknown max (clampHpLadder,
+        // hpModifier.js:71-80). The first case is the b2879e042 face: the
+        // pre-fix unconditional Math.min(0, x) zeroed (here: silently kept)
+        // the character at 0 — it stays dead.
+        it.each([
+            { label: 'from zero HP — the b2879e042 zeroing face stays dead', currentHitPoints: 0, expectedNewHp: 10 },
+            { label: 'with no upper clamp', currentHitPoints: 45, expectedNewHp: 55 },
+        ])('heals UNCLAMPED on the falsy-derived-max face ($label)', async ({ currentHitPoints, expectedNewHp }) => {
+            mockRuntime({
+                bastionOfLawActive: true,
+                bastionOfLawWardDice: ['1d8'],
+                bastionOfLawLastAttackDamage: 50,
+                bastionOfLawWardUsed: 0,
+                currentHitPoints,
+            });
+            rollExpression.mockReturnValue({ total: 10 });
+
+            const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', expectedNewHp, campaignName);
+            expect(result.actualHeal).toBe(10);
+        });
+
+        it('spends the dice and writes the pool BEFORE healing on the falsy-max face — the rejected-option-(b) ordering stays', async () => {
+            // Ruling 2026-12-19 [1]: the roll + pool write precede the heal;
+            // gating the reaction on sheet shape (family-canon refusal) was
+            // REJECTED — it would require reordering this sequence and would
+            // block a rules-legal reaction over an unrelated sheet defect.
+            mockRuntime({
+                bastionOfLawActive: true,
+                bastionOfLawWardDice: ['1d8', '1d8'],
+                bastionOfLawLastAttackDamage: 50,
+                bastionOfLawWardUsed: 0,
+                currentHitPoints: 45,
+            });
+            rollExpression.mockReturnValue({ total: 10 });
+
+            await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
+
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            const calls = setRuntimeValue.mock.calls;
+            const poolIdx = calls.findIndex(c => c[1] === 'bastionOfLawWardDice');
+            const hpIdx = calls.findIndex(c => c[1] === 'currentHitPoints');
+            expect(poolIdx).toBeGreaterThanOrEqual(0);
+            expect(hpIdx).toBeGreaterThan(poolIdx);
+        });
+
+        it('the damage-taken cap binds regardless of max, then the valid-sheet max trims the write', async () => {
+            // Ruling 2026-12-19 [1]: the rules-true cap is DAMAGE TAKEN —
+            // min(roll 10, remaining 5) = 5 holds no matter what max says;
+            // the max-HP clamp is the heal-back-up artifact that trims the
+            // write afterward (48+5 → 50), and wardUsed accumulates the
+            // damage-capped amount (10+5), not the trimmed heal.
+            mockRuntime({
+                bastionOfLawActive: true,
+                bastionOfLawWardDice: ['1d8'],
+                bastionOfLawLastAttackDamage: 15,
+                bastionOfLawWardUsed: 10,
+                currentHitPoints: 48,
+                hitPoints: 50,
+            });
+            rollExpression.mockReturnValue({ total: 10 });
+
+            const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', 50, campaignName);
+            expect(result.actualHeal).toBe(2);
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'bastionOfLawWardUsed', 15, campaignName);
         });
 
         it('clamps numDice to the pool, empties it, and deactivates the ward', async () => {

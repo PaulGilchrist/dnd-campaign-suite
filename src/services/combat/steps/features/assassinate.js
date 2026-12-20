@@ -6,6 +6,15 @@ import { resolveDiceExpression, resolveNumericExpression } from '../../automatio
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 
+// fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the canonical
+// { round, activeCreature } latch read (null leg = provably finite 0; a
+// non-record face or corrupt .round resolves non-finite). File-local reader:
+// the handler sits AT the complexity ratchet (15), so the ternary lives here
+// instead of inline — semantics identical to the inline fleet shape.
+function readLatchRound(storedLatch) {
+  return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 function inBonusWindow(ctx, cs, round) {
   // CLA-016: only when Sneak Attack actually applied dice to this attack
   if ((ctx.effectiveSneakDice || 0) <= 0) return false;
@@ -31,7 +40,25 @@ export const assassinate = {
     // Once per round: only the first qualifying sneak hit gets the bonus
     // (W11(a) single-shape read: the canonical { round, activeCreature } record).
     const latchKey = '_assassinate_usedRound';
-    if (getRuntimeValue(ctx.playerStats.name, latchKey, ctx.campaignName)?.round === round) return null;
+    const storedLatch = getRuntimeValue(ctx.playerStats.name, latchKey, ctx.campaignName);
+    const latchRound = readLatchRound(storedLatch);
+    // Validate-first guard (fixpass#849 census F7 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH A, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round (a
+    // non-record face has no .round; a record's .round can be NaN/'abc'), and
+    // `?.round === round` FAILED OPEN — the round-1 bonus re-applied to a
+    // later qualifying sneak hit (a DECISION leak, not a NaN write — the
+    // stamp side writes a finite round). The null-leg 0 default is provably
+    // finite and getCurrentCombatRound never returns 0, so the unset baseline
+    // stays byte-identical. FAIL CLOSED: loud console.error + this lane's
+    // null refusal face, ZERO writes (no latch stamp), no refusal-log row
+    // (developer guard — a corrupt store is NOT an already-used row).
+    // Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+      console.error('[assassinate] Refusing Assassinate bonus — stored round latch is not a finite number:', ctx.playerStats.name, latchKey);
+      return null;
+    }
+    if (latchRound === round) return null;
 
     // CLA-016: token-resolve before rolling ("rogue_level" → flat number;
     // raw token reached rollExpression unparseable and the bonus was inert).

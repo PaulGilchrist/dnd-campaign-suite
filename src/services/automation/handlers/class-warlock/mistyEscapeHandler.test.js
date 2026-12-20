@@ -226,6 +226,53 @@ describe('mistyEscapeHandler', () => {
         });
     });
 
+    // ── Corrupt free-cast count (validate-first, NaN-GATE TIER-2 (c)
+    // defense-in-depth, census lane 5) ──
+    // mistyWandererHandler readFreeCastCount FENCE W shape — the SAME
+    // _Steps_of_the_Fey_freeCastCount bucket family, same evaluator-backed
+    // default → TWO-operand presence form. Pre-fix: 'abc' → NaN, this handler
+    // has NO zero gate (exhaustion is the taunt modal's presentation), so the
+    // NaN rode into the modal payload as newCount — a "NaN remaining" display
+    // leak plus a live free-cast Skip leg over a corrupt counter (bounded: the
+    // modal's hasUses blocks option selection, so no decrement write lands).
+    // The guard sits BEFORE the combat context, the save DC, and the ability_use
+    // log row. Defect-naming popup, ZERO writes, no log row.
+    describe('corrupt free-cast count', () => {
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('refuses a corrupt stored count (%s) with a defect-naming popup — no modal, no log row, zero side effects', async (_label, stored) => {
+            setupModalMocks({ runtimeCount: stored });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+                const result = await handle(action, makePlayerStats(), campaignName, null);
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.name).toBe('Misty Escape');
+                expect(result.payload.description).toBe(
+                    'Misty Escape could not be used — its stored _Steps_of_the_Fey_freeCastCount counter is invalid. Nothing was spent.'
+                );
+                expect(result.payload.automation).toBe(action.automation);
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[mistyEscapeHandler] Refusing Misty Escape — stored _Steps_of_the_Fey_freeCastCount is not a finite number:',
+                    playerName, stored,
+                );
+                // Zero side effects: the modal never opens (no combat context,
+                // no save DC) and the ability_use log row never fires.
+                expect(getCombatContext).not.toHaveBeenCalled();
+                expect(buildSaveDc).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+    });
+
     describe('logging', () => {
         it('logs ability_use with character, feature, and misty step description', async () => {
             setupModalMocks();

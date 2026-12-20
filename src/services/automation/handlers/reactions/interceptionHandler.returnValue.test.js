@@ -136,6 +136,8 @@ describe('interceptionHandler return value envelope', () => {
         damageUtils.getCombatContext.mockResolvedValue({ round: 4, activeCreatureName: attackerName });
         damageRollback.findLastAttack.mockResolvedValue({
             attackEvent: {
+                // #803 rollType gate (ruling 2026-12-19 :1119): attack-only lane.
+                rollType: 'attack',
                 attackerName,
                 targetName: defenderName,
                 d20: 15,
@@ -247,6 +249,9 @@ describe('interceptionHandler return value envelope', () => {
             label: 'the attack targeted the player (self-exclusion)',
             divert: () => damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: {
+                    // #803 rollType gate (ruling 2026-12-19 :1119): attack-only lane —
+                    // the record must be an attack to reach the self-exclusion gate.
+                    rollType: 'attack',
                     attackerName,
                     targetName: playerName,
                     d20: 15,

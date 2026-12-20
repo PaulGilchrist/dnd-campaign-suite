@@ -72,16 +72,55 @@ function applyOptionDetails(auto, action, playerStats, campaignName) {
 // Resource consumption for save attacks: Channel Divinity, Wild Shape (with
 // area expiration setup), or tracked uses (with rage-point fallback).
 // Returns a refusal popup, or null when the cost was paid.
-async function consumeSaveAttackCost(action, auto, playerStats, campaignName, resolvedShape) {
+//
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5 — the
+// celestialRevelationGates / zealousPresenceHandler idiom): the consumeUses
+// flag splits the lane in two. The PICKER routes (saveAttackHeal / setCondition /
+// saveAttackAoe) pass false at handle() — GATE ONLY, zero writes, so a
+// cancelled pick wastes nothing — and their confirm legs re-run the whole cost
+// with true via confirmSaveAttackPickerSpend (the bucket re-reads FRESH at
+// confirm: picker-dwell drain refuses honestly with zero spend). The IMMEDIATE
+// routes (condition popup, effect popup, damage roll) pass true at handle() —
+// their spend-at-open IS the commit, unchanged. One canonical spend shape per
+// path class; no dual spend paths.
+async function consumeSaveAttackCost(action, auto, playerStats, campaignName, spend) {
     if (auto.resourceCost === 'channel_divinity') {
-        return consumeChannelDivinity(action, auto, playerStats, campaignName);
+        return consumeChannelDivinity(action, auto, playerStats, campaignName, spend.consumeUses);
     }
 
     if (auto.resourceCost === 'wild_shape') {
-        return consumeWildShapeUses(action, auto, playerStats, campaignName, resolvedShape);
+        return consumeWildShapeUses(action, auto, playerStats, campaignName, spend);
     }
 
-    return consumeTrackedUses(action, auto, playerStats, campaignName);
+    return consumeTrackedUses(action, auto, playerStats, campaignName, spend.consumeUses);
+}
+
+// W10(a) spend-on-confirm transport predicate: true when the action declares a
+// saveAttackHandler resource lane (Channel Divinity, Wild Shape, or a
+// tracked-uses budget). The picker confirm legs consult this BEFORE awaiting
+// confirmSaveAttackPickerSpend — a lane-less action (the MonsterCardModal
+// monster host's automation-less rows, the uses-less Grease/Web/Necrotic
+// Shroud spell rows) takes NO await, keeping its confirm dispatch synchronous.
+export function hasSaveAttackPickerSpendLane(action) {
+    const auto = action?.automation;
+    if (!auto) return false;
+    return auto.resourceCost === 'channel_divinity'
+        || auto.resourceCost === 'wild_shape'
+        || isTrackedUsesLaneActive(auto);
+}
+
+// W10(a) SPEND ON CONFIRM — the picker lanes' ONE spend leg (the
+// confirmZealousPresence / confirmVitalityOfTheTree re-gate precedent): the
+// confirm leg re-runs the full cost with consumeUses=true. The gate re-reads
+// the bucket FRESH at confirm — a concurrent tab draining the resource while
+// the picker dwells refuses with the lane's own W13=A row / NaN-GATE console
+// refusal and ZERO writes; the picker keeps its selection and renders the
+// honest refusal face. Returns the refusal popup, or null when the cost was
+// paid. Lane-less actions are inert (null) — the monster host and the
+// uses-less spell rows never spend.
+export async function confirmSaveAttackPickerSpend(action, playerStats, campaignName, resolvedShape) {
+    if (!hasSaveAttackPickerSpendLane(action)) return null;
+    return consumeSaveAttackCost(action, action.automation, playerStats, campaignName, { resolvedShape, consumeUses: true });
 }
 
 function refusalPopup(action, auto, description) {
@@ -96,7 +135,7 @@ function refusalPopup(action, auto, description) {
     };
 }
 
-async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
+async function consumeChannelDivinity(action, auto, playerStats, campaignName, consumeUses) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
     const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
@@ -121,12 +160,14 @@ async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
         return refusalPopup(action, auto, 'No Channel Divinity charges remaining.');
     }
 
-    const newCharges = currentCharges - 1;
-    await setRuntimeValue(playerStats.name, 'channelDivinityCharges', newCharges, campaignName);
+    if (consumeUses) {
+        await setRuntimeValue(playerStats.name, 'channelDivinityCharges', currentCharges - 1, campaignName);
+    }
     return null;
 }
 
-async function consumeWildShapeUses(action, auto, playerStats, campaignName, resolvedShape) {
+async function consumeWildShapeUses(action, auto, playerStats, campaignName, spend) {
+    const { resolvedShape, consumeUses } = spend;
     const maxWS = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.wild_shape || 0;
     const currentWS = getRuntimeValue(playerStats.name, 'wildShapeUses', campaignName);
     const resolvedWS = currentWS != null ? Number(currentWS) : maxWS;
@@ -148,10 +189,15 @@ async function consumeWildShapeUses(action, auto, playerStats, campaignName, res
         return refusalPopup(action, auto, `${action.name}: Not enough Wild Shape uses remaining. ${cost} use${cost > 1 ? 's' : ''} required.`);
     }
 
-    await setRuntimeValue(playerStats.name, 'wildShapeUses', resolvedWS - cost, campaignName);
+    if (consumeUses) {
+        await setRuntimeValue(playerStats.name, 'wildShapeUses', resolvedWS - cost, campaignName);
 
-    // Set up duration expiration for area effects
-    applyShapeDurationExpiration(action, auto, playerStats, resolvedShape, campaignName);
+        // Set up duration expiration for area effects — part of the SPEND commit
+        // (W10(a)): the gate-only leg stays zero-write, so the expiration arms
+        // beside the decrement, on both lanes (handle-time for the immediate
+        // routes, confirm-time for the picker routes).
+        applyShapeDurationExpiration(action, auto, playerStats, resolvedShape, campaignName);
+    }
     return null;
 }
 
@@ -188,7 +234,7 @@ function resolveAuthoredDurationClock(duration) {
     return clauseDurationClock(duration);
 }
 
-async function consumeTrackedUses(action, auto, playerStats, campaignName) {
+async function consumeTrackedUses(action, auto, playerStats, campaignName, consumeUses) {
     // Lane-inactive law (isTrackedUsesLaneActive): no uses/usesMax ⇒ the
     // tracked-uses lane is INACTIVE — no read, no decrement, no refusal, no
     // phantom <action>Uses write. Without this guard resolveUses' level
@@ -229,7 +275,7 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
         }
         if (currentUses <= 0) {
             if (auto.recharge === 'long_rest_or_expend_rage') {
-                return payWithRagePointOrRefuse(action, auto, playerStats, campaignName);
+                return payWithRagePointOrRefuse(action, auto, playerStats, campaignName, consumeUses);
             } else {
                 // W13=A refusal row (popup kept): uses-exhausted leg — the fleet
                 // tracked-uses token, why AND popup naming the rest off the
@@ -240,7 +286,7 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
                 logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${restName}).` });
                 return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a ${restName}.`);
             }
-        } else {
+        } else if (consumeUses) {
             await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
         }
     }
@@ -254,7 +300,7 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
 // NaN-GATE validate-first guard adds a refusal path the ratchet-capped function
 // cannot carry inline. Behaviour-preserving: the spend and both refusal legs are
 // verbatim from the inline form.
-async function payWithRagePointOrRefuse(action, auto, playerStats, campaignName) {
+async function payWithRagePointOrRefuse(action, auto, playerStats, campaignName, consumeUses) {
     const storedRage = getRuntimeValue(playerStats.name, 'ragePoints', campaignName);
     const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
@@ -276,7 +322,9 @@ async function payWithRagePointOrRefuse(action, auto, playerStats, campaignName)
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' });
         return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
     }
-    await setRuntimeValue(playerStats.name, 'ragePoints', currentRage - 1, campaignName);
+    if (consumeUses) {
+        await setRuntimeValue(playerStats.name, 'ragePoints', currentRage - 1, campaignName);
+    }
     return null;
 }
 
@@ -311,6 +359,11 @@ async function buildHealModal({ action, auto, playerStats, campaignName, mapName
         type: 'modal',
         modalName: 'saveAttackHeal',
         payload: {
+            // W10(a) spend-on-confirm transport (the saveAttackAoe payload's
+            // action+playerStats shape): the confirm leg re-runs the cost through
+            // confirmSaveAttackPickerSpend at APPLY — handle() only gated.
+            action,
+            playerStats,
             combatSummary: cs,
             attackerName: playerStats.name,
             attackerPos,
@@ -356,6 +409,14 @@ async function buildConditionModal({ action, auto, playerStats, campaignName, ma
         type: 'modal',
         modalName: 'setCondition',
         payload: {
+            // W10(a) spend-on-confirm transport (the saveAttackAoe payload's
+            // action+playerStats shape): the confirm leg re-runs the cost through
+            // confirmSaveAttackPickerSpend at APPLY — handle() only gated. The
+            // sibling producers (conditionHandler's channelDivinityCharges prop
+            // lane, greaseAreaSaveHandler) carry no action, so their confirms
+            // stay spend-inert.
+            action,
+            playerStats,
             combatSummary: cs,
             attackerName: playerStats.name,
             attackerPos,
@@ -413,31 +474,48 @@ async function buildAoeModal({ action, auto, playerStats, campaignName, resolved
     };
 }
 
-function routeSaveAttack({ action, auto, playerStats, campaignName, mapName, resolved }) {
-    const { resolvedShape, resolvedDamageType, saveDcValue, dcSuccess } = resolved;
+// W10(a) SPEND ON CONFIRM split-lane router (owner ruling 2026-12-19 BATCH 5
+// item 5): ONE classifier feeds BOTH the spend decision (handle() — picker
+// routes gate, immediate routes spend at open) and the result dispatch, so the
+// two can never disagree. Picker routes open a target picker whose confirm leg
+// owns the spend (confirmSaveAttackPickerSpend); immediate routes ARE the
+// commit (popup or damage roll — nothing left to cancel), so their handle-time
+// spend is legitimate and stays.
+const PICKER_ROUTES = new Set(['healModal', 'conditionModal', 'aoeModal']);
+
+function resolveSaveAttackRoute(auto, resolvedShape) {
     // Handle save_attack with healing expression — use a modal for area + healing
-    if (auto.healExpression && isAreaShape(resolvedShape)) {
-        return buildHealModal({ action, auto, playerStats, campaignName, mapName, resolved });
-    }
+    if (auto.healExpression && isAreaShape(resolvedShape)) return 'healModal';
 
     if (auto.conditionInflicted && !auto.damage) {
-        if (isAreaShape(resolvedShape)) {
-            return buildConditionModal({ action, auto, playerStats, campaignName, mapName, resolvedShape, saveDcValue });
-        }
-        return conditionInflictedPopup(action, auto, saveDcValue);
+        return isAreaShape(resolvedShape) ? 'conditionModal' : 'conditionPopup';
     }
 
     // Handle effect-only (no damage) case, e.g. Cold's speed reduction
-    if (!auto.damage && auto.effect) {
-        return effectOnlyPopup(action, auto, saveDcValue);
-    }
+    if (!auto.damage && auto.effect) return 'effectPopup';
 
     // Handle AoE damage (not heal, not condition-only)
-    if (isAreaShape(resolvedShape) && auto.damage && !auto.healExpression && !auto.conditionInflicted) {
-        return buildAoeModal({ action, auto, playerStats, campaignName, resolvedShape, resolvedDamageType, saveDcValue, dcSuccess });
-    }
+    if (isAreaShape(resolvedShape) && auto.damage && !auto.healExpression && !auto.conditionInflicted) return 'aoeModal';
 
-    return buildSaveAttackRollResult({ action, auto, playerStats, resolvedShape, resolvedDamageType, saveDcValue, dcSuccess });
+    return 'rollResult';
+}
+
+function routeSaveAttack({ action, auto, playerStats, campaignName, mapName, resolved, route }) {
+    const { resolvedShape, resolvedDamageType, saveDcValue, dcSuccess } = resolved;
+    switch (route) {
+        case 'healModal':
+            return buildHealModal({ action, auto, playerStats, campaignName, mapName, resolved });
+        case 'conditionModal':
+            return buildConditionModal({ action, auto, playerStats, campaignName, mapName, resolvedShape, saveDcValue });
+        case 'conditionPopup':
+            return conditionInflictedPopup(action, auto, saveDcValue);
+        case 'effectPopup':
+            return effectOnlyPopup(action, auto, saveDcValue);
+        case 'aoeModal':
+            return buildAoeModal({ action, auto, playerStats, campaignName, resolvedShape, resolvedDamageType, saveDcValue, dcSuccess });
+        default:
+            return buildSaveAttackRollResult({ action, auto, playerStats, resolvedShape, resolvedDamageType, saveDcValue, dcSuccess });
+    }
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -459,14 +537,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         resolvedShape = 'cone';
     }
 
-    const costPopup = await consumeSaveAttackCost(action, auto, playerStats, campaignName, resolvedShape);
+    // W10(a) SPEND ON CONFIRM: classify the route ONCE, then the cost lane
+    // follows it — a PICKER route GATES only here (zero writes; the cancelled
+    // pick wastes nothing and the confirm leg spends via
+    // confirmSaveAttackPickerSpend), an IMMEDIATE route spends at open (its
+    // popup/roll IS the commit — unchanged).
+    const route = resolveSaveAttackRoute(auto, resolvedShape);
+    const costPopup = await consumeSaveAttackCost(action, auto, playerStats, campaignName, { resolvedShape, consumeUses: !PICKER_ROUTES.has(route) });
     if (costPopup) return costPopup;
 
     const dcSuccess = auto.dcSuccess ?? (resolvedShape === 'cone' ? 0.5 : 0);
 
     const saveDcValue = buildSaveDc(auto, playerStats);
 
-    return routeSaveAttack({ action, auto, playerStats, campaignName, mapName: _mapName, resolved: { resolvedShape, resolvedDamageType, saveDcValue, dcSuccess } });
+    return routeSaveAttack({ action, auto, playerStats, campaignName, mapName: _mapName, route, resolved: { resolvedShape, resolvedDamageType, saveDcValue, dcSuccess } });
 }
 
 function conditionInflictedPopup(action, auto, saveDcValue) {

@@ -58,6 +58,15 @@ function describeAttackRerollOutcome(hit, modifiedHit) {
 async function handleAttackRoll({ action, bonus, lastAttack, playerStats, campaignName, skipDamageRoll = false }) {
     const auto = action.automation;
     if (!lastAttack || lastAttack.rollType !== 'attack') {
+        // W13=A refusal row (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+        // idiom): this popup-only guard now logs the fleet <feature-slug>_refused
+        // row alongside its byte-identical popup (twin token: illusorySelfHandler's
+        // no_recent_attack). DEAD-LEGEND caveat: every router caller gates freshness
+        // (isFreshPlayerRoll / homingStrikeRefusal / findAllyMissedAttack) BEFORE
+        // entering, so this guard is defense-in-depth — unreachable via handle()
+        // (miscPaths honest-gaps note); the row is the fleet-shape safety net, not
+        // a live table event. Nothing spent — the spend legs sit downstream.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_recent_attack', why: 'no recent attack roll found. This feature can only be used shortly after an attack roll.' });
         return infoPopup(action.name, `No recent attack roll found. This feature can only be used shortly after an attack roll.`, auto);
     }
 
@@ -82,10 +91,19 @@ async function handleAttackRoll({ action, bonus, lastAttack, playerStats, campai
     return infoPopup(action.name, description, auto);
 }
 
-function handleAbilityCheck(action, bonus, lastAttack) {
+function handleAbilityCheck(action, bonus, lastAttack, campaignName, playerName) {
     const auto = action.automation;
     const isCheck = lastAttack?.rollType === 'check' || lastAttack?.rollType === 'skill';
     if (!isCheck) {
+        // W13=A refusal row (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet
+        // idiom): this popup-only guard now logs the fleet <feature-slug>_refused
+        // row alongside its byte-identical popup (twin token: tacticalMindHandler's
+        // no_recent_check). DEAD-LEGEND caveat: every router caller gates freshness
+        // (isFreshPlayerRoll abilityFresh) BEFORE entering, so this guard is
+        // defense-in-depth — unreachable via handle() (miscPaths honest-gaps note);
+        // the row is the fleet-shape safety net, not a live table event. Nothing
+        // spent — the spend legs sit downstream.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_check', why: 'no recent ability check found. This feature can only be used shortly after an ability check.' });
         return infoPopup(action.name, `No recent ability check found. This feature can only be used shortly after an ability check.`, auto);
     }
 
@@ -301,14 +319,14 @@ async function bardicAttackOutcome({ action, playerName, playerStats, lastAttack
     return { logDescription, result };
 }
 
-function bardicAbilityCheckOutcome(action, playerName, lastAttack, biDieRoll, bardicDieSize) {
+function bardicAbilityCheckOutcome({ action, playerName, lastAttack, biDieRoll, bardicDieSize, campaignName }) {
     const { d20, bonus: checkBonus, checkName } = lastAttack;
     const originalTotal = d20 + checkBonus;
     const modifiedD20 = d20 + biDieRoll;
     const modifiedTotal = modifiedD20 + checkBonus;
 
     const logDescription = `${playerName} used ${action.name} on ${checkName || 'ability check'}: d20(${d20}) + ${checkBonus} = ${originalTotal}. Bonus: +${biDieRoll} → Modified: d20(${modifiedD20}) + ${checkBonus} = ${modifiedTotal}. Bardic Inspiration die: 1d${bardicDieSize} (${biDieRoll}).`;
-    const result = handleAbilityCheck(action, biDieRoll, lastAttack);
+    const result = handleAbilityCheck(action, biDieRoll, lastAttack, campaignName, playerName);
     return { logDescription, result };
 }
 
@@ -351,7 +369,7 @@ async function handleBardicInspiration({ action, auto, playerName, playerStats, 
 
     const { logDescription, result } = attackFresh
         ? await bardicAttackOutcome({ action, playerName, playerStats, lastAttack, campaignName, biDieRoll, bardicDieSize })
-        : bardicAbilityCheckOutcome(action, playerName, lastAttack, biDieRoll, bardicDieSize);
+        : bardicAbilityCheckOutcome({ action, playerName, lastAttack, biDieRoll, bardicDieSize, campaignName });
 
     if (usesMax > 0) {
         await setRuntimeValue(playerName, 'bardicInspirationUses', currentUses - 1, campaignName);
@@ -510,7 +528,7 @@ async function handlePsionicEnergyDie({ action, auto, playerName, playerStats, l
         const modifiedTotal = modifiedD20 + checkBonus;
 
         logDescription = `${playerName} used ${action.name} on ${checkName || 'ability check'}: d20(${d20}) + ${checkBonus} = ${originalTotal}. Bonus: +${dieRoll} → Modified: d20(${modifiedD20}) + ${checkBonus} = ${modifiedTotal}. Psionic Energy Die: 1d${psionicDieSize} (${dieRoll}). Psionic Energy: ${currentUses - 1}/${defaultMax}.`;
-        result = handleAbilityCheck(action, dieRoll, lastAttack);
+        result = handleAbilityCheck(action, dieRoll, lastAttack, campaignName, playerName);
     }
 
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
@@ -569,7 +587,7 @@ async function handleBonusReroll({ action, auto, playerName, playerStats, lastAt
         });
     }
     if (abilityFresh) {
-        const result = handleAbilityCheck(action, bonus, lastAttack);
+        const result = handleAbilityCheck(action, bonus, lastAttack, campaignName, playerName);
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: playerName,

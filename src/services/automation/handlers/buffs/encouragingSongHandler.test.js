@@ -198,6 +198,91 @@ describe('encouragingSongHandler', () => {
     });
   });
 
+  // ── NaN-GATE corrupt stored bucket (fixpass#842 FENCE B lanes 2-3) ──
+
+  // Both legs share readEncouragingSongUses (ONE canonical guard shape per
+  // file): a corrupt stored bucket coerces to NaN, `NaN <= 0` is FALSE —
+  // pre-fix the zero gate PASSED and the confirm spend wrote NaN−1 (counter
+  // back to "full" = infinite uses). TWO-operand guard (default leg = the
+  // automation-data fallback auto.usesMax ?? 0, not provably finite — the
+  // celestialRevelationHandler fence-S precedent): a PRESENT non-finite
+  // bucket is refused — defect-naming popup, ZERO writes, NO refusal row
+  // (developer guard). The handle leg's guard is scoped to the tracked-uses
+  // gate's domain (maxUses > 0) — the unlimited face is inert and unchanged.
+  // Finiteness, not typeof. The unset baseline leg is pinned at the bottom.
+  const CORRUPT_FACES = [
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ];
+
+  const corruptRefusalPopup = (action) => ({
+    type: 'popup',
+    payload: {
+      type: 'automation_info',
+      name: 'Encouraging Song',
+      description: 'Encouraging Song could not be used — its stored encouragingSongUses counter is invalid. Nothing was spent.',
+      automation: action.automation,
+    },
+  });
+
+  it.each(CORRUPT_FACES)('handle: NaN-GATE corrupt bucket (%s) refuses before the modal with zero writes and no refusal row', async (_label, stored) => {
+    runtimeState.getRuntimeValue.mockReturnValue(stored);
+    const action = makeAction();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats(), campaignName);
+
+      expect(result).toEqual(corruptRefusalPopup(action));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[encouragingSongHandler] Refusing Encouraging Song uses gate — stored encouragingSongUses is not a finite number:',
+        'Bard',
+        stored,
+      );
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(combatData.getCombatContext).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it.each(CORRUPT_FACES)('confirm: NaN-GATE corrupt bucket (%s) refuses the whole grant with zero writes and no log row', async (_label, stored) => {
+    runtimeState.getRuntimeValue.mockReturnValue(stored);
+    const action = makeAction();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await confirmEncouragingSong(action, makePlayerStats(), campaignName, ['Ally1']);
+
+      expect(result).toEqual(corruptRefusalPopup(action));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[encouragingSongHandler] Refusing Encouraging Song uses gate — stored encouragingSongUses is not a finite number:',
+        'Bard',
+        stored,
+      );
+      // Fail-closed whole-commit refusal: no uses spend AND no hasInspiration
+      // latches, no log row.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('confirm: an unset bucket keeps the rules-true maxUses baseline (?? default → spends to 0, grants)', async () => {
+    runtimeState.getRuntimeValue.mockReturnValue(null);
+
+    const result = await confirmEncouragingSong(makeAction(), makePlayerStats(), campaignName, ['Ally1']);
+
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      ['Bard', 'encouragingSongUses', 0, campaignName],
+      ['Ally1', 'hasInspiration', true, campaignName],
+    ]);
+    expect(result.payload.description).toBe(
+      'Encouraging Song: Granted Heroic Inspiration to 1 ally (Ally1).');
+  });
+
   // ── confirmEncouragingSong ─────────────────────────────────
 
   describe('confirmEncouragingSong', () => {

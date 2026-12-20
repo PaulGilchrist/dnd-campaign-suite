@@ -576,6 +576,91 @@ export function logSaveDismissed(campaignName, { casterName, abilityName, target
     }).catch((e) => { console.error(`${logPrefix || '[savePrompt]'} Error logging dismissed save:`, e); });
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// fixpass#871 (owner ruling :1127 BATCH 4 — external-stranding fleet): the
+// shared DETECTOR seam of the fixpass#816 retire-echo honest-exit idiom.
+//
+// The defect class: the admin-clear / campaign-DELETE lanes null-echo every
+// live savePrompt-* key BEFORE the wipe (campaigns-admin.js
+// publishPromptRetireEchoes), and SavePromptModal retires its queued prompt
+// on that echo SILENTLY (handleEvent's cleared branch — no save-result /
+// save-dismissed dispatch reaches the producer). Every modal that parks a
+// pendingPrompts row on the result lane therefore stranded on
+// "Waiting for save roll..." with NO exit (the #816/#744 stranding face).
+//
+// The landed #816 shape (ElementalAttunementModal, byte-frozen reference)
+// detects the echo per producer and exits honestly through the FILE'S OWN
+// refusal path: refuse-drain (refusal row + per-prompt log row) + the
+// clearedExternally terminal Cancel-only face (the zero-progress doctrine
+// gates Retry off) + the once-per-face synchronous claim gate. The parse +
+// match below is the shared half of that shape — one canonical detector for
+// the fleet; each producer keeps its own exit vocabulary.
+//
+// Falsifier law (the #816 pin): a NORMAL resolve/dismiss can never
+// false-positive here. SavePromptModal's submitResultAndClear dispatches
+// save-result/save-dismissed SYNCHRONOUSLY (:375) BEFORE its clearPrompt
+// DELETE (:393) publishes the cleared-key echo — the pending row is already
+// drained (and the detecting handler re-rendered against the drained queue)
+// when the echo arrives, so the membership check misses. The bare-target
+// legacy key shape never matches: the producer fleet emits ONLY the
+// per-promptId '<Target>-<promptId>' shape (savePromptService.js
+// savePromptKey), and matching it is the one canonical shape (no-legacy).
+// ─────────────────────────────────────────────────────────────────────────
+
+// Parses the SSE cleared-key echo shape `change-<campaign>-savePrompt-<suffix>`
+// with data null. Returns the key suffix, or null for ANY other event: value
+// echoes (an arm/resolve — never a retire), other key families (concentration/
+// deathSave/savePromptCleared), foreign campaigns, malformed shapes.
+export function parseRetiredSavePromptEcho(event, campaignName) {
+    if (!event || event.data !== null || typeof event.key !== 'string') return null;
+    const prefix = `change-${campaignName}-savePrompt-`;
+    if (!event.key.startsWith(prefix)) return null;
+    return event.key.slice(prefix.length) || null;
+}
+
+// The pending match: the parked prompt whose '<targetName>-<promptId>' key
+// the retired suffix names (the ONLY key shape the save-prompt producer fleet
+// emits), or null. The membership check IS the falsifier — a prompt already
+// drained by a normal resolve/dismiss never matches.
+export function findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix) {
+    if (!Array.isArray(pendingPrompts) || !keySuffix) return null;
+    return pendingPrompts.find(p => p && `${p.targetName}-${p.promptId}` === keySuffix) || null;
+}
+
+// Neutral result row for a save REFUSED by an external campaign clear/delete
+// — the fleet twin of the shared dismissedNoEffectResult drain shape
+// (AreaEffectSaveFlow.utils.js) with a `refused` flag: each face renders an
+// honest "Save refused — no effect" line (checking `refused` ahead of
+// `dismissed`/`success`) and the row counts toward the all-resolved gate so
+// the modal drains instead of stranding. Mirrors the landed #816 row shape
+// (ElementalAttunementModal's local refusedNoEffectResult — the frozen
+// reference keeps its own).
+export function refusedNoEffectResult(targetName) {
+    return { targetName, success: true, refused: true, roll: null, total: 0, saveBonus: 0 };
+}
+
+// External-clear refusal log row (the save_refused sibling of the
+// save_dismissed row above): a prompt retired by the GM's clear/delete was
+// NEVER rolled and NEVER adjudicated — zero fabricated roll rows, zero
+// fabricated outcomes. The per-prompt durable record of the refuse-drain;
+// the once-per-face aggregate disclosure row rides with each producer (its
+// feature-specific tail).
+export function logSaveRefusedExternally(campaignName, { casterName, abilityName, targetName, saveDc, saveType, logPrefix }) {
+    return addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'save_refused',
+        automationDetail: 'save_refused',
+        characterName: casterName,
+        abilityName,
+        targetName,
+        saveDc,
+        saveType,
+        reason: 'save prompt retired by an external campaign clear/delete — no effect',
+        description: `${targetName}'s ${saveType} save (DC ${saveDc}) against ${abilityName} was refused — the campaign state was cleared or deleted externally while the save prompt was in flight. No effect applied — no damage written.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error(`${logPrefix || '[savePrompt]'} Error logging refused save:`, e); });
+}
+
 function describeSaveRoll({ roll, saveBonus, total, advantage, disadvantage, success, dcSuccess }) {
     let rollDetail = `rolled ${roll}${saveBonus !== 0 ? ' +' + saveBonus : ''} = ${total}`;
     if (advantage && disadvantage) {

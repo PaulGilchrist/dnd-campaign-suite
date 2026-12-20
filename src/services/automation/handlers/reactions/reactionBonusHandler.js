@@ -732,13 +732,51 @@ function resolveInspiringMovementUses(auto, playerStats) {
     return { usesMax: dataMax || bardicMax, usesKey };
 }
 
+// fixpass#842 NaN-GATE TIER-2 FENCE B (lanes 4-5, SAME key): both Inspiring
+// Movement legs (handleInspiringMovement's entry gate + consumeInspiringMovementUse's
+// commit-time spend) read the SAME tracked-uses bucket with the SAME `?? usesMax`
+// default — ONE canonical guard shape per file, extracted here instead of
+// duplicated. The default leg is the uses_expression evaluator / automation-data
+// fallback chain (resolveInspiringMovementUses — NOT provably finite), so the
+// TWO-operand presence form applies (the reactionDamageHandler:690-709 and
+// celestialRevelationHandler fence-S precedents): only a PRESENT non-finite
+// stored bucket is refused ('abc' → NaN, `NaN <= 0` FALSE → the zero gate fails
+// open and the spend would write NaN−1 = infinite uses); an absent key keeps
+// the rules-true default leg. Corrupt face: loud console.error naming the
+// defect + ZERO writes + honest refusal (developer guard — a corrupt store is
+// NOT an exhaustion face, no refusal-log row). Finiteness, not typeof. Returns
+// null on the corrupt face; the finite currentUses otherwise.
+function readInspiringMovementUses(playerName, usesKey, usesMax, campaignName) {
+    const stored = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(stored ?? usesMax);
+    if (stored != null && !Number.isFinite(currentUses)) {
+        console.error(`[reactionBonusHandler] Refusing Inspiring Movement uses gate — stored ${usesKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentUses;
+}
+
 async function handleInspiringMovement(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
 
     const { usesMax, usesKey } = resolveInspiringMovementUses(auto, playerStats);
 
     if (usesMax > 0) {
-        const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+        const currentUses = readInspiringMovementUses(playerStats.name, usesKey, usesMax, campaignName);
+        // Validate-first guard — see readInspiringMovementUses (one canonical
+        // shape per file). Corrupt face: defect-naming popup, ZERO writes, no
+        // no_uses_remaining refusal row.
+        if (currentUses === null) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
         if (currentUses <= 0) {
             // W13=G12c promotion (G11-b list): press-path zero-uses refusal was
             // popup-only; log before the popup (nothing spent).
@@ -797,10 +835,16 @@ async function handleInspiringMovement(action, playerStats, campaignName, _mapNa
     };
 }
 
-// Expends one tracked Bardic Inspiration use when available.
+// Expends one tracked Bardic Inspiration use when available. Returns the
+// expenditure note, '' when no spend happened (unlimited / exhausted faces),
+// or null on the CORRUPT face — the caller refuses the whole activation
+// (fail-closed: the loud console.error already fired inside
+// readInspiringMovementUses; a corrupt bucket must not grant the movement
+// for free nor fabricate an "Expended … NaN remaining" note).
 async function consumeInspiringMovementUse(usesMax, usesKey, playerStats, campaignName) {
     if (usesMax <= 0) return '';
-    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+    const currentUses = readInspiringMovementUses(playerStats.name, usesKey, usesMax, campaignName);
+    if (currentUses === null) return null;
     if (currentUses <= 0) return '';
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
     return ` Expended 1 Bardic Inspiration (${currentUses - 1} remaining).`;
@@ -854,6 +898,22 @@ export async function applyInspiringMovement({ action, playerStats, campaignName
     const { usesMax, usesKey } = resolveInspiringMovementUses(auto, playerStats);
 
     const expenditureNote = await consumeInspiringMovementUse(usesMax, usesKey, playerStats, campaignName);
+
+    // Validate-first guard — see readInspiringMovementUses. The corrupt face
+    // refuses the WHOLE commit (fail-closed): defect-naming popup, ZERO
+    // writes (no movement stamps, no expirations, no spend, no log row — the
+    // loud console.error already fired inside the helper).
+    if (expenditureNote === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     // Self no-OA grant mirrors the ally gate (stampInspiringMovementAlly):
     // no stamp, no expiration when the feature carries noOAs: false.

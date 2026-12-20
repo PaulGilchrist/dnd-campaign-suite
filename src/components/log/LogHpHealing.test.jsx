@@ -10,15 +10,15 @@
 // healing) plain bytes.
 // Trim pass 2026-12-13: HealingEntry healingName-fallback row REMOVED as a dead
 // branch. Producer census (every addEntry call site emitting type:'healing') is
-// exactly giantAncestryDispatch.js / giantAncestryTraits.js (Stones of
-// Endurance, live via the automation/index.js stones_endurance registration);
-// both emit `sourceName`, which is the field HealingEntry reads for its
+// exactly giantAncestryTraits.js (Stones of Endurance, live via the
+// automation/index.js stones_endurance registration); the writer emits
+// `sourceName`, which is the field HealingEntry reads for its
 // 'Healed (<sourceName>)' label — so the live row is fully sourced and the
 // old 'Healed (undefined)' face is retired. The healingName leg is gone from
 // the label expression entirely. Cut pass 2026-12-14 (fixpass#198):
 // HealingEntry resurrection arm (fa-dove / 'Brought Back to Life'), popupText
 // leg and amount-absent leg REMOVED as live-proof dead — the producer census
-// above (the sole two type:'healing' writers) emits none of those fields and
+// above (the sole type:'healing' writer) emits none of those fields and
 // always stamps a numeric amount; HoUoM stamps resurrection:true on hp_change
 // (class-cleric-paladin/handOfUltimateMercyHandler.js:175-187, rendered by
 // HpChangeEntry); healingRoll.js:61-80 and spellCast helpers.js:244-253 carry

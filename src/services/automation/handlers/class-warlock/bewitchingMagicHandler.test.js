@@ -69,7 +69,11 @@ function stepsCounterReads() {
 function refusalEntries() {
     return addEntry.mock.calls
         .map(c => c[1])
-        .filter(e => e && e.automationDetail === 'bewitching_magic_refused');
+        // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+        // the fleet row carries the token as its automationType
+        // ('bewitching_magic_refused' — was the action's type with the token
+        // stuffed into automationDetail).
+        .filter(e => e && e.automationType === 'bewitching_magic_refused');
 }
 
 describe('bewitchingMagicHandler', () => {
@@ -87,7 +91,8 @@ describe('bewitchingMagicHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.description).toContain('enchantment or illusion');
             expect(refusalEntries().length).toBe(1);
-            expect(refusalEntries()[0].reason).toContain('no qualifying spell cast');
+            expect(refusalEntries()[0].reason).toBe('no_recent_spell');
+            expect(refusalEntries()[0].description).toContain('no qualifying spell cast');
         });
 
         it('refuses when attacker is not the warlock and logs the refusal', async () => {
@@ -96,7 +101,8 @@ describe('bewitchingMagicHandler', () => {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
 
             expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toContain('no qualifying spell cast');
+            expect(refusalEntries()[0].reason).toBe('no_recent_spell');
+            expect(refusalEntries()[0].description).toContain('no qualifying spell cast');
         });
 
         it('refuses when spell school is not enchantment or illusion and logs the school', async () => {
@@ -105,7 +111,8 @@ describe('bewitchingMagicHandler', () => {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
 
             expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toContain('evocation');
+            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
+            expect(refusalEntries()[0].description).toContain('evocation');
         });
 
         it('refuses when no school is stamped anywhere and logs unknown school', async () => {
@@ -114,7 +121,8 @@ describe('bewitchingMagicHandler', () => {
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'map');
 
             expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toContain('unknown');
+            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
+            expect(refusalEntries()[0].description).toContain('unknown');
         });
 
         it('does NOT gate on lastAttack when autoTrigger is set (school comes from action)', async () => {
@@ -132,7 +140,8 @@ describe('bewitchingMagicHandler', () => {
             const result = await handle(makeAction({ autoTrigger: true, school: 'Transmutation' }), makePlayerStats(), campaignName, 'map');
 
             expect(result.type).toBe('popup');
-            expect(refusalEntries()[0].reason).toContain('not an enchantment or illusion');
+            expect(refusalEntries()[0].reason).toBe('wrong_spell_school');
+            expect(refusalEntries()[0].description).toContain('not an enchantment or illusion');
         });
     });
 

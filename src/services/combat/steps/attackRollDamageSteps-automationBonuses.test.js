@@ -313,7 +313,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
       });
       it('frenzy: latch already used this round → no bonus', async () => {
-        gvImpl((_, p) => p === '_frenzyUsedRound' ? 1 : p === 'activeBuffs' ? FRENZY_BUFFS : null);
+        gvImpl((_, p) => p === '_frenzyUsedRound' ? { round: 1, activeCreature: 'TestChar' } : p === 'activeBuffs' ? FRENZY_BUFFS : null);
         const r = await steps[10].handler(frenzyCtx());
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -338,7 +338,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(r.data.formula).toBe('1d8+3 + 1d6 + 2 [radiant]');
         expect(r.data.total).toBe(17);
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_divineFuryUsedRound', 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_divineFuryUsedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
       });
       // #1241-family: no finite level → the halving recipe would bake 'NaN' into the
       // expression; declined LOUD pre-roll, latch untouched.
@@ -357,7 +357,7 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('no finite character level'));
       });
       it('divine fury: latch already used this round → no bonus, no stamp', async () => {
-        gvImpl((_, p) => p === '_divineFuryUsedRound' ? 1 : p === 'activeBuffs' ? [{ damageBonusExpression: '1d6' }] : null);
+        gvImpl((_, p) => p === '_divineFuryUsedRound' ? { round: 1, activeCreature: 'TestChar' } : p === 'activeBuffs' ? [{ damageBonusExpression: '1d6' }] : null);
         const r = await steps[10].handler(makeCtx({
           isMeleeOrUnarmed: true,
           playerStats: { name: 'TestChar', level: 5, automation: { actions: [{ type: 'damage_bonus', trigger: 'first_hit_while_raging', damageExpression: '2', damageType: 'radiant' }] } },
@@ -365,6 +365,41 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         }));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
+      });
+      // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
+      // corrupt-latch NaN gate on _divineFuryUsedRound. Non-record faces and
+      // corrupt-.round records are BOTH corrupt under the canonical
+      // { round, activeCreature } shape — the guard must fail closed (no bonus,
+      // zero writes) instead of answering "not spent" and re-firing divine fury
+      // in the same round. The disk-canonical '1d6 + barbarian_level / 2'
+      // fixture makes the falsifier strong: pre-fix the rider APPLIES (the
+      // :329 arm pins those exact bytes). The corrupt face is never repaired or
+      // overwritten; the unset baseline is already CANON at the :329 arm.
+      it.each([
+        ['a non-record string', 'Divine Fury'],
+        ['a raw number', 4],
+        ['a record with a non-numeric round', { round: 'abc' }],
+        ['a record with a NaN round', { round: NaN }],
+        ['a record with an Infinity round', { round: Infinity }],
+      ])('round-latch NaN gate: corrupt _divineFuryUsedRound (%s) fails closed — no bonus, no stamp, one loud console.error', async (_label, face) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const latchSeed = { _divineFuryUsedRound: face };
+        gvImpl((_, p) => (p === '_divineFuryUsedRound' ? latchSeed._divineFuryUsedRound : p === 'activeBuffs' ? [{ damageBonusExpression: '1d6' }] : null));
+        try {
+          const r = await steps[10].handler(makeCtx({
+            isMeleeOrUnarmed: true,
+            playerStats: { name: 'TestChar', level: 5, automation: { actions: [{ type: 'damage_bonus', trigger: 'first_hit_while_raging', name: 'Divine Fury', damageExpression: '1d6 + barbarian_level / 2', damageType: 'radiant' }] } },
+            formula: '1d8+3', total: 11, rolls: [8, 3],
+          }));
+          expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+          expect(setRuntimeValue).not.toHaveBeenCalled(); // no stamp (no repair)
+          expect(addEntry).not.toHaveBeenCalled(); // no refusal row
+          expect(latchSeed._divineFuryUsedRound).toBe(face); // never repaired or overwritten
+          expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+          expect(errSpy).toHaveBeenCalledWith('[attackRollBonuses] Refusing divine fury bonus — stored round latch is not a finite number:', 'TestChar', '_divineFuryUsedRound');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
       it('divine fury: not raging → no bonus, no stamp', async () => {
         const r = await steps[10].handler(makeCtx({
@@ -491,6 +526,37 @@ describe('buildAttackRollDamageSteps - automationBonuses', () => {
         const r = await steps[11].handler(ctxWith([rider({ oncePerTurn: true })]));
         expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
         expect(setRuntimeValue).not.toHaveBeenCalled();
+      });
+      // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
+      // corrupt-latch NaN gate on the DYNAMIC _<bonus>_usedRound key. Non-record
+      // faces and corrupt-.round records are BOTH corrupt under the canonical
+      // { round, activeCreature } shape — the guard must fail closed (the spent
+      // skip face: bonus skipped, zero writes) instead of answering "not spent"
+      // and re-applying the weapon-hit bonus in the same round. Pre-fix the
+      // '1d4' rider APPLIES on every corrupt face (the :472 arm pins those
+      // exact bytes). The corrupt face is never repaired or overwritten; the
+      // unset baseline is already CANON at the 'oncePerTurn stamps' arm below.
+      it.each([
+        ['a non-record string', 'TB'],
+        ['a raw number', 4],
+        ['a record with a non-numeric round', { round: 'abc' }],
+        ['a record with a NaN round', { round: NaN }],
+        ['a record with an Infinity round', { round: Infinity }],
+      ])('round-latch NaN gate: corrupt _TB_usedRound (%s) fails closed — bonus skipped, zero writes, one loud console.error', async (_label, face) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const latchSeed = { _TB_usedRound: face };
+        gvImpl((_, p) => (p === '_TB_usedRound' ? latchSeed._TB_usedRound : null));
+        try {
+          const r = await steps[11].handler(ctxWith([rider({ oncePerTurn: true })]));
+          expect(r.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
+          expect(setRuntimeValue).not.toHaveBeenCalled(); // no stamp (no repair), no uses spend
+          expect(addEntry).not.toHaveBeenCalled(); // no refusal row
+          expect(latchSeed._TB_usedRound).toBe(face); // never repaired or overwritten
+          expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+          expect(errSpy).toHaveBeenCalledWith('[attackRollBonuses] Refusing weapon-hit bonus "TB" — stored round latch is not a finite number:', 'TestChar', '_TB_usedRound');
+        } finally {
+          errSpy.mockRestore();
+        }
       });
       it('uses-depleted skip: stored uses "0" skips the rider (exact bytes)', async () => {
         gvImpl((_, p) => p === '_TB_uses' ? '0' : null);

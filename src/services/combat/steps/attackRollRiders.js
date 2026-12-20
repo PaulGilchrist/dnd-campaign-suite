@@ -55,9 +55,38 @@ function findCunningStrikePassive(passives) {
     passives.find(p => p.name === 'Cunning Strike' && p.type === 'attack_rider');
 }
 
+// fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the canonical
+// { round, activeCreature } latch read (file-local, the Batch A reader idiom —
+// assassinate.js:14 / crusher.js:13). Null leg = provably finite 0 and
+// getCurrentCombatRound never returns 0, so the unset baseline stays byte-
+// identical; a non-record face has no .round and a record's .round can be
+// NaN/'abc' — both resolve NON-FINITE for the Number.isFinite gate below (the
+// former resolveRoundStamp `raw?.round ?? null` face answered "not used" for
+// every one of them). Finiteness, not typeof.
+function readLatchRound(storedLatch) {
+  return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 async function offerCunningStrikeModal(ctx, csPassive, sneakDice) {
   const round = getCurrentCombatRound(ctx.campaignName);
-  const usedRound = resolveRoundStamp(getRuntimeValue(ctx.playerStats.name, '_CunningStrike_usedRound'));
+  const storedUsedLatch = getRuntimeValue(ctx.playerStats.name, '_CunningStrike_usedRound');
+  const usedRound = readLatchRound(storedUsedLatch);
+  // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+  // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+  // mirror): a corrupt stored latch resolves to a non-finite round (a non-record
+  // face has no .round; a record's .round can be NaN/'abc'), and the former
+  // resolveRoundStamp `raw?.round ?? null` face answered "not used" for every
+  // one of them — the chooser RE-OFFERED and the sneak dice re-applied (a
+  // DECISION leak, not a NaN write — markOncePerTurn stamps a finite round).
+  // FAIL CLOSED: loud console.error + this lane's existing no-modal face
+  // (return null — the chooser does not re-offer), ZERO writes (the round-wrap
+  // skip-stamp eviction below stays untouched on the corrupt face — it runs
+  // only for a lawful latch read), no refusal-log row (developer guard — a
+  // corrupt store is NOT an already-used row). Finiteness, not typeof.
+  if (!Number.isFinite(usedRound)) {
+    console.error('[attackRollRiders] Refusing Cunning Strike chooser offer — stored round latch is not a finite number:', ctx.playerStats.name, '_CunningStrike_usedRound');
+    return null;
+  }
   const skipped = getRuntimeValue(ctx.playerStats.name, '_cunningStrikeSkippedRound');
   const skippedRound = resolveRoundStamp(skipped);
   // Round-wrap hygiene: a decline stamp from an earlier round no longer means

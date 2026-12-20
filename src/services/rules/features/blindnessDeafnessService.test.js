@@ -327,7 +327,7 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         seedTarget(T1, {
             activeConditions: ['blinded'],
             activeConditionMeta: { blinded: markerMeta() },
-            _bdRepeatSave_blinded_usedRound: currentRound,
+            _bdRepeatSave_blinded_usedRound: { round: currentRound, activeCreature: T1 },
         });
 
         const skipped = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
@@ -341,6 +341,62 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         dice(0.4); // rolled 9: 9 + 4 = 13 < 14 fails
         const resolved = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
         expect(resolved).toEqual({ handled: true, results: [{ condition: 'blinded', source: CASTER, success: false, roll: 9, total: 13 }] });
+    });
+
+    // ── Corrupt round-latch FAIL-CLOSED (fixpass#849 census F4 — ROUND-LATCH
+    // FAMILY FIX WAVE BATCH C) ──
+    // The turn-END consumer's old `?.round === currentRound` read FAILED OPEN
+    // on a corrupt stored latch — the seam RE-ADJUDICATED a save the manual
+    // click had already resolved (an extra save). The guard FAILS CLOSED:
+    // loud console.error + the skip face, ZERO writes, no save, no rows,
+    // corrupt face byte-untouched. NOTE: the jclone store fake flattens
+    // NaN/Infinity on seed/read, so the corrupt faces are seeded RAW and
+    // served RAW (bypassing the clone) exactly as a corrupted store would
+    // present them. The finite skip/re-open + unset-baseline pins above stay
+    // byte-identical.
+    const CORRUPT_LATCH_FACES = [
+        ['a non-numeric string face', 'round-3'],
+        ['a raw number face', 3],
+        ['a record with a non-numeric .round', { round: 'abc' }],
+        ['a record with a NaN .round', { round: NaN }],
+        ['a record with an infinite .round', { round: Infinity }],
+    ];
+
+    function seedRawLatch(owner, latchKey, corruptFace) {
+        store[owner] = store[owner] || {};
+        store[owner][latchKey] = corruptFace; // RAW — seedTarget's jclone would flatten NaN/Infinity
+        getRuntimeValue.mockImplementation((o, key) => {
+            if (o === owner && key === latchKey) return store[o][key];
+            const bucket = store[o];
+            return bucket && bucket[key] !== undefined ? jclone(bucket[key]) : null;
+        });
+    }
+
+    it.each(CORRUPT_LATCH_FACES)('corrupt turn-end latch (%s): refuses loudly, no save, zero writes', async (_label, corruptFace) => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { con: 4 } }];
+        seedTarget(T1, {
+            activeConditions: ['blinded'],
+            activeConditionMeta: { blinded: markerMeta() },
+        });
+        seedRawLatch(T1, '_bdRepeatSave_blinded_usedRound', corruptFace);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await applyBlindnessDeafnessTurnEnd(campaignName, T1);
+
+            expect(result).toEqual({ handled: false });
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[blindnessDeafnessService] Refusing repeat-save adjudication — stored round latch is not a finite number:',
+                T1, '_bdRepeatSave_blinded_usedRound',
+            );
+            expect(writes).toHaveLength(0);
+            expect(logs).toHaveLength(0);
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // The corrupt face is byte-untouched (never repaired).
+            expect(store[T1]._bdRepeatSave_blinded_usedRound).toBe(corruptFace);
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // ── Producer data holes refuse loudly (no-fallbacks law) ──
@@ -406,13 +462,13 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
 
         expect(dispatched).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
-        expect(tuples()).toEqual([[T1, '_bdRepeatSave_blinded_usedRound', currentRound]]);
+        expect(tuples()).toEqual([[T1, '_bdRepeatSave_blinded_usedRound', { round: currentRound, activeCreature: T1 }]]);
         expect(logs).toHaveLength(0);
     });
 
     it('refuses a SECOND click the same round (latch consumed) and re-opens at the next round', () => {
         cs.activeCreatureName = T1;
-        store[T1] = { _bdRepeatSave_blinded_usedRound: currentRound };
+        store[T1] = { _bdRepeatSave_blinded_usedRound: { round: currentRound, activeCreature: T1 } };
         const dispatch = vi.fn();
 
         const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
@@ -432,6 +488,40 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
         expect(dispatched).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
-        expect(writes.at(-1)).toEqual({ owner: T1, key: '_bdRepeatSave_blinded_usedRound', value: 4 });
+        expect(writes.at(-1)).toEqual({ owner: T1, key: '_bdRepeatSave_blinded_usedRound', value: { round: 4, activeCreature: T1 } });
+    });
+
+    // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the click
+    // gate's old `?.round === currentRound` read FAILED OPEN on a corrupt
+    // stored latch — the click was ADMITTED, dispatch() ran, and the repeat
+    // save re-adjudicated (an extra save). The guard FAILS CLOSED: loud
+    // console.error + return-false, dispatch() never runs, ZERO writes (NO
+    // latch stamp — the corrupt face is never repaired), NO
+    // repeat_save_click_refused row (a corrupt store is NOT an
+    // already-repeated row). The dispatch + honest-refusal pins above stay
+    // byte-identical.
+    it.each(CORRUPT_LATCH_FACES)('corrupt click latch (%s): refuses the click, no dispatch, zero writes, no refusal row', (_label, corruptFace) => {
+        cs.activeCreatureName = T1;
+        seedTarget(T1, { activeConditions: ['blinded'], activeConditionMeta: { blinded: markerMeta() } });
+        seedRawLatch(T1, '_bdRepeatSave_blinded_usedRound', corruptFace);
+        const dispatch = vi.fn();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+
+            expect(dispatched).toBe(false);
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[blindnessDeafnessService] Refusing repeat-save click — stored round latch is not a finite number:',
+                T1, '_bdRepeatSave_blinded_usedRound',
+            );
+            expect(writes).toHaveLength(0); // NO latch stamp
+            expect(logs).toHaveLength(0);   // NO repeat_save_click_refused row
+            // The corrupt face is byte-untouched (never repaired).
+            expect(store[T1]._bdRepeatSave_blinded_usedRound).toBe(corruptFace);
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 });

@@ -8,7 +8,9 @@
  * second rider name), the campaign-pinned round read getCurrentCombatRound(ctx
  * .campaignName) (eldritchStrikes.js:27 is the CORRECT sibling vs the no-arg
  * defect reported in #1050), the once-per-round strict byte latch (=== round,
- * including the 0-byte near-miss), the oncePerTurn:true/false armed/unarmed
+ * including the 0-byte near-miss) + the fixpass#849 census F7 corrupt-latch
+ * NaN gate (Batch A: fail closed — rider skip, zero writes, one loud
+ * console.error), the oncePerTurn:true/false armed/unarmed
  * pair (#903/#932), verbatim te stamps (#993) of registry effect
  * 'disadvantage_on_next_save' with value:null/noOpportunityAttacks:false
  * derived bytes, campaign-keyed write bytes (#1021), zero-guard-pass-throughs
@@ -227,6 +229,37 @@ describe('eldritchStrikes', () => {
     expect(runtimeWrites).toContainEqual(['EvasiveFighter', LATCH, { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN]);
     expect(addEntry).toHaveBeenCalledTimes(2);
     expect(addEntry).toHaveBeenLastCalledWith(CAMPAIGN, logEntry());
+  });
+
+  // fixpass#849 census F7 — ROUND-LATCH FAMILY FIX WAVE BATCH A: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (skip the rider, zero writes) instead of answering
+  // "not used" and re-applying the strike te in the same round.
+  it('round-latch NaN gate: a corrupt latch fails closed — rider skipped, no te, no log, one loud console.error; oncePerTurn:false riders never consult it', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    arm({ round: 1 });
+    const prevData = { prev: true };
+
+    for (const face of ['Eldritch Strike', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+      runtimeStore[`EvasiveFighter:${LATCH}`] = face;
+      errSpy.mockClear();
+
+      expect(await eldritchStrikes.handler(makeCtx(), prevData)).toEqual({ data: prevData });
+      expect(teWrites()).toEqual([]); // no te write
+      expect(runtimeWrites).toEqual([]); // no latch stamp either
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(runtimeStore[`EvasiveFighter:${LATCH}`]).toBe(face); // never repaired or overwritten
+      expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+    }
+
+    // oncePerTurn:false riders never consult the latch — a corrupt face must
+    // not leak an error or a refusal into the unarmed lane.
+    errSpy.mockClear();
+    runtimeStore[`EvasiveFighter:${LATCH}`] = 'corrupt';
+    expect(await eldritchStrikes.handler(makeCtx({ oncePerTurn: false }), prevData)).toEqual({ data: prevData });
+    expect(teWrites()).toHaveLength(1); // the rider fired
+    expect(errSpy).not.toHaveBeenCalled();
   });
 
   it('oncePerTurn pairs: a fresh named rider is armed by its own underscore-converted latch while a latched rider refuses', async () => {

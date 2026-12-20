@@ -268,4 +268,48 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     reseed(CANON_AUTOMATION);
     expect(() => checkRelentlessRage(undefined, makePlayerComputed(), campaignName)).toThrow(TypeError);
   });
+
+  it('corrupt latch refuses BEFORE the DC scaling — no prompt (no NaN DC), no trigger row, zero writes, one defect-naming console.error (fence R)', () => {
+    // fixpass#842 NaN-GATE TIER-2 FENCE R lane 1: 'abc' under the monster
+    // bucket coerces to NaN through Number('abc' ?? 0) — saveDc would be
+    // baseDc + NaN × scaling = a FABRICATED NaN DC reaching the prompt, and
+    // the save-result commit would write NaN+1 (wiping the escalation
+    // ladder). The bare guard (the ?? 0 default leg is the provably finite
+    // literal — non-finite can ONLY be a corrupt stored bucket) refuses with
+    // {intercepted:false} BEFORE the DC scaling. The strict store fake still
+    // answers only activeBuffs/relentlessRageUses, so a refusal that touched
+    // any other key dies here.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const uses of ['abc', {}, Infinity]) {
+      reseed(CANON_AUTOMATION, { uses });
+      errSpy.mockClear();
+      const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
+      expectRefused(result); // {intercepted:false} + no prompt + no log row + zero writes
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy.mock.calls[0][0]).toContain('relentlessRageUses');
+      expect(errSpy.mock.calls[0][0]).toContain('not a finite number');
+      expect(errSpy.mock.calls[0].slice(1)).toEqual(['TestBarbarian', uses]);
+    }
+    errSpy.mockRestore();
+  });
+
+  it('absent latch (fresh store, key never written) keeps the rules-true 0 baseline — base-DC prompt flows, reader-only (fence R)', () => {
+    // The ?? 0 default leg is provably finite — the bare guard must NOT
+    // brick the fresh path. seedRuntime directly (reseed()'s uses default
+    // would mask the absent-key face): undefined → Number(undefined ?? 0)
+    // = 0 → DC 10, prompt fires, latch untouched (reader-only contract;
+    // the writer pin lives in the saveResults lane).
+    reseed(CANON_AUTOMATION);
+    seedRuntime({ activeBuffs: [{ name: 'Rage' }], uses: undefined });
+    const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
+
+    expect(result).toEqual({ intercepted: true, awaitingSave: true });
+    expect(createSaveListener).toHaveBeenCalledTimes(1);
+    expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      targetName: 'TestBarbarian',
+      saveType: 'CON',
+      saveDc: 10, // the 0 baseline flows — NOT a NaN DC
+    });
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
 });

@@ -107,6 +107,34 @@ describe('mistyWandererHandler', () => {
             expect(result.payload.usesMax).toBe(5);
             expect(evaluateAutoExpression).toHaveBeenCalledWith('WIS modifier', expect.any(Object));
         });
+
+        it('refuses with a full-shape popup, one console.error, and zero writes when the stored free-cast bucket is corrupt (NaN-GATE FENCE W lane 1)', async () => {
+            // Validate-first (fixpass#842 census): 'abc' coerces to NaN through
+            // Number(), `NaN <= 0` is FALSE — pre-fix the zero gate PASSED and
+            // the modal opened over a corrupt counter. Finiteness, not typeof.
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                getRuntimeValue.mockReturnValue('abc');
+                const action = makeAction();
+
+                const result = await handle(action, makePlayerStats(), 'campaign', 'map');
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Misty Wanderer',
+                        description: 'Misty Wanderer could not be used — its stored _Misty_Wanderer_freeCastCount counter is invalid. Nothing was spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
     });
 
     describe('confirmMistyWanderer', () => {
@@ -210,6 +238,47 @@ describe('mistyWandererHandler', () => {
             expect(campaign).toBe('campaign');
             expect(entry.description).toContain('Brought HexWarlock to an unoccupied space within 5 feet');
             expect(entry.broughtAlly).toBe('HexWarlock');
+        });
+
+        it('refuses with a full-shape popup, one console.error, and zero writes when the stored free-cast bucket is corrupt (NaN-GATE FENCE W lane 2)', async () => {
+            // The confirm leg guards its OWN read of the same key — the spend
+            // (NaN−1) and the CLA-229 log row must never run on a corrupt counter.
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                getRuntimeValue.mockReturnValue('abc');
+                const action = makeAction();
+
+                const result = await confirmMistyWanderer(action, makePlayerStats(), 'campaign', false, null);
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Misty Wanderer',
+                        description: 'Misty Wanderer could not be used — its stored _Misty_Wanderer_freeCastCount counter is invalid. Nothing was spent.',
+                        automation: action.automation,
+                    },
+                });
+                expect(result.payload.triggerMistyStep).toBeUndefined();
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleError.mockRestore();
+            }
+        });
+
+        it('flows the usesMax default when the free-cast bucket is unset and decrements from it (NaN-GATE FENCE W lane 2 unset pin)', async () => {
+            // beforeEach: evaluateAutoExpression → 3. The key is genuinely absent —
+            // the rules-true usesMax default (3) flows and the free cast spends
+            // from it (the UNSET baseline the guard must never refuse).
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await confirmMistyWanderer(makeAction(), makePlayerStats(), 'campaign', false, null);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', '_Misty_Wanderer_freeCastCount', 2, 'campaign');
+            expect(result.payload.description).toBe('Misty Wanderer: Cast Misty Step (2 remaining).');
+            expect(result.payload.triggerMistyStep).toBe(true);
         });
     });
 });

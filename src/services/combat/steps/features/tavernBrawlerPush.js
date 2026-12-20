@@ -17,7 +17,25 @@ export const tavernBrawlerPush = {
 
     const round = getCurrentCombatRound(ctx.campaignName);
     // W11(a) single-shape read: the canonical { round, activeCreature } record.
-    if (getRuntimeValue(ctx.playerStats.name, LATCH_KEY, ctx.campaignName)?.round === round) {
+    const storedLatch = getRuntimeValue(ctx.playerStats.name, LATCH_KEY, ctx.campaignName);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass#849 census F7 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH A, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round (a
+    // non-record face has no .round; a record's .round can be NaN/'abc'), and
+    // `?.round === round` FAILED OPEN — the push te + extra log row re-fired
+    // in the same round (a DECISION leak, not a NaN write — the stamp side
+    // writes a finite round). The null-leg 0 default is provably finite and
+    // getCurrentCombatRound never returns 0, so the unset baseline stays
+    // byte-identical. FAIL CLOSED: loud console.error + this lane's
+    // pass-through refusal face, ZERO writes (no te, no latch stamp), NO
+    // tavern_brawler_push_refused row (developer guard — a corrupt store is
+    // NOT an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+      console.error('[tavernBrawlerPush] Refusing Tavern Brawler Push — stored round latch is not a finite number:', ctx.playerStats.name, LATCH_KEY);
+      return { data: prevData };
+    }
+    if (latchRound === round) {
       addEntry(ctx.campaignName, {
         type: 'automation',
         automationType: 'tavern_brawler_push_refused',

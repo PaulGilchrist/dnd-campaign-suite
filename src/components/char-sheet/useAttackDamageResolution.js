@@ -47,11 +47,44 @@ function mergeDamagePipelineCtx(ctx, pendingCtxOverrides, pipelineCtx) {
 }
 
 /**
- * Standalone resolveAttackDamage for use outside React hooks (e.g., CharSpells, MonsterCardModal).
+ * Standalone resolveAttackDamage for use outside React hooks (the CharSpells /
+ * CharReactions / CharSpecialActions autoDamageRoll lanes).
+ *
+ * #819 follow-on (owner ruling 2026-12-19 BATCH 4 — standalone-lane cantrip
+ * picker): this seam now HOSTS the cantrip temp-HP picker pause with the hook
+ * lane's #819 shape exactly — a per-call resumeRef seeded with the pipeline
+ * stash, ctx.resumeAttackPipeline gated by the SAME resume allow-list
+ * (isApprovedResumePause), and the modal setters forwarding to the lane's
+ * setModalState. The cantripBonuses picker's wired faces
+ * (onTargetSelected/onSkip/onDismiss → ctx.setSecondaryTargetModal(null) +
+ * ctx.resumeAttackPipeline()) then close the picker and land the paused
+ * cantrip damage through the lane's real modal host (the CharReactions
+ * secondaryTargetModal seam). The pre-fix shape — the ignored setModalState
+ * dep + the throwaway `{ current: null }` resumeRef — stranded the pause: no
+ * picker rendered and proceedWithDamage never ran. Reachability trace
+ * (2026-12-19): the pause is reachable ONLY from the CharReactions
+ * Reactive-Spell lane (War Caster + lv14 Twilight Cleric Blessed Strikes);
+ * CharSpells/CharSpecialActions keep passing a no-op setter because no
+ * cantrip attack can reach their pipelines (proof in the backlog item).
  */
-export async function resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState: _setModalState }) {
-    const modalState = {};
-    const setModalStateFn = (updates) => { Object.assign(modalState, updates); };
+export async function resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState }) {
+    // #819-shape resume seam (the hook twin: resolveAttackDamage's stash seed +
+    // resumeAttackPipeline + applyPauseState's secondaryTarget branch). The
+    // cantrip picker is the ONLY pause shape this seam routes — the cited
+    // subclass; other pause types stay the standalone lane's pre-existing
+    // limitation (separate reachability question, not this fix's scope).
+    const resumeRef = { current: null };
+    const routeSecondaryTargetPause = () => {
+        if (resumeRef.current?._modalType !== 'secondaryTarget') return;
+        setModalState({ secondaryTargetModal: resumeRef.current._modalProps });
+    };
+    const resumeAttackPipeline = async () => {
+        if (!isApprovedResumePause(resumeRef.current?._pausedStep, resumeRef.current?._modalType)) return;
+        const stash = resumeRef.current?.pipelineStash;
+        if (!stash) return;
+        await stash.pipeline.resume(stash.ctx, resumeRef);
+        routeSecondaryTargetPause();
+    };
 
     const proceedWithDamage = ({ attack, formula, total, rolls, modifier }) => {
         const o = ctxOverrides;
@@ -112,12 +145,15 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
         autoDamageSaveDc: null,
         empoweredEvocationModifier: ctxOverrides.empoweredEvocationModifier ?? 0,
         setPopupHtml,
-        setDamageTypeChoice: (v) => setModalStateFn({ damageTypeChoice: v }),
-        setDivineFuryChoice: (v) => setModalStateFn({ divineFuryChoice: v }),
-        setAttackRiderModal: (v) => setModalStateFn({ attackRiderModal: v }),
-        setAttackRiderManeuverPrompt: (v) => setModalStateFn({ attackRiderManeuverPrompt: v }),
-        setSweepingAttackTargetModal: (v) => setModalStateFn({ sweepingAttackTargetModal: v }),
-        setSecondaryTargetModal: (v) => setModalStateFn({ secondaryTargetModal: v }),
+        setDamageTypeChoice: (v) => setModalState({ damageTypeChoice: v }),
+        setDivineFuryChoice: (v) => setModalState({ divineFuryChoice: v }),
+        setAttackRiderModal: (v) => setModalState({ attackRiderModal: v }),
+        setAttackRiderManeuverPrompt: (v) => setModalState({ attackRiderManeuverPrompt: v }),
+        setSweepingAttackTargetModal: (v) => setModalState({ sweepingAttackTargetModal: v }),
+        setSecondaryTargetModal: (v) => setModalState({ secondaryTargetModal: v }),
+        // The picker channel rides the pipeline ctx (the hook twin :780): the
+        // cantripBonuses wired faces resume the paused chain from inside.
+        resumeAttackPipeline,
         buildCtx: null,
         buildCtxSync: null,
         proceedWithDamage,
@@ -126,7 +162,11 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
     };
 
     const pipeline = buildPipelineForAction(attack, playerStats);
-    await pipeline.run('housekeeping:do', ctx, { current: null });
+    // Stash armed BEFORE the run (the hook twin :793) — the resume closure and
+    // the pause routing both read it back off the per-call ref.
+    resumeRef.current = { pipelineStash: { pipeline, ctx } };
+    await pipeline.run('housekeeping:do', ctx, resumeRef);
+    routeSecondaryTargetPause();
 }
 
 /**

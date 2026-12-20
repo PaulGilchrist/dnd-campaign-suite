@@ -10,6 +10,7 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveSpellDamageAtLevel } from '../../../rules/core/spellDamageUtils.js';
 import { createSaveListener } from '../../common/savePrompt.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { resolveAppliedDamage } from '../../../../hooks/combat/handlers/damageHandlerUtils.js';
 import { isActionCastingTime } from './warMagicSpellHandler.js';
@@ -25,16 +26,14 @@ function getKnownSpellNames(playerStats) {
         .filter(Boolean);
 }
 
-function refusal(action, playerName, campaignName, reason) {
-    addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: 'war_magic_refused',
-        name: action.name,
-        description: `${action.name}: ${reason}`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[warMagicCantripHandler:refusal-log-error]", e); });
-
+function refusal(action, playerName, campaignName, reason, token) {
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled war_magic_refused row (name: not abilityName:, no machine
+    // reason, no 'Nothing spent.') is replaced by the fleet logFeatureRefusal row
+    // — popups stay byte-identical; every gate sits BEFORE the once-per-turn latch.
+    // The popup clause doubles as the fleet `why` (countercharm refusalMessage
+    // precedent); `token` is the machine reason.
+    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: token, why: reason });
     return {
         type: 'popup',
         payload: {
@@ -56,7 +55,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentRound = (await getCombatContext(campaignName))?.round || 1;
     const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
-        return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.');
+        return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.', 'already_used_this_turn');
     }
 
     const allSpells = await loadSpellData(playerStats);
@@ -75,7 +74,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return isActionCastingTime(s.casting_time);
     });
     if (!cantrips.length) {
-        return refusal(action, playerName, campaignName, 'No known Wizard cantrips available.');
+        return refusal(action, playerName, campaignName, 'No known Wizard cantrips available.', 'no_spells_available');
     }
 
     const optionNames = cantrips.map(s => s.name);
@@ -283,31 +282,31 @@ export async function confirmWarMagicCantrip(action, playerStats, campaignName, 
 
     // Known-cantrip gate (defense-in-depth alongside the chooser filter).
     if (!getKnownSpellNames(playerStats).includes(selectedSpellName)) {
-        return refusal(action, playerName, campaignName, `${selectedSpellName} is not a cantrip you have prepared.`);
+        return refusal(action, playerName, campaignName, `${selectedSpellName} is not a cantrip you have prepared.`, 'not_a_prepared_cantrip');
     }
 
     // casting_time law gate mirrors the chooser filter (defense-in-depth):
     // War Magic replaces the Attack action, so a non-action cantrip is an
     // illegal choice — refuse BEFORE latching the once-per-turn use.
     if (!isActionCastingTime(spell.casting_time ?? '')) {
-        return refusal(action, playerName, campaignName, `${selectedSpellName} casts as ${spell.casting_time || 'unknown casting time'} — War Magic replaces the Attack action, so only action-casting cantrips qualify.`);
+        return refusal(action, playerName, campaignName, `${selectedSpellName} casts as ${spell.casting_time || 'unknown casting time'} — War Magic replaces the Attack action, so only action-casting cantrips qualify.`, 'non_action_casting_time');
     }
 
     const currentRound = (await getCombatContext(campaignName))?.round || 1;
     const usedRound = getRuntimeValue(playerName, USED_ROUND_KEY, campaignName)?.round;
     if (usedRound === currentRound) {
-        return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.');
+        return refusal(action, playerName, campaignName, 'Once per turn — attack already replaced with a cantrip this turn.', 'already_used_this_turn');
     }
 
     const cs = getCombatSummary(campaignName);
     const targetName = resolveCantripCardTarget(cs, playerName);
     if (!targetName) {
-        return refusal(action, playerName, campaignName, 'requires a target — set the Target dropdown on your initiative card first.');
+        return refusal(action, playerName, campaignName, 'requires a target — set the Target dropdown on your initiative card first.', 'no_armed_target');
     }
 
     const inRange = await isWithinRange(playerName, targetName, rangeToFeet(spell.range));
     if (!inRange) {
-        return refusal(action, playerName, campaignName, `${targetName} is out of range for ${selectedSpellName} (${spell.range}).`);
+        return refusal(action, playerName, campaignName, `${targetName} is out of range for ${selectedSpellName} (${spell.range}).`, 'out_of_range');
     }
 
     // CLA-371 lesson: serialize the latch — awaited stamp at the TRIGGER,

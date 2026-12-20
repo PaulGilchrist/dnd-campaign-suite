@@ -13,7 +13,33 @@ export async function handle(action, playerStats, campaignName) {
 
     const usesKey = getRuntimeUsesKey(featureName);
 
-    const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? usesMax);
+    const storedUses = getRuntimeValue(playerName, usesKey);
+    const currentUses = Number(storedUses ?? usesMax);
+
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 7 — the
+    // autoRerollHandler:315-334 twin): a corrupt stored bucket coerces to NaN,
+    // and `NaN <= 0` is FALSE — the zero gate below would PASS and the spend
+    // would write NaN−1 (counter back to "full" = infinite uses). TWO-operand
+    // presence form: the usesMax leg is CHA-modifier arithmetic over
+    // playerStats (not provably finite from this expression — the landed
+    // proficiency-default twin uses the same form), so only a PRESENT
+    // non-finite stored bucket is refused; an absent key keeps the rules-true
+    // usesMax baseline. The guard sits ABOVE the armed check (a corrupt
+    // counter never consults armed state, matching the zero-uses face).
+    // Refuse loudly naming the defect, ZERO writes (no spend, no arm), no
+    // refusal row. Finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[restoreBalanceHandler] Refusing Restore Balance spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: action.automation,
+            },
+        };
+    }
 
     if (currentUses <= 0) {
         return {

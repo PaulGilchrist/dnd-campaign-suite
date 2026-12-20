@@ -1,8 +1,9 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt, sendSaveResult } from '../../../../services/combat/conditions/savePromptService.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { dismissedNoEffectResult } from './AreaEffectSaveFlow.utils.js';
+import Subscriber from '../../../common/Subscriber.jsx';
 import { rollExpression } from '../../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import utils from '../../../../services/ui/utils.js';
@@ -11,6 +12,8 @@ import { applyHealingToTarget } from '../../../../services/rules/combat/applyHea
 import { applyDamageToTarget, computeDamageAfterEvasion, hasEvasionForSave, normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
+import { confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from '../../../../services/automation/handlers/combat/saveAttackHandler.js';
+import { setApplyBusy } from './areaEffectModalInstances.js';
 import './SaveAttackHealModal.css';
 
 function computeHealEvasionDamage(combatSummary, targetName, rawDamage, success, saveType) {
@@ -155,9 +158,23 @@ function buildSaveAttackPayload({ attackerName, targetName, detail, success, sav
     };
 }
 
-function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, featureName, saveType, rangeFeet, damageExpression, damageType, healExpression, onClose, shape, attackerGridX, attackerGridY }) {
+function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, featureName, saveType, rangeFeet, damageExpression, damageType, healExpression, action, playerStats, onClose, shape, attackerGridX, attackerGridY }) {
     const [healedTarget, setHealedTarget] = useState(null);
     const [healResult, setHealResult] = useState(null);
+    // W10(a) unpaid-refusal face (SP-005 transport, local variant — this lane
+    // has no CreatureSelectionModal host): the confirm leg's cost refusal
+    // (bucket drained while the picker dwelled) keeps the picker open with
+    // the honest copy. Zero writes; a retry re-arms (the note clears on the
+    // next confirm attempt).
+    const [unpaidRefusal, setUnpaidRefusal] = useState(null);
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate +
+    // the live-queue mirror (the base's own ctxRef idiom). The terminal face
+    // also gates the post-resolution HEAL step off — a refused cast heals
+    // nothing (Cancel-only; the zero-progress doctrine gates Retry off).
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+    const laneCtxRef = useRef(null);
 
     const resolveAllSavesAndDamage = useCallback(async (targets) => {
         const results = [];
@@ -191,6 +208,26 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
 
     const handleApplyOverride = useCallback(async (ctx) => {
         if (ctx.selected.size === 0) return;
+
+        // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5,
+        // saveAttackHeal lane): the apply IS this picker's confirm — the
+        // saveAttackHandler cost lane (Channel Divinity / Wild Shape /
+        // tracked uses) spends HERE; handle() gated only, so a Cancel/dwell
+        // wastes nothing. Lane-less actions take no await — their confirm
+        // dispatch stays byte-identical.
+        if (hasSaveAttackPickerSpendLane(action)) {
+            const refusal = await confirmSaveAttackPickerSpend(action, playerStats, campaignName, shape);
+            if (refusal) {
+                // Honest refusal, ZERO spend: release the base's page-wide
+                // apply latch (the refusal committed nothing — the base's own
+                // catch-release takes this exact release, minus the misleading
+                // error log), keep the picker open with the danger face.
+                setApplyBusy(false);
+                setUnpaidRefusal(refusal.payload.description);
+                return;
+            }
+        }
+        setUnpaidRefusal(null);
         ctx.setProcessing(true);
 
         addEntry(campaignName, {
@@ -203,7 +240,7 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
         persistAndNotify(ctx.combatSummary, campaignName);
         ctx.setResults(results);
         ctx.setPendingPrompts(prompts);
-    }, [campaignName, attackerName, saveDc, saveType, featureName, resolveAllSavesAndDamage]);
+    }, [campaignName, attackerName, saveDc, saveType, featureName, action, playerStats, shape, resolveAllSavesAndDamage]);
 
     // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
     // idiom). The base forwards the render-snapshot ctx, so two save-results for
@@ -269,6 +306,51 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
         ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== detail.promptId));
     }, [campaignName, attackerName, saveDc, featureName, saveType]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand the "Waiting for save roll..." face and the base's
+    // all-resolved gate forever — and with it the post-resolution HEAL step
+    // (the buttonless freeze). Detection rides the ONE shared campaign SSE
+    // connection (Subscriber; never a second EventSource). A normal save can
+    // NEVER false-positive: the drain runs synchronously on the window event
+    // BEFORE SavePromptModal's clearPrompt DELETE publishes the cleared-key
+    // echo, and laneCtxRef mirrors the base's re-rendered LIVE queue — the
+    // membership check misses a drained prompt (the #816 falsifier, pinned
+    // per-face). Honest exit: refuse-drain through this file's own row
+    // vocabulary (refusal row + save_refused log row + queue drain) + the
+    // TERMINAL Cancel-only face (renderActions gates the heal step off; no
+    // damage applied, no healing performed).
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const ctx = laneCtxRef.current;
+        const orphaned = findPendingSavePromptByKeySuffix(ctx?.pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[SaveAttackHealModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        ctx.setResults(prev => (prev.some(r => r.targetName === orphaned.targetName) ? prev : [...prev, { ...refusedNoEffectResult(orphaned.targetName), rawDamage: 0, finalDamage: 0 }]));
+        ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: attackerName, abilityName: featureName, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[SaveAttackHealModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: attackerName,
+                abilityName: featureName,
+                description: `${featureName} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No damage was applied and no healing was performed.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[SaveAttackHealModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, attackerName, featureName, saveDc, saveType]);
+
     const handleHeal = useCallback((ctx) => {
         if (!healedTarget) return;
         ctx.setProcessing(true);
@@ -299,9 +381,18 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
     }, [healedTarget, healExpression, campaignName, attackerName, featureName]);
 
     const renderBody = (ctx) => {
+        // fixpass#871: mirror the base's fresh ctx during render (the base's
+        // own ctxRef idiom) — the retire-echo detector reads the LIVE queue
+        // from here, never a stale closure.
+        laneCtxRef.current = ctx;
         if (!ctx.processing && !ctx.allResolved) {
             return (
                 <>
+                    {unpaidRefusal && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="picker-unpaid-refusal">
+                            <i className="fa-solid fa-triangle-exclamation"></i> {unpaidRefusal} Nothing was spent — adjust your selection and confirm again, or Cancel.
+                        </p>
+                    )}
                     <p>Select creatures within {rangeFeet} feet. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}).</p>
                     <p className="sp-note">On a failed save, target takes {damageExpression} {damageType} damage. On a successful save, target takes half damage.</p>
                     <p className="sp-note">After resolving saves, select one creature to heal for {healExpression} HP.</p>
@@ -313,17 +404,24 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
 
         return (
             <>
+                {clearedExternally && (
+                    <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                        <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                    </p>
+                )}
                 <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
                 <div className="abjure-results-list">
                     {ctx.results.map(r => (
                         <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                            <strong>{r.targetName}</strong>: {r.dismissed
-                                ? 'Save dismissed — no damage'
-                                : r.success
-                                    ? r.finalDamage > 0
-                                        ? `Saved — takes ${r.finalDamage} ${damageType} damage (rolled ${r.rawDamage}, halved)`
-                                        : `Saved — takes no damage (rolled ${r.rawDamage})`
-                                    : `Failed — takes ${r.finalDamage} ${damageType} damage (rolled ${r.rawDamage})`}
+                            <strong>{r.targetName}</strong>: {r.refused
+                                ? 'Save refused — no effect'
+                                : r.dismissed
+                                    ? 'Save dismissed — no damage'
+                                    : r.success
+                                        ? r.finalDamage > 0
+                                            ? `Saved — takes ${r.finalDamage} ${damageType} damage (rolled ${r.rawDamage}, halved)`
+                                            : `Saved — takes no damage (rolled ${r.rawDamage})`
+                                        : `Failed — takes ${r.finalDamage} ${damageType} damage (rolled ${r.rawDamage})`}
                         </div>
                     ))}
                     {ctx.pendingPrompts.map(p => (
@@ -332,7 +430,7 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
                         </div>
                     ))}
                 </div>
-                {ctx.allResolved && (
+                {ctx.allResolved && !clearedExternally && (
                     <>
                         <p className="sp-note save-attack-heal-resolved-note">All targets resolved.</p>
                         <p>Select one creature to heal for {healExpression} HP:</p>
@@ -356,6 +454,15 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
     };
 
     const renderActions = (ctx) => {
+        // fixpass#871: the external-clear face is TERMINAL Cancel-only — the
+        // landed zero-progress doctrine gates Retry off, and the post-
+        // resolution HEAL step (allResolved) never presents for a refused
+        // cast: a refused save heals nothing.
+        if (clearedExternally) {
+            return (
+                <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+            );
+        }
         if (!ctx.processing && !ctx.allResolved) {
             return (
                 <>
@@ -387,16 +494,24 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
     const extraState = { healedTarget, setHealedTarget, healResult, setHealResult, handleHeal };
 
     return (
-        <AreaEffectTargetModalBase
-            combatSummary={combatSummary} attackerName={attackerName} attackerPos={attackerPos}
-            saveDc={saveDc} campaignName={campaignName} mapData={mapData}
-            featureName={featureName} saveType={saveType} rangeFeet={rangeFeet}
-            onClose={onClose} icon="fa-solid fa-dice-d20"
-            handleApplyOverride={handleApplyOverride} handleSaveResultOverride={handleSaveResultOverride}
-            handleSaveDismissedOverride={handleSaveDismissedOverride}
-            extraState={extraState} renderBody={renderBody} renderActions={renderActions}
-            shape={shape} attackerGridX={attackerGridX} attackerGridY={attackerGridY}
-        />
+        <>
+            <AreaEffectTargetModalBase
+                combatSummary={combatSummary} attackerName={attackerName} attackerPos={attackerPos}
+                saveDc={saveDc} campaignName={campaignName} mapData={mapData}
+                featureName={featureName} saveType={saveType} rangeFeet={rangeFeet}
+                onClose={onClose} icon="fa-solid fa-dice-d20"
+                handleApplyOverride={handleApplyOverride} handleSaveResultOverride={handleSaveResultOverride}
+                handleSaveDismissedOverride={handleSaveDismissedOverride}
+                extraState={extraState} renderBody={renderBody} renderActions={renderActions}
+                shape={shape} attackerGridX={attackerGridX} attackerGridY={attackerGridY}
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane rides the ONE
+                shared campaign SSE connection (sseClient multiplexes) and stays
+                mounted for the modal's whole life — subsequent orphan echoes
+                drain one prompt each against the live queue while the terminal
+                face stands. */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

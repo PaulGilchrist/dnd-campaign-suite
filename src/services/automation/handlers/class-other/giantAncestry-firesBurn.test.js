@@ -165,5 +165,44 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
                 description: "Fire's Burn refused — not_your_attack: Fire's Burn can only be used after you make an attack. Wait for your turn.",
             }));
         });
+
+        it('refuses a corrupt stored uses bucket through the resolver guard with the defect popup, console.error, zero writes, and no row (FENCE M lanes 1+3)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lanes 1+3: the
+            // resolver (resolveAncestryUses) refuses a corrupt firesBurnUses
+            // bucket BEFORE the zero gate — `NaN <= 0` is FALSE and the gate
+            // would PASS into the NaN−1 spend. The resolver guard fires the
+            // console.error; the handler returns the defect popup with ZERO
+            // writes and no fires_burn_refused row (a corrupt store is NOT a
+            // no-uses row). This is the lane-1 family's visible-refusal
+            // demonstration through a resolver-fed gate (lanes 4-7 — Frost's
+            // Chill / Hill's Tumble / Stone's Endurance / Storm's Thunder —
+            // ride the identical corrupt check before their zero gates).
+            makeUsesMock('firesBurnUses', 'abc');
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handleFiresBurnDirect(directAction, makePlayerStats(), 'campaign');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: "Fire's Burn",
+                    description: "Fire's Burn could not be used — its stored firesBurnUses counter is invalid. Nothing was spent.",
+                    automation: directAction.automation,
+                },
+            });
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy).toHaveBeenCalledWith(
+                "[giantAncestryUtils] Refusing Fire's Burn uses read — stored firesBurnUses is not a finite number:",
+                'TestHero',
+                'abc',
+            );
+            expect(findLastAttack).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+
+            consoleSpy.mockRestore();
+        });
     });
 });

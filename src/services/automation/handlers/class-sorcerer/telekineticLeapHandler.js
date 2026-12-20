@@ -15,7 +15,33 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (isAlreadyActive) {
         const usesKey = 'psionicEnergy';
         const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
-        const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? defaultMax);
+        const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+        const currentUses = Number(storedUses ?? defaultMax);
+
+        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 5 —
+        // the autoRerollHandler:448-467 twin, same _trackedResources default
+        // shape): a corrupt stored bucket coerces to NaN, and `NaN <= 0` is
+        // FALSE — the zero gate below would PASS and the refresh spend would
+        // write NaN−1 (counter back to "full" = infinite uses). TWO-operand
+        // presence form: the defaultMax leg reads _trackedResources (not
+        // provably finite from this expression), so only a PRESENT non-finite
+        // stored bucket is refused; an absent key keeps the rules-true
+        // defaultMax baseline. Refuse loudly naming the defect, ZERO writes
+        // (the refresh is denied — the active buff is untouched). Finiteness,
+        // not typeof.
+        if (storedUses != null && !Number.isFinite(currentUses)) {
+            console.error('[telekineticLeapHandler] Refusing Telekinetic Leap refresh spend — stored psionicEnergy is not a finite number:', playerName, storedUses);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name} could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
 
         if (currentUses <= 0) {
             return {

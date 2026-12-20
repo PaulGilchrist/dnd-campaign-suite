@@ -266,6 +266,30 @@ describe('warpingImplosionHandler', () => {
             expect(result.payload.mapData).toEqual(expectMapData);
             expect(result.payload.attackerPos).toEqual(expectPos);
         });
+
+        it('corrupt stored uses refuses the picker-open with an honest popup, zero writes, and no refusal row (NaN-GATE FENCE S lane 8)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            runtimeState.getRuntimeValue.mockImplementation((name, key) =>
+                key === 'warpingImplosionUses' ? 'abc' : null
+            );
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Warping Implosion',
+                    description: 'Warping Implosion could not be used — its stored warpingImplosionUses counter is invalid. Nothing was spent.',
+                    automation: makeAction().automation,
+                },
+            });
+            // Full-shape pin: NO logEntries key — a corrupt store is NOT an
+            // exhaustion face (the zero-uses face carries one).
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expectNothingSpent();
+            expect(addEntry.mock.calls).toEqual([]);
+        });
     });
 
     describe('applyWarpingImplosion', () => {
@@ -348,6 +372,43 @@ describe('warpingImplosionHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, expectedKey, 1, campaignName);
             expect(metamagic.spendSorceryPoints.mock.calls).toEqual([]);
             expect(teDefs.registerTargetEffect).toHaveBeenCalledWith(...TELEPORT_MARKER_ARGS);
+        });
+
+        it('corrupt stored uses refuses the confirm leg: honest popup, zero writes, no refusal row, no teleport marker (NaN-GATE FENCE S lane 9)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            runtimeState.getRuntimeValue.mockImplementation((name, key) =>
+                key === 'warpingImplosionUses' ? 'abc' : null
+            );
+
+            const result = await applyWarpingImplosion(makeAction(), makePlayerStats(), campaignName, false);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Warping Implosion',
+                    description: 'Warping Implosion could not be used — its stored warpingImplosionUses counter is invalid. Nothing was spent.',
+                    automation: makeAction().automation,
+                },
+            });
+            // Full-shape pin: NO logEntries key — a corrupt store is NOT an
+            // exhaustion face. Zero writes, no teleport marker, no log.
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expectNothingSpent();
+            expect(teDefs.registerTargetEffect.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('unset stored uses flows the auto.uses default and spends one on the confirm leg (NaN-GATE FENCE S lane 9 unset pin)', async () => {
+            // Fresh creature: the key is absent — the rules-true auto.uses
+            // default (1) flows and the single use is spent.
+            runtimeState.getRuntimeValue.mockReturnValue(null);
+
+            const result = await applyWarpingImplosion(makeAction(), makePlayerStats(), campaignName, false);
+
+            expect(result).toEqual({ type: 'confirmed', restored: false });
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'warpingImplosionUses', 0, campaignName);
         });
 
         it('logs one full-shape ability_use entry with teleport, save, pull and darkness details', async () => {

@@ -410,6 +410,63 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
+  // fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the
+  // corrupt-latch NaN gate on BOTH dynamic-key lanes of this step (the damage-
+  // type modifier + the unarmed rider). Non-record faces and corrupt-.round
+  // records are BOTH corrupt under the canonical { round, activeCreature }
+  // shape — the guard must fail closed (continue-skip, zero writes) instead of
+  // answering "not used" and re-applying the modifier/rider in the same round.
+  // The corrupt face is never repaired or overwritten. The spent-face and
+  // unset-baseline pins stay at the arms above/below (:377 consume-and-clear,
+  // :389 spent-face skip, :460 fresh rider replacement).
+  it('round-latch NaN gate: corrupt damage-type modifier latch fails closed — token survives, no consume, one loud console.error per face', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Empowered Strikes', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        runtimeStore.clear();
+        runtimeStore.set('TestChar|_Empowered_Strikes_usedRound', face);
+        runtimeStore.set('TestChar|empoweredStrikesDamageType', 'psychic');
+        errSpy.mockClear();
+        const modCtx = makeUnarmedCtx([{ ...EMPOWERED_STRIKES, oncePerTurn: true }]);
+
+        expect(await step.handler(modCtx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+        expect(modCtx.attack.damageType).toBe('bludgeoning'); // stored type never consumed
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // no token clear, no latch stamp
+        expect(addEntry).not.toHaveBeenCalled(); // no refusal row
+        expect(runtimeStore.get('TestChar|_Empowered_Strikes_usedRound')).toBe(face); // never repaired
+        expect(runtimeStore.get('TestChar|empoweredStrikesDamageType')).toBe('psychic'); // never cleared
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing damage-type modifier "Empowered Strikes" — stored round latch is not a finite number:', 'TestChar', '_Empowered_Strikes_usedRound');
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  it('round-latch NaN gate: corrupt unarmed rider latch fails closed — no replacement dice, selection token survives, one loud console.error per face', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Chosen Rider', 4, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        runtimeStore.clear();
+        runtimeStore.set('TestChar|_Chosen_Rider_usedRound', face);
+        runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
+        errSpy.mockClear();
+        const riderCtx = makeUnarmedCtx([{ ...CHOSEN_RIDER, oncePerTurn: true }]);
+
+        expect(await step.handler(riderCtx)).toEqual({ data: { formula: '1d4', total: 4, rolls: [4] } });
+        expect(rollExpression).not.toHaveBeenCalled(); // no replacement rider dice
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // no selection consume, no latch stamp
+        expect(addEntry).not.toHaveBeenCalled(); // no refusal row
+        expect(runtimeStore.get('TestChar|_Chosen_Rider_usedRound')).toBe(face); // never repaired
+        expect(runtimeStore.get('TestChar|_Chosen_Rider_selectedOption')).toBe('Option A'); // never cleared
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        expect(errSpy).toHaveBeenCalledWith('[attackRollPostDamage] Refusing unarmed rider "Chosen Rider" — stored round latch is not a finite number:', 'TestChar', '_Chosen_Rider_usedRound');
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   it('auto-selects Force when the normal damage type is resisted, immune, or resisted case-insensitively — logging each choice', async () => {
     getCombatContext.mockResolvedValue({ creatures: [] });
 

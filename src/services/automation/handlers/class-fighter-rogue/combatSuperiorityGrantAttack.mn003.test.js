@@ -140,17 +140,27 @@ const CS_ROW_ACTION = {
 // ── Row-click use lane: gated spend + chooser ─────────────────────────────
 
 describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
-    it('rolls + spends one die, stamps the once-per-turn latch, opens the commanderStrikeChoice chooser', async () => {
+    it('rolls + stamps the once-per-turn latch + opens the commanderStrikeChoice chooser — ZERO spend at open (W10(a): the face + spend intent transport to confirm)', async () => {
         const result = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commanderStrikeChoice');
         expect(result.payload.dieValue).toBe(7);
         expect(result.payload.options.map(o => o.value)).toEqual(['Bandit', 'Goblin']);
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
+        // W10(a) spend-on-confirm: the open leg rolls + displays the face but
+        // spends NOTHING — a cancelled pick (onSkip is a pure unmount) wastes
+        // nothing. The spend intent rides the payload; the picker's confirm leg
+        // (spendSuperiorityDieOnConfirm) is the ONE spend leg. The once-per-turn
+        // latch is the rate-limit economy (not a finite pool — the #821
+        // borderline class) and still stamps at open.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.payload.expendedDie).toBe(true);
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].description).toContain('30 feet');
+        // The open row makes NO spend claim (it flushes while the picker is
+        // open and the die is not yet spent).
+        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
     it('range-gates the chooser to 30 ft companions (out-of-range ally excluded)', async () => {
@@ -186,7 +196,9 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
     it('second attempt in the same turn is refused zero-spend (once-per-Attack-action latch)', async () => {
         const first = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
         expect(first.type).toBe('modal');
-        expect(store['EvasiveFighter.superiorityDice']).toBe(5);
+        // W10(a): the open leg spends nothing — the pool is untouched at open
+        // (the spend transports to the picker's confirm leg).
+        expect(store['EvasiveFighter.superiorityDice']).toBe(6);
         vi.clearAllMocks();
         getRuntimeValue.mockImplementation((name, key) => store[`${name}.${key}`]);
         setRuntimeValue.mockImplementation(async (name, key, value) => { store[`${name}.${key}`] = value; });
@@ -198,7 +210,8 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
         expect(second.logEntries[0].automationType).toBe('commanders_strike_refused');
         expect(second.logEntries[0].reason).toBe('already_used_this_turn');
         expect(rollExpression).not.toHaveBeenCalled();
-        expect(store['EvasiveFighter.superiorityDice']).toBe(5);
+        // W10(a): neither attempt spent — the pool is still whole.
+        expect(store['EvasiveFighter.superiorityDice']).toBe(6);
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
     });
 
@@ -210,7 +223,8 @@ describe('MN-003 handleCombatSuperiorityGrantAttack row lane', () => {
 
         const result = await handleCombatSuperiorityGrantAttack(CS_ROW_ACTION, makePlayerStats(), 'test-campaign', null);
         expect(result.type).toBe('modal');
-        expect(store['EvasiveFighter.superiorityDice']).toBe(5);
+        // W10(a): the open leg spends nothing — the pool is untouched.
+        expect(store['EvasiveFighter.superiorityDice']).toBe(6);
         combatData.getCurrentCombatRound.mockReturnValue(1);
     });
 
@@ -261,7 +275,10 @@ describe('MN-003 executeManeuver funnels grant_attack through the gated executor
         );
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commanderStrikeChoice');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 3, 'test-campaign');
+        // W10(a): the funnel rides the same gated executor — zero spend at
+        // open; the spend intent transports via the payload to the confirm leg.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.payload.expendedDie).toBe(true);
         expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
     });
 });

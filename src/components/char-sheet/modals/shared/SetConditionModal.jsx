@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { rollD20 } from '../../../../services/dice/diceRoller.js';
@@ -6,12 +6,15 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { playerIsImmuneToCondition } from '../../../../services/combat/automation/automationService.js';
 import utils from '../../../../services/ui/utils.js';
 import { sendSavePrompt, sendSaveResult } from '../../../../services/combat/conditions/savePromptService.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, refusedNoEffectResult, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { dismissedNoEffectResult } from './AreaEffectSaveFlow.utils.js';
+import Subscriber from '../../../common/Subscriber.jsx';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, logSaveEntry, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
+import { confirmSaveAttackPickerSpend, hasSaveAttackPickerSpendLane } from '../../../../services/automation/handlers/combat/saveAttackHandler.js';
+import { setApplyBusy } from './areaEffectModalInstances.js';
 
 // OWNER DURATION LAW (AGENTS.md, 1 round = 6 seconds): the pre-commit picker
 // copy renders the payload's REAL clock, never a literal. Every producer of
@@ -41,7 +44,27 @@ function conditionDurationText(durationRounds) {
     return `for ${durationRounds} round${durationRounds === 1 ? '' : 's'}`;
 }
 
-function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
+function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, campaignName, mapData, monsters, channelDivinityCharges, onClose, characters, action, playerStats, featureName = 'Abjure Foes', conditionName = 'frightened', additionalCondition = null, saveType = 'WIS', rangeFeet = 60, durationRounds, expirationUntil = null, shape, attackerGridX, attackerGridY, includeCaster = false, maxTargets = Infinity }) {
+    // W10(a) unpaid-refusal face (SP-005 transport, local variant — this lane
+    // has no CreatureSelectionModal host): the confirm leg's cost refusal
+    // (bucket drained while the picker dwelled) keeps the picker open with
+    // the honest copy. Zero writes; a retry re-arms (the note clears on the
+    // next confirm attempt).
+    const [unpaidRefusal, setUnpaidRefusal] = useState(null);
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate.
+    // The face is terminal Cancel-only (the landed zero-progress doctrine
+    // gates Retry off — a retry could re-send prompts); the ref mutation is
+    // synchronous, so two retire echoes inside ONE flush raise the aggregate
+    // disclosure row EXACTLY ONCE (the claimedPromptIdsRef same-flush
+    // doctrine). Never needs a reset: the ref dies with the component on
+    // close. laneCtxRef mirrors the base's fresh ctx during render (the
+    // base's own ctxRef idiom — AreaEffectTargetModalBase.jsx) so the
+    // detector reads the LIVE queue (the falsifier: a drained prompt never
+    // matches) and drains through the base's setters.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+    const laneCtxRef = useRef(null);
     // Application outcome is reported so callers keep the log ledger honest:
     // 'applied' only when the condition truly lands (addCondition returns
     // { suppressed } per conditionSaveService — "skip their own 'applied' log
@@ -136,8 +159,30 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
         }).catch((e) => { console.error('[SetConditionModal] Error:', e); });
     }, [campaignName, attackerName, featureName, saveType]);
 
-    const handleApplyOverride = useCallback((ctx) => {
+    const handleApplyOverride = useCallback(async (ctx) => {
         if (ctx.selected.size === 0) return;
+
+        // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 5,
+        // setCondition lane): the apply IS this picker's confirm — the
+        // saveAttackHandler cost lane (tracked uses with the rage fallback /
+        // Channel Divinity / Wild Shape) spends HERE; handle() gated only, so
+        // a Cancel/dwell wastes nothing. Sibling producers (conditionHandler's
+        // channelDivinityCharges prop lane below, greaseAreaSaveHandler,
+        // Celestial Revelation) carry no action transport — the lane guard
+        // keeps their confirms synchronous and byte-identical.
+        if (hasSaveAttackPickerSpendLane(action)) {
+            const refusal = await confirmSaveAttackPickerSpend(action, playerStats, campaignName, shape);
+            if (refusal) {
+                // Honest refusal, ZERO spend: release the base's page-wide
+                // apply latch (the refusal committed nothing — the base's own
+                // catch-release takes this exact release, minus the misleading
+                // error log), keep the picker open with the danger face.
+                setApplyBusy(false);
+                setUnpaidRefusal(refusal.payload.description);
+                return;
+            }
+        }
+        setUnpaidRefusal(null);
         ctx.setProcessing(true);
 
         if (channelDivinityCharges != null && channelDivinityCharges > 0) {
@@ -204,7 +249,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
 
         ctx.setResults(npcResults);
         ctx.setPendingPrompts(playerPrompts);
-    }, [campaignName, attackerName, saveDc, saveType, featureName, addConditionToCreature, logCondition, logImmunity, channelDivinityCharges, conditionName]);
+    }, [campaignName, attackerName, saveDc, saveType, featureName, addConditionToCreature, logCondition, logImmunity, channelDivinityCharges, conditionName, action, playerStats, shape]);
 
     // fixpass#515 FACE-1: claimed-promptId ledger (fixpass#507 EyebiteEffectModal
     // idiom). The base forwards the render-snapshot ctx, so two save-results for
@@ -263,6 +308,51 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
         ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== detail.promptId));
     }, [campaignName, attackerName, saveDc, featureName, saveType]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand the "Waiting for save roll..." face and the base's
+    // all-resolved gate forever (the buttonless freeze). Detection rides the
+    // ONE shared campaign SSE connection (Subscriber; never a second
+    // EventSource). A normal save can NEVER false-positive: the drain
+    // (save-result/save-dismissed listener) runs synchronously on the window
+    // event BEFORE SavePromptModal's clearPrompt DELETE publishes the
+    // cleared-key echo, and laneCtxRef mirrors the base's re-rendered LIVE
+    // queue — the membership check misses a drained prompt (the #816
+    // falsifier, pinned per-face). Honest exit: refuse-drain through this
+    // file's own row vocabulary (refusal row + save_refused log row + queue
+    // drain) + the TERMINAL Cancel-only face (renderActions gates Done off;
+    // no condition applied — the refusal wrote the log and NOTHING else).
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const ctx = laneCtxRef.current;
+        const orphaned = findPendingSavePromptByKeySuffix(ctx?.pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[SetConditionModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        ctx.setResults(prev => (prev.some(r => r.targetName === orphaned.targetName) ? prev : [...prev, refusedNoEffectResult(orphaned.targetName)]));
+        ctx.setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: attackerName, abilityName: featureName, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[SetConditionModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: attackerName,
+                abilityName: featureName,
+                description: `${featureName} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[SetConditionModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, attackerName, featureName, saveDc, saveType]);
+
     const conditionLabel = conditionName.charAt(0).toUpperCase() + conditionName.slice(1)
         + (additionalCondition ? ' & ' + additionalCondition.charAt(0).toUpperCase() + additionalCondition.slice(1) : '');
 
@@ -286,9 +376,18 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
     const isTurnUndead = featureName.toLowerCase().includes('turn undead');
 
     const renderBody = (ctx) => {
+        // fixpass#871: mirror the base's fresh ctx during render (the base's
+        // own ctxRef idiom) — the retire-echo detector reads the LIVE queue
+        // from here, never a stale closure.
+        laneCtxRef.current = ctx;
         if (!ctx.processing) {
             return (
                 <>
+                    {unpaidRefusal && (
+                        <p className="sp-note sp-note-danger" role="alert" data-testid="picker-unpaid-refusal">
+                            <i className="fa-solid fa-triangle-exclamation"></i> {unpaidRefusal} Nothing was spent — adjust your selection and confirm again, or Cancel.
+                        </p>
+                    )}
                     {isTurnUndead && ctx.eligibleTargets.length === 0 && (
                         <p>No undead creatures found within range.</p>
                     )}
@@ -303,11 +402,16 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
 
         return (
             <>
+                {clearedExternally && (
+                    <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                        <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                    </p>
+                )}
                 <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
                 <div className="abjure-results-list">
                     {ctx.results.map(r => (
                         <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                            <strong>{r.targetName}</strong>: {r.dismissed ? 'Save dismissed — unaffected' : r.success ? 'Saved — unaffected' : `Failed — ${conditionLabel}!`}{!r.dismissed && typeof r.roll === 'number' && <> (Roll: {r.roll}{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = {r.total})</>}
+                            <strong>{r.targetName}</strong>: {r.refused ? 'Save refused — no effect' : r.dismissed ? 'Save dismissed — unaffected' : r.success ? 'Saved — unaffected' : `Failed — ${conditionLabel}!`}{!r.dismissed && !r.refused && typeof r.roll === 'number' && <> (Roll: {r.roll}{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = {r.total})</>}
                         </div>
                     ))}
                     {ctx.pendingPrompts.map(p => (
@@ -316,7 +420,7 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
                         </div>
                     ))}
                 </div>
-                {ctx.allResolved && (
+                {ctx.allResolved && !clearedExternally && (
                     <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
                 )}
             </>
@@ -324,6 +428,16 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
     };
 
     const renderActions = (ctx) => {
+        // fixpass#871: the external-clear face is TERMINAL Cancel-only — the
+        // landed zero-progress doctrine gates Retry off, and the Done path
+        // (allResolved) never presents for a refused cast.
+        if (clearedExternally) {
+            return (
+                <button className="sp-dismiss-btn" onClick={onClose} type="button">
+                    Cancel
+                </button>
+            );
+        }
         if (!ctx.processing) {
             return (
                 <>
@@ -349,33 +463,41 @@ function SetConditionModal({ combatSummary, attackerName, attackerPos, saveDc, c
     };
 
     return (
-        <AreaEffectTargetModalBase
-            combatSummary={combatSummary}
-            attackerName={attackerName}
-            attackerPos={attackerPos}
-            saveDc={saveDc}
-            campaignName={campaignName}
-            mapData={mapData}
-            monsters={monsters}
-            featureName={featureName}
-            saveType={saveType}
-            rangeFeet={rangeFeet}
-            onClose={onClose}
-            characters={characters}
-            icon="fa-solid fa-dice-d20"
-            handleApplyOverride={handleApplyOverride}
-            handleSaveResultOverride={handleSaveResultOverride}
-            handleSaveDismissedOverride={handleSaveDismissedOverride}
-            onAllResolved={onAllResolved}
-            renderBody={renderBody}
-            renderActions={renderActions}
-            turnUndead={isTurnUndead}
-            shape={shape}
-            attackerGridX={attackerGridX}
-            attackerGridY={attackerGridY}
-            includeCaster={includeCaster}
-            maxTargets={maxTargets}
-        />
+        <>
+            <AreaEffectTargetModalBase
+                combatSummary={combatSummary}
+                attackerName={attackerName}
+                attackerPos={attackerPos}
+                saveDc={saveDc}
+                campaignName={campaignName}
+                mapData={mapData}
+                monsters={monsters}
+                featureName={featureName}
+                saveType={saveType}
+                rangeFeet={rangeFeet}
+                onClose={onClose}
+                characters={characters}
+                icon="fa-solid fa-dice-d20"
+                handleApplyOverride={handleApplyOverride}
+                handleSaveResultOverride={handleSaveResultOverride}
+                handleSaveDismissedOverride={handleSaveDismissedOverride}
+                onAllResolved={onAllResolved}
+                renderBody={renderBody}
+                renderActions={renderActions}
+                turnUndead={isTurnUndead}
+                shape={shape}
+                attackerGridX={attackerGridX}
+                attackerGridY={attackerGridY}
+                includeCaster={includeCaster}
+                maxTargets={maxTargets}
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane rides the ONE
+                shared campaign SSE connection (sseClient multiplexes) and stays
+                mounted for the modal's whole life — subsequent orphan echoes
+                drain one prompt each against the live queue while the terminal
+                face stands. */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

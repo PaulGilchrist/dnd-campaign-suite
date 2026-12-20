@@ -71,7 +71,10 @@ const makePlayerStats = () => ({
 });
 
 const missTrigger = {
-    attackEvent: { attackerName: 'Thug 1', targetName: 'EvasiveFighter', hit: false, weaponType: 'melee', d20: 2, bonus: 3 },
+    // #803 rollType gate (ruling 2026-12-19 :1119): Riposte is an attack-only
+    // lane, so the canonical trigger fixture is an attack record (a MISS is still
+    // an attack roll — hit:false, rollType:'attack').
+    attackEvent: { rollType: 'attack', attackerName: 'Thug 1', targetName: 'EvasiveFighter', hit: false, weaponType: 'melee', d20: 2, bonus: 3 },
     attackerName: 'Thug 1',
     targetName: 'EvasiveFighter',
     totalDamage: 0,
@@ -117,6 +120,30 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
 
     it('refuses with no recent attack: no roll, no spend, no stamp, no log', async () => {
         findLastAttack.mockResolvedValue({ attackEvent: null, attackerName: null, targetName: null, totalDamage: 0 });
+
+        const result = await executeReactionManeuver({ name: 'Riposte' }, makePlayerStats(), 'test-campaign', 'Riposte');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('No recent attack found');
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.logEntries).toBeUndefined();
+    });
+
+    it.each([
+        { label: 'save record', rollType: 'save' },
+        { label: 'spell-save record', rollType: 'spell-save' },
+        { label: 'record with no rollType (fail-closed)', rollType: undefined },
+    ])('refuses a $label against the holder at the #803 rollType gate — no roll, no spend', async ({ rollType }) => {
+        // The save lane stamps attackerName + targetName, so a non-attack record
+        // against the holder must refuse at the rollType face (not reach the hit
+        // check). Fail-closed on a missing rollType.
+        findLastAttack.mockResolvedValue({
+            attackEvent: { rollType, attackerName: 'Thug 1', targetName: 'EvasiveFighter', hit: false, weaponType: 'melee', d20: 2, bonus: 3 },
+            attackerName: 'Thug 1',
+            targetName: 'EvasiveFighter',
+            totalDamage: 0,
+        });
 
         const result = await executeReactionManeuver({ name: 'Riposte' }, makePlayerStats(), 'test-campaign', 'Riposte');
 
@@ -242,7 +269,7 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
     it('re-arms on the next round (round latch cleared at round wrap)', async () => {
         getCombatContext.mockResolvedValue({ creatures: [], round: 2, activeCreatureName: 'Thug 1' });
         findLastAttack.mockResolvedValue({
-            attackEvent: { attackerName: 'Thug 1', targetName: 'EvasiveFighter', hit: false, weaponType: 'melee', d20: 7, bonus: 3 },
+            attackEvent: { rollType: 'attack', attackerName: 'Thug 1', targetName: 'EvasiveFighter', hit: false, weaponType: 'melee', d20: 7, bonus: 3 },
             attackerName: 'Thug 1',
             targetName: 'EvasiveFighter',
             totalDamage: 0,

@@ -275,6 +275,66 @@ describe('reactionSaveHealHandler', () => {
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
   });
 
+  // ── NaN-GATE corrupt stored bucket (fixpass#842 FENCE B lane 6 — the
+  // ESCALATING-DC lane) ───────────────────────────────────────────────
+  // This handler has NO zero gate — a corrupt bucket ('abc' → NaN) used to
+  // flow straight into the DC scaling (saveDc = baseDc + NaN × scaling = a
+  // FABRICATED NaN save DC reaching the prompt) and into the commit-time
+  // `currentUses + 1` write (NaN+1 = NaN wiping the escalation ladder). The
+  // guard sits BEFORE the DC scaling: BARE single-operand form (the default
+  // leg is the literal 0 — provably finite, so non-finite can ONLY be a
+  // corrupt bucket; the useLoggedDiceRollSaves gloriousDefenseUses twin is
+  // the same shape). Defect-naming popup, ZERO writes, NO save prompt (no
+  // NaN DC ever reaches it), no log row (developer guard — a corrupt store
+  // is NOT an exhaustion face). Finiteness, not typeof.
+
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses a corrupt uses bucket (%s) before any DC scaling — no NaN DC, no prompt, no writes, no log row', async (_label, stored) => {
+    mockRuntime({ relentlessRageUses: stored });
+    const action = makeAction({ dcScaling: 5 });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(result).toEqual(refusalPopup(action, 'Relentless Rage could not be used — its stored relentlessRageUses counter is invalid. Nothing was spent.'));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionSaveHeal] Refusing Relentless Rage — stored relentlessRageUses bucket is not a finite number:',
+        P,
+        stored,
+      );
+      // BEFORE the DC scaling: no NaN DC reaches the prompt…
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      // …and the commit-time NaN+1 ladder-wipe write never happens.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('an unset uses key keeps the rules-true 0 baseline — flat DC through prompt and popup (?? default leg)', async () => {
+    // Genuinely ABSENT key (undefined — not the harness's finite 0 default):
+    // the `?? 0` leg feeds the bare guard a finite 0, so the face proceeds.
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'activeBuffs') return [{ name: 'Rage', effect: 'stance' }];
+      if (key === 'currentHitPoints') return 0;
+      if (key === 'relentlessRageUses') return undefined;
+      if (key === 'deathSaves') return [false, false, false];
+      if (key === 'deathFailures') return [false, false, false];
+      return 0;
+    });
+    const action = makeAction({ dcScaling: 5 });
+
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, { targetName: P, saveType: 'CON', saveDc: 12 });
+    expect(result).toEqual(commitPopup(action, 0));
+  });
+
   // ── DC-escalation ladder (disk dcScaling: 5 — "the DC increases by 5") ──
 
   it.each([

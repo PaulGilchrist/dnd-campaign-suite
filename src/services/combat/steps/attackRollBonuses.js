@@ -17,6 +17,20 @@ import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 // tokens and junk decline LOUD instead of vanishing at rollExpression-null.
 const riderExprIsDice = (expr) => /\d*d[1-9]\d*/i.test(String(expr ?? '').replace(/\s*\[.*?\]\s*/g, ''));
 
+// fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX WAVE BATCH D: the canonical
+// { round, activeCreature } latch read, ONE per file shared by this file's four
+// once-per-round lanes (frenzy / divine fury / weapon-hit bonus / celestial
+// revelation — the preferred shape over four inline copies; the file already
+// hosts the two hoisted *LatchSpentThisRound readers, #845/#847 — extend that
+// pattern). Null leg = provably finite 0 and getCurrentCombatRound never returns
+// 0, so the unset baseline stays byte-identical; a non-record face has no .round
+// and a record's .round can be NaN/'abc' — both resolve NON-FINITE for the
+// callers' Number.isFinite gate (the former `?.round === round` fail-open leg).
+// The assassinate.js:14 / crusher.js:13 Batch A reader idiom. Finiteness, not typeof.
+function readLatchRound(storedLatch) {
+  return Number(storedLatch == null ? 0 : storedLatch.round);
+}
+
 function applyMeleeWeaponHitBonuses(ctx, acc) {
   const melee = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'melee_weapon_hit');
   if (melee.length === 0 || ctx.isMeleeOrUnarmed !== true) return acc;
@@ -150,13 +164,31 @@ const frenzyExprIsDice = (expr) => /\d*d[1-9]\d*/i.test(String(expr ?? '').repla
 function applyFrenzyBonuses(ctx, acc) {
   const frenzy = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'reckless_attack_hit_while_raging');
   if (frenzy.length === 0) return acc;
-  // W11(a) single-shape read (batch-2 convergence): the latch is the canonical
-  // { round, activeCreature } record; stored?.round keeps the null leg — an
-  // absent or corrupt store reads undefined, which never matches a round, so
-  // the gate's fail-open leg is preserved (the === comparison is byte-kept).
-  const used = getRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', ctx.campaignName)?.round;
+  // W11(a) single-shape read (batch-2 convergence) + ROUND-LATCH FAMILY FIX
+  // WAVE BATCH D: the latch is the canonical { round, activeCreature } record;
+  // readLatchRound's null leg keeps the absent baseline byte-identical, and the
+  // finiteness gate below closes the former fail-open leg — an absent or corrupt
+  // store used to read undefined, which never matches a round, so the gate
+  // answered "not used" and re-fired the frenzy dice in the same round.
+  const storedLatch = getRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', ctx.campaignName);
+  const latchRound = readLatchRound(storedLatch);
   const round = getCurrentCombatRound(ctx.campaignName);
-  if (used === round || !ctx.hit) return acc;
+  // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+  // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+  // mirror): a corrupt stored latch resolves to a non-finite round (a
+  // non-record face has no .round; a record's .round can be NaN/'abc'), and the
+  // former `?.round === round` FAILED OPEN — frenzy 1d6 re-applied in the same
+  // round (a DECISION leak, not a NaN write — the stamp side writes a finite
+  // round). The null-leg 0 default is provably finite and getCurrentCombatRound
+  // never returns 0, so the unset baseline stays byte-identical. FAIL CLOSED:
+  // loud console.error + this lane's acc pass-through, ZERO writes (no dice, no
+  // formula bytes, no latch stamp), no refusal-log row (developer guard — a
+  // corrupt store is NOT an already-used row). Finiteness, not typeof.
+  if (!Number.isFinite(latchRound)) {
+    console.error('[attackRollBonuses] Refusing frenzy bonus — stored round latch is not a finite number:', ctx.playerStats.name, '_frenzyUsedRound');
+    return acc;
+  }
+  if (latchRound === round || !ctx.hit) return acc;
   if (!frenzyTriggerActive(ctx)) return acc;
   // #1026 latch honesty: track what the loop ACTUALLY applied; the once-per-round
   // latch is written only if a rider landed (write-only-if-applied, mirroring the
@@ -184,12 +216,41 @@ function applyFrenzyBonuses(ctx, acc) {
   return acc;
 }
 
+// W11(a) single-shape read (batch-2 convergence — fixpass#847 completes the
+// all-or-nothing lane): the latch is the canonical { round, activeCreature }
+// record — hoisted out of applyDivineFuryBonuses to keep its complexity budget
+// (the null-safe record read is one branch the function cannot spare; the
+// celestialLatchSpentThisRound idiom). ROUND-LATCH FAMILY FIX WAVE BATCH D:
+// readLatchRound's null leg keeps the absent baseline byte-identical, and the
+// finiteness gate below closes the former fail-open leg — an absent or corrupt
+// store used to read undefined, which never matches a round, so the gate
+// answered "not spent" and re-fired divine fury in the same round. The modal
+// writer (useModalHandlers.js handleDivineFuryDamageType) stamps the same record.
+function divineFuryLatchSpentThisRound(characterName, campaignName, round) {
+  const storedLatch = getRuntimeValue(characterName, '_divineFuryUsedRound', campaignName);
+  const latchRound = readLatchRound(storedLatch);
+  // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+  // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+  // mirror): a corrupt stored latch resolves to a non-finite round (a non-record
+  // face has no .round; a record's .round can be NaN/'abc'), and the former
+  // `?.round === round` FAILED OPEN — the rider re-applied with the round left
+  // unspent (a DECISION leak, not a NaN write — the stamp side writes a finite
+  // round). FAIL CLOSED: loud console.error + the spent (skip) face — the
+  // caller's existing `return acc` refusal — ZERO writes (no latch stamp), no
+  // refusal-log row (developer guard — a corrupt store is NOT an already-used
+  // row). Finiteness, not typeof.
+  if (!Number.isFinite(latchRound)) {
+    console.error('[attackRollBonuses] Refusing divine fury bonus — stored round latch is not a finite number:', characterName, '_divineFuryUsedRound');
+    return true;
+  }
+  return latchRound === round;
+}
+
 function applyDivineFuryBonuses(ctx, acc) {
   const df = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'first_hit_while_raging');
   if (df.length === 0) return acc;
-  const used = getRuntimeValue(ctx.playerStats.name, '_divineFuryUsedRound', ctx.campaignName);
   const round = getCurrentCombatRound(ctx.campaignName);
-  if (used === round) return acc;
+  if (divineFuryLatchSpentThisRound(ctx.playerStats.name, ctx.campaignName, round)) return acc;
   const buffs = getRuntimeValue(ctx.playerStats.name, 'activeBuffs', ctx.campaignName) || [];
   const isRaging = buffs.some(b => b.damageBonusExpression);
   if (!isRaging) return acc;
@@ -222,8 +283,11 @@ function applyDivineFuryBonuses(ctx, acc) {
   }
   acc.formula += ` + ${expr} [${dt}]`; acc.total += r.total; acc.rolls = [...acc.rolls, ...r.rolls];
   // #1026 same-shape guard: stamp only when the rider actually landed (r non-null).
-  // Modal branch (:113) stamps on resolution in useModalHandlers.js:42 — landed only.
-  if (r) setRuntimeValue(ctx.playerStats.name, '_divineFuryUsedRound', round, ctx.campaignName);
+  // The modal branch stamps on resolution in useModalHandlers.js
+  // (handleDivineFuryDamageType) — landed only. W11(a) batch-2 convergence
+  // (fixpass#847): the stamp is the canonical { round, activeCreature } record
+  // (the sibling frenzy lane's write above).
+  if (r) setRuntimeValue(ctx.playerStats.name, '_divineFuryUsedRound', { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
   return acc;
 }
 
@@ -316,7 +380,25 @@ function weaponHitChoiceSkips(ctx, bonus) {
 
 function weaponHitBonusSpent(ctx, bonus, usedKey, round) {
   // W11(a) single-shape read: the canonical { round, activeCreature } record.
-  if (bonus.oncePerTurn && getRuntimeValue(ctx.playerStats.name, usedKey, ctx.campaignName)?.round === round) return true;
+  if (bonus.oncePerTurn) {
+    const storedLatch = getRuntimeValue(ctx.playerStats.name, usedKey, ctx.campaignName);
+    const latchRound = readLatchRound(storedLatch);
+    // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+    // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+    // mirror): a corrupt stored latch resolves to a non-finite round (a non-
+    // record face has no .round; a record's .round can be NaN/'abc'), and the
+    // former `?.round === round` FAILED OPEN — the weapon-hit bonus re-applied
+    // in the same round (a DECISION leak, not a NaN write — the stamp side
+    // writes a finite round). FAIL CLOSED: loud console.error + the spent
+    // (skip) face — the caller's existing `return null` refusal — ZERO writes
+    // (no latch stamp, no uses spend), no refusal-log row (developer guard — a
+    // corrupt store is NOT an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+      console.error(`[attackRollBonuses] Refusing weapon-hit bonus "${bonus.name}" — stored round latch is not a finite number:`, ctx.playerStats.name, usedKey);
+      return true;
+    }
+    if (latchRound === round) return true;
+  }
   if (bonus.uses_expression && bonus.recharge) {
     const usesKey = `_${underscored(bonus.name)}_uses`;
     const cur = Number(getRuntimeValue(ctx.playerStats.name, usesKey, ctx.campaignName) ?? bonus.usesMax);
@@ -520,9 +602,29 @@ export function buildNatural20BonusesStep() {
 
 // W11(a) single-shape read: the canonical { round, activeCreature } record —
 // hoisted out of the step handler's condition to keep its complexity budget
-// (the null-safe record read is one branch the handler cannot spare).
+// (the null-safe record read is one branch the handler cannot spare). ROUND-
+// LATCH FAMILY FIX WAVE BATCH D: readLatchRound's null leg keeps the absent
+// baseline byte-identical; the finiteness gate below closes the former fail-
+// open leg — an absent or corrupt store used to read undefined, which never
+// matches a round, so the gate answered "not spent" and the rider re-fired.
 function celestialLatchSpentThisRound(characterName, usedKey, round) {
-  return getRuntimeValue(characterName, usedKey)?.round === round;
+  const storedLatch = getRuntimeValue(characterName, usedKey);
+  const latchRound = readLatchRound(storedLatch);
+  // Validate-first guard (fixpass#849 census F5/F6 — ROUND-LATCH FAMILY FIX
+  // WAVE BATCH D, the damageReductionHandler:165-182 #361 fail-open LATCH
+  // mirror): a corrupt stored latch resolves to a non-finite round (a non-record
+  // face has no .round; a record's .round can be NaN/'abc'), and the former
+  // `?.round === round` FAILED OPEN — the rider re-applied with the round left
+  // unspent (a DECISION leak, not a NaN write — the stamp side writes a finite
+  // round). FAIL CLOSED: loud console.error + the spent (skip) face — the
+  // caller's existing `{ data: {} }` refusal — ZERO writes (no latch stamp), no
+  // refusal-log row (developer guard — a corrupt store is NOT an already-used
+  // row). Finiteness, not typeof.
+  if (!Number.isFinite(latchRound)) {
+    console.error('[celestialRevelation] Refusing celestial revelation rider — stored round latch is not a finite number:', characterName, usedKey);
+    return true;
+  }
+  return latchRound === round;
 }
 
 export function buildCelestialRevelationStep() {

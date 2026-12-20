@@ -795,6 +795,55 @@ describe('summonSpiritHandler', () => {
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(addEntry).not.toHaveBeenCalled();
             });
+
+            // fixpass#849 census F3 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the
+            // old `usedRound?.round === round` read FAILED OPEN on a corrupt
+            // _CreateThrall_usedRound — the extra 1d6 Psychic re-applied to a
+            // later qualifying thrall hit the same round. The guard FAILS
+            // CLOSED: loud console.error + null face, ZERO writes (corrupt face
+            // byte-untouched), no bonus row, no refused row. The finite
+            // grant + second-hit refusal pins above stay byte-identical.
+            it.each([
+                ['a non-numeric string face', 'round-1'],
+                ['a raw number face', 1],
+                ['a record with a non-numeric .round', { round: 'abc', activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
+                ['a record with a NaN .round', { round: NaN, activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
+                ['a record with an infinite .round', { round: Infinity, activeCreature: 'Aberrant Spirit (Mind Flayer) 1' }],
+            ])('corrupt Create Thrall latch (%s): refuses the bonus fold, zero writes', async (_label, stored) => {
+                const store = {
+                    targetEffects: [{ target: 'Goblin 1', effect: 'hex_ability_check_disadvantage', source: 'HexWarlock' }],
+                    'Aberrant Spirit (Mind Flayer) 1._CreateThrall_usedRound': stored,
+                };
+                getRuntimeValue.mockImplementation((entity, key) => (entity === 'campaign' && key === 'targetEffects' ? store.targetEffects : store[`${entity}.${key}`]));
+
+                rollExpression.mockReturnValue({ total: 4, rolls: [4] });
+                const rollDamage = vi.fn().mockResolvedValue({});
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const res = await resolveCreateThrallRiderHit({
+                        campaignName: mockCampaignName,
+                        monsterName: 'Aberrant Spirit (Mind Flayer) 1',
+                        autoDamage: { name: 'Psychic Slam', targetName: 'Goblin 1', thrallHexRider: true, thrallHexBonus: { expression: '1d6', damageType: 'Psychic' } },
+                        rollDamage,
+                    });
+
+                    expect(res).toBeNull();
+                    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[summonSpiritHandler] Refusing Create Thrall Hex bonus — stored round latch is not a finite number:',
+                        'Aberrant Spirit (Mind Flayer) 1', '_CreateThrall_usedRound',
+                    );
+                    expect(rollDamage).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    const logs = addEntry.mock.calls.map(c => c[1]);
+                    expect(logs.find(e => e.automationType === 'create_thrall_hex_bonus')).toBeUndefined();
+                    expect(logs.find(e => e.automationType === 'create_thrall_refused')).toBeUndefined();
+                    // The corrupt face is byte-untouched (never repaired).
+                    expect(store['Aberrant Spirit (Mind Flayer) 1._CreateThrall_usedRound']).toBe(stored);
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
         });
 
         describe('CLA-252 Phantasmal Creatures free cast', () => {

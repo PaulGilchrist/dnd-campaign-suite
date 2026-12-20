@@ -42,7 +42,24 @@ function checkAmbushUses(auto, playerStats, playerName, featureName, campaignNam
     if (!auto.uses_expression) return { currentUses: 0, refusal: null };
     const maxUses = evaluateAutoExpression(auto.uses_expression, playerStats);
     // maxUses and playerName available via dreadAmbush params
-    const currentUses = Number(getRuntimeValue(playerName, DREAD_AMBUSH_USES_KEY) ?? maxUses);
+    const storedUses = getRuntimeValue(playerName, DREAD_AMBUSH_USES_KEY);
+    const currentUses = Number(storedUses ?? maxUses);
+    // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE M lane 8
+    // idiom — the reactionDamageHandler.js:706 / darkOnesLuckHandler.js:44
+    // two-operand templates): a corrupt stored dreadAmbushUses bucket coerces
+    // to NaN through Number(), and `NaN <= 0` is FALSE — the gate below would
+    // PASS and the spend would write NaN−1 (counter back to "full" = infinite
+    // uses). TWO-operand presence form: the default leg is the automation
+    // expression evaluator (NOT provably finite — it can return ±Infinity), so
+    // only a PRESENT non-finite stored bucket is refused; an absent key keeps
+    // the rules-true seed. Corrupt face: loud console.error naming the defect
+    // + this lane's refusal popup (defect copy, NEVER the exhaustion copy),
+    // ZERO writes, no no_uses_remaining row (developer guard — a corrupt store
+    // is NOT an exhaustion row). Finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[dreadAmbushHandler] Refusing Dread Ambush uses read — stored ${DREAD_AMBUSH_USES_KEY} is not a finite number:`, playerName, storedUses);
+        return { currentUses: null, refusal: ambushRefusal(featureName, `${featureName} could not be used — its stored ${DREAD_AMBUSH_USES_KEY} counter is invalid. Nothing was spent.`, auto) };
+    }
     if (currentUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
         // popup-only; log before the popup (nothing spent).

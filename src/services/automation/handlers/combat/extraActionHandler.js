@@ -72,7 +72,25 @@ async function gateOncePerTurn(action, auto, playerStats, campaignName) {
     // W11(a) single-shape read/write: the canonical { round, activeCreature } record.
     const usedThisRound = getRuntimeValue(playerStats.name, 'actionSurgeUsedThisRound', campaignName);
     const currentRound = await freshRound(campaignName);
-    if (usedThisRound != null && usedThisRound?.round === currentRound) {
+    const latchRound = Number(usedThisRound == null ? 0 : usedThisRound.round);
+    // Validate-first guard (fixpass#849 census F2 — ROUND-LATCH FAMILY FIX WAVE
+    // BATCH B, the damageReductionHandler:165-182 #361 fail-open LATCH mirror):
+    // the former gate `usedThisRound != null && usedThisRound?.round ===
+    // currentRound` was a PARTIAL guard — a corrupt RECORD face (its .round
+    // non-finite but the !=null leg holding) PASSED and Action Surge re-fired
+    // in the same round, with the write-through below silently repairing the
+    // corrupt face AFTER the leak press (a DECISION leak, not a NaN write —
+    // the stamp side writes a finite round). The null-leg 0 default is
+    // provably finite and freshRound never returns 0, so the unset baseline
+    // stays byte-identical. FAIL CLOSED: loud console.error + this lane's
+    // popup face with defect-naming copy, ZERO writes (no uses spend, no
+    // latch stamp), NO action_surge_refused row (developer guard — a corrupt
+    // store is NOT an already-used row). Finiteness, not typeof.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[extraActionHandler] Refusing ' + action.name + ' — stored round latch is not a finite number:', playerStats.name, 'actionSurgeUsedThisRound');
+        return extraActionPopup(action, auto, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`);
+    }
+    if (latchRound === currentRound) {
         return refusal(action, playerStats.name, campaignName, 'can only be used once per turn.');
     }
     await setRuntimeValue(playerStats.name, 'actionSurgeUsedThisRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);

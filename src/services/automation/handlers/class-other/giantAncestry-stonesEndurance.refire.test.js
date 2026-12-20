@@ -1,5 +1,7 @@
 // @maintained-by-ai 2026-12-19
 // CLA-335 regression: same-hit refire round latch + honest cap text
+// + the corrupt-latch FAIL-CLOSED guard (fixpass#860 round-latch ADDENDUM —
+// the #854 cross-fence finding; the landed Batch A-D canonical shape).
 // The direct lane owns latch stamp + cap-text composition + the round-refusal
 // pin. (The dispatch lane's round-refusal mirror retired with its dead module:
 // owner ruling 2026-12-19, :648 dead-code-retire.)
@@ -46,6 +48,7 @@ import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
+import { rollExpression } from '../../../dice/diceRoller.js';
 import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 const directAction = {
@@ -83,6 +86,49 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
             type: 'automation',
             automationType: 'stones_endurance_refused',
         }));
+    });
+
+    // corrupt-store FAIL-OPEN LATCH family (fixpass#860 round-latch ADDENDUM —
+    // the #854 cross-fence finding; the landed Batch A-D canonical shape, the
+    // damageReductionHandler:165-182 #361 mirror): a corrupt stored
+    // _Stones_Endurance_usedRound coerces to a non-finite round and
+    // `?.round === currentRound` is FALSE — the latch FAILS OPEN and the trait
+    // re-fires in the same round. The guard FAILS CLOSED: loud console.error +
+    // the defect-naming popup (NEVER the exhaustion copy — a corrupt store is
+    // not an already-used face), ZERO writes (no roll, no heal, no uses spend,
+    // no latch stamp — the corrupt face is never repaired), NO
+    // stones_endurance_refused row (developer guard). The finite spent-face
+    // pin above stays byte-identical.
+    it.each([
+        ['a non-numeric string', 'abc'],
+        ['a raw number', 3],
+        ['a record with a non-numeric round', { round: 'abc' }],
+        ['a record with a NaN round', { round: NaN }],
+        ['a record with an infinite round', { round: Infinity }],
+    ])('corrupt round latch (%s): the trait does not re-fire — loud defect, zero writes, face untouched', async (_label, stored) => {
+        mockState({ uses: 3, usedRound: stored });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handleStonesEnduranceDirect(directAction, makePlayerStats(), 'campaign');
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('could not be used');
+            expect(result.payload.description).toContain('stored round latch is invalid');
+            expect(result.payload.description).not.toContain('already used');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                "[giantAncestryTraits] Refusing Stone's Endurance — stored round latch is not a finite number:",
+                'TestHero', '_Stones_Endurance_usedRound',
+            );
+            // The trait does not fire: no roll, no heal (effect write), no uses
+            // spend, no latch stamp — the corrupt face stays byte-untouched.
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 
     it('stamps the round latch on a successful use (fallback round 1 when combat context is unavailable), uncapped', async () => {

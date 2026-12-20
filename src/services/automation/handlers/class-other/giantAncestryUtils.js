@@ -31,8 +31,37 @@ export function ancestryNoUsesPopup(optName, automation, currentUses, playerName
 export function resolveAncestryUses(playerStats, optName, campaignName) {
     const usesKey = getRuntimeUsesKey(optName);
     const usesMax = playerStats.proficiency || 0;
-    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
+    const storedUses = getRuntimeValue(playerStats.name, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? usesMax);
+    // Validate-first guard (fixpass#842 census NaN-GATE TIER-2 FENCE M lane 1
+    // idiom — the reactionDamageHandler.js:706 / darkOnesLuckHandler.js:44
+    // two-operand templates): a corrupt stored bucket coerces to NaN through
+    // Number(), and `NaN <= 0` is FALSE — every resolver-fed gate would PASS
+    // and the spend would write NaN−1 (counter back to "full" = infinite
+    // uses). TWO-operand presence form: the default leg is the
+    // proficiency-scaled max (playerStats.proficiency — data, NOT provably
+    // finite from this expression), so only a PRESENT non-finite stored
+    // bucket is refused; an absent key keeps the rules-true seed. Corrupt
+    // face: loud console.error naming the defect + the callers refuse with
+    // the defect-naming ancestryCorruptUsesPopup copy, ZERO writes, no
+    // '<opt>_refused' row (developer guard — a corrupt store is NOT a
+    // no-uses row). Finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[giantAncestryUtils] Refusing ${optName} uses read — stored ${usesKey} is not a finite number:`, playerStats.name, storedUses);
+        return { usesKey, currentUses: null, corrupt: true };
+    }
     return { usesKey, currentUses };
+}
+
+// FENCE M lane 1 corrupt-face refusal (fixpass#842 census NaN-GATE TIER-2):
+// resolveAncestryUses' stored-bucket guard fires the console.error and
+// returns corrupt:true — every resolver-fed gate (and Cloud's Jaunt, whose
+// inline read was a byte-identical duplicate of the resolver and now rides
+// it) routes through this popup BEFORE its zero gate. Defect-naming copy
+// (NEVER the exhaustion copy — a corrupt store is not a no-uses face),
+// ZERO writes, ZERO log rows (developer guard).
+export function ancestryCorruptUsesPopup(optName, automation, usesKey) {
+    return ancestryInfoPopup(optName, `${optName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, automation);
 }
 
 export async function applyAncestryDamage({ cs, targetName, damageResult, damageType, campaignName, playerStats }) {
@@ -120,7 +149,7 @@ export async function logSpeedReductionCondition(campaignName, playerStats, optN
     }).catch((e) => { console.error("[giantAncestry] Error:", e); });
 }
 
-// CLA-169: Hill's Tumble grant (dispatch + direct handlers). RAW: Disadvantage
+// CLA-169: Hill's Tumble grant (direct handler). RAW: Disadvantage
 // on the target's next attack roll before the end of ITS next turn — stamp the
 // registered te with duration until_end_of_next_turn and arm ONE target-anchored
 // rounds:2 clock (MA-0038/MA-0073 until_end_of_next_turn shape; the old
@@ -142,16 +171,16 @@ export function applyHillsTumbleEffect(targetName, playerStats, campaignName) {
     });
 }
 
-// Shared Stone's Endurance trigger gate (dispatch handler).
+// Shared Stone's Endurance trigger gate (direct handler).
 // Returns a refusal popup, or null when the trigger is valid.
 //
 // W13=A (unlogged-refusal residue part iv-d): the three trigger gates below were
 // popup-only while this file's sibling refusal helpers log (attackerHitRefusal /
 // stonesEnduranceRoundRefusal) — the same divergence class as the fixed
 // attackerRollGate (part iv-c). Press lane: the Actions-panel chip is always
-// clickable and both production callers (giantAncestryTraits
-// handleStonesEnduranceDirect, giantAncestryDispatch handleStonesEndurance)
-// thread campaignName; the refusal popup is the terminal surface (the CLA-335
+// clickable and the production caller (giantAncestryTraits
+// handleStonesEnduranceDirect) threads campaignName; the refusal popup is the
+// terminal surface (the CLA-335
 // round latch and the use spend are downstream of the gate), so each gate
 // DENIES the press with nothing spent = Face-D. All three now route through the
 // file's OWN attackerHitRefusal helper — automationType stays
@@ -220,7 +249,7 @@ export function stonesEnduranceCapNote(totalHeal, rawHeal, finalHeal) {
     return '';
 }
 
-// Shared Storm's Thunder range-gate refusal (dispatch + direct handlers).
+// Shared Storm's Thunder range-gate refusal (direct handler).
 export function stormsThunderRangeRefusal({ campaignName, playerStats, optName, automation, attackerName, rangeFt }) {
     const refusalText = `${optName} requires the attacker to be within ${rangeFt} feet of you. ${attackerName} is out of range.`;
     addEntry(campaignName, {
@@ -250,7 +279,7 @@ function attackerHitRefusal({ campaignName, playerStats, optName, automation, re
     return ancestryInfoPopup(optName, refusalText, automation);
 }
 
-// Shared attacker-trigger gate (Fire's Burn / Frost's Chill, dispatch + direct handlers).
+// Shared attacker-trigger gate (Fire's Burn / Frost's Chill / Hill's Tumble, direct handlers).
 // CLA-141: the trigger is "When you hit a target with an attack roll and deal damage
 // to it" — so the last attack must have `hit === true` and have dealt damage
 // (canonical machine truth: attackEvent.hit + findLastAttack totalDamage,
@@ -261,8 +290,9 @@ function attackerHitRefusal({ campaignName, playerStats, optName, automation, re
 // popup-only while this gate's OWN hit/damage gates log through attackerHitRefusal
 // (CLA-141) — an in-file divergence, the same shape as hurlThroughHell's trigger
 // gates. Press lane: the Actions-panel chip is always clickable and every
-// production caller (giantAncestryTraits :57/:95/:141, giantAncestryDispatch
-// :59/:86/:119) threads campaignName; the refusal popup is the terminal surface
+// production caller (giantAncestryTraits handleFiresBurnDirect /
+// handleFrostsChillDirect / handleHillsTumbleDirect) threads campaignName; the
+// refusal popup is the terminal surface
 // (the use spend is downstream of the gate), so each gate DENIES the press with
 // nothing spent = Face-D. All four now route through the file's OWN
 // attackerHitRefusal helper (LANE idiom — the logged attack_missed /
@@ -334,22 +364,22 @@ export function attackerRollGate(optName, automation, playerStats, lastAttack, c
     return null;
 }
 
-// Shared Frost's Chill trigger gate (dispatch + direct handlers).
+// Shared Frost's Chill trigger gate (direct handler).
 // Returns a refusal popup, or null when the trigger is valid.
 export function frostsChillAttackerGate(optName, automation, playerStats, lastAttack, campaignName) {
     return attackerRollGate(optName, automation, playerStats, lastAttack, campaignName);
 }
 
-// Shared Storm's Thunder trigger gate (dispatch + direct handlers).
+// Shared Storm's Thunder trigger gate (direct handler).
 // Returns a refusal popup, or null when the trigger is valid.
 //
 // W13=A (unlogged-refusal residue part iv-d): same divergence class as the fixed
 // attackerRollGate (iv-c) and stonesEnduranceDamageGate above — the four trigger
 // gates below were popup-only while the sibling stormsThunderRangeRefusal (and
 // this file's attackerHitRefusal) log. Press lane: the Actions-panel chip is
-// always clickable and both production callers (giantAncestryTraits
-// handleStormsThunderDirect, giantAncestryDispatch handleStormsThunder) thread
-// campaignName; the refusal popup is the terminal surface (the CLA-337 60-ft
+// always clickable and the production caller (giantAncestryTraits
+// handleStormsThunderDirect) threads campaignName; the refusal popup is the
+// terminal surface (the CLA-337 60-ft
 // range gate and the use spend are downstream), so each gate DENIES the press
 // with nothing spent = Face-D. All four now route through the file's OWN
 // attackerHitRefusal helper — automationType stays 'storms_thunder_refused'

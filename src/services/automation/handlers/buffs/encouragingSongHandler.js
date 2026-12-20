@@ -4,14 +4,53 @@ import { getCombatContext } from '../../../encounters/combatData.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
+// fixpass#842 NaN-GATE TIER-2 FENCE B (lanes 2-3, SAME key): both
+// Encouraging Song legs (handle's entry gate + confirmEncouragingSong's
+// commit-time re-check) read the SAME tracked-uses bucket with the SAME
+// `?? maxUses` default — ONE canonical guard shape per file, extracted here
+// instead of duplicated. The default leg reads automation data (auto.usesMax
+// ?? 0 — not provably finite from this expression), so the TWO-operand
+// presence form applies (the celestialRevelationHandler fence-S precedent):
+// only a PRESENT non-finite stored bucket is refused ('abc' → NaN,
+// `NaN <= 0` FALSE → the zero gate fails open and the confirm spend would
+// write NaN−1 = infinite uses); an absent key keeps the rules-true maxUses
+// baseline. Corrupt face: loud console.error naming the defect + ZERO writes
+// + honest refusal (developer guard — a corrupt store is NOT an exhaustion
+// face, no refusal-log row). Finiteness, not typeof. Returns null on the
+// corrupt face; the finite currentUses otherwise.
+function readEncouragingSongUses(playerName, usesKey, maxUses) {
+    const stored = getRuntimeValue(playerName, usesKey);
+    const currentUses = Number(stored ?? maxUses);
+    if (stored != null && !Number.isFinite(currentUses)) {
+        console.error(`[encouragingSongHandler] Refusing Encouraging Song uses gate — stored ${usesKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return currentUses;
+}
+
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const playerName = playerStats.name;
 
     const maxUses = auto.usesMax ?? 0;
     const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
-    const rawValue = getRuntimeValue(playerName, usesKey);
-    const currentUses = Number(rawValue ?? maxUses);
+    const currentUses = readEncouragingSongUses(playerName, usesKey, maxUses);
+
+    // Validate-first guard — see readEncouragingSongUses. Scoped to the
+    // tracked-uses gate's domain (maxUses > 0): the unlimited face (usesMax
+    // 0) never gates or spends the bucket, so a corrupt bucket there is
+    // inert and the modal opens unchanged.
+    if (maxUses > 0 && currentUses === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (maxUses > 0 && currentUses <= 0) {
         // Economy-exhausted refusal leaves a campaign log row (every-automation-
@@ -67,7 +106,22 @@ export async function confirmEncouragingSong(action, playerStats, campaignName, 
 
     if (maxUses > 0) {
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
-        const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? maxUses);
+        const currentUses = readEncouragingSongUses(playerName, usesKey, maxUses);
+        // Validate-first guard — see readEncouragingSongUses (one canonical
+        // shape per file). The commit-time re-check refuses the WHOLE grant
+        // on the corrupt face: fail-closed, zero writes (no uses spend, no
+        // hasInspiration latches), no log row.
+        if (currentUses === null) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
         if (currentUses <= 0) {
             // Same fleet refusal row as handle()'s gate — the commit-time re-check
             // is a player-facing refusal too (W13=A via logFeatureRefusal).

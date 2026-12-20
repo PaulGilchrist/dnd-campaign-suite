@@ -4,14 +4,16 @@ import { sendSavePrompt } from '../../../../services/combat/conditions/savePromp
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../../services/rules/spells/spellPreparationService.js';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
+import Subscriber from '../../../common/Subscriber.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { logConditionApplied, logSaveResultEntry } from './saveResultLogging.js';
+import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // LANE G1 (owner ruling D4=A 2026-11-29): Mass Suggestion is authored
 // '24 hours', concentration FALSE on BOTH disk rulesets (spells.json /
@@ -76,6 +78,28 @@ function MassSuggestionModal({
     // findIndex below and double-resolve (duplicate charmed application +
     // duplicate target results + duplicate log pairs).
     const claimedPromptIdsRef = useRef(new Set());
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom):
+    // the external-clear terminal face + the once-per-face synchronous gate.
+    // This file has NO processing/results face of its own (its normal terminal
+    // is the drain-to-close), so the terminal is a minimal sp-overlay face in
+    // the app's modal vocabulary — Cancel-only (the zero-progress doctrine
+    // gates Retry off). The ref mutation is synchronous, so two retire echoes
+    // inside ONE flush raise the aggregate disclosure row EXACTLY ONCE (the
+    // claimedPromptIdsRef same-flush doctrine). Never needs a reset: the face
+    // is terminal and the ref dies with the component on close.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+
+    // Entrance focus + stranded-close restore for the TERMINAL face's
+    // .sp-overlay root (backlog 2026-11-17 sp-overlay adoption — the
+    // SaveAttackAoeModal terminal-face precedent, ready-gated per the hook's
+    // ListenerHost lane, the InlineChoiceModals shape): the face mounts
+    // INSIDE this component's render on the clearedExternally flip, so
+    // `ready` holds the tier until the face exists — the effect then pulls
+    // focus to the face's Cancel and the cleanup restores a stranded focus
+    // on close. The ref rides the face's overlay root below.
+    const overlayRef = useRef(null);
+    useOverlayEntranceFocus(overlayRef, clearedExternally);
 
     // fix#229 sweep: removed no-op unmount effect (setState on local useState
     // after unmount is a React no-op; this effect set up no subscription).
@@ -313,6 +337,48 @@ function MassSuggestionModal({
         });
     }, [campaignName, saveDc, saveType, pendingPrompts, action.name, playerStats.name, onClose]);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit): the
+    // admin-clear / campaign-DELETE lanes null-echo every live savePrompt-*
+    // key before the wipe (campaigns-admin.js publishPromptRetireEchoes) and
+    // SavePromptModal retires its queued prompt SILENTLY on that echo — no
+    // save-result / save-dismissed reaches this producer, so the pending row
+    // used to strand: the drain-to-close terminal never fired and the latched
+    // picker dwelled forever with NO exit. Detection rides the ONE shared
+    // campaign SSE connection (Subscriber; never a second EventSource). A
+    // normal save can NEVER false-positive: the drain runs synchronously on
+    // the window event BEFORE SavePromptModal's clearPrompt DELETE publishes
+    // the cleared-key echo — the membership check misses a drained prompt (the
+    // #816 falsifier, pinned per-face). Honest exit: refuse-drain (queue drain
+    // + save_refused per-prompt log row) + the TERMINAL Cancel-only face (this
+    // file has no results face of its own — the normal terminal is the
+    // drain-to-close, so the face is a minimal sp-overlay in the app's modal
+    // vocabulary). No condition applied.
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[MassSuggestionModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: playerStats.name, abilityName: action.name, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[MassSuggestionModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${action.name} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[MassSuggestionModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, pendingPrompts]);
+
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
         const handleSaveEvent = (event) => {
@@ -392,19 +458,54 @@ function MassSuggestionModal({
         onClose();
     }, [onClose]);
 
+    // fixpass#871: the external-clear TERMINAL face — this file has no
+    // processing/results face of its own (its normal terminal is the
+    // drain-to-close), so the terminal is a minimal sp-overlay in the app's
+    // modal vocabulary: honest note + Cancel-only (the zero-progress doctrine
+    // gates Retry off). The latched picker never presents for a refused cast.
+    if (clearedExternally) {
+        return (
+            <>
+                <div className="sp-overlay" ref={overlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-dice-d20"></i> {action.name}
+                        </div>
+                        <div className="sp-body">
+                            <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                                <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                            </p>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
+        );
+    }
+
     return (
-        <CreatureSelectionModal
-            title={action.name}
-            icon="fa-dice-d20"
-            targets={getCreatureTargets()}
-            description={`Select creatures within range. Each must make a <strong>${saveType}</strong> saving throw (DC ${saveDc}).`}
-            note={`On a failed save, target becomes <strong>Charmed</strong> and pursues the suggested course of activity. The spell ends if you or your allies deal damage to the target. Maximum 12 targets.`}
-            confirmLabel={action.name}
-            confirmIcon="fa-dice-d20"
-            onConfirm={handleCreatureSelectionConfirm}
-            onSkip={handleCreatureSelectionSkip}
-            maxTargets={12}
-        />
+        <>
+            <CreatureSelectionModal
+                title={action.name}
+                icon="fa-dice-d20"
+                targets={getCreatureTargets()}
+                description={`Select creatures within range. Each must make a <strong>${saveType}</strong> saving throw (DC ${saveDc}).`}
+                note={`On a failed save, target becomes <strong>Charmed</strong> and pursues the suggested course of activity. The spell ends if you or your allies deal damage to the target. Maximum 12 targets.`}
+                confirmLabel={action.name}
+                confirmIcon="fa-dice-d20"
+                onConfirm={handleCreatureSelectionConfirm}
+                onSkip={handleCreatureSelectionSkip}
+                maxTargets={12}
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane — the picker
+                dwells post-confirm while the queue drains, so the Subscriber
+                stays mounted for the picker's whole life (orphan echoes drain
+                one prompt each against the live queue). */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

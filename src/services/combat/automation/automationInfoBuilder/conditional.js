@@ -1,3 +1,65 @@
+// ── passive_rule dedicated envelope builders ─────────────────────────
+// The generic fixed field set DROPS effect-specific fields (the #780-trace
+// face: count_expression never reached the passive envelope — the row was
+// disk-only metadata). Effect-specific envelopes live as dedicated builders
+// here (the holy_nimbus_radiant_damage precedent shape), one entry per
+// effect; the generic envelope is the fallback builder. (:1097 owner ruling
+// 2026-12-19 BATCH 5.)
+
+function buildIgnoreResistanceEnvelope(feature) {
+    const auto = feature.automation
+    return {
+        type: 'passive_rule',
+        name: feature.name,
+        effect: 'ignore_resistance',
+        damageTypes: auto.damageTypes || [],
+        hasAutomation: true
+    }
+}
+
+// Sculpt Spells (5e Evocation, public/data/classes.json): carries the row's
+// count_expression ('1 + spell_level' — the ONE canonical count shape,
+// resolved at handler runtime through the cast-context spellLevel binding)
+// + casting_time.
+function buildSculptSpellsEnvelope(feature) {
+    const auto = feature.automation
+    return {
+        type: 'passive_rule',
+        name: feature.name,
+        effect: 'sculpt_spells_allies_auto_save',
+        count_expression: auto.count_expression || '',
+        casting_time: auto.casting_time || '',
+        hasAutomation: true
+    }
+}
+
+function buildGenericPassiveRuleEnvelope(feature) {
+    const auto = feature.automation
+    const effect = auto.effect || ''
+    return {
+        type: 'passive_rule',
+        name: feature.name,
+        effect: effect,
+        bonusExpression: auto.bonusExpression || '',
+        criticalRange: auto.criticalRange || '',
+        spells: auto.spells || [],
+        riderSave: auto.riderSave || null,
+        primalKnowledge: auto.skills || [],
+        casting_time: auto.casting_time || '',
+        cost: auto.cost || 0,
+        resource: auto.resource || '',
+        resistanceTypes: auto.resistanceTypes || [],
+        duration: auto.duration || '',
+        endsOnCondition: auto.endsOnCondition || '',
+        hasAutomation: true
+    }
+}
+
+const PASSIVE_RULE_EFFECT_BUILDERS = {
+    ignore_resistance: buildIgnoreResistanceEnvelope,
+    sculpt_spells_allies_auto_save: buildSculptSpellsEnvelope,
+}
+
 export const conditionalHandlers = {
     'conditional_advantage': (feature, _playerStats) => {
         const auto = feature.automation
@@ -81,31 +143,8 @@ export const conditionalHandlers = {
     'passive_rule': (feature, _playerStats) => {
         const auto = feature.automation
         const effect = auto.effect || ''
-        if (effect === 'ignore_resistance') {
-            return {
-                type: 'passive_rule',
-                name: feature.name,
-                effect: 'ignore_resistance',
-                damageTypes: auto.damageTypes || [],
-                hasAutomation: true
-            }
-        }
-        return {
-            type: 'passive_rule',
-            name: feature.name,
-            effect: effect,
-            bonusExpression: auto.bonusExpression || '',
-            criticalRange: auto.criticalRange || '',
-            spells: auto.spells || [],
-            riderSave: auto.riderSave || null,
-            primalKnowledge: auto.skills || [],
-            casting_time: auto.casting_time || '',
-            cost: auto.cost || 0,
-            resource: auto.resource || '',
-            resistanceTypes: auto.resistanceTypes || [],
-            duration: auto.duration || '',
-            endsOnCondition: auto.endsOnCondition || '',
-            hasAutomation: true
-        }
+        const dedicated = PASSIVE_RULE_EFFECT_BUILDERS[effect]
+        if (dedicated) return dedicated(feature)
+        return buildGenericPassiveRuleEnvelope(feature)
     }
 }

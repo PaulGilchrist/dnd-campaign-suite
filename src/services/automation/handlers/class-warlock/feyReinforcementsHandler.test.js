@@ -106,6 +106,30 @@ describe('feyReinforcementsHandler', () => {
                 campaignName
             );
         });
+
+        it('refuses with a full-shape popup, one console.error, and zero writes when the stored free-cast bucket is corrupt (NaN-GATE FENCE W lane 7)', async () => {
+            // Validate-first (fixpass#842 census): 'abc' coerces to NaN through
+            // Number(), `NaN <= 0` is FALSE — pre-fix the zero gate PASSED and
+            // the modal opened over a corrupt counter. Finiteness, not typeof.
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockFreeCastCount('abc');
+            const action = makeAction();
+
+            const result = await handle(action, makePlayerStats(), campaignName);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Fey Reinforcements',
+                    description: 'Fey Reinforcements could not be used — its stored _Fey_Reinforcements_freeCastCount counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
     });
 
     // ── confirmFeyReinforcement ────────────────────────────────────
@@ -229,6 +253,42 @@ describe('feyReinforcementsHandler', () => {
             const latchWrites = setRuntimeValue.mock.calls.filter(c => String(c[1]).endsWith('_freeCastCount'));
             expect(latchWrites.length).toBe(2);
             latchWrites.forEach(call => expect(call[2]).toBe(1));
+        });
+
+        it('refuses with a full-shape popup, one console.error, and zero writes when the stored free-cast bucket is corrupt (NaN-GATE FENCE W lane 8)', async () => {
+            // The confirm leg guards its OWN read of the same key — the arm
+            // (latch stamp + noConcentration stamp) and the ability_use log row
+            // must never run on a corrupt counter.
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockFreeCastCount('abc');
+            const action = makeAction();
+
+            const result = await confirmFeyReinforcement(action, makePlayerStats(), campaignName, false);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Fey Reinforcements',
+                    description: 'Fey Reinforcements could not be used — its stored _Fey_Reinforcements_freeCastCount counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('flows the auto.usesMax default when the stored bucket is unset and arms from it (NaN-GATE FENCE W lane 8 unset pin)', async () => {
+            // The key is genuinely absent — the rules-true auto.usesMax default
+            // (1) flows through the gate and the arm stamps it. The UNSET
+            // baseline the guard must never refuse.
+            getRuntimeValue.mockReturnValue(null);
+
+            const result = await confirmFeyReinforcement(makeAction(), makePlayerStats(), campaignName, false);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, '_Fey_Reinforcements_freeCastCount', 1, campaignName);
+            expect(result.type).toBe('popup');
         });
     });
 });

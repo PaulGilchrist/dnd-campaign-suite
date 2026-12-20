@@ -245,6 +245,9 @@ function routeRuntimeValue({ effects = [], uses = USES_STORED, latch = undefined
 function setupAttack(overrides = {}) {
   damageRollback.findLastAttack.mockResolvedValue({
     attackEvent: {
+      // #803 rollType gate (ruling 2026-12-19 :1119): the Warding Flare lane is
+      // attack-only, so the canonical trigger fixture is an attack record.
+      rollType: 'attack',
       d20: 15,
       bonus: 5,
       targetName: DEFENDER,

@@ -7,10 +7,11 @@ import { infoPopup } from '../../common/infoPopup.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { applyDamageToTarget, computeDamageAfterSave } from '../../../rules/combat/applyDamage.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollD20, rollDisadvantage, rollExpressionDoubled, canRollExpression } from '../../../dice/diceRoller.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { rangePairToFeet } from '../../../rules/combat/rangeValidation.js';
 
 // fixpass#709 (OWNER RULING — test-maintain-gated.md SESSION 25 WAVE 1,
 // Dampen Elements "resistance" disposition): "resistance" is the dataset's
@@ -143,14 +144,21 @@ function triggerRefusal(auto, featureName, playerName, campaignName) {
     const refusalText = isFalling
         ? `${featureName}: You are not falling — this Reaction can only be used when you take falling damage.`
         : `${featureName}: The last attack's damage type does not match the trigger condition (${auto.trigger}).`;
-    addEntry(campaignName, {
-        type: 'automation',
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled row (name: not abilityName:, no machine reason, no 'Nothing
+    // spent.', bucket-hardcoded automationType) is replaced by the fleet
+    // logFeatureRefusal row — automationType now follows the <feature-slug>_refused
+    // law (Slow Fall → slow_fall_refused; other rows carry their OWN feature slug,
+    // e.g. Deflect Attacks → deflect_attacks_refused); popup stays byte-identical;
+    // nothing spent (the gate sits BEFORE every spend/write in handle() = Face-D).
+    logFeatureRefusal(campaignName, {
+        featureName,
         characterName: playerName,
-        automationType: isFalling ? 'slow_fall_refused' : 'damage_reduction_refused',
-        name: featureName,
-        description: refusalText,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[damageReduction] Error logging refusal:", e); });
+        reason: isFalling ? 'not_falling' : 'trigger_condition_not_met',
+        why: isFalling
+            ? 'you are not falling — this Reaction can only be used when you take falling damage.'
+            : `the last attack's damage type does not match the trigger condition (${auto.trigger}).`,
+    });
     return infoPopup(featureName, refusalText, auto);
 }
 
@@ -186,14 +194,13 @@ async function gateFallingReaction({ auto, combatContext, playerName, usedRoundK
         return null;
     }
     const refusalText = `You have already used ${featureName} this round — your Reaction is spent until your next turn.`;
-    addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: 'slow_fall_refused',
-        name: featureName,
-        description: refusalText,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[damageReduction] Error logging refusal:", e); });
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled row (name:, no machine reason, no 'Nothing spent.',
+    // 'slow_fall_refused' hardcoded regardless of featureName) is replaced by the
+    // fleet logFeatureRefusal row — automationType follows the <feature-slug>_refused
+    // law (Slow Fall → slow_fall_refused preserved); popup byte-identical; nothing
+    // spent (the Reaction was spent on the earlier use this round).
+    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_round', why: refusalText });
     return infoPopup(featureName, refusalText, auto);
 }
 
@@ -475,7 +482,14 @@ function buildAttackDetailsHTML({ lastAttack, targetName, totalDamage, primaryDa
 // ability_use row to the modal's resolution, this decline has no modal).
 // Extracted as a helper to keep handleRedirect under the complexity ceiling.
 async function redirectDeclinesWithoutSaveModel(auto, featureName, playerStats, campaignName) {
-    if (auto.redirectSave && auto.redirectDamage) return false;
+    // BATCH-3 (:1110, owner ruling 2026-12-19 — fixpass#872): the gate now
+    // recognizes the redirectAttack leg — a row declaring the 2014 ki→ranged-
+    // attack model (the 5e Deflect Missiles shape) routes to the attack leg
+    // instead of declining. The save-model face (redirectSave + redirectDamage)
+    // is unchanged; a row authoring NEITHER model keeps the honest decline.
+    // (The name predates the attack face; the condition is the canonical
+    // resolution — one decline path, two recognized models.)
+    if ((auto.redirectSave && auto.redirectDamage) || auto.redirectAttack) return false;
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
@@ -526,10 +540,67 @@ function resolveRedirectCost(auto, playerStats, campaignName) {
     return { ok: true, cost, resource, currentResource };
 }
 
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 6 — the #821
+// fleet audit pattern; the pre-picker-spend waste class): the ONE Focus/Ki
+// decrement for the whole redirect press lives HERE — handleRedirect only
+// GATES, so opening the deflectRedirect picker and cancelling it (onSkip)
+// spends NOTHING. Re-reads the bucket fresh at confirm (the picker dwell may
+// have drained it — the confirmVitalityOfTheTree re-gate precedent), riding
+// resolveRedirectCost's validate-first semantics (the landed #810 guard —
+// never re-implemented): corrupt bucket → loud console refusal, ZERO writes
+// and ZERO campaign rows (PP143 family law); exhaustion → the W13=A
+// 'resource_cost_unavailable' row + popup. The refusal faces are the
+// handle-time gate's faces reconstructed here (the #810 gate hunk stays
+// byte-undisturbed; the payRadianceChargeOnConfirm / radianceOfDawnHandler
+// #821 twin shapes its own confirm faces the same way). Returns the refusal
+// popup, or null when paid. EXTRACTED to keep the modal closure
+// decision-neutral (the #295 complexity-ratchet law).
+async function payRedirectCostOnConfirm({ auto, playerStats, campaignName, featureName, playerName }) {
+    const costResult = resolveRedirectCost(auto, playerStats, campaignName);
+    if (!costResult.ok) {
+        if (costResult.corrupt) {
+            // PP143: console-only — the loud console.error already fired
+            // inside resolveRedirectCost; ZERO campaign rows, defect-naming
+            // popup (a corrupt store is NOT an exhaustion face).
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: featureName,
+                    description: `${featureName} could not be used — ${costResult.message}. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: costResult.message.charAt(0).toLowerCase() + costResult.message.slice(1) });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: ${costResult.message}`,
+                automation: auto,
+            },
+        };
+    }
+    const { cost, resource, currentResource } = costResult;
+    await setRuntimeValue(playerName, resource, currentResource - cost, campaignName);
+    return null;
+}
+
 async function handleRedirect(action, playerStats, campaignName, featureName, redirectDamageType) {
     const auto = action.automation;
 
     if (await redirectDeclinesWithoutSaveModel(auto, featureName, playerStats, campaignName)) return null;
+
+    // BATCH-3 (:1110): the redirectAttack leg — the row authors the 2014
+    // ki→ranged-attack model (the 5e Deflect Missiles shape). Dispatch BEFORE
+    // the save-model flow below (byte-undisturbed for save-model rows); a row
+    // carrying BOTH models resolves to the attack leg — the dispatch order IS
+    // the canonical resolution (no dual reader, no-legacy).
+    if (auto.redirectAttack) {
+        return handleRedirectAttack(action, playerStats, campaignName, featureName, redirectDamageType);
+    }
 
     const playerName = playerStats.name;
 
@@ -578,9 +649,18 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
             },
         };
     }
-    const { cost, resource, currentResource } = costResult;
+    const { resource } = costResult;
 
-    await setRuntimeValue(playerName, resource, currentResource - cost, campaignName);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 item 6 — the
+    // #821 fleet pattern): the Focus/Ki decrement is NOT here — handleRedirect
+    // only GATES (the resolveRedirectCost faces above refuse honestly: an
+    // exhausted bucket never opens the picker; a corrupt one refuses
+    // console-only). The ONE spend lives in payRedirectCostOnConfirm, called
+    // from the onTargetSelected confirm leg below, which re-reads the bucket
+    // fresh — a cancelled pick (onSkip) now spends NOTHING (the pre-picker
+    // waste class this fix removes). Canonical idiom:
+    // payRadianceChargeOnConfirm (radianceOfDawnHandler #821) /
+    // gateStarryFormUse consumeUses (starryFormHandler #821).
 
     const cs = await getCombatContext(campaignName);
     if (!cs || !cs.creatures || cs.creatures.length === 0) {
@@ -644,6 +724,16 @@ async function handleRedirect(action, playerStats, campaignName, featureName, re
             featureDescription: `Target makes a ${auto.redirectSave} saving throw (DC ${finalSaveDc}) or takes ${redirectDamageExpression} ${redirectDamageType} damage.`,
             description: `You reduced the damage to 0. You expend 1 ${resource.replace('_', ' ')} to redirect the force to a creature.`,
             onTargetSelected: async (targetName) => {
+                // W10(a) spend-on-confirm: the null-target guard precedes the
+                // pay leg — a null-target confirm never touches the bucket
+                // (FT-046 slice-then-gate, radianceOfDawnHandler #821; the
+                // energyRedirection twin's onTargetSelected null guard,
+                // reactionDamageHandler.js:1578). A refusal popup (picker-dwell
+                // drain / corrupt bucket) is returned for the host to surface
+                // (CharReactions handleRedirectConfirm).
+                if (!targetName) return null;
+                const payRefusal = await payRedirectCostOnConfirm({ auto, playerStats, campaignName, featureName, playerName });
+                if (payRefusal) return payRefusal;
                 await executeRedirect({ playerName, targetName, campaignName, redirectDamageExpression, featureName, playerStats, finalSaveDc, redirectDamageType, redirectSave: auto.redirectSave });
             },
             onSkip: async () => {
@@ -705,6 +795,225 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error(`[${featureName}] Error:`, e); });
+}
+
+// ── BATCH-3 (:1110, owner ruling 2026-12-19 — fixpass#872): the 2014 Deflect
+// Missiles ranged-attack leg ─────────────────────────────────────────────────
+// The book (PHB 2014 p.78 / SRD 5.1 — web-verified 2026-12-20 against the
+// D&D Beyond 2014 Monk page; the disk row's own description quotes it
+// verbatim): "If you reduce the damage to 0, you can catch the missile if it
+// is small enough for you to hold in one hand and you have at least one hand
+// free. If you catch a missile in this way, you can spend 1 ki point to make a
+// ranged attack with the weapon or piece of ammunition you just caught, as
+// part of the same reaction. You make this attack with proficiency, regardless
+// of your weapon proficiencies, and the missile counts as a monk weapon for
+// the attack, which has a normal range of 20 feet and a long range of 60
+// feet."
+// RULES VERDICT on the gate: the ki-throw is GATED on the damage-to-zero — the
+// catch (the throw's prerequisite) exists only "if you reduce the damage to
+// 0". The caller's `damageAfterReduction === 0 && auto.redirect` gate already
+// enforces exactly that; this leg rides beneath the same gate, never
+// independently.
+// The row declares the leg via redirectAttack { range, damage } — ONE canonical
+// shape (the save-model leg's redirectSave + redirectDamage is the other
+// redirect face; the decline gate routes a row with neither). The attack
+// resolves with the fleet's EXISTING primitives only — rollD20 /
+// rollDisadvantage (the canonical d20 lane; the forced-d20 QA seam rides
+// rollD20), rangePairToFeet + isWithinRange (the range vocabulary + the fleet's
+// single source of truth for range, gridless-lenient by contract),
+// applyDamageToTarget + addEntry (the lane's apply/log idioms) — NO re-
+// implementation and NO new latch (the no-latch-duplication law): the reaction
+// charge is consumed at the press (CharReactions owns it — this lane stamps no
+// round latch), and the ki bucket through the landed payRedirectCostOnConfirm
+// is the ONE spend.
+// The attack bonus is the book-fixed counting — proficiency ("with
+// proficiency, regardless of your weapon proficiencies") + the missile counting
+// as a monk weapon (Martial Arts DEX) — i.e. the existing weapon-lane semantics
+// (buildMonkAttacks hitBonus = Dexterity + Proficiency), resolved through this
+// lane's existing expression vocabulary. Both tokens always resolve to numbers,
+// so the result is provably numeric (guarantee-proven-upstream idiom — no
+// local guard).
+const MISSILE_ATTACK_BONUS_EXPRESSION = 'DEX modifier + proficiency_bonus';
+
+async function handleRedirectAttack(action, playerStats, campaignName, featureName, redirectDamageType) {
+    const auto = action.automation;
+    const playerName = playerStats.name;
+
+    // The row's authored range — the fleet's range vocabulary (dual notation
+    // "20/60 ft." → {normal, long}; the scalar leg keeps the normal figure).
+    // Unparseable = a data hole: loud refusal, zero spend — the #709 rider-2
+    // unresolvable-expression face (same token).
+    const rangePair = rangePairToFeet(auto.redirectAttack.range);
+    if (rangePair == null) {
+        console.error(`[damageReduction] ${featureName}: redirectAttack range "${auto.redirectAttack.range}" could not be resolved — refusing the missile throw.`);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'automation_unresolvable', why: `the redirectAttack range "${auto.redirectAttack.range}" could not be resolved — no missile throw is possible.` });
+        return triggerNoticePopup(featureName, auto, `${featureName}: The missile's range could not be resolved — no missile throw is possible. Nothing spent.`);
+    }
+
+    // The row's authored damage expression — resolved ONCE at open (number =
+    // flat; rollable string = dice). Unresolvable = loud refusal, zero spend
+    // (the same #709 rider-2 face).
+    const damageExpr = evaluateAutoExpression(auto.redirectAttack.damage, playerStats);
+    const damageIsFlat = typeof damageExpr === 'number';
+    const damageIsDice = !damageIsFlat && typeof damageExpr === 'string' && canRollExpression(damageExpr);
+    if (!damageIsFlat && !damageIsDice) {
+        console.error(`[damageReduction] ${featureName}: redirectAttack damage "${auto.redirectAttack.damage}" could not be resolved — refusing the missile throw.`);
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'automation_unresolvable', why: `the redirectAttack damage "${auto.redirectAttack.damage}" could not be resolved — no missile throw is possible.` });
+        return triggerNoticePopup(featureName, auto, `${featureName}: The missile's damage could not be resolved — no missile throw is possible. Nothing spent.`);
+    }
+
+    // The cost gate — the landed resolveRedirectCost faces (validate-first;
+    // the #810/#828 idiom, byte-twin of the save-model leg's gate in
+    // handleRedirect — never re-implemented).
+    const costResult = resolveRedirectCost(auto, playerStats, campaignName);
+    if (!costResult.ok) {
+        if (costResult.corrupt) {
+            // PP143: console-only — zero campaign rows, defect-naming popup.
+            return triggerNoticePopup(featureName, auto, `${featureName} could not be used — ${costResult.message}. Nothing was spent.`);
+        }
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: costResult.message.charAt(0).toLowerCase() + costResult.message.slice(1) });
+        return triggerNoticePopup(featureName, auto, `${featureName}: ${costResult.message}`);
+    }
+    const { resource } = costResult;
+
+    // Targets — the save-model leg's hydration ladder (fixpass#542 HP-key
+    // alias), byte-mirrored. Duplicated here to keep the landed handleRedirect
+    // body byte-undisturbed per the BATCH-3 constraint; extract-on-next-touch
+    // is a reported follow-on.
+    const cs = await getCombatContext(campaignName);
+    if (!cs || !cs.creatures || cs.creatures.length === 0) {
+        return triggerNoticePopup(featureName, auto, `${featureName}: No creatures available to throw the caught missile at.`);
+    }
+    const targets = cs.creatures.map(c => {
+        const hp = c.type === 'player'
+            ? { currentHp: getRuntimeValue(c.name, 'currentHitPoints') ?? getRuntimeValue(c.name, 'hitPoints') ?? 0, maxHp: getRuntimeValue(c.name, 'hitPoints') ?? 0 }
+            : { currentHp: c.currentHp ?? c.maxHp, maxHp: c.maxHp };
+        return { ...c, ...hp };
+    });
+
+    // The attack bonus — book-fixed counting through the lane's expression
+    // vocabulary (see the lane header; provably numeric).
+    const attackBonus = evaluateAutoExpression(MISSILE_ATTACK_BONUS_EXPRESSION, playerStats);
+
+    return {
+        type: 'modal',
+        modalName: 'deflectRedirect',
+        payload: {
+            title: `${featureName} — Throw Missile`,
+            targets,
+            confirmLabel: 'Throw Missile',
+            confirmIcon: 'fa-bullseye',
+            featureDescription: `Ranged attack with the caught missile — normal range ${rangePair.normal} ft, long range ${rangePair.long} ft — dealing ${auto.redirectAttack.damage} ${redirectDamageType} damage on a hit.`,
+            description: `You reduced the damage to 0 and caught the missile. You expend 1 ${resource.replace('_', ' ')} to make a ranged attack with it.`,
+            onTargetSelected: async (targetName) => {
+                // FT-046 slice-then-gate (the landed save-leg twin): a null-
+                // target confirm never touches the bucket.
+                if (!targetName) return null;
+                // Long-range gate — isWithinRange, the fleet's single source of
+                // truth (gridless-lenient by contract). BEFORE the spend: an
+                // out-of-range throw spends NOTHING (W13=A row + popup).
+                if (!(await isWithinRange(playerName, targetName, rangePair.long))) {
+                    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'out_of_range', why: `${targetName} is beyond the missile's ${rangePair.long}-foot long range.` });
+                    return triggerNoticePopup(featureName, auto, `${featureName}: ${targetName} is beyond the missile's ${rangePair.long}-foot long range. Nothing spent.`);
+                }
+                // AC gate — the service lane cannot adjudicate a hit against an
+                // unknown AC (the fixpass#25 null-AC-coerces-to-miss fabrication
+                // class): loud refusal, zero spend. Player combatSummary rows
+                // carry no ac (placeholder rows) — the GM adjudicates those at
+                // the table; the app declines honestly.
+                const throwCs = await getCombatContext(campaignName);
+                const targetRow = throwCs?.creatures?.find(c => c.name === targetName);
+                if (!targetRow || !Number.isFinite(targetRow.ac)) {
+                    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'target_ac_unknown', why: `${targetName} has no known Armor Class — the thrown missile cannot be resolved against it.` });
+                    return triggerNoticePopup(featureName, auto, `${featureName}: ${targetName}'s Armor Class is unknown — the missile cannot be resolved against it. Nothing spent.`);
+                }
+                // Spend — the landed #864 pay leg (re-gates the bucket fresh at
+                // confirm; the dwell-drain / corrupt-bucket refusal faces ride
+                // byte-twin from payRedirectCostOnConfirm).
+                const payRefusal = await payRedirectCostOnConfirm({ auto, playerStats, campaignName, featureName, playerName });
+                if (payRefusal) return payRefusal;
+                // The range band — beyond normal (within long): disadvantage
+                // (standard 5e ranged semantics). Two isWithinRange consults —
+                // no new distance mechanism; gridless → both lenient-true →
+                // the normal band.
+                const inNormalRange = await isWithinRange(playerName, targetName, rangePair.normal);
+                return executeMissileThrow({
+                    playerName, targetName, campaignName, featureName, auto,
+                    targetAc: targetRow.ac, attackBonus, damageExpr, damageIsFlat,
+                    damageExprRaw: auto.redirectAttack.damage, redirectDamageType,
+                    disadvantage: !inNormalRange,
+                });
+            },
+            onSkip: async () => {
+                await addEntry(campaignName, {
+                    type: 'ability_use',
+                    characterName: playerName,
+                    abilityName: featureName,
+                    description: `${playerName} used ${featureName} to reduce damage to 0 but chose not to throw the caught missile.`,
+                }).catch((e) => { console.error("[damageReduction] Skip missile throw:", e); });
+            },
+        },
+    };
+}
+
+async function executeMissileThrow({ playerName, targetName, campaignName, featureName, auto, targetAc, attackBonus, damageExpr, damageIsFlat, damageExprRaw, redirectDamageType, disadvantage }) {
+    // The d20 — the canonical rollD20 primitive (the forced-d20 QA seam rides
+    // it); the band leg rolls TWO dice and keeps the lower (rollDisadvantage —
+    // the existing primitive, no re-implementation).
+    let attackDie;
+    if (disadvantage) {
+        attackDie = rollDisadvantage();
+    } else {
+        const face = rollD20();
+        attackDie = { total: face, rolls: [face] };
+    }
+    const attackTotal = attackDie.total + attackBonus;
+    // Natural 20 — the app's attack convention (the diceRoller forced-d20 seam
+    // exists for this face): a critical hit regardless of AC; the damage dice
+    // roll twice (rollExpressionDoubled — dice only, the RAW crit math; flat
+    // damage carries no dice to double). The crit check keys on the USED die
+    // (attackDie.total — the single face, or the LOWER of the two under
+    // disadvantage: a lone 20 among the pair is NOT a critical, the used die
+    // is the lower one). The open-time canRollExpression validation proves the
+    // dice face rolls (same parser — no local guard).
+    const isCrit = attackDie.total === 20;
+    const hit = isCrit || attackTotal >= targetAc;
+
+    let damage = 0;
+    let damageDisplay = '';
+    if (hit) {
+        if (damageIsFlat) {
+            damage = damageExpr;
+            damageDisplay = `${damageExprRaw} = ${damage}`;
+        } else {
+            const roll = isCrit ? rollExpressionDoubled(damageExpr) : rollExpression(damageExpr);
+            damage = roll.total;
+            damageDisplay = `${damageExprRaw} = ${damage}${isCrit ? ' (doubled)' : ''}`;
+        }
+    }
+
+    if (hit && damage > 0) {
+        const cs = await getCombatContext(campaignName);
+        const characters = getRuntimeValue('characters', 'characters', campaignName) || [];
+        await applyDamageToTarget(cs, targetName, damage, [redirectDamageType], { campaignName, characters, ignoreResistance: false, attackerName: playerName });
+    }
+
+    const rollsLabel = attackDie.rolls.join(', ');
+    const attackCopy = `d20(${rollsLabel}) + ${attackBonus} = ${attackTotal} vs AC ${targetAc}`;
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: hit
+            ? `${playerName} threw the caught missile at ${targetName}. Attack ${attackCopy} — ${isCrit ? 'CRITICAL HIT' : 'HIT'}; ${targetName} took ${damage} ${redirectDamageType} damage (${damageDisplay}).`
+            : `${playerName} threw the caught missile at ${targetName}. Attack ${attackCopy} — MISS; no damage.`,
+        targetName,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error(`[${featureName}] Error:`, e); });
+
+    return triggerNoticePopup(featureName, auto, hit
+        ? `${featureName}: The caught missile ${isCrit ? 'critically ' : ''}hits ${targetName} for ${damage} ${redirectDamageType} damage.`
+        : `${featureName}: The caught missile misses ${targetName}.`);
 }
 
 // Intervene Shield trigger gates — returns a refusal popup, or null when valid.

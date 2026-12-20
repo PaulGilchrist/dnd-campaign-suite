@@ -206,7 +206,7 @@ describe('#1241-family silent-zero sweep — unrecognized shapes decline LOUD, z
     expect(r.data.total).toBe(17);
     expect(r.data.rolls).toEqual([8, 3, 4]);
     expect(errSpy).not.toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_divineFuryUsedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_divineFuryUsedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
   });
 
   it('divine fury non-finite level → LOUD pre-roll, zero bytes, latch untouched (NaN-bake guard)', async () => {

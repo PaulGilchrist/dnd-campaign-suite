@@ -30,6 +30,30 @@ function getSurgeTable(playerStats) {
     return playerStats.wildMagicSurgeTable || [];
 }
 
+// fixpass#842 NaN-GATE TIER-2 FENCE S (lanes 12-14): the three
+// tamedSurgeUses / featsOfChaosUses lanes share ONE normalize shape —
+// null/undefined → 1 (the rules-true unset baseline), else Number(stored).
+// The default leg is the literal 1 — provably finite — so a non-finite
+// normalized value can ONLY be a corrupt stored bucket ('abc' → NaN), and
+// `NaN <= 0` is FALSE: each lane's zero gate fails open and its spend writes
+// NaN−1 (counter back to "full" = infinite uses). ONE canonical guard shape
+// per file, extracted as this helper: the BARE !Number.isFinite check (no
+// presence operand — the literal default leg makes the stored bucket the
+// only possible source of non-finiteness). Corrupt face: loud console.error
+// naming the defect, ZERO writes, honest refusal; NO refusal-log row
+// (developer guard — a corrupt store is NOT an exhaustion face). Finiteness,
+// not typeof. The null→1 unset leg is byte-identical to the old normalize
+// (fresh-creature behavior unchanged). Returns null on the corrupt face.
+function normalizeStoredUses(stored, usesKey, playerName, featureLabel) {
+    if (stored === null || stored === undefined) return 1;
+    const normalized = Number(stored);
+    if (!Number.isFinite(normalized)) {
+        console.error(`[wildMagicSurgeHandler] Refusing ${featureLabel} uses gate — stored ${usesKey} is not a finite number:`, playerName, stored);
+        return null;
+    }
+    return normalized;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -134,7 +158,21 @@ export async function handleTamedSurge(action, playerStats, campaignName, _mapNa
 
     const usesKey = 'tamedSurgeUses';
     const currentUses = getRuntimeValue(playerName, usesKey);
-    const normalizedUses = currentUses === null || currentUses === undefined ? 1 : Number(currentUses);
+    const normalizedUses = normalizeStoredUses(currentUses, usesKey, playerName, 'Tamed Surge');
+
+    // Corrupt stored bucket (fixpass#842 FENCE S lane 12): honest refusal,
+    // zero writes, no no_uses_remaining row — the chooser never opens.
+    if (normalizedUses === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (normalizedUses <= 0) {
         // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
@@ -209,7 +247,13 @@ export async function onTamedSurgeSelected(action, playerStats, campaignName, se
 
     const usesKey = 'tamedSurgeUses';
     const currentUses = getRuntimeValue(playerName, usesKey);
-    const normalizedUses = currentUses === null || currentUses === undefined ? 1 : Number(currentUses);
+    const normalizedUses = normalizeStoredUses(currentUses, usesKey, playerName, 'Tamed Surge');
+
+    // Corrupt stored bucket (fixpass#842 FENCE S lane 13): refuse — nothing
+    // applied, nothing spent (the loud console.error already fired inside the
+    // helper; zero writes, no row). Same null face as the zero-uses leg —
+    // the caller (WildMagicSurgeModal) closes the chooser either way.
+    if (normalizedUses === null) return null;
 
     if (normalizedUses <= 0) return null;
 
@@ -250,7 +294,22 @@ export async function handleFeatsOfChaos(action, playerStats, campaignName, _map
 
     const usesKey = 'featsOfChaosUses';
     const currentUses = getRuntimeValue(playerName, usesKey);
-    const normalizedUses = currentUses === null || currentUses === undefined ? 1 : Number(currentUses);
+    const normalizedUses = normalizeStoredUses(currentUses, usesKey, playerName, 'Feats of Chaos');
+
+    // Corrupt stored bucket (fixpass#842 FENCE S lane 14): honest refusal,
+    // zero writes (no uses spend, no active flag), no no_uses_remaining row.
+    if (normalizedUses === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+
     if (normalizedUses <= 0) {
         // W13=A refusal row (fixpass#501): mirror handleTamedSurge's zero-uses
         // promotion above — log before the popup, nothing spent.
@@ -292,7 +351,22 @@ export async function handleFeatsOfChaos(action, playerStats, campaignName, _map
 export async function onFeatsOfChaosConsume(action, playerStats, campaignName) {
     const playerName = playerStats.name;
     const usesKey = 'featsOfChaosUses';
-    const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? 0);
+    // Validate-first guard (fixpass#842 FENCE-S ADDENDUM, owner ruling
+    // 2026-12-19 — surfaced by the fixpass#846 census): the consume leg's
+    // canonical read keeps the `?? 0` unset leg byte-identical, but a CORRUPT
+    // stored bucket ('abc' → NaN) used to fail the `> 0` spend guard closed on
+    // the WRITE while the leg still cleared featsOfChaosActive and returned
+    // consumed — the player lost the feature for free and the corrupt value
+    // silently survived. FAIL CLOSED: loud console.error naming the defect,
+    // ZERO writes (the corrupt bucket is LEFT in place — the guard idiom never
+    // repairs), the active flag survives, and the return says nothing was
+    // consumed. Finiteness, not typeof.
+    const storedUses = getRuntimeValue(playerName, usesKey);
+    const currentUses = Number(storedUses == null ? 0 : storedUses);
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[wildMagicSurgeHandler] Refusing Feats of Chaos consume — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return { featsOfChaosConsumed: false };
+    }
 
     if (currentUses > 0) {
         const newUses = currentUses - 1;

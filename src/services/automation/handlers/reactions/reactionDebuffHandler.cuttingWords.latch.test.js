@@ -429,4 +429,52 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
       [combatSummary, defenderName, 10, campaignName],
     ]);
   });
+
+  // fixpass#849 census F1 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the
+  // corrupt-latch NaN gate. Non-record faces and corrupt-.round records are
+  // BOTH corrupt under the canonical { round, activeCreature } shape — the
+  // guard must fail closed (popup refusal, zero rows, zero spend) instead of
+  // answering "not used" and subtracting the bardic bonus again in the same
+  // round. The corrupt face is never repaired or overwritten.
+  it('round-latch NaN gate: a corrupt latch fails closed — no spend, no stamp, no refusal row, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const face of ['Cutting Words', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        const latchSeed = {
+          [`${playerName}.bardicInspirationUses`]: 5,
+          [`${playerName}._Cutting_Words_usedRound`]: face,
+        };
+        useRuntimeState.getRuntimeValue.mockImplementation((charKey, key) => latchSeed[`${charKey}.${key}`]);
+        damageRollback.findLastAttack.mockResolvedValue(damageLaneResult());
+        errSpy.mockClear();
+
+        const result = await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
+
+        expect(result).toEqual(popupFor('Cutting Words could not be used — its stored round latch is invalid. Nothing was spent.'));
+        expect(logService.addEntry.mock.calls).toEqual([]); // no refusal row, no tail row
+        expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+        expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+        expect(diceRoller.rollDie).not.toHaveBeenCalled();
+        expect(latchSeed[`${playerName}._Cutting_Words_usedRound`]).toBe(face); // never repaired or overwritten
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
+  // fixpass#849 census F1 BATCH B unset-baseline pin: the null-leg 0 default
+  // is provably finite — an UNSET latch fires and bakes the stamp exactly as
+  // before the NaN gate (fresh: fires + stamps).
+  it('unset latch baseline fires and bakes the round stamp (null-leg 0 is provably finite)', async () => {
+    seedRuntimeStore(); // latch key absent
+    damageRollback.findLastAttack.mockResolvedValue(damageLaneResult());
+
+    await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
+
+    const bake = useRuntimeState.setRuntimeObject.mock.calls[0];
+    expect(bake[0]).toBe(playerName);
+    expect(bake[1]._Cutting_Words_usedRound).toEqual({ round: 1, activeCreature: playerName });
+    expect(bake[3]).toBe(true); // skipSync store-only bake (§39)
+  });
 });

@@ -85,21 +85,30 @@ async function checkTriggerGate(action, playerName, campaignName, targetName) {
     return null;
 }
 
-async function resolveThrustChain(action, playerStats, campaignName, targetName) {
-    const thrustAutomation = (playerStats.automation?.reactions || []).find(r => r.type === 'telekinetic_thrust');
-    if (!thrustAutomation) return null;
-
-    // CLA-273: lv7 Telekinetic Adept's Thrust only chains after a Psionic
-    // Strike that actually dealt damage, and respects its own oncePerTurn latch.
-    const currentRound = getCurrentCombatRound(campaignName);
-    const thrustUsedRound = getRuntimeValue(playerStats.name, 'telekineticThrustUsedRound', campaignName);
-    if (thrustAutomation.oncePerTurn && thrustUsedRound != null && thrustUsedRound.round === currentRound) {
+// CLA-355 uses gate for the Psionic Strike Thrust chain (fixpass#842
+// NaN-GATE TIER-2 FENCE S lane 3 — extracted as a file-local helper: the
+// complexity ceiling forced the extraction, the guard idiom is unchanged).
+// Returns the finite thrust-uses count when the chain may fire, or null when
+// it must not:
+//  - corrupt stored bucket: loud console.error naming the defect, ZERO
+//    writes, NO telekinetic_thrust_refused row (developer guard — a corrupt
+//    store is NOT an exhaustion face). TWO-operand presence form: the
+//    thrustMax leg reads _trackedResources (not provably finite from this
+//    expression — the autoRerollHandler:448-467 twin uses the same form for
+//    the same default shape), so only a PRESENT non-finite stored bucket is
+//    refused; an absent key keeps the rules-true default (re-armed).
+//    `NaN <= 0` is FALSE — without this guard the zero gate would PASS and
+//    the spend would write NaN−1 (counter back to "full" = infinite uses).
+//  - zero uses: the telekinetic_thrust_refused row (byte-identical copy),
+//    then null. Finiteness, not typeof.
+async function gateThrustChainUses(playerStats, campaignName) {
+    const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
+    const storedThrustUses = getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName);
+    const thrustUses = Number(storedThrustUses ?? thrustMax);
+    if (storedThrustUses != null && !Number.isFinite(thrustUses)) {
+        console.error('[psionicStrikeHandler] Refusing Telekinetic Thrust chain spend — stored telekineticThrustUses is not a finite number:', playerStats.name, storedThrustUses);
         return null;
     }
-
-    // CLA-355: once per Short or Long Rest uses gate (null = re-armed by rest).
-    const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
-    const thrustUses = Number(getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName) ?? thrustMax);
     if (thrustUses <= 0) {
         await addEntry(campaignName, {
             type: 'automation',
@@ -111,6 +120,50 @@ async function resolveThrustChain(action, playerStats, campaignName, targetName)
         }).catch((e) => { console.error("[psionicStrikeHandler:log-error]", e); });
         return null;
     }
+    return thrustUses;
+}
+
+async function resolveThrustChain(action, playerStats, campaignName, targetName) {
+    const thrustAutomation = (playerStats.automation?.reactions || []).find(r => r.type === 'telekinetic_thrust');
+    if (!thrustAutomation) return null;
+
+    // CLA-273: lv7 Telekinetic Adept's Thrust only chains after a Psionic
+    // Strike that actually dealt damage, and respects its own oncePerTurn latch.
+    const currentRound = getCurrentCombatRound(campaignName);
+    // W11(a) single-shape read (#822 record-shape convergence — the
+    // damageReductionHandler:165-182 falling-latch twin): the stamp is the
+    // canonical { round, activeCreature } record (or absent — the null leg
+    // keeps the provably finite 0 default; getCurrentCombatRound never returns
+    // 0, so the unset baseline stays byte-identical).
+    const storedThrustLatch = getRuntimeValue(playerStats.name, 'telekineticThrustUsedRound', campaignName);
+    const thrustLatchRound = Number(storedThrustLatch == null ? 0 : storedThrustLatch.round);
+    // Validate-first guard (fixpass#842 FENCE-S ADDENDUM, owner ruling
+    // 2026-12-19 — the #361 fail-open LATCH decision-leak family, the
+    // twinklingConstellationHandler lane-15 mirror): a corrupt stored latch
+    // resolves to a non-finite round (a non-record face has no .round; a
+    // record's .round can be NaN/'abc'), and the old `thrustUsedRound.round ===
+    // currentRound` check FAILED OPEN — the chain re-fired in the same round.
+    // FAIL CLOSED: loud console.error naming the defect, ZERO writes (no uses
+    // spend, no latch stamp, no save listener), NO refusal row (developer
+    // guard — a corrupt store is NOT an already-used row). The chain's refusal
+    // channel is the null return (the same channel as the stamped-round leg
+    // below — the chain has no popup face); the defect surfaces loudly in the
+    // console. Finiteness, not typeof.
+    if (thrustAutomation.oncePerTurn) {
+        if (!Number.isFinite(thrustLatchRound)) {
+            console.error('[psionicStrikeHandler] Refusing Telekinetic Thrust chain — stored telekineticThrustUsedRound round latch is not a finite number:', playerStats.name, 'telekineticThrustUsedRound');
+            return null;
+        }
+        if (thrustLatchRound === currentRound) {
+            return null;
+        }
+    }
+
+    // CLA-355: once per Short or Long Rest uses gate (null = re-armed by rest).
+    // The helper owns the read + the FENCE S corrupt-bucket guard + the
+    // zero-uses refusal row; null = the chain must not fire (zero writes).
+    const thrustUses = await gateThrustChainUses(playerStats, campaignName);
+    if (thrustUses === null) return null;
     // #1026-class latch honesty (fix#337S): the once-per-turn stamp lands only on a
     // strike that passes the uses gate — a refused (zero-uses) strike must NOT burn
     // the round latch (old bytes stamped at :71 BEFORE this refusal).
@@ -171,7 +224,25 @@ async function knockThrustTargetProne({ cs, campaignName, targetName, saveDc, sa
 }
 
 // Resource + once-per-turn gates. Returns a refusal popup, or null when clear.
-function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, currentUses }) {
+// The FENCE S lane-4 corrupt-bucket guard lives HERE (between the read —
+// handle() passes storedUses/currentUses in — and the zero gate below), so
+// the guard sits above both the energy gate and the latch leg.
+function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, usesKey, storedUses, currentUses }) {
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 4 — the
+    // autoRerollHandler:448-467 twin, same _trackedResources default shape): a
+    // corrupt stored bucket coerces to NaN, and `NaN <= 0` is FALSE — the zero
+    // gate below would PASS and the spend at the strike commit would write
+    // NaN−1 (counter back to "full" = infinite uses). TWO-operand presence
+    // form: the defaultMax leg reads _trackedResources (not provably finite
+    // from this expression), so only a PRESENT non-finite stored bucket is
+    // refused; an absent key keeps the rules-true defaultMax baseline. Refuse
+    // loudly naming the defect, ZERO writes, no no_psionic_energy refusal row
+    // (developer guard — a corrupt store is NOT an exhaustion face).
+    // Finiteness, not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error(`[psionicStrikeHandler] Refusing Psionic Strike spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+        return infoPopup(action.name, `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
+    }
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared
         // Psionic Energy pool token (guardedMindHandler / confirmPsychicWhispers
@@ -188,8 +259,27 @@ function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentR
     // CLA-273: round-keyed once-per-turn latch (CLA-109 pattern) — replaces the
     // never-written 'currentTurn'/'unknown' sentinel so later turns re-arm properly.
     if (auto.oncePerTurn) {
-        const usedRound = getRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', campaignName);
-        if (usedRound != null && usedRound.round === currentRound) {
+        // W11(a) single-shape read (#822 record-shape convergence — the
+        // damageReductionHandler:165-182 falling-latch twin): the stamp is the
+        // canonical { round, activeCreature } record (or absent — the null leg
+        // keeps the provably finite 0 default; getCurrentCombatRound never
+        // returns 0, so the unset baseline stays byte-identical).
+        const storedStrikeLatch = getRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', campaignName);
+        const strikeLatchRound = Number(storedStrikeLatch == null ? 0 : storedStrikeLatch.round);
+        // Validate-first guard (fixpass#842 FENCE-S ADDENDUM, owner ruling
+        // 2026-12-19 — the #361 fail-open LATCH decision-leak family, the
+        // twinklingConstellationHandler lane-15 mirror): a corrupt stored latch
+        // resolves to a non-finite round (a non-record face has no .round; a
+        // record's .round can be NaN/'abc'), and the old `usedRound.round ===
+        // currentRound` check FAILED OPEN — the strike re-fired in the same
+        // round. FAIL CLOSED: loud console.error + defect-naming popup, ZERO
+        // writes, NO already_used_this_turn refusal row (developer guard — a
+        // corrupt store is NOT an already-used row). Finiteness, not typeof.
+        if (!Number.isFinite(strikeLatchRound)) {
+            console.error('[psionicStrikeHandler] Refusing Psionic Strike — stored psionicStrikeUsedThisTurn round latch is not a finite number:', playerName, 'psionicStrikeUsedThisTurn');
+            return infoPopup(action.name, `${action.name} could not be used — its stored round latch is invalid. Nothing was spent.`, auto);
+        }
+        if (strikeLatchRound === currentRound) {
             // W13=A refusal row (popup kept): 'already_used_this_turn' — the
             // fleet TURN-latch token (executeActionManeuvers.js commander-Strike
             // lane, pinned at combatSuperiorityGrantAttack.mn003.test.js); the
@@ -225,10 +315,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const usesKey = auto.resource || 'psionicEnergy';
     const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
-    const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? defaultMax);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? defaultMax);
 
     const currentRound = getCurrentCombatRound(campaignName);
-    const useRefusal = gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, currentUses });
+    // The FENCE S lane-4 corrupt-bucket guard lives inside gatePsionicStrikeUse
+    // (complexity-ceiling extraction — the guard idiom is unchanged): it runs
+    // between this read and the zero gate, above both gate legs.
+    const useRefusal = gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, usesKey, storedUses, currentUses });
     if (useRefusal) return useRefusal;
 
     const cs = await getCombatContext(campaignName);

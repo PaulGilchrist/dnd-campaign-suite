@@ -9,7 +9,9 @@
 // the pendingActionMetamagic the sorcerer lane queues from the SPELL object
 // (spell.level / spell.casting_time — this lane ignores
 // attack.spellLevel/castingTime), plus CLA-230 forcedMode/advantageReason
-// threading through both cast paths and the attack-lane metamagic-wins gate.
+// threading through both cast paths and the attack-lane metamagic-wins gate,
+// plus the CLA-216 Halfling Lucky autoReroll carrier (the armed triple rides
+// the fold — the fold carries, the roll seam consumes).
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useActionSpellMetamagic } from './useActionSpellMetamagic.js';
@@ -140,6 +142,69 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     const castMetaCtx = lastCast()[1];
     expect(castMetaCtx.forcedMode).toBe('disadvantage');
     expect(castMetaCtx.advantageReason).toBe('Corona of Light — sunlight aura of War_Cleric — proximity unmeasured (gridless) — GM-enforced');
+  });
+
+  // ── CLA-216: the Halfling Lucky autoReroll carrier rides the fold ─────────
+  // applyAttackFeatureContext arms ctx.autoReroll/autoRerollCondition/
+  // autoRerollBonus on the press ctx (CharActions.attackFeatureContext.js —
+  // pinned in CharActions.luckyAttack.test.js); the fold must CARRY the armed
+  // triple into the cast metaCtx, independent of the forcedMode gate (a Lucky
+  // press with no aura carries no forcedMode). The carrier keys are exactly
+  // what the roll seam consumes: noSavePath spreads metaCtx into the roll
+  // context (noSavePath.test.js pins the metaCtx→roll-ctx spread), and
+  // d20RollComputation.js resolveAttackRoll rerolls a natural 1 on
+  // { autoReroll: true, autoRerollCondition: 'roll_equals_1' } — the attack
+  // face of that gate is pinned in d20RollComputation.test.js (CLA-216
+  // describe). The fold carries only; it never re-implements the reroll.
+
+  it('CLA-216: threads the armed Lucky triple into the non-sorcerer cast metaCtx — no forcedMode needed', async () => {
+    const buildCtx = vi.fn(async () => ({
+      targetName: 'Goblin A',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '+5',
+    }));
+    const { lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
+    );
+
+    const castMetaCtx = lastCast()[1];
+    expect(castMetaCtx.autoReroll).toBe(true);
+    expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
+    expect(castMetaCtx.autoRerollBonus).toBe('+5');
+  });
+
+  it('CLA-216 + CLA-230: forcedMode and the Lucky triple ride together in one cast', async () => {
+    const buildCtx = vi.fn(async () => ({
+      targetName: 'Goblin A',
+      forcedMode: 'advantage',
+      advantageReason: 'Moonlight Step — next attack advantage',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: null,
+    }));
+    const { lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
+    );
+
+    const castMetaCtx = lastCast()[1];
+    expect(castMetaCtx.forcedMode).toBe('advantage');
+    expect(castMetaCtx.advantageReason).toBe('Moonlight Step — next attack advantage');
+    expect(castMetaCtx.autoReroll).toBe(true);
+    expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
+    expect(castMetaCtx.autoRerollBonus).toBeNull();
+  });
+
+  it('CLA-216 no-flag face: a press ctx without the armed Lucky flag fabricates nothing into the cast', async () => {
+    const buildCtx = vi.fn(async () => ({ targetName: 'Orc B' }));
+    const { lastCast } = await clickAttack(
+      { playerStats: makeNonSorcererStats({ spellAbilities: { spells: [makeSpell()] } }), buildCtx },
+    );
+
+    const castMetaCtx = lastCast()[1];
+    expect(castMetaCtx.autoReroll).toBeUndefined();
+    expect(castMetaCtx.autoRerollCondition).toBeUndefined();
+    expect(castMetaCtx.autoRerollBonus).toBeUndefined();
   });
 
   // ── Non-sorcerer: known-spell cast sizing (fixpass#348) ──────────────────
@@ -280,5 +345,27 @@ describe('useActionSpellMetamagic - handleSpellAttackClick', () => {
     });
 
     expect(executeSpellCast.mock.calls.at(-1)[1].forcedMode).toBe('normal');
+  });
+
+  it('CLA-216: the armed Lucky triple survives the metamagic detour (sorcerer lane)', async () => {
+    const buildCtx = vi.fn(async () => ({
+      targetName: 'Goblin A',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '+5',
+    }));
+    const { result, lastCast } = await clickAttack({
+      ...sorcererWith(makeSpell()),
+      buildCtx,
+    });
+
+    await act(async () => {
+      await result.current.handleActionMetamagicConfirm({});
+    });
+
+    const castMetaCtx = lastCast()[1];
+    expect(castMetaCtx.autoReroll).toBe(true);
+    expect(castMetaCtx.autoRerollCondition).toBe('roll_equals_1');
+    expect(castMetaCtx.autoRerollBonus).toBe('+5');
   });
 });

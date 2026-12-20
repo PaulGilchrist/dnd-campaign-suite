@@ -174,7 +174,7 @@ describe('useAttackDamageResolution - automations at the hook seam', () => {
                 rolls: [8, 6, 6],
             }));
             expect(latchWrites('_divineFuryUsedRound')).toEqual(
-                [[PLAYER, '_divineFuryUsedRound', 1, CAMPAIGN]]
+                [[PLAYER, '_divineFuryUsedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]]
             );
         });
 

@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 import { markOncePerTurn } from '../../common/oncePerTurn.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -73,15 +74,15 @@ async function logHunterDefenseHeal({ campaignName, playerName, playerStats, fea
     }).catch((e) => { console.error("[superiorHunterDefense] Error logging heal:", e); });
 }
 
-function refusalPopup({ featureName, refusalText, refusalType, playerName, campaignName, auto }) {
-    addEntry(campaignName, {
-        type: 'automation',
-        characterName: playerName,
-        automationType: refusalType,
-        name: featureName,
-        description: refusalText,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[superiorHunterDefense] Error logging refusal:", e); });
+function refusalPopup({ featureName, refusalText, reason, playerName, campaignName, auto }) {
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled row (name: not abilityName:, no machine reason, no
+    // 'Nothing spent.', hand-picked refusalType) is replaced by the fleet
+    // logFeatureRefusal row — automationType now follows the <feature-slug>_refused
+    // law (aligning with this file's own buildMissRefusal slug derivation); the
+    // popup stays byte-identical; nothing spent (the refusal sits BEFORE the latch
+    // stamp — the Reaction was spent on the earlier use this round).
+    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason, why: refusalText });
     return {
         type: 'popup',
         payload: {
@@ -170,13 +171,13 @@ export async function handle(action, playerStats, campaignName) {
     const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
     if (usedRound === currentRound) {
         return refusalPopup({
-    featureName,
-    refusalText: `You have already used ${featureName} this round — your Reaction is spent until your next turn.`,
-    refusalType: 'superior_hunters_defense_refused',
-    playerName,
-    campaignName,
-    auto,
-});
+            featureName,
+            refusalText: `You have already used ${featureName} this round — your Reaction is spent until your next turn.`,
+            reason: 'already_used_this_round',
+            playerName,
+            campaignName,
+            auto,
+        });
     }
 
     // CLA-371: Serialize the latch — stamp at the TRIGGER, before any spend

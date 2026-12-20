@@ -132,10 +132,40 @@ describe('processManeuvers', () => {
             // shape that reaches the downstream `!auto.reactionEffect` refusal.
             expect('reactionEffect' in companion).toBe(true);
             expect(companion.reactionEffect).toBeUndefined();
-            // Sibling fields keep their own defaults (out of Q14's scope — only
-            // reactionEffect's default was retired).
+            // BATCH 4 (owner ruling 2026-12-19): the sibling defaults STAY — they
+            // are rules-defined constants (2024 PHB Commanding Presence: "within
+            // 30 feet", "before the end of your next turn"), documented per site;
+            // only reactionEffect's default was retired (#802) because a downstream
+            // guard was being masked by it.
             expect(companion.reactionDuration).toBe('until_end_of_next_turn');
             expect(companion.reactionRange).toBe('30_ft');
+        } finally {
+            fetchMock.mockImplementation(async () => ({ ok: true, json: async () => maneuversData }));
+            clearDataCache();
+        }
+    });
+
+    // BATCH 4 provenance pins (owner ruling 2026-12-19, STAY verdicts): the
+    // movement-branch range default is a rules-defined constant (2024 PHB Bait
+    // and Switch: "When you're within 5 feet of a creature") and the
+    // reaction-branch trigger default is absence-normalization (null = no
+    // trigger authored — never a fabricated token). Both STAY: the rules value /
+    // honest absence flows when a synthetic row omits the field.
+    it('a movement row missing range rides the rules constant 5_ft; a reaction row missing trigger stays null', async () => {
+        const f = makeFixtures();
+        fetchMock.mockImplementation(async (url) => String(url).includes('maneuvers')
+            ? { ok: true, json: async () => [
+                { name: 'Broken Bait', actionType: 'movement', description: 'd', effect: 'ac_bonus_and_swap' },
+                { name: 'Broken Riposte', actionType: 'reaction', description: 'd', effect: 'melee_attack_reaction' },
+            ] }
+            : { ok: true, json: async () => maneuversData });
+        clearDataCache();
+        try {
+            await runWith(f, ['Broken Bait', 'Broken Riposte']);
+
+            const byName = Object.fromEntries(f.allFeatures.map(a => [a.name, a.automation]));
+            expect(byName['Broken Bait'].range).toBe('5_ft');
+            expect(byName['Broken Riposte'].trigger).toBeNull();
         } finally {
             fetchMock.mockImplementation(async () => ({ ok: true, json: async () => maneuversData }));
             clearDataCache();

@@ -103,6 +103,50 @@ describe('overchannelHandler', () => {
 
             expect(result.payload.automation).toBeUndefined();
         });
+
+        it('refuses a corrupt stored use count with the defect popup, console.error, and zero writes — no fabricated Use #NaN labels (FENCE M lane 12)', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 12: a corrupt
+            // Overchannel_useCount coerces to NaN through Number() (the
+            // default leg is the literal 0 — BARE form), and the consumption
+            // leg would compute nextUseCount = NaN + 1 and fabricate the
+            // "Use #NaN" / "take NaNd12 necrotic damage" labels. The
+            // validate-first guard refuses: loud console.error + defect popup,
+            // ZERO writes, no fabricated labels. (The pipeline charge-write
+            // leg is damageCalculation.js computeOverchannel — FENCE R.)
+            runtimeState.getRuntimeValue.mockReturnValue('abc');
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Overchannel');
+            expect(result.payload.description).toBe(
+                'Overchannel could not be used — its stored Overchannel_useCount counter is invalid. Nothing was spent.',
+            );
+            expect(consoleSpy).toHaveBeenCalledTimes(1);
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[overchannelHandler] Refusing Overchannel use read — stored Overchannel_useCount is not a finite number:',
+                'TestWizard',
+                'abc',
+            );
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+            consoleSpy.mockRestore();
+        });
+
+        it('falls back to the first-use baseline when the use count key is unset', async () => {
+            // fixpass#842 census NaN-GATE TIER-2 FENCE M lane 12 unset-baseline
+            // pin: an unwritten Overchannel_useCount keeps the rules-true 0
+            // seed ("First use", no adverse effect) — the guard never fires
+            // on the absent key.
+            runtimeState.getRuntimeValue.mockReturnValue(undefined);
+
+            const result = await handle(makeAction(), mockPlayerStats, campaignName, null);
+
+            expect(result.payload.description).toContain('First use');
+            expect(result.payload.description).toContain('no adverse effect');
+        });
     });
 
     describe('getOverchannelNecroticDamage', () => {

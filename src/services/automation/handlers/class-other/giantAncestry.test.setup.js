@@ -14,7 +14,6 @@
 // runs its own beforeEach(() => vi.resetAllMocks()).
 //
 // Mock ownership map (lane → owner file, do not re-pin here):
-// - selection routing / confirm / getters .... giantAncestry-selection.test.js
 // - Cloud's Jaunt both lanes ................. giantAncestry-cloudsJaunt.test.js (no sidecar import)
 // - Fire's Burn lane pins .................... giantAncestry-firesBurn.test.js
 // - Fire's Burn regression ........  giantAncestry-firesBurn.regression.test.js
@@ -30,8 +29,9 @@
 //   consumer owns identical-or-stricter self-mocks + resetAllMocks).
 // - makeAction / makePlayerStats → unchanged shape; consumers spread overrides.
 
-// Resource-pool action mirroring the authored "Giant Ancestry" entry used by
-// the dispatch lane (handle(action, playerStats, campaign, option)).
+// Resource-pool action mirroring the authored "Giant Ancestry" entry shape;
+// zero consumers — the retired dispatch-lane pins were its only users (filed
+// dead-code candidate, fixpass#838 follow-on).
 export function makeAction(overrides = {}) {
     return {
         name: 'Giant Ancestry',

@@ -762,16 +762,22 @@ describe('handleTacticalMind', () => {
       name: 'Tactical Mind',
       description: '<b>Tactical Mind</b><br/>No Second Wind uses remaining.',
     });
+    // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
+    // the hand-rolled 'attempted … — refused:' ability_use row is GONE — the
+    // fleet tactical_mind_refused row replaces it (twin pin:
+    // tacticalMindHandler.test.js expectRefusal). Popup bytes unchanged.
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
-      type: 'ability_use',
+      type: 'automation',
+      automationType: 'tactical_mind_refused',
+      reason: 'no_uses_remaining',
       characterName: 'Test Character',
       abilityName: 'Tactical Mind',
-      description: 'Test Character attempted Tactical Mind on Athletics Check — refused: No Second Wind uses remaining.',
+      description: 'Tactical Mind refused: no Second Wind uses remaining (recharges on a Short or Long Rest). Nothing spent.',
       timestamp: expect.any(Number),
     });
   });
 
-  // The fail-gate (CharSheet.handlers.js:450) has TWO legs: an explicit
+  // The fail-gate (CharSheet.handlers.js:502) has TWO legs: an explicit
   // success flag OR a natural 20. Uses stay available (3) in both arms so a
   // refusal here proves the gate fires BEFORE the uses check.
   it.each([
@@ -791,11 +797,16 @@ describe('handleTacticalMind', () => {
       name: 'Tactical Mind',
       description: '<b>Tactical Mind</b><br/>Tactical Mind can only be used when the ability check fails.',
     });
+    // W13=A conversion (same batch): the merged fail-gate carries the honest
+    // 'check_already_succeeded' token — natural_20_no_bonus would NOT cover
+    // the success===true arm (a 19 can succeed with a big bonus).
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
-      type: 'ability_use',
+      type: 'automation',
+      automationType: 'tactical_mind_refused',
+      reason: 'check_already_succeeded',
       characterName: 'Test Character',
       abilityName: 'Tactical Mind',
-      description: 'Test Character attempted Tactical Mind on Athletics Check — refused: Tactical Mind can only be used when the ability check fails.',
+      description: 'Tactical Mind refused: the ability check already succeeded — this feature can only be used when the check fails. Nothing spent.',
       timestamp: expect.any(Number),
     });
   });
