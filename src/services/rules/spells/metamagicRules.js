@@ -117,8 +117,9 @@ export function hasArcaneApotheosis(stats, playerName) {
 // TURN, not per cast. Pre-fix computeMetamagicCost waived its highest-cost option on
 // EVERY call, so a Quickened double-cast turn got the waiver twice. The waiver is now
 // latched per turn: _Arcane_Apotheosis_usedRound (fix#63/_War_Magic_usedRound house
-// naming, warMagicCantripHandler.js:17; numeric-round stamp + `=== currentRound` gate
-// per CLA-381 warMagicCantripHandler.js:54-55; consumed at the waived-cast confirm
+// naming, warMagicCantripHandler.js:17; { round, activeCreature } record stamp +
+// `=== currentRound` gate — W11(a) batch-2 convergence onto the canonical shape,
+// CLA-381 house naming; consumed at the waived-cast confirm
 // seam in MetamagicPopup.jsx handleConfirm via consumeArcaneApotheosisWaiver;
 // re-armed at round wrap / initiative roll in navigationHandlers.js
 // PLAYER_ROUND_LATCH_KEYS + Initiative.jsx clearPlayerRoundFlags). NO-CLOCK POLICY:
@@ -126,13 +127,22 @@ export function hasArcaneApotheosis(stats, playerName) {
 export const ARCANE_APOTHEOSIS_USED_ROUND_KEY = '_Arcane_Apotheosis_usedRound';
 
 export function isArcaneApotheosisWaiverSpent(playerName, campaignName) {
-  const usedRound = Number(getRuntimeValue(playerName, ARCANE_APOTHEOSIS_USED_ROUND_KEY) ?? 0);
+  // W11(a) single-shape read (batch-2 convergence): the stamp is the canonical
+  // { round, activeCreature } record. stored?.round keeps the null leg — an
+  // absent or corrupt store reads undefined, which never matches a round
+  // (getCurrentCombatRound is never 0), so the waiver stays available: the
+  // same fail-open leg the pre-convergence numeric reader had.
+  const usedRound = getRuntimeValue(playerName, ARCANE_APOTHEOSIS_USED_ROUND_KEY)?.round;
   return usedRound === getCurrentCombatRound(campaignName);
 }
 
 export function consumeArcaneApotheosisWaiver(playerStats, campaignName) {
   const stamp = getCurrentCombatRound(campaignName);
-  setRuntimeValue(playerStats.name, ARCANE_APOTHEOSIS_USED_ROUND_KEY, stamp, campaignName);
+  // W11(a) batch-2 convergence: the spend writes the canonical { round,
+  // activeCreature } record — activeCreature is the HOLDER's name (FT-082,
+  // never the stale cs mirror). The return stays the round byte (the sole
+  // consumer, MetamagicPopup.handleConfirm, ignores it).
+  setRuntimeValue(playerStats.name, ARCANE_APOTHEOSIS_USED_ROUND_KEY, { round: stamp, activeCreature: playerStats.name }, campaignName);
   return stamp;
 }
 

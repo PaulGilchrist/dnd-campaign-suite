@@ -268,6 +268,29 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
             expect(rollSaveForCreature).toHaveBeenCalledTimes(1); // primary only
         });
 
+        // :1102 pre-save-badge-don't-render (owner ruling 2026-12-19): the WoC
+        // multi-target row is logged BEFORE any save adjudication exists, so it
+        // must carry NO saveType/saveDc/saveResult — SaveInfoBadge
+        // (LogRollEntry.jsx) renders only on saveType && saveDc, which is what
+        // keeps the badge off this PRE-SAVE row. This pin blocks a future
+        // "consistency" stamp (the sibling buildMultiSaveLogData row DOES carry
+        // the adjudication) from silently flipping the ruling.
+        it('logs the Words of Creation pre-save row without save adjudication fields so the save-info badge stays off', async () => {
+            const fn = createFn();
+            await callHandler(fn, { multiTarget: 'Orc', saveDc: undefined, saveType: undefined });
+
+            const preSaveRow = deps.logEntry.mock.calls
+                .map(([entry]) => entry)
+                .find(entry => entry.note === 'multi_plain_damage_roll_before_apply');
+            expect(preSaveRow).toBeDefined();
+            // In the badge's rollType scope — the field ABSENCE (not the
+            // rollType) is what suppresses SaveInfoBadge.
+            expect(preSaveRow.rollType).toBe('save-damage');
+            expect(preSaveRow).not.toHaveProperty('saveType');
+            expect(preSaveRow).not.toHaveProperty('saveDc');
+            expect(preSaveRow).not.toHaveProperty('saveResult');
+        });
+
         it('applies zero damage to multi target on successful save', async () => {
             rollSaveForCreature.mockReturnValueOnce(failSave).mockReturnValueOnce(successSave);
 

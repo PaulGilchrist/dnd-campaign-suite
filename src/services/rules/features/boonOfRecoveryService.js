@@ -61,6 +61,10 @@ export function checkBoonOfRecoveryLastStand(creature, playerComputed, campaignN
     // Log-family parity (2026-11-14 resurrection log-family split): see the
     // undyingSentinelService twin — Last Stand's 0-HP rescue now lands as an
     // hp_change heal-family row instead of the type:'healing' outlier.
+    // W11(a) stamp (owner ruling 2026-12-19 BATCH 3): same as the twin — the
+    // Last Stand 0-HP rescue is a death→life crossing, so its audit row carries
+    // resurrection:true (audit/display-only flag; literal true is honest — the
+    // crossing always lands, newHp ≥ 1 with isDead:0 written above).
     addEntry(campaignName, {
         type: 'hp_change',
         targetName: creature.name,
@@ -70,6 +74,7 @@ export function checkBoonOfRecoveryLastStand(creature, playerComputed, campaignN
         isHealing: newHp > 0,
         isUnconscious: false,
         sourceName: 'Boon Of Recovery - Last Stand',
+        resurrection: true,
     }).catch((e) => { console.error("[boonOfRecovery] Error:", e); });
 
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

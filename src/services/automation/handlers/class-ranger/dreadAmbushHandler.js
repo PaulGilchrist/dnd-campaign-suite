@@ -83,7 +83,12 @@ function checkAmbushAttackGates(featureName, attackEvent, playerName, auto, camp
     // (no fleet twin names the attacker-mismatch blocker — giantAncestry's
     // attackerRollGate attacker face is popup-only, reactionDamage's
     // not_target_of_last_attack is the target direction).
-    if (!attackEvent) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Dread Ambush is
+    // an ATTACK-ONLY lane — 2024 Gloom Stalker "Dreadful Strike: when you hit with
+    // a weapon, deal extra 2d6 Psychic damage" (2024/classes.json; the only
+    // ruleset carrying dread_ambush_damage). A non-attack stamp (save, spell-save,
+    // check, …) or a missing rollType is refused — fail-closed, #689 canonical shape.
+    if (!attackEvent || attackEvent.rollType !== 'attack') {
         logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return ambushRefusal(featureName, `${featureName}: No recent attack found. Must be used after you deal damage with a weapon attack.`, auto);
     }

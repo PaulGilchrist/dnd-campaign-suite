@@ -484,6 +484,14 @@ function isOwnTurn(playerName, campaignName, combatContext) {
     return !!owner && owner === playerName;
 }
 
+// #803 record predicate (owner ruling 2026-12-19 :1119 BATCH 2): a valid attack
+// trigger record — fail-closed on a missing rollType (#689 canonical shape).
+// Extracted to hold gateRiposteReaction under the complexity ratchet (#295 law);
+// shared with parryTriggerRefusal (no-duplication law).
+function isTriggerAttackEvent(attackEvent) {
+    return !!attackEvent && attackEvent.rollType === 'attack';
+}
+
 async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     const playerName = playerStats.name;
     const name = maneuver.name;
@@ -491,7 +499,12 @@ async function gateRiposteReaction(maneuver, playerStats, campaignName) {
     const attackEvent = lastAttackResult.attackEvent;
     const attackerName = lastAttackResult.attackerName;
 
-    if (!attackEvent || !attackerName) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Riposte is an
+    // ATTACK-ONLY lane — "when a creature misses you with a melee attack roll"
+    // (2014 Combat Superiority; no 2024 maneuver row on disk). A non-attack stamp
+    // (save, spell-save, check, …) or a missing rollType is refused — fail-closed,
+    // #689 canonical shape, same refusal face as the missing record.
+    if (!isTriggerAttackEvent(attackEvent) || !attackerName) {
         return { refusal: buildRiposteRefusalPopup(name, `${name}: No recent attack found. ${name} triggers when a creature misses you with a melee attack roll.`) };
     }
     if (attackerName === playerName) {
@@ -626,7 +639,12 @@ function buildParryRefusal(maneuver, description, reason) {
 // lastAttack must be a resolved HIT that applied damage to the holder
 // (target/hit/damageApplied — adjudicated field set), and still un-parried.
 function parryTriggerRefusal(lastAttack, playerName) {
-    if (!lastAttack || lastAttack.targetName !== playerName || lastAttack.hit !== true || lastAttack.damageApplied !== true) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Parry is an
+    // ATTACK-ONLY lane — "when another creature damages you with a melee attack"
+    // (2014 Combat Superiority; no 2024 maneuver row on disk). A non-attack stamp
+    // (save, spell-save, check, …) or a missing rollType is refused — fail-closed,
+    // #689 canonical shape, same refusal face as the non-qualifying hit.
+    if (!isTriggerAttackEvent(lastAttack) || lastAttack.targetName !== playerName || lastAttack.hit !== true || lastAttack.damageApplied !== true) {
         return { reason: 'no_qualifying_hit', message: 'No pending hit is damaging you — this reaction triggers when another creature damages you with a melee attack roll. Nothing spent.' };
     }
     if (lastAttack.parryResolved === true) {

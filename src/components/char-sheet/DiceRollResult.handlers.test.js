@@ -236,15 +236,44 @@ describe('createDiceRollHandlers - handleDarkOnesLuck', () => {
         randomSpy?.mockRestore();
     });
 
-    it('rolls a d10, reports the boosted total, and forwards the die value', async () => {
+    it('rolls a d10, reports the boosted total exactly once, and forwards the die value', async () => {
         randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5); // d10 → 6
 
         const handlers = createDiceRollHandlers(props, state);
         await handlers.handleDarkOnesLuck();
 
+        expect(state.setDarkOnesLuckResult).toHaveBeenCalledTimes(1);
         expect(state.setDarkOnesLuckResult).toHaveBeenCalledWith({ dieValue: 6, total: 12 });
+        expect(state.setDarkOnesLuckUsed).toHaveBeenCalledTimes(1);
         expect(state.setDarkOnesLuckUsed).toHaveBeenCalledWith(true);
         expect(props.onDarkOnesLuck).toHaveBeenCalledWith(6);
+    });
+
+    // :1124 DRL roll-popup follow-on (owner ruling 2026-12-19): the #814
+    // executor refuses at zero uses by RETURNING an infoPopup payload (the
+    // CharSheet.handlers.handleDarkOnesLuck contract — zero spends, refusal
+    // logged). The click path must CONSUME that refusal: no result row, no
+    // used-latch — the pre-fix shape set both BEFORE the await and displayed
+    // the d10 boost as applied on an engine refusal.
+    it('a refusal payload from the executor lands NO applied boost — no result row, no used-latch', async () => {
+        randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+        props.onDarkOnesLuck = vi.fn().mockResolvedValue({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: "Dark One's Own Luck",
+                description: "Dark One's Own Luck has no uses remaining. Recharges on a Short or Long Rest.",
+            },
+        });
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleDarkOnesLuck();
+
+        // The die is still dispatched (the executor needs it on the spend path;
+        // the refusal is the executor's verdict on the call, not a silent skip).
+        expect(props.onDarkOnesLuck).toHaveBeenCalledWith(6);
+        expect(state.setDarkOnesLuckResult).not.toHaveBeenCalled();
+        expect(state.setDarkOnesLuckUsed).not.toHaveBeenCalled();
     });
 });
 

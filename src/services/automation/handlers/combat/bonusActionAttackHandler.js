@@ -6,6 +6,7 @@ import { MELEE_REACH_FEET } from '../../../combat/baseCombatActions.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 function slug(name) {
     return String(name || 'war_priest').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'war_priest';
@@ -46,7 +47,14 @@ async function checkPolearmRequirement(action, playerStats, campaignName, logRef
     const lastAttackResult = await findLastAttack(campaignName);
     const lastAttack = lastAttackResult.attackEvent;
     const weaponName = lastAttack?.damageName || lastAttack?.attackName;
-    const isPolearm = await isPolearmWeapon(weaponName);
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): the Pole Strike
+    // trigger is ATTACK-ONLY — 2024 Polearm Master "immediately after you take the
+    // Attack action and attack with a Quarterstaff, a Spear, or a weapon that has
+    // the Heavy and Reach properties". The discriminator folds into the weapon
+    // check: a non-attack stamp (save, spell-save, check, …) or a missing rollType
+    // can never BE the triggering polearm attack — fail-closed, #689 canonical
+    // shape, routed to the existing polearm refusal face below.
+    const isPolearm = lastAttack?.rollType === 'attack' && (await isPolearmWeapon(weaponName));
     if (!isPolearm) {
         const reason = `${action.name} requires you to be holding a Quarterstaff, Spear, or a weapon with the Heavy and Reach properties.`;
         await logRefusal(reason);
@@ -126,6 +134,13 @@ async function resolveDisengageLeg(action, playerStats, campaignName) {
     if (filtered.length !== conditions.length) {
         await setRuntimeValue(playerStats.name, 'activeConditions', filtered, campaignName);
     }
+    // Census extension (owner ruling 2026-12-19): the Escape Artist feat's
+    // bonus action TAKES THE DISENGAGE ACTION ("As a Bonus Action, you can
+    // take the Disengage action, which also ends the Grappled condition on
+    // you") — stamp the campaign-level lastDisengageAction event ALONGSIDE
+    // the condition write above (the 2024 Sentinel Guardian disjunct's own
+    // read path, common/disengageEvent.js).
+    stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: action.name, campaignName });
     return {
         type: 'popup',
         payload: {

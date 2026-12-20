@@ -4,8 +4,12 @@
 // the hook's URLs, output shape, or ruleset branches change. isDataLoading is
 // lifecycle-derived (in-flight/settled fetch counters), NOT data-length-
 // derived: failed and empty loads are terminal (settled false) since
-// owner ruling 2026-12-17 (backlog run2#1717).
-import { renderHook, waitFor } from '@testing-library/react';
+// owner ruling 2026-12-17 (backlog run2#1717). Ruleset-switch settles are
+// CANCELLATION-GUARDED (backlog DATA RACE, fixpass#817 follow-on; owner
+// ruling 2026-12-19 BATCH 1): a fetch from the ruleset we LEFT that settles
+// after the switch is discarded — its payload never reaches the slice —
+// while the load counters keep ticking (flag honesty is the #468 lane).
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWizardData from './useWizardData.js';
 
@@ -241,5 +245,154 @@ describe('useWizardData', () => {
     expect(result.current.classSubtypes).toEqual([
       { className: 'Rogue', subtypes: ['Thief'] },
     ]);
+  });
+
+  // Ruleset-switch DATA RACE regression (backlog useWizardData DATA RACE,
+  // fixpass#817 follow-on; owner ruling 2026-12-19 BATCH 1): the #321 stamp
+  // sketched a cancellation guard that was never built, so an old-ruleset
+  // fetch settling AFTER the switch overwrote the fresh slice with
+  // stale-ruleset content (the flag stayed honest; the DATA was the hazard).
+  // Deterministic: every GET stays pending until this test resolves it, so
+  // the settle order is pinned — the NEW ruleset's fetches land first, the
+  // cancelled run's fetches land LAST, with one rejecting to cover the
+  // failure branch's [] write as well as the success branch's overwrite.
+  it('discards old-ruleset fetches that settle after the switch — no stale-slice overwrite', async () => {
+    const consoleSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+
+    const pending = [];
+    global.fetch = vi.fn((url) =>
+      new Promise((resolve, reject) => {
+        pending.push({ url, resolve, reject });
+      })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ ruleset }) => useWizardData(ruleset),
+      { initialProps: { ruleset: '5e' } }
+    );
+
+    // The 5e run issued its fetches in effect order; all still pending.
+    const fiveeFetches = [...pending];
+    expect(fiveeFetches.map(({ url }) => url)).toEqual([
+      '/data/races.json',
+      '/data/classes.json',
+      '/data/feats.json',
+      '/data/magic-items.json',
+    ]);
+
+    // Switch mid-flight: cleanup cancels the 5e run and the 2024 run issues
+    // its own fetches — the 5e ones are STILL in flight.
+    rerender({ ruleset: '2024' });
+    const y2024Fetches = pending.slice(fiveeFetches.length);
+    expect(y2024Fetches.map(({ url }) => url)).toEqual([
+      '/data/2024/backgrounds.json',
+      '/data/2024/races.json',
+      '/data/2024/classes.json',
+      '/data/2024/feats.json',
+      '/data/magic-items.json',
+    ]);
+
+    // The NEW ruleset's fetches settle first and apply.
+    await act(async () => {
+      y2024Fetches.forEach(({ url, resolve }) => {
+        const payload =
+          url === '/data/2024/backgrounds.json' ? [{ name: 'Acolyte 2024' }]
+          : url === '/data/2024/races.json' ? [{ name: 'Human 2024' }]
+          : url === '/data/2024/classes.json'
+            ? [{ name: 'Rogue 2024', majors: ['Thief 2024'] }]
+          : url === '/data/2024/feats.json' ? [{ name: 'Alert 2024' }]
+          : [{ name: 'Leather Armor 2024' }];
+        resolve(createJsonResponse(payload));
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.racesData[0]?.name).toBe('Human 2024');
+    });
+
+    // The OLD ruleset's fetches settle LAST — one rejects (the failure
+    // branch's [] write) and the rest resolve with 5e content (the success
+    // branch's overwrite). The guard must discard every one of them.
+    const [staleRaces, staleClasses, staleFeats, staleMagicItems] = fiveeFetches;
+    await act(async () => {
+      staleRaces.reject(new Error('stale 5e load'));
+      staleClasses.resolve(
+        createJsonResponse([{ name: 'Fighter 5e', subclasses: ['Champion 5e'] }])
+      );
+      staleFeats.resolve(createJsonResponse([{ name: 'Actor 5e' }]));
+      staleMagicItems.resolve(createJsonResponse([{ name: '+1 Longsword 5e' }]));
+    });
+
+    // The stale settles ARE processed — the counters tick in finally, so
+    // the honest flag settles false even though every stale payload was
+    // discarded (counter-honesty must not regress with the guard).
+    await waitFor(() => {
+      expect(result.current.isDataLoading).toBe(false);
+    });
+
+    // No stale content landed anywhere in the slice.
+    expect(result.current.backgrounds).toEqual([{ name: 'Acolyte 2024' }]);
+    expect(result.current.racesData).toEqual([{ name: 'Human 2024' }]);
+    expect(result.current.allRacesData).toEqual([{ name: 'Human 2024' }]);
+    expect(result.current.classSubtypes).toEqual([
+      { className: 'Rogue 2024', subtypes: ['Thief 2024'] },
+    ]);
+    expect(result.current.allClassesData).toEqual([
+      { name: 'Rogue 2024', majors: ['Thief 2024'] },
+    ]);
+    expect(result.current.feats).toEqual([{ name: 'Alert 2024' }]);
+    expect(result.current.magicItems).toEqual([{ name: 'Leather Armor 2024' }]);
+    // The stale failure was logged (it did happen) but never applied.
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    expect(consoleSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to load /data/races.json:'),
+      expect.any(Error)
+    );
+    consoleSpy.mockRestore();
+  });
+
+  // Mirror direction (same guard, same mechanism): the 5e branch clears
+  // backgrounds synchronously on entry, so a 2024 backgrounds fetch still
+  // in flight when the player switches back would repaint 2024 content
+  // over the cleared slice when it settles late.
+  it('discards a stale 2024 backgrounds fetch when switching back to 5e — the cleared slice stays cleared', async () => {
+    const pending = [];
+    global.fetch = vi.fn((url) =>
+      new Promise((resolve) => {
+        pending.push({ url, resolve });
+      })
+    );
+
+    const { result, rerender } = renderHook(
+      ({ ruleset }) => useWizardData(ruleset),
+      { initialProps: { ruleset: '2024' } }
+    );
+
+    const y2024Fetches = [...pending];
+    rerender({ ruleset: '5e' });
+
+    // The 5e run's fetches settle first…
+    await act(async () => {
+      pending.slice(y2024Fetches.length).forEach(({ resolve }) => {
+        resolve(createJsonResponse([]));
+      });
+    });
+    // …then the cancelled 2024 run's fetches land LAST — the stale
+    // backgrounds payload must never reach the slice.
+    await act(async () => {
+      y2024Fetches.forEach(({ url, resolve }) => {
+        resolve(
+          createJsonResponse(
+            url === '/data/2024/backgrounds.json' ? [{ name: 'Acolyte' }] : []
+          )
+        );
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.isDataLoading).toBe(false);
+    });
+
+    expect(result.current.backgrounds).toEqual([]);
   });
 });

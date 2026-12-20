@@ -47,7 +47,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getTargetFromAttacker: vi.fn(() => null),
 }));
 
-import { handleHillsTumble, handleHillsTumbleDirect } from './giantAncestryHandler.js';
+import { handleHillsTumbleDirect } from './giantAncestryHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
@@ -207,20 +207,6 @@ describe('CLA-169 Hill\'s Tumble regression (verified Fire\'s Burn lane)', () =>
 
         expect(result.type).toBe('popup');
         expect(result.payload.automationType).toBe('hills_tumble');
-        expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'hillsTumbleUses', 5, CAMPAIGN);
-    });
-
-    it('dispatch variant shares the gate: MISS refuses zero-spend, HIT spends', async () => {
-        const option = { name: "Hill's Tumble", type: 'auto_effect', trigger: 'melee_hit', effect: 'disadvantage_next_attack' };
-        seedRuntime({ uses: 6, lastAttack: hitAttack({ hit: false, actualDamage: 0 }) });
-        const miss = await handleHillsTumble(makeDirectAction(), makePlayerStats(), CAMPAIGN, option);
-        expect(miss.payload.description).toContain('missed');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-
-        vi.clearAllMocks();
-        seedRuntime({ uses: 6, lastAttack: hitAttack() });
-        const hit = await handleHillsTumble(makeDirectAction(), makePlayerStats(), CAMPAIGN, option);
-        expect(hit.payload.automationType).toBe('hills_tumble');
         expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'hillsTumbleUses', 5, CAMPAIGN);
     });
 

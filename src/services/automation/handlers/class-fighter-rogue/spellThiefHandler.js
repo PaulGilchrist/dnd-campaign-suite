@@ -128,6 +128,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return refuse(`${featureName} requires an active combat. Select a creature in combat and try again.`);
     }
 
+    // Intentional non-attack reader — ungated per ruling 2026-12-19 :1119.
+    // Feature text (2024 classes.json): "Immediately after a creature casts a spell
+    // targeting you or including you in its area, take Reaction…" — the trigger is
+    // a SPELL CAST, not an attack roll. This lane already carries its own event-class
+    // gate (isSpellOrigin below: rollType 'spell-save' / isSpellDamage /
+    // saveType+saveDc), so the #803 attack-only rollType gate does NOT apply.
     const lastAttack = await findLastAttack(campaignName);
     const attackEvent = lastAttack.attackEvent;
     if (!attackEvent) {

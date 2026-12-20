@@ -49,12 +49,24 @@ export function createDiceRollHandlers(props, state) {
         if (onTacticalMind) await onTacticalMind({ dieValue: tacticalResult.bonus, success: success === true });
     };
 
+    // :1124 DRL roll-popup follow-on (owner ruling 2026-12-19): the executor
+    // (CharSheet.handlers.handleDarkOnesLuck, the #814 contract) owns the uses
+    // axis — at zero uses it REFUSES loudly and RETURNS an infoPopup payload
+    // (zero spends, refusal logged). Consume that honesty instead of painting a
+    // success face on a refusal: roll the d10, dispatch it, and land the result
+    // row + used-latch ONLY when the executor did not refuse (it returns nothing
+    // on the spend path). The pre-fix shape set the row BEFORE the await and
+    // dropped the return value, so a refused click still DISPLAYED the d10
+    // boost as applied though no use was spent. The offer itself is gated on
+    // remaining uses in DiceRollResult.jsx (FeatureTriggerButtons) — the loud
+    // refusal stays the backstop for stale popups.
     const handleDarkOnesLuck = async () => {
         const dieValue = Math.floor(Math.random() * 10) + 1;
+        const refusal = onDarkOnesLuck ? await onDarkOnesLuck(dieValue) : undefined;
+        if (refusal) return;
         const currentTotal = finalRoll + bonus + modifier;
         setDarkOnesLuckResult({ dieValue, total: currentTotal + dieValue });
         setDarkOnesLuckUsed(true);
-        if (onDarkOnesLuck) await onDarkOnesLuck(dieValue);
     };
 
     const handleBardicInspiration = async () => {

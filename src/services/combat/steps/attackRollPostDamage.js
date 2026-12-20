@@ -1,4 +1,5 @@
 import { rollExpression, rollExpressionDoubled } from '../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../critFormulaStamp.js';
 import { resolveDiceExpression } from '../automation/automationExpressions.js';
 import { getCombatContext, getTargetFromAttacker } from '../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound, loadCombatSummary } from '../../../encounters/combatData.js';
@@ -131,10 +132,20 @@ async function resolveUnarmedRiderOption(ctx, rider, ps, damage) {
       // rolls), it is never added to it. One canonical composition across both
       // lanes — the modal-handler twin is handleEnhancedUnarmedChoice in
       // useModalHandlers.js (same flip, same change).
+      // Owner ruling 2026-12-19 [10] (Enhanced Unarmed Strike rider crit =
+      // CRIT-DOUBLES — rules-faithful: crits double damage dice): the rider die
+      // is part of THIS attack's damage dice, so a crit rolls it through the
+      // canonical doubled dispatcher the base/sneak lanes use (rollBaseDamage /
+      // sneakAttack — rollExpressionDoubled, single-set rolls, flat modifier
+      // never doubled) and stamps the sheet-lane `*2` marker so the doubled die
+      // is visible in the breakdown like every other doubled die. W6(a)
+      // REPLACEMENT semantics are UNCHANGED: the crit-doubled rider roll still
+      // replaces the base payload, never adds to it.
+      const wasCrit = !!ctx.isCrit;
       const resolved = resolveDiceExpression(opt.damageExpression, ps);
-      const rr = rollExpression(resolved);
+      const rr = wasCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
       if (rr) {
-        damage.formula = `${resolved} [${opt.damageType || 'same_as_weapon'}]`;
+        damage.formula = `${wasCrit ? markCritDoubledGroups(resolved) : resolved} [${opt.damageType || 'same_as_weapon'}]`;
         damage.total = rr.total;
         damage.rolls = [...rr.rolls];
       } else {

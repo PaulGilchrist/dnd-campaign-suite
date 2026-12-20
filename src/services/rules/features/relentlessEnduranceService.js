@@ -50,6 +50,14 @@ export function checkRelentlessEndurance(creature, playerComputed, campaignName)
         creature.currentHp = newHp;
     }
 
+    // Log-family parity + W11(a) stamp (owner ruling 2026-12-19 BATCH 3,
+    // fixpass#831 family extension): the RE 0-HP intercept clears the FULL
+    // death bucket (isDead:0, death saves/failures reset, Unconscious strip),
+    // so this rescue is a death→life crossing and the row carries
+    // resurrection:true like the Undying Sentinel/Last Stand/HoUoM writers —
+    // audit/display-only flag (HpChangeEntry dove/badge face; no logic branch
+    // reads it). Literal true is honest: the crossing always lands
+    // (newHp ≥ 1, isDead:0 written above).
     addEntry(campaignName, {
         type: 'hp_change',
         targetName: creature.name,
@@ -58,6 +66,7 @@ export function checkRelentlessEndurance(creature, playerComputed, campaignName)
         maxHp: maxHp,
         isUnconscious: false,
         sourceName: 'Relentless Endurance',
+        resurrection: true,
     }).catch((e) => { console.error("[relentlessEndurance] Error:", e); });
 
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

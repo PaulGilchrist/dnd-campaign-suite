@@ -1,10 +1,8 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-19
 // CLA-335 regression: same-hit refire round latch + honest cap text
-// Lane split (family recipe): direct lane owns latch stamp + cap-text
-// composition; dispatch lane keeps ONE round-refusal mirror only. The
-// stormsThunder entry-point pin lives in giantAncestry-selection.test.js
-// (SEAM DEFECT PIN, giantAncestryEntryPoints.js:112) — nothing here touches
-// stormsThunder routing, so no coordination needed on that pin.
+// The direct lane owns latch stamp + cap-text composition + the round-refusal
+// pin. (The dispatch lane's round-refusal mirror retired with its dead module:
+// owner ruling 2026-12-19, :648 dead-code-retire.)
 import { vi } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -41,7 +39,6 @@ vi.mock('../../common/damageRollback.js', () => ({
 beforeEach(() => { vi.resetAllMocks(); });
 import { describe, it, expect } from 'vitest';
 import {
-    handleStonesEndurance,
     handleStonesEnduranceDirect,
 } from './giantAncestryHandler.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -145,20 +142,4 @@ describe('CLA-335 Stone\'s Endurance refire latch + cap text', () => {
             description: expect.stringContaining('capped at 3 (HP deficit)'),
         }));
     });
-
-    it('dispatch mirror refuses a refire on the same round without spending uses', async () => {
-        mockState({ uses: 3, usedRound: { round: 1, activeCreature: 'TestHero' } });
-        const option = { name: "Stone's Endurance", type: 'damage_reduction', reductionExpression: '1d12 + CON modifier' };
-
-        const result = await handleStonesEndurance(makeAction(), makePlayerStats(), 'campaign', option);
-
-        expect(result.payload.description).toContain('already used');
-        expect(result.payload.description).toContain('Reaction is spent');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-    });
 });
-
-function makeAction() {
-    return { name: 'Giant Ancestry', automation: { type: 'giant_ancestry' } };
-}

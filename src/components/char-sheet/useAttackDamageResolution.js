@@ -398,6 +398,45 @@ async function handlePrecisionAttackMiss({ popupHtml, result, campaignName, curr
     };
 }
 
+// #788 follow-on (owner ruling 2026-12-19 :1104 — EXTEND Q3 fix 1): the
+// hook-lane twin of resolveMissManeuverStandalone — the precision branch's
+// conversion + record-rewrite + resume legs, extracted to keep the dispatch
+// function under the complexity ceiling. The roll-time persistence stamped
+// hit:false before the conversion existed and the resumed damage chain NEVER
+// re-stamps lastAttack — and its hit-condition gates READ the record DURING
+// the resume (the cunningStrike sneak-dice gate + the charger gate,
+// attackRollRiders.js:93/:128), so a converted hit resumed on the stale
+// record had its sneak dice/rider offer denied (the Stunning Strike gate —
+// useCharActionsAutomation.js:66 — denies at commit the same way). ORDERING
+// is the hook-lane delta: handlePrecisionAttackMiss resumes the pipeline
+// itself on a flip, so the resume is DEFERRED here (the inert no-op stands
+// in — the standalone lane's own inert-resume shape; the stash flip still
+// lands inside the conversion) and the branch resumes explicitly AFTER the
+// rewrite, under the SAME conversion.hit === true gate: only a FLIPPED
+// conversion rewrites the records — a failed conversion or a loud refusal
+// keeps the standing miss, its honest hit:false record, and the stashed
+// pipeline exactly as today. The helper re-reads the records itself (attacker
+// + hit===false guards) and takes the ORIGINAL miss popup — its own
+// hit===false entry guard is what qualifies the lane. DYNAMIC import:
+// CharSheet.handlers.js carries the damage/heal service graph this module's
+// graph stays out of (the #788 module-graph fence — a static import drags
+// the registry into the partially-mocked test files); CharSheet.jsx
+// statically imports it and is mounted whenever the popup is on screen.
+async function resolveHookLanePrecisionConversion({ popupHtmlData, result, campaignName, currentFormula, currentTotal, currentRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline }) {
+    const conversion = await handlePrecisionAttackMiss({
+        popupHtml: popupHtmlData, result, campaignName,
+        currentFormula, currentTotal, currentRolls,
+        playerStats, resumeRef, setModalState, setPopupHtml,
+        resumeAttackPipeline: async () => {},
+    });
+    if (conversion?.hit === true) {
+        const { persistConvertedAttackHit } = await import('./CharSheet.handlers.js');
+        persistConvertedAttackHit(playerStats.name, campaignName, popupHtmlData, 'Precision Attack');
+        await resumeAttackPipeline();
+    }
+    return conversion;
+}
+
 // PP103 (owner ruling 2026-12-17 — REVIVE): the popup-inline miss-maneuver
 // adjudication seam — the standalone twin of the hook lane's precision branch,
 // for the miss POPUP itself (the ruling's (b) shape: the popup-inline offer —
@@ -783,6 +822,13 @@ export default function useAttackDamageResolution({
                     // bonus-dice / damage-type-modifier pauses, per the
                     // pausedStates stashed-undefined-vs-key-absent discipline).
                     _attackRider: paused._attackRider,
+                    // Owner ruling 2026-12-19 [10]: the rider pause also carries
+                    // the attack's crit flag (the pipeline snapshot stamps it on
+                    // every pause) so handleEnhancedUnarmedChoice crit-doubles
+                    // the rider die like the step lane does. Stashed on every
+                    // damageTypeChoice pause (stashed-undefined discipline —
+                    // only the rider modal consumes it).
+                    isCrit: paused.isCrit,
                 });
             } else if (paused._modalType === 'divineFury') {
                 setModalState({ divineFuryChoice: paused._modalProps });
@@ -863,7 +909,7 @@ export default function useAttackDamageResolution({
         // post-resolution too: prompt closes, pipeline resumes, ctx.hit stays false so
         // damage lands safely.
         if (popupHtmlData?.hit === false && popupHtmlData?.isCrit !== true && popupHtmlData?.isAutoMiss !== true && maneuver && maneuver.effect === 'attack_roll_bonus') {
-            return await handlePrecisionAttackMiss({ popupHtml: popupHtmlData, result, campaignName, currentFormula: updatedFormula, currentTotal: updatedTotal, currentRolls: updatedRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline });
+            return await resolveHookLanePrecisionConversion({ popupHtmlData, result, campaignName, currentFormula: updatedFormula, currentTotal: updatedTotal, currentRolls: updatedRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline });
         }
         return await applyRiderManeuverPostResolution({ result, maneuver, attack, popupHtmlData, attackInfo, playerStats, campaignName, setModalState, setPopupHtml, updatedFormula, updatedTotal, updatedRolls, resumeAttackPipeline });
     };

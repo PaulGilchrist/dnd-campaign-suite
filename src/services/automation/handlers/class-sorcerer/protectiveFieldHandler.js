@@ -57,6 +57,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
+    // Intentional non-attack reader — ungated per ruling 2026-12-19 :1119.
+    // Feature text (2024 classes.json): "Reaction to reduce damage by Psionic
+    // Energy Die roll + Intelligence modifier" — the automation trigger is
+    // 'any_damage' (damage from ANY source, not an attack roll). This read only
+    // resolves defenderName (who the reduction heals), so the #803 attack-only
+    // rollType gate does NOT apply to this lane.
     const attackResult = await findLastAttack(campaignName);
     const defenderName = attackResult?.attackEvent?.targetName || null;
 

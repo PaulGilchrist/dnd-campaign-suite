@@ -4,6 +4,7 @@ import { chargeSlot } from '../../services/combat/chargeEconomy.js'
 import { hasNaturallyStealthy } from '../../services/combat/automation/automationPassives.js'
 import { isWithinRange } from '../../services/rules/combat/rangeCheck.js'
 import { stampDisengageActionEvent } from '../../services/automation/common/disengageEvent.js'
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 const SIZE_ORDER = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
 
@@ -481,20 +482,35 @@ export default function useCharActionsBaseActions({
     // Disengage action") had NO event source. This click stamps the
     // campaign-level lastDisengageAction event (common/disengageEvent.js —
     // the #398 lastSpellCast shape: round from the SYNC cached board, the
-    // gate's round-seam staleness guard reads it). OWNER-RIDER (QUEUED, not
-    // implemented): the ruling's literal mandate is the EVENT SOURCE only —
-    // this lane does NOT write the no_opportunity_attacks state (the action's
-    // RAW OA-protection effect); the popup copy describes the RAW action, and
-    // the OA-side enforcement stays GM-adjudicated until the owner rules.
+    // gate's round-seam staleness guard reads it). OWNER-RIDER (ruled YES
+    // 2026-12-19, supersedes the #794 event-only pin): the click ALSO writes
+    // the no_opportunity_attacks state — the self-target te + single expiry
+    // clock, byte-mirroring the verified bonusActionChoiceHandler.grantDisengage
+    // lane (the state STAYS — OA enforcement consumes it via opportunityTrigger;
+    // the event is the disjunct's own read path, additive, never a dual reader
+    // of the state).
     // L5 lane shape mirrors the verified Hide/Dodge/Grapple siblings:
     // enforcement gate (no-op while enforcement off) → action-slot charge
-    // (Disengage is an Action, L5-002) → event stamp → popup + ability_use row
-    // (every-automation-logs).
+    // (Disengage is an Action, L5-002) → state write → event stamp → popup +
+    // ability_use row (every-automation-logs).
     async function handleDisengageAction() {
         // L5-001: enforcement gate (no-op while enforcement off).
         if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'action', cannotAct, setPopupHtml, source: 'disengage-action' }).allowed) return;
         // L5-002: taking the Disengage action spends the action slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'action', campaignName });
+        // Owner-rider (ruled YES 2026-12-19): the RAW OA-protection state —
+        // the canonical self-target te row through writeTargetEffectsBucket
+        // (the 2026-12-01 owner ruling's canonical home for every targetEffects
+        // write) + the single until-start-of-next-turn expiry clock on the
+        // lane's injected addExpiration channel (the Dodge lane's own channel).
+        const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+        await writeTargetEffectsBucket([
+            ...storedEffects,
+            { target: playerStats.name, source: 'Disengage', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+        ], campaignName);
+        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+            { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Disengage', target: playerStats.name },
+        ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
         stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: 'Disengage', campaignName });
         setPopupHtml({
             type: 'automation_info',

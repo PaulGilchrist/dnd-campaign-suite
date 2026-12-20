@@ -95,6 +95,10 @@ describe('deathWardService.checkDeathWard', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter1', 'activeBuffs', [{ name: 'Bless', effect: 'bless' }], CAMPAIGN_NAME);
 
         expect(logService.addEntry).toHaveBeenCalledTimes(2);
+        // hp_change row verbatim — resurrection:true is the W11(a) audit-family
+        // stamp (owner ruling 2026-12-19 BATCH 3): the full death-bucket clear
+        // above makes this rescue a death→life crossing, stamped like the
+        // Undying Sentinel/Last Stand/Relentless Endurance siblings.
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
             type: 'hp_change',
             targetName: 'Fighter1',
@@ -103,6 +107,7 @@ describe('deathWardService.checkDeathWard', () => {
             maxHp: 20,
             isUnconscious: false,
             sourceName: 'Death Ward',
+            resurrection: true,
         });
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
             type: 'ability_use',
@@ -139,6 +144,7 @@ describe('deathWardService.checkDeathWard', () => {
             maxHp: 20,
             isUnconscious: false,
             sourceName: 'Death Ward',
+            resurrection: true,
         });
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
             type: 'ability_use',

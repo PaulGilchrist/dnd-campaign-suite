@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 
 function useWizardData(ruleset) {
   const [backgrounds, setBackgrounds] = useState([]);
@@ -20,22 +20,37 @@ function useWizardData(ruleset) {
   const [loadsInFlight, setLoadsInFlight] = useState(0);
   const [loadsSettled, setLoadsSettled] = useState(0);
 
-  const loadData = useCallback(async (url, setData) => {
-    setLoadsInFlight(n => n + 1);
-    try {
-      const response = await fetch(url);
-      const data = await response.json();
-      setData(data);
-    } catch (error) {
-      console.error(`Failed to load ${url}:`, error);
-      setData([]);
-    } finally {
-      setLoadsSettled(n => n + 1);
-      setLoadsInFlight(n => n - 1);
-    }
-  }, []);
-
   useEffect(() => {
+    // Ruleset-switch cancellation guard (backlog useWizardData ruleset-switch
+    // DATA RACE, fixpass#817 follow-on; owner ruling 2026-12-19 BATCH 1):
+    // switching rulesets mid-flight leaves the PREVIOUS run's fetches in
+    // flight. Without the guard their late settles — success payloads AND
+    // the failure [] writes — call setData with OLD-ruleset content and
+    // overwrite the fresh slice the new run's fetches applied. Cleanup runs
+    // before the new run's fetches are issued, so a late settle from the
+    // cancelled run is discarded at the write. The load counters keep
+    // ticking UNCONDITIONALLY: the honest isDataLoading flag lives in the
+    // counter lane (#468, confirmed honest by fixpass#817) and skipping a
+    // decrement on cancellation would leak it back to perpetual loading.
+    // Effect-local closure flag — the same idiom as useCampaignMeta and
+    // useTravelChallengeLanes (no timers, no refs, no compat branches).
+    let cancelled = false;
+
+    const loadData = async (url, setData) => {
+      setLoadsInFlight(n => n + 1);
+      try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (!cancelled) setData(data);
+      } catch (error) {
+        console.error(`Failed to load ${url}:`, error);
+        if (!cancelled) setData([]);
+      } finally {
+        setLoadsSettled(n => n + 1);
+        setLoadsInFlight(n => n - 1);
+      }
+    };
+
     if (ruleset === '2024') {
       loadData('/data/2024/backgrounds.json', setBackgrounds);
       // ONE fetch supplies both race views (mirrors the single classes fetch
@@ -50,12 +65,12 @@ function useWizardData(ruleset) {
         setClassSubtypes(data.map(cls => ({
           className: cls.name,
           subtypes: cls.subclasses || cls.majors || []
-          })));
+        })));
         setAllClassesData(data);
-       });
+      });
       loadData('/data/2024/feats.json', setFeats);
       loadData('/data/magic-items.json', setMagicItems);
-      } else {
+    } else {
       setBackgrounds([]);
       loadData('/data/races.json', (data) => {
         setRacesData(data);
@@ -65,13 +80,15 @@ function useWizardData(ruleset) {
         setClassSubtypes(data.map(cls => ({
           className: cls.name,
           subtypes: cls.subclasses || []
-          })));
+        })));
         setAllClassesData(data);
-       });
+      });
       loadData('/data/feats.json', setFeats);
       loadData('/data/magic-items.json', setMagicItems);
-      }
-      }, [ruleset, loadData]);
+    }
+
+    return () => { cancelled = true; };
+  }, [ruleset]);
 
   return {
     backgrounds,

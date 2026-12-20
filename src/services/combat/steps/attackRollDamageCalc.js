@@ -1,21 +1,14 @@
 import { rollExpression, rollExpressionDoubled, rollExpressionMaximized } from '../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../critFormulaStamp.js';
 import { hasTwoWeaponFighting } from '../../combat/automation/automationService.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getChosenRuntimeValue } from '../../automation/common/choiceStorage.js';
 import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
-// DH crit-ledger-shape (2026-11-06 improve): the monster lane pins its crit damage row as
-// `1d6*2+1 (N)` via formatDamageFormula (diceRoller.js), while the sheet lane rolled the
-// doubled pool (rollExpressionDoubled) but kept logging the PLAIN `1d6+1` string — same
-// value, two shapes. Stamp the same per-dice-group `*2` marker idiom onto every group the
-// base/sneak steps ACTUALLY rolled doubled. Flat modifiers are never touched (they don't
-// double on crit, playbook §4). Display-string only: total/rolls keep the single-set
-// shape machine consumers pin. The (?!\*2) guard keeps the stamp idempotent.
-function markCritDoubledGroups(formula) {
-  if (!formula) return formula;
-  return formula.replace(/(\d+d\d+)(?!\*2)/g, '$1*2');
-}
+// The sheet-lane `*2` crit stamp lives in critFormulaStamp.js (zero-import
+// module — the unarmed rider lanes in attackRollPostDamage.js /
+// useModalHandlers.js share the ONE definition; owner ruling [10] 2026-12-19).
 
 // Q13 signed-fold law (owner ruling 2026-12-19; #751/fix#1468(a) twin): "add your
 // Charisma modifier" is RAW-SIGNED — no "minimum of 0" clause exists in any of the

@@ -6,16 +6,49 @@ import Popup from './popup.jsx';
 import DiceRollResult from '../char-sheet/DiceRollResult.jsx';
 import { resolveMissManeuverStandalone } from '../char-sheet/useAttackDamageResolution.js';
 import { boonOfCombatProwessLocked } from '../../services/rules/features/boonOfCombatProwess.js';
+import { computeFinalRoll } from '../char-sheet/DiceRollResult.computed.js';
 
 function resolveInspirationUses(raw) {
   if (typeof raw === 'object' && raw !== null) return raw.current;
   return raw != null ? Number(raw) : 0;
 }
 
+// #763 follow-on (BI-defense log face — owner ruling 2026-12-19, the twin of
+// the #788 Q3 fix 2 that landed for the precision-conversion face): the log's
+// attack total reads the MODE-SELECTED d20 — the face the popup displays and
+// recomputes (computeFinalRoll: advantage → higher, disadvantage → lower,
+// normal → first), not rolls[0]: the producer stamps BOTH raw dice under
+// advantage/disadvantage (buildPopupData — rolls: [r1, r2]) and rolls[0] can
+// be the discarded one. The #33b no-fabrication gate applies to the LOG face:
+// it keys on the raw die(s) the mode reads (computeFinalRoll's `|| 0` would
+// launder a missing die into a fabricated 0) plus the bonus; a popup with no
+// honest die/bonus logs the defense WITHOUT an attack total — never a
+// fabricated "(0 + 0)" arithmetic. The Lucky-reroll shape stamps a single
+// die, which IS the selected face in any mode.
+function resolveBiDefenseAttackTotal(popupHtml) {
+  const safeRolls = Array.isArray(popupHtml.rolls) ? popupHtml.rolls : [];
+  const mode = popupHtml.forcedMode || 'normal';
+  const twoDieMode = (mode === 'advantage' || mode === 'disadvantage') && !popupHtml.luckyRerolled;
+  const readDice = twoDieMode ? [safeRolls[0], safeRolls[1]] : [safeRolls[0]];
+  if (!(readDice.every(Number.isFinite) && Number.isFinite(popupHtml.bonus))) {
+    console.error(`[BI Defense] AttackResultPopup: popup carries no numeric d20/bonus (rolls: ${JSON.stringify(popupHtml.rolls)}, bonus: ${JSON.stringify(popupHtml.bonus)}) — attack total omitted from the log`);
+    return null;
+  }
+  return computeFinalRoll(mode, safeRolls) + popupHtml.bonus;
+}
+
+// attackTotal is the honest mode-selected total (die + bonus) from
+// resolveBiDefenseAttackTotal, or null when the popup carries no numeric
+// die/bonus — the #33b no-fabrication shape for the log face: the defense is
+// still logged (it happened), but the arithmetic clause is omitted rather
+// than invented.
 function buildBiDefenseDescription({ attackerName, targetName, dieValue, newAc, attackTotal, willMiss }) {
-  return willMiss
-    ? `${attackerName || 'The attacker'}'s attack missed! ${targetName} used Combat Inspiration - Defense, rolling ${dieValue} to boost AC to ${newAc}. Attack total (${attackTotal}) < new AC (${newAc}).`
-    : `${targetName} used Combat Inspiration - Defense, rolling ${dieValue} to boost AC to ${newAc}, but the attack still hits (${attackTotal} >= ${newAc}).`;
+  if (willMiss) {
+    const totalNote = attackTotal == null ? '' : ` Attack total (${attackTotal}) < new AC (${newAc}).`;
+    return `${attackerName || 'The attacker'}'s attack missed! ${targetName} used Combat Inspiration - Defense, rolling ${dieValue} to boost AC to ${newAc}.${totalNote}`;
+  }
+  const totalNote = attackTotal == null ? '' : ` (${attackTotal} >= ${newAc})`;
+  return `${targetName} used Combat Inspiration - Defense, rolling ${dieValue} to boost AC to ${newAc}, but the attack still hits${totalNote}.`;
 }
 
 function DiceRollPopupContent({ popupHtml, playerStats, missToHitApplied, boonUsed, onDone, onStrokeOfLuck, onBardicInspirationDefense, ...callbacks }) {
@@ -95,7 +128,7 @@ function AttackResultPopup({ popupHtml, onClose, campaignName, attackerName, pla
     if (willMiss && setPopupHtml) {
       setPopupHtml({ ...popupHtml, hit: false, isAutoMiss: true });
     }
-    const attackTotal = (popupHtml?.rolls?.[0] || 0) + (popupHtml?.bonus || 0);
+    const attackTotal = resolveBiDefenseAttackTotal(popupHtml);
     try {
       await logService.addEntry(campaignName, {
         type: 'ability_use',

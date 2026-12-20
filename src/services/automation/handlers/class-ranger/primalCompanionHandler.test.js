@@ -1150,6 +1150,38 @@ describe('primalCompanionHandler', () => {
                 expect(!!logs.find(e => e.automationType === 'bestial_fury_refused')).toBe(expectRefused);
             });
 
+            // Q13 targetless-mark law (owner ruling 2026-12-19, extends the #792
+            // huntersMarkDamage/hexDamage guard): the mark must EXIST and equal
+            // the target. A targetless Hunter's Mark is NOT armed against ANY
+            // attack target — reachable state, not hypothetical:
+            // concentrationService.addConcentration defaults target to null and
+            // the cast service has an honest-null-target path. Before the fix
+            // the targetless face counted as ARMED (Bestial Fury folded on any
+            // hit); now the bonus never folds and nothing is written.
+            it.each([
+                ['null target (addConcentration default)', { spell: "Hunter's Mark", dc: 17, target: null }],
+                ['missing target key', { spell: "Hunter's Mark", dc: 17 }],
+                ['empty-string target', { spell: "Hunter's Mark", dc: 17, target: '' }],
+            ])("targetless mark never arms — %s: trigger logged, zero fold, zero writes", async (_label, concentration) => {
+                getCombatSummary.mockReturnValue({
+                    creatures: [
+                        { name: companion, type: 'npc', summonedBy: 'TestRanger', bestialFury: true },
+                        { name: 'TestRanger', type: 'player', concentration },
+                        { name: 'Bandit 1', type: 'npc' },
+                    ],
+                });
+
+                const res = await resolveBestialFuryMarkStrike({ campaignName: mockCampaignName, monsterName: companion, autoDamage: autoHit('Bandit 1'), rollDamage });
+
+                expect(res).toBeNull();
+                expect(rollDamage).not.toHaveBeenCalled();
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                const logs = addEntry.mock.calls.map(c => c[1]);
+                expect(logs.find(e => e.automationType === 'companion_beasts_strike_hit')).toBeDefined();
+                expect(logs.find(e => e.automationType === 'bestial_fury_mark_bonus')).toBeUndefined();
+                expect(logs.find(e => e.automationType === 'bestial_fury_refused')).toBeUndefined();
+            });
+
             it('next round re-folds (stale latch)', async () => {
                 seedBoard('Bandit 1');
                 runtimeStore[companion] = { [BESTIAL_FURY_MARK_LATCH_KEY]: { round: 1, activeCreature: companion } };

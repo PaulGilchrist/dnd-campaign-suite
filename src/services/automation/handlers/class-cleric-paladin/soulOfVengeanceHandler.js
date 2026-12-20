@@ -27,7 +27,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // Check lastAttack — did the Vow of Enmity target attack someone?
     const { attackEvent, attackerName } = await findLastAttack(campaignName);
 
-    if (!attackEvent || !attackerName) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Soul of Vengeance
+    // is an ATTACK-ONLY lane — 2014 "when a creature under the effect of your Vow of
+    // Enmity makes an attack" + 2024 "immediately after a creature under Vow of
+    // Enmity hits or misses with an attack". The save lane stamps attackerName
+    // (saveProcessing stampPlayerSaveLastAttack), so without the discriminator a vow
+    // target's own save/spell/check stamp could fire the counterattack. A non-attack
+    // stamp or a missing rollType is refused — fail-closed, #689 canonical shape.
+    if (!attackEvent || attackEvent.rollType !== 'attack' || !attackerName) {
         return {
             type: 'popup',
             payload: {

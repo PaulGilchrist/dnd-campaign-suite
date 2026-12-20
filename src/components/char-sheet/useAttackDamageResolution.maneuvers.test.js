@@ -12,6 +12,9 @@
 // - Precision miss die consumption + spend-log flush → useAttackDamageResolution.mn014.test.js
 // - MN-015 save-DC forwarding + size-gate refusal → .mn015SaveDc.test.js
 // - MN-011 Maneuvering Attack ally picker + plain popup passthrough → .maneuveringAlly.test.js
+// - Hook-lane converted-hit persisted-record rewrite + its before-the-resume
+//   ordering (#788 follow-on, owner ruling 2026-12-19 :1104 — the standalone
+//   twin's pins live in .missManeuver.test.js) → the precision section below.
 // - Cunning Strike step gates/suppression → steps/attackRollRiders.test.js
 // - Cunning Strike variant selection + resume-after-choice → .cunningStrikeResume.test.js
 //   EXCEPT the three-variant highest-priority selection driven through the real
@@ -233,6 +236,76 @@ describe('useAttackDamageResolution — attack rider maneuver dispatch', () => {
             expect(stashCtx.hit).toBe(false);
             expect(resume).not.toHaveBeenCalled();
         }
+    });
+
+    // ── #788 follow-on (owner ruling 2026-12-19 :1104 — EXTEND Q3 fix 1):
+    // the hook-lane converted-hit persisted-record rewrite — the twin shape of
+    // .missManeuver.test.js's standalone pins, plus the hook-lane ORDERING leg:
+    // the resumed chain's hit-condition gates (the cunningStrike sneak-dice gate
+    // + the charger gate — attackRollRiders.js:93/:128) read campaign.lastAttack
+    // DURING the resume, and the pipeline never re-stamps it, so the rewrite
+    // must land BEFORE the resume.
+
+    it('a hook-lane converted hit rewrites the stale hit:false records with the exact conversion shape BEFORE the pipeline resumes', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 5, logEntries: [] });
+        const staleCampaign = { attackerName: CHAR, targetName: 'Goblin', d20: 12, bonus: 3, total: 15, hit: false };
+        const staleRoll = { attackerName: CHAR, targetName: 'Goblin', d20: 12, hit: false };
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return staleCampaign;
+            if (name === CHAR && key === 'lastAttackRoll') return staleRoll;
+            return null;
+        });
+        const { resume, stashCtx, resumeRef } = pausedAtManeuvers(false);
+        const { api } = UseAttackDamageResolution({ resumeRef });
+        const maneuver = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' };
+
+        const result = await api.handleAttackRiderManeuverUse(
+            maneuver, ATTACK, { hit: false, rolls: [12], bonus: 3, targetAc: 20, isCrit: false },
+            { formula: '1d8+3', total: 8, rolls: [5, 3] },
+        );
+
+        // 12 + 3 + 5 = 20 = AC → flipped hit → both records rewritten with the
+        // exact conversion shape (hit:true + missConverted marker + the converting
+        // feature — the original honest d20/total fields stay).
+        expect(result.hit).toBe(true);
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', {
+            ...staleCampaign, hit: true, missConverted: true, convertedBy: 'Precision Attack',
+        }, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, 'lastAttackRoll', {
+            ...staleRoll, hit: true, missConverted: true, convertedBy: 'Precision Attack',
+        }, CAMPAIGN);
+        // The flip still resumes (the ONLY resume face) —
+        expect(resume).toHaveBeenCalledWith(stashCtx, resumeRef);
+        // — and the rewrite lands BEFORE the resume: the resumed chain's gates
+        // read the record during it, so a resume-first order would re-create the
+        // denial the ruling exists to remove.
+        const rewriteOrder = setRuntimeValue.mock.invocationCallOrder[
+            setRuntimeValue.mock.calls.findIndex(([bucket, key]) => bucket === 'campaign' && key === 'lastAttack')
+        ];
+        expect(rewriteOrder).toBeLessThan(resume.mock.invocationCallOrder[0]);
+    });
+
+    it('a FAILED hook-lane conversion keeps the standing miss record — no rewrite, no resume', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 3, logEntries: [] });
+        // The stale record IS present — the gate must still refuse to launder it
+        // (12 + 3 + 3 = 18 < AC 20: the attack still misses, the record stays honest).
+        getRuntimeValue.mockImplementation((name, key) => {
+            if (name === 'campaign' && key === 'lastAttack') return { attackerName: CHAR, hit: false };
+            return undefined;
+        });
+        const { resume, stashCtx, resumeRef } = pausedAtManeuvers(false);
+        const { api } = UseAttackDamageResolution({ resumeRef });
+        const maneuver = { name: 'Precision Attack', effect: 'attack_roll_bonus', dieExpression: 'superiority_die' };
+
+        const result = await api.handleAttackRiderManeuverUse(
+            maneuver, ATTACK, { hit: false, rolls: [12], bonus: 3, targetAc: 20, isCrit: false },
+            { formula: '1d8+3', total: 8, rolls: [5, 3] },
+        );
+
+        expect(result.hit).toBe(false);
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(resume).not.toHaveBeenCalled();
+        expect(stashCtx.hit).toBe(false);
     });
 
     // ── Popup rider dispatch on hit (goading/brutal family) ───────────────

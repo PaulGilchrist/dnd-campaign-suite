@@ -13,6 +13,35 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 
 const USED_ROUND_KEY = 'interceptionUsedRound';
 
+// #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Interception is an
+// ATTACK-ONLY lane — 5e fighting-styles.json "when a creature you can see attacks
+// a target other than you" + 2024 "hits another creature … with an attack roll".
+// A non-attack stamp (save, spell-save, check, …) or a missing rollType is refused
+// — fail-closed, #689 canonical shape. Returns the refusal popup, or null when the
+// record is a valid attack trigger. Extracted as a helper to hold handle() under
+// the complexity ratchet (#295 law) — the gate itself is decision-neutral.
+// W13=A (unlogged-refusal family, tail-B): terminal denial of the
+// pushTo('reactions') press (PP32 trace: CharReactions.handleReactionClick
+// → handleAutomationReaction → executeHandler → setPopupHtml) = Face-D;
+// row before the unchanged popup via the fleet refusalLog canon (the
+// file has NO refusal helper). Token 'no_recent_attack' REUSED (fleet —
+// dreadAmbush:84 / psionicStrike:57 / hurlThroughHell:65 / reactionDamage:155
+// twins; findLastAttack nulls attackerName when the record is absent, so the
+// dominant shape is the missing-record one). why is the fleet byte-exact string.
+function recordGateRefusal({ attackEvent, attackerName, featureName, playerName, campaignName, auto }) {
+    if (attackerName && attackEvent?.rollType === 'attack') return null;
+    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName}: No recent attack found. Can only be used after an attack roll.`,
+            automation: auto,
+        },
+    };
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -23,30 +52,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const defenderName = attackEvent?.targetName || null;
     const attackerName = attackResult.attackerName;
 
-    if (!attackerName) {
-        // W13=A (unlogged-refusal family, tail-B): terminal denial of the
-        // pushTo('reactions') press (PP32 trace: CharReactions.handleReactionClick
-        // → handleAutomationReaction → executeHandler → setPopupHtml) = Face-D;
-        // row before the unchanged popup via the fleet refusalLog canon (the
-        // range-gate leg below — the file has NO refusal helper). Token
-        // 'no_recent_attack' REUSED (fleet — dreadAmbush:84 / psionicStrike:57 /
-        // hurlThroughHell:65 / reactionDamage:155 twins; findLastAttack nulls
-        // attackerName when the record is absent, so the dominant shape is the
-        // missing-record one the reactionDamage:154 compound gate
-        // (!lastAttack || !attackerName) already adjudicated — NOT the PP33
-        // 'no_attacker' field-missing shape, which a record-exists gate must
-        // precede to isolate). why is the fleet byte-exact string.
-        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: featureName,
-                description: `${featureName}: No recent attack found. Can only be used after an attack roll.`,
-                automation: auto,
-            },
-        };
-    }
+    const recordRefusal = recordGateRefusal({ attackEvent, attackerName, featureName, playerName, campaignName, auto });
+    if (recordRefusal) return recordRefusal;
 
     const shieldOrWeaponResult = checkShieldOrWeapon(playerStats, auto, featureName);
     if (shieldOrWeaponResult) {

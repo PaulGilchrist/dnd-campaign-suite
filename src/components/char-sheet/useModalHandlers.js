@@ -1,4 +1,5 @@
-import { rollExpression } from '../../services/dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../services/combat/critFormulaStamp.js';
 import { resolveDiceExpression } from '../../services/combat/automation/automationExpressions.js';
 import { getCurrentCombatRound, getCombatSummary } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -167,7 +168,7 @@ export default function useModalHandlers({
             setModalState({ damageTypeChoice: null });
             return;
         }
-        const { attack, formula, total, rolls, rider, _attackRider } = pending;
+        const { attack, formula, total, rolls, rider, _attackRider, isCrit } = pending;
         if (_attackRider) {
             const chosenOption = _attackRider.options.find(o => o.name === chosenOptionName);
             if (chosenOption && chosenOption.effect === 'damage_bonus') {
@@ -181,8 +182,19 @@ export default function useModalHandlers({
                 // the resolver (a negative STR folds the authored '+' away, never the
                 // '+-' shape parseExpression rejects). A resolved face that still will
                 // not roll is a corrupt row: loud refusal, never a silent drop.
+                // Owner ruling 2026-12-19 [10] (Enhanced Unarmed Strike rider crit =
+                // CRIT-DOUBLES — rules-faithful: crits double damage dice): the modal
+                // twin of the step lane's crit face — a crit rolls the rider die through
+                // the canonical doubled dispatcher (rollExpressionDoubled — the
+                // base/sneak lane's own roller; single-set rolls, flat modifier never
+                // doubled) and stamps the sheet-lane `*2` marker (markCritDoubledGroups
+                // — the shared zero-import stamp) so the doubled die is visible in the
+                // breakdown. The crit flag rides pendingDamage from the pipeline pause
+                // snapshot (actionPipeline.js / applyPauseState). W6(a) REPLACEMENT
+                // semantics are UNCHANGED: the crit-doubled rider roll still replaces
+                // the base payload, never adds to it.
                 const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
-                const riderResult = rollExpression(resolved);
+                const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
                 if (riderResult) {
                     // W6(a) ruling (test-maintain-gated.md, Wave 6 — REPLACEMENT
                     // SEMANTICS): the rider roll REPLACES the normal unarmed-strike
@@ -190,7 +202,7 @@ export default function useModalHandlers({
                     // the normal damage of an Unarmed Strike' — 2024 feats.json:3248);
                     // never added to it. One canonical composition across both lanes —
                     // the step twin is resolveUnarmedRiderOption in attackRollPostDamage.js.
-                    const newFormula = `${resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
+                    const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
                     const newTotal = riderResult.total;
                     const newRolls = [...riderResult.rolls];
                     const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;

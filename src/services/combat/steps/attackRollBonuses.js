@@ -150,13 +150,19 @@ const frenzyExprIsDice = (expr) => /\d*d[1-9]\d*/i.test(String(expr ?? '').repla
 function applyFrenzyBonuses(ctx, acc) {
   const frenzy = (ctx.playerStats.automation.actions || []).filter(x => x.type === 'damage_bonus' && x.trigger === 'reckless_attack_hit_while_raging');
   if (frenzy.length === 0) return acc;
-  const used = getRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', ctx.campaignName);
+  // W11(a) single-shape read (batch-2 convergence): the latch is the canonical
+  // { round, activeCreature } record; stored?.round keeps the null leg — an
+  // absent or corrupt store reads undefined, which never matches a round, so
+  // the gate's fail-open leg is preserved (the === comparison is byte-kept).
+  const used = getRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', ctx.campaignName)?.round;
   const round = getCurrentCombatRound(ctx.campaignName);
   if (used === round || !ctx.hit) return acc;
   if (!frenzyTriggerActive(ctx)) return acc;
   // #1026 latch honesty: track what the loop ACTUALLY applied; the once-per-round
   // latch is written only if a rider landed (write-only-if-applied, mirroring the
   // applyWeaponHitBonus :336→consumeWeaponHitUses :347 guard family in this file).
+  // W11(a) batch-2 convergence: the stamp is the canonical { round, activeCreature }
+  // record (the sibling celestial lane's direct-record idiom below).
   let applied = false;
   for (const a of frenzy) {
     const resolvedExpr = resolveDiceExpression(a.damageExpression, ctx.playerStats);
@@ -174,7 +180,7 @@ function applyFrenzyBonuses(ctx, acc) {
     acc.rolls = [...acc.rolls, ...r.rolls];
     applied = true;
   }
-  if (applied) setRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', round, ctx.campaignName);
+  if (applied) setRuntimeValue(ctx.playerStats.name, '_frenzyUsedRound', { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
   return acc;
 }
 

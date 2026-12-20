@@ -216,25 +216,18 @@ function PendingActionModalsHost({
                 />
             )}
             {modalState.secondaryTargetModal && (
-                // Q14/#731 (E1+E2): the seam FULFILLS the config — skipLabel +
-                // onDismiss ride through to the DOM, the same face the sibling
-                // SecondaryTargetModals host fulfills via spread. Before, the
-                // config carried them (potent-spellcasting `Grant to self` +
-                // zero-write Cancel, owner ruling W4(A) E2) but this render
-                // dropped both: the Skip face read the raw `Skip` and Escape
-                // fell through to the onSkip COMMIT — the picker's Escape =
-                // Cancel law broken at the seam.
-                <SecondaryTargetModal
-                    title={modalState.secondaryTargetModal.title}
-                    targets={modalState.secondaryTargetModal.targets}
-                    onTargetSelected={modalState.secondaryTargetModal.onTargetSelected}
-                    onSkip={modalState.secondaryTargetModal.onSkip}
-                    skipLabel={modalState.secondaryTargetModal.skipLabel}
-                    onDismiss={modalState.secondaryTargetModal.onDismiss}
-                    featureDescription={modalState.secondaryTargetModal.featureDescription}
-                    description={modalState.secondaryTargetModal.description}
-                    confirmLabel={modalState.secondaryTargetModal.confirmLabel}
-                />
+                // Owner ruling 2026-12-19 (:1121): COMPLETE THE SEAM — the
+                // config spreads through WHOLE, the same fulfillment idiom as
+                // the sibling SecondaryTargetModals host (<SecondaryTargetModal
+                // {...build(state)} />): one spread, no per-field list to
+                // drift, so a future config field can never be silently
+                // dropped here again. Q14/#731 (E1+E2) landed the
+                // skipLabel/onDismiss pass-through, but the hand list still
+                // dropped every OTHER config field — the config-fulfilled/
+                // DOM-unfulfilled class (Telepathic Speech + Maneuvering Ally
+                // fell back to the fa-crosshairs default icon, the Flurry
+                // Hand-of-Healing picker lost its confirmIcon).
+                <SecondaryTargetModal {...modalState.secondaryTargetModal} />
             )}
         </>
     );

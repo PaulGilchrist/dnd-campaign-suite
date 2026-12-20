@@ -198,5 +198,33 @@ describe('campaignsAdmin — admin clears retire armed prompt overlays (backlog 
             // helper reads it live) — the purge follows.
             expect(characterChangeData.has('test-campaign')).toBe(false);
         });
+
+        // fixpass#816 follow-on (owner ruling 2026-12-19 BATCH 1): the
+        // combatSummary/lastAttack retire gap — DELETE now null-echoes both
+        // like the clear lanes, so a mounted initiative board on another tab
+        // unmounts instead of surviving stale and re-persisting a cleared
+        // board against a deleted campaign.
+        it('null-echoes combatSummary + lastAttack with the exact clear-lane payload', async () => {
+            const { characterChangeData, publish } = await import('../utils/changeData.js');
+            ensureCampaign('test-campaign');
+            characterChangeData.set('test-campaign', armedStore());
+            const res = await request(createTestApp()).delete('/api/campaigns/test-campaign').set('Host', 'localhost');
+            expect(res.status).toBe(200);
+            expect(publish).toHaveBeenCalledWith('change-test-campaign-combatSummary', null, 'test-campaign');
+            expect(publish).toHaveBeenCalledWith('change-test-campaign-lastAttack', null, 'test-campaign');
+        });
+
+        it('cold-store DELETE null-echo census is exactly combatSummary + lastAttack', async () => {
+            const { characterChangeData, publish } = await import('../utils/changeData.js');
+            ensureCampaign('test-campaign');
+            expect(characterChangeData.has('test-campaign')).toBe(false);
+            const res = await request(createTestApp()).delete('/api/campaigns/test-campaign').set('Host', 'localhost');
+            expect(res.status).toBe(200);
+            // Exact census (mirrors the cold-store clear census above): the
+            // prompt families echo nothing cold; combatSummary + lastAttack
+            // retire unconditionally at DELETE — no mounted board or client
+            // mirror survives a campaign that no longer exists.
+            expect(nullEchoKeys(publish)).toEqual(['change-test-campaign-combatSummary', 'change-test-campaign-lastAttack']);
+        });
     });
 });

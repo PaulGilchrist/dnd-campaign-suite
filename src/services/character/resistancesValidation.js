@@ -8,8 +8,12 @@ import { fetchClassData, fetchRaceData } from '../ui/dataLoader.js';
 import { normalizeDamageResistanceTypes } from './race-rules/damageResistanceTypes.js';
 
 /**
- * Extracts resistances from race traits for 5e
- * Reads from race JSON data instead of hardcoded mappings
+ * Extracts resistances for 5e
+ * Reads the structured damage_resistance field at race + subrace level (owner
+ * ruling 2026-12-19 BATCH 4 convergence — the canonical normalizer read,
+ * siblings: raceBuffService.addDamageResistance + the 2024 lane below), plus
+ * the subrace racial_traits prose clause lane. NO race-NAME or race-prose
+ * special cases at race level: the disk rows carry the fields.
  * @param {object} raceData - The race data object
  * @param {string} subraceName - The selected subrace name (optional)
  * @returns {string[]} - Array of resistance types
@@ -21,28 +25,19 @@ function extract5eRaceResistances(raceData, subraceName) {
     return [];
   }
 
-  // Check base race traits
-  raceData.traits.forEach(trait => {
-    const desc = trait.description || '';
-    const name = trait.name || '';
-
-     // Tiefling: Hellish Resistance - fire damage resistance
-    if (name.includes('Hellish Resistance') && desc.includes('resistance to fire damage')) {
-      resistances.add('Fire');
-    }
-
-    // Dwarf: Dwarven Resilience - poison damage resistance
-    if (name.includes('Dwarven Resilience') && desc.includes('resistance against poison damage')) {
-      resistances.add('Poison');
-    }
-
-    // Dragonborn: Damage Resistance - depends on draconic ancestry
-      // Read from subrace data instead of hardcoded mapping
-    if (name.includes('Damage Resistance') || name.includes('damage resistance')) {
-        // For dragonborn, the resistance type depends on ancestry choice
-        // We'll handle this in the subrace check below
-      }
-    });
+  // Structured race-level damage_resistance (owner ruling 2026-12-19 BATCH 4):
+  // the 5e Dwarf records "Poison" HERE and the Tiefling "Fire" (verbatim
+  // races.json). The old Hellish Resistance / Dwarven Resilience prose special
+  // cases and the empty Dragonborn "Damage Resistance" base-trait block are
+  // REMOVED — redundant dual readers / dead no-op; the structured field is the
+  // canonical race grant now, read through the same normalizer every sibling
+  // uses (raceBuffService.addDamageResistance + the 2024 lane below).
+  if (raceData.damage_resistance) {
+    normalizeDamageResistanceTypes(
+      raceData.damage_resistance,
+      `${raceData.name || 'unknown'} race`
+    ).forEach(type => resistances.add(type));
+  }
 
   // Check subrace traits
   if (subraceName && raceData.subraces) {
@@ -151,27 +146,17 @@ function extract2024RaceResistances(raceData, subraceName) {
   // Structured race-level damage_resistance (owner ruling 2026-12-19 Q9):
   // the 2024 Dwarf records "Poison" HERE. The old Dwarven Resilience prose
   // special case is REMOVED — redundant dual reader; the structured field is
-  // the canonical Dwarf grant now.
+  // the canonical Dwarf grant now. BATCH 4 extends this read to the Aasimar:
+  // its disk row now carries ["Necrotic","Radiant"] (PHB 2024 p.186 — "You
+  // have Resistance to Necrotic damage and Radiant damage"), so the old
+  // Celestial Resistance name-gated prose reader is REMOVED too — the
+  // structured field is its sole reader now (its sole-reader status ended).
   if (raceData.damage_resistance) {
     normalizeDamageResistanceTypes(
       raceData.damage_resistance,
       `${raceData.name || 'unknown'} race`
     ).forEach(type => resistances.add(type));
   }
-
-  // Check base race traits
-  raceData.traits.forEach(trait => {
-    const desc = trait.description || '';
-    const name = trait.name || '';
-
-    // Aasimar: Celestial Resistance - Necrotic and Radiant. The ONE 2024
-    // resistance face with NO structured field on disk (trait prose is the
-    // only record), so this name-gated read stays as its sole reader.
-    if (name.includes('Celestial Resistance') && desc.includes('Resistance to Necrotic')) {
-      resistances.add('Necrotic');
-      resistances.add('Radiant');
-    }
-  });
 
   // Subrace-specific resistances (structured damage_resistance field —
   // Tiefling legacies, Dragonborn ancestries)

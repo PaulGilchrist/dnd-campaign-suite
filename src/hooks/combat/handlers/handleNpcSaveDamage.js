@@ -402,6 +402,12 @@ async function applyMultiTargetPlainDamage({ name, modifier, context, combatSumm
 
     const isCrit = context?.isAutoCrit || false;
     const displayFormula = isCrit ? formatDamageFormula(formula, rolls, true) : formula;
+    // :1102 pre-save-badge-don't-render (owner ruling 2026-12-19): this row is
+    // logged BEFORE any save adjudication exists, so it must carry NO
+    // saveType/saveDc/saveResult — SaveInfoBadge (LogRollEntry.jsx) renders only
+    // on saveType && saveDc, keeping the badge off PRE-SAVE rows. Do not
+    // "complete" the row with save fields; the sibling multi-SAVE row
+    // (buildMultiSaveLogData) owns the adjudication stamps.
     logEntry({
         type: 'roll',
         characterName,

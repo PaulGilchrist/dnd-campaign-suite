@@ -456,7 +456,14 @@ function buildBardicStampPatch({ gate, auto, playerStats, playerName, featureNam
 // self-attack refusal). Returns the refusal, or null when all gates pass;
 // helper form keeps handleAttacksVsAlly inside the complexity budget.
 function attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName, campaignName }) {
-    if (!attackEvent) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): the Protection
+    // fighting style is an ATTACK-ONLY lane — 5e fighting-styles.json "when a
+    // creature you can see attacks a target other than you" + 2024 the same
+    // (rules-fightingStyles.js). The save lane stamps attackerName + targetName,
+    // so without the discriminator an enemy-forced save against the holder's ally
+    // could fire Protection. A non-attack stamp or a missing rollType is refused
+    // — fail-closed, #689 canonical shape, same refusal face as the missing record.
+    if (!attackEvent || attackEvent.rollType !== 'attack') {
         // W13=A (unlogged-refusal family, tail-B): terminal denial of the
         // reaction-row press (routeCtPassiveOrReaction → CharReactions row →
         // handleReactionClick → executeHandler — PP32 trace) = Face-D. This
@@ -579,7 +586,12 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
 
     const attackResult = await findLastAttack(campaignName);
     const attackEvent = attackResult.attackEvent;
-    if (!attackEvent) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): Warding Flare is
+    // an ATTACK-ONLY lane — 2014 "when you are attacked by a creature within 30 feet
+    // of you that you can see" + 2024 "when a creature that you can see within 30
+    // feet of yourself makes an attack roll". A non-attack stamp (save, spell-save,
+    // check, …) or a missing rollType is refused — fail-closed, #689 canonical shape.
+    if (!attackEvent || attackEvent.rollType !== 'attack') {
         return refuse(`No recent attack roll found. ${featureName} can only be used in reaction to an attack roll.`);
     }
 

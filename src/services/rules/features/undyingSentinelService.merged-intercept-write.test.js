@@ -10,7 +10,8 @@
 // merged bytes and nothing else. Functional bytes pinned here (owner declared
 // in applyDamage.undyingSentinel.test.js header): 1+3xlevel heal capped at the
 // stored max HP, death-bucket reset, case-insensitive Unconscious strip with
-// other conditions preserved, verbatim hp_change rescue row, latch persistence
+// other conditions preserved, hp_change rescue row with the W11(a)
+// resurrection:true stamp, latch persistence
 // across falls, feature-absent / malformed-allFeatures silence, missing-maxHp
 // loud throw.
 // NOT re-driven here (owners): store-level PATCH wire shape (slice-only body,
@@ -151,8 +152,10 @@ describe('undyingSentinelService — merged intercept write (one batch, one PATC
       activeConditions: ['Poisoned', 'blinded'],
     });
 
-    // Audit row unchanged (AC4): the hp_change heal-family rescue leg stays,
-    // verbatim.
+    // Audit row (AC4, stamped 2026-12-19 BATCH 3): the hp_change heal-family
+    // rescue leg carries the W11(a) resurrection:true discriminator (exact pin —
+    // the pre-death intercept is a death→life crossing, mirroring the HoUoM/
+    // Revivify writer rows).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'hp_change',
@@ -163,6 +166,7 @@ describe('undyingSentinelService — merged intercept write (one batch, one PATC
       isHealing: true,
       isUnconscious: false,
       sourceName: 'Undying Sentinel',
+      resurrection: true,
     });
   });
 

@@ -270,6 +270,14 @@ router.delete('/api/campaigns/:campaign', asyncHandler((req, res) => {
     spellOverlayData.delete(campaign);
     activeMaps.delete(campaign);
     logCache.delete(campaign);
+    // Mounted initiative boards must retire their combat state at the DELETE
+    // seam too (owner ruling 2026-12-19 BATCH 1 — fixpass#816 follow-on):
+    // the same combatSummary + lastAttack null-echo set as the clear lanes
+    // above, so a board mounted on another tab unmounts instead of surviving
+    // stale — and a later turn-walk cannot re-persist a cleared board
+    // against a campaign that no longer exists.
+    publish(`change-${campaign}-combatSummary`, null, campaign);
+    publish(`change-${campaign}-lastAttack`, null, campaign);
     // Mounted map tabs must retire overlay geometry the server just wiped
     // (same live-retire the in-editor Clear All gets from spell-overlay.js).
     publish(`spell-overlay-${campaign}`, { action: 'clear' }, campaign);

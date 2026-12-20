@@ -8,8 +8,12 @@
 // (The former QUARTET's resistancesValidationInfo.test.js lane RETIRED 2026-12-17 with the
 // getResistanceInfo dead-export removal — zero consumers outside its own module, #1916.)
 // Consumers: src/hooks/wizard/useWizardResistances.js (validateFn + preSelect slots).
-// Disk anchors: Tiefling 'Hellish Resistance' / "You have resistance to fire damage." is verbatim from
-// public/data/races.json; 2024 trait strings verified against public/data/2024/races.json (Limits lane).
+// Disk anchors: the Tiefling row in public/data/races.json carries BOTH faces
+// verbatim — the structured damage_resistance "Fire" (the canonical grant since
+// owner ruling 2026-12-19 BATCH 4 retired the 'Hellish Resistance' prose
+// special case) AND the 'Hellish Resistance' / "You have resistance to fire
+// damage." trait; the fixture mirrors the disk. 2024 trait strings verified
+// against public/data/2024/races.json (Limits lane).
 // public/data/rules-validation.json contains NO resistances templates — these four message templates are
 // hardcoded in resistancesValidation.js, so full-string pins below match the source templates exactly,
 // including the info message's raw `level || 1` interpolation.
@@ -31,12 +35,15 @@ import {
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 // Race trait matches public/data/races.json verbatim (string description form — #177(a)
 // migrated the disk's sole array-form row to string; no array tolerance exists anymore).
+// BATCH 4: the fixture ALSO carries the disk's structured damage_resistance "Fire" —
+// the race-level grant is the field now (the prose special case is retired).
 
 const emptyRaceData = () => ({ name: 'Human', traits: [] });
 const emptyClassData = () => ({ class_levels: [] });
 
 const tieflingRaceData = () => ({
   name: 'Tiefling',
+  damage_resistance: 'Fire',
   traits: [
     { name: 'Hellish Resistance', description: 'You have resistance to fire damage.' },
   ],

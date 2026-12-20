@@ -78,13 +78,33 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     })
   }, (pending) => pending.creatureTargets)
 
+  // Q14 (:1123 sibling extension of the #696/#813 idiom, owner ruling
+  // 2026-12-19): the service's {ok:false} settles must SURFACE — nothing
+  // transformed, and the player learns why. Two refusal shapes, copy
+  // byte-identical with the CharSheet.jsx landed twin: no_targets (no ally map
+  // arrived) and the aggregate refuse ({ok:false, results} — the underlying
+  // per-target cause is no_target, so the remedial mirrors the shared
+  // not-in-combat step). On refusal the picker is REPLACED by the info popup
+  // (never a silent close, never a stuck picker — the info face dismisses on
+  // click); on success the picker still tears down (the site's existing close
+  // semantics).
   const handleAnimalShapesBeastConfirm = React.useCallback(async (targetBeastMap) => {
-    await applyAnimalShapes({
+    const result = await applyAnimalShapes({
       targetBeastMap,
       casterName: playerStats.name,
       playerStats,
       campaignName,
     })
+    if (!result.ok) {
+      setPopupHtml({
+        type: 'automation_info',
+        name: 'Animal Shapes',
+        description: result.reason === 'no_targets'
+          ? 'No allies were selected — the transformation was not applied. Choose at least one ally to transform.'
+          : 'One or more allies could not be transformed. Add them to the initiative tracker first.',
+      })
+      return
+    }
     // ASLAN-2 (2026-11-29): the old ok:true stamp of
     // animalShapesConcentrationActive/animalShapesConcentrationDc is DELETED —
     // repo-wide grep proved no reader anywhere (components, services, server

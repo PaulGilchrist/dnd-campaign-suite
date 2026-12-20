@@ -10,23 +10,32 @@
 // stays here — API-contract pins are compact; no wrapper re-proofing (#1916 not applicable).
 // Disk anchors verified verbatim against public/data/races.json + public/data/2024/races.json:
 //   5e trait descriptions are STRINGS on disk ("You have resistance to fire damage." /
-//   "…resistance against poison damage."); the 5e 'Damage Resistance' base-trait branch in the
-//   source is an empty no-op — pinned to extract nothing via the verbatim disk-anchor row below
-//   (a standalone no-subrace row is masked by it: the anchor carries the same base prose).
+//   "…resistance against poison damage."). BATCH 4 (2026-12-19) removed the 5e base-trait
+//   loop ENTIRELY — the empty 'Damage Resistance' no-op plus the Hellish Resistance /
+//   Dwarven Resilience prose special cases (the disk rows carry the structured fields) —
+//   so base-trait prose extracts nothing by construction; the verbatim disk-anchor row
+//   below still proves it (its untyped base prose contributes nothing; the grant is the
+//   subrace field).
 //   extract5eRaceResistances carries NO array-`description` tolerance: #177(a) owner ruling
 //   (SESSION 10) migrated the disk's sole array row (Forest Gnome 'Natural Illusionist') to
 //   string, and the no-legacy law then deleted both Array.isArray joins — the canonical shape
 //   is string; the Forest Gnome deletion-chain pin below proves the wizard lane no longer throws.
 //   FLAG (comment context flipped by owner rulings 2026-12-18 + 2026-12-19
-//   Q9): disk stores race/subrace resistance types in a structured
-//   damage_resistance field — BOTH extractors NOW READ it (canonical grant
-//   lane; siblings: race-rules/5e.js + race-rules/2024.js getResistances +
-//   raceBuffService.addDamageResistance), so verbatim Dwarf/Dragonborn/Genasi/
-//   Tiefling data grants its recorded types (pinned below). The old prose
-//   tokenizers are REMOVED with each ruling: the 5e Dragonborn subrace-
-//   DESCRIPTION special case (2026-12-18 — dead on disk) and the 2024
-//   addResistanceMatch tokenizer + Dragonborn-DESCRIPTION special case +
-//   Dwarf prose special case (Q9 — dead on disk / redundant dual readers).
+//   Q9 + BATCH 4): disk stores race/subrace resistance types in a structured
+//   damage_resistance field — BOTH extractors NOW READ it at race AND subrace
+//   level (canonical grant lane; siblings: race-rules/5e.js + race-rules/2024.js
+//   getResistances + raceBuffService.addDamageResistance), so verbatim
+//   Dwarf/Dragonborn/Genasi/Tiefling data grants its recorded types (pinned
+//   below). The old prose tokenizers/special cases are REMOVED with each
+//   ruling: the 5e Dragonborn subrace-DESCRIPTION special case (2026-12-18 —
+//   dead on disk), the 2024 addResistanceMatch tokenizer + Dragonborn-
+//   DESCRIPTION special case + Dwarf prose special case (Q9 — dead on disk /
+//   redundant dual readers), and — BATCH 4 — the 5e race-level Hellish
+//   Resistance / Dwarven Resilience prose special cases (redundant dual
+//   readers; the disk rows carry the fields) + the 2024 Aasimar
+//   Celestial-Resistance name-gated reader (the Aasimar disk row now carries
+//   damage_resistance ["Necrotic","Radiant"] — PHB 2024 p.186; its
+//   sole-reader status ended).
 //   'resistance to …' prose in a fixture below is SYNTHETIC (marked inline) EXCEPT the 5e
 //   Genasi rows — Genasi subrace racial_traits carry the resistance prose VERBATIM on disk
 //   (fixpass#57: Water Genasi "Water Walk" coordinates TWO types in ONE "resistance to …
@@ -141,22 +150,33 @@ describe('getResistanceLimits — 5e race extraction (canonical)', () => {
       expected: [],
     },
     {
-      name: 'Hellish Resistance — disk verbatim (string description)',
+      name: 'structured race-level damage_resistance — disk verbatim Tiefling (BATCH 4: the field is the canonical grant; the Hellish Resistance prose special case is REMOVED — redundant dual reader)',
       race: { name: 'Tiefling' },
       raceData: {
         name: 'Tiefling',
+        damage_resistance: 'Fire',
         traits: [{ name: 'Hellish Resistance', description: 'You have resistance to fire damage.' }],
       },
       expected: ['Fire'],
     },
     {
-      name: 'Dwarven Resilience — disk verbatim (advantage + resistance in one sentence)',
+      name: 'structured race-level damage_resistance — disk verbatim Dwarf (BATCH 4: advantage + resistance prose stays on disk but grants nothing; the field is the carrier)',
       race: { name: 'Dwarf' },
       raceData: {
         name: 'Dwarf',
+        damage_resistance: 'Poison',
         traits: [{ name: 'Dwarven Resilience', description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.' }],
       },
       expected: ['Poison'],
+    },
+    {
+      name: '5e race prose ALONE is not a grant face — the structured field is canonical (SYNTHETIC prose-only shape; the disk Tiefling row carries BOTH faces — BATCH 4 retired the prose special cases; mutant: re-adding one turns this RED)',
+      race: { name: 'Tiefling' },
+      raceData: {
+        name: 'Tiefling',
+        traits: [{ name: 'Hellish Resistance', description: 'You have resistance to fire damage.' }],
+      },
+      expected: [],
     },
     {
       name: 'subrace racial_traits — Stout Halfling Stout Resilience disk verbatim',
@@ -367,10 +387,13 @@ describe('getResistanceLimits — race-switch seam (subrace never resolves as a 
     vi.clearAllMocks();
   });
 
-  // Disk anchor public/data/races.json: Dwarf traits carry the poison prose verbatim;
-  // subraces carry name + index ('hill-dwarf'), racial_traits never repeat a resistance.
+  // Disk anchor public/data/races.json: the Dwarf row carries the structured
+  // damage_resistance "Poison" (BATCH 4 canonical race grant) AND the poison
+  // prose verbatim; subraces carry name + index ('hill-dwarf'), racial_traits
+  // never repeat a resistance.
   const dwarfRaceData = () => ({
     name: 'Dwarf',
+    damage_resistance: 'Poison',
     traits: [{ name: 'Dwarven Resilience', description: 'You have advantage on saving throws against poison, and you have resistance against poison damage.' }],
     subraces: [
       { name: 'Hill Dwarf', index: 'hill-dwarf', racial_traits: [{ name: 'Dwarven Toughness', description: 'Your hit point maximum increases by 1.' }] },
@@ -424,13 +447,23 @@ describe('getResistanceLimits — 2024 race extraction (canonical, #2049)', () =
       expected: [],
     },
     {
-      name: 'Celestial Resistance — disk verbatim, exact two-type set',
+      name: 'Celestial Resistance — post-migration disk verbatim, exact two-type set (BATCH 4: the Aasimar row now carries damage_resistance ["Necrotic","Radiant"] — PHB 2024 p.186; the name-gated prose reader is REMOVED, its sole-reader status ended)',
+      race: { name: 'Aasimar' },
+      raceData: {
+        name: 'Aasimar',
+        damage_resistance: ['Necrotic', 'Radiant'],
+        traits: [{ name: 'Celestial Resistance', description: 'You have Resistance to Necrotic damage and Radiant damage.' }],
+      },
+      expected: ['Necrotic', 'Radiant'],
+    },
+    {
+      name: 'Aasimar prose ALONE is not a grant face — the name-gated reader is REMOVED (SYNTHETIC pre-migration shape; the disk row now carries the structured field — BATCH 4; mutant: re-adding the name-gate turns this RED)',
       race: { name: 'Aasimar' },
       raceData: {
         name: 'Aasimar',
         traits: [{ name: 'Celestial Resistance', description: 'You have Resistance to Necrotic damage and Radiant damage.' }],
       },
-      expected: ['Necrotic', 'Radiant'],
+      expected: [],
     },
     {
       name: 'subrace traits prose is not a grant face (SYNTHETIC; addResistanceMatch tokenizer REMOVED by owner ruling 2026-12-19 Q9 — dead on disk, the recorded type lives ONLY in the structured damage_resistance field)',

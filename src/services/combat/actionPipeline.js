@@ -52,6 +52,13 @@ export function createPipeline() {
             rolls: ctx.rolls,
             modifier: ctx.modifier,
             popupHtml: ctx.popupHtml,
+            // Owner ruling 2026-12-19 [10]: the crit flag rides the pause as
+            // damage state (same class as formula/total/rolls) so a
+            // modal-resolved rider lane (handleEnhancedUnarmedChoice) can roll
+            // its die through the canonical crit-doubled dispatcher. Additive:
+            // every snapshot reader takes named keys; the result.data spread
+            // below still wins on collision (no step returns isCrit in data).
+            isCrit: ctx.isCrit,
             ...result.data,
             _pausedStep: step.name,
             _modalType: result.modal.type,

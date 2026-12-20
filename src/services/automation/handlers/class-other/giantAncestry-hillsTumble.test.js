@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-19
 // Hill's Tumble (CLA-169): deterministic contract lock over the shared giantAncestry
 // lane (resolveAncestryUses → ancestryNoUsesPopup → attackerRollGate → exact-key use
-// spend → applyHillsTumbleEffect → logs). Dispatch owns the exact-string refusal table
-// + zero-side-effect guards + te replacement; direct is its thin wiring twin and keeps
-// only its own composition (hardcoded 'hills_tumble' automationType), one
-// attacker-mismatch wiring refusal, and the no-uses shape. Exact-key spend pins
-// ('TestHero','hillsTumbleUses') subsume the removed pure-computation pins.
+// spend → applyHillsTumbleEffect → logs) at the direct entry: own-composition
+// success (hardcoded 'hills_tumble' automationType), one attacker-mismatch wiring
+// refusal, and the no-uses shape. Exact-key spend pins ('TestHero','hillsTumbleUses')
+// subsume the removed pure-computation pins.
+// (The dispatch-lane pin table — exact-string refusal table + zero-side-effect
+// guards + te replacement — retired with its dead module: owner ruling 2026-12-19,
+// :648 dead-code-retire.)
 // Sibling giantAncestry-hillsTumble.regression.test.js owns miss / no-damage /
 // 0-uses zero-spend, chip-lane routing, and rounds:2 clock locks — not duplicated here.
 import { vi } from 'vitest';
@@ -61,13 +63,12 @@ vi.mock('../../common/damageRollback.js', () => ({
 beforeEach(() => { vi.resetAllMocks(); });
 import { describe, it, expect } from 'vitest';
 import {
-    handleHillsTumble,
     handleHillsTumbleDirect,
 } from './giantAncestryHandler.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
-import { makeAction, makePlayerStats } from './giantAncestry.test.setup.js';
+import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 function makeUsesMock(usesKey, value) {
     getRuntimeValue.mockImplementation((_name, key) => {
@@ -82,138 +83,10 @@ function expectNoWrites() {
     expect(setRuntimeValue).not.toHaveBeenCalled();
 }
 
-describe('giantAncestry selection & dispatch', () => {
-    describe('handleHillsTumble', () => {
-        const option = { name: "Hill's Tumble", type: 'auto_effect', trigger: 'melee_hit', effect: 'disadvantage_next_attack' };
-
-        it('applies disadvantage_next_attack targetEffect', async () => {
-            getRuntimeValue.mockImplementation((_name, key, _campaign) => {
-                if (key === 'hillsTumbleUses') return 3;
-                return null;
-            });
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Goblin');
-            expect(result.payload.description).toContain('Disadvantage');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'hillsTumbleUses', 2, 'campaign');
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.arrayContaining([
-                expect.objectContaining({
-                    target: 'Goblin',
-                    effect: 'disadvantage_next_attack',
-                    source: 'TestHero',
-                    // CLA-169: RAW duration "before the end of its next turn"
-                    duration: 'until_end_of_next_turn',
-                }),
-            ]), 'campaign', true);
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'ability_use',
-                abilityName: "Hill's Tumble",
-            }));
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'condition',
-                targetName: 'Goblin',
-                condition: 'Disadvantage on next attack',
-                source: "Hill's Tumble",
-            }));
-        });
-
-        it('returns popup when no lastAttack', async () => {
-            makeUsesMock('hillsTumbleUses', 3);
-            findLastAttack.mockResolvedValue(null);
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('requires a recent attack');
-            expectNoWrites();
-        });
-
-        it('returns popup when attacker is not the player', async () => {
-            makeUsesMock('hillsTumbleUses', 3);
-            findLastAttack.mockResolvedValue({
-                attackEvent: { rollType: 'attack' },
-                attackerName: 'Orc',
-                targetName: 'Goblin',
-            });
-
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('after you make an attack');
-            expectNoWrites();
-        });
-
-        it('returns popup when rollType is not attack', async () => {
-            makeUsesMock('hillsTumbleUses', 3);
-            findLastAttack.mockResolvedValue({
-                attackEvent: { rollType: 'check' },
-                attackerName: 'TestHero',
-                targetName: 'Goblin',
-            });
-
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('after an attack roll');
-            expectNoWrites();
-        });
-
-        it('returns popup when no targetName in lastAttack', async () => {
-            makeUsesMock('hillsTumbleUses', 3);
-            findLastAttack.mockResolvedValue({
-                attackEvent: { rollType: 'attack' },
-                attackerName: 'TestHero',
-                targetName: null,
-            });
-
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('requires a target');
-            expectNoWrites();
-        });
-
-        it('replaces existing disadvantage_next_attack from same source', async () => {
-            getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === 'hillsTumbleUses') return 3;
-                if (key === 'targetEffects') return [
-                    { target: 'Goblin', effect: 'disadvantage_next_attack', source: 'TestHero' },
-                ];
-                return null;
-            });
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Disadvantage');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'hillsTumbleUses', 2, 'campaign');
-            // Replace (merge-in-place), never append: exactly one te for this target/effect.
-            const teWrite = setRuntimeValue.mock.calls.find(([, key]) => key === 'targetEffects');
-            expect(teWrite).toBeDefined();
-            const disadvantageEffects = teWrite[2].filter(te => te.effect === 'disadvantage_next_attack');
-            expect(disadvantageEffects).toHaveLength(1);
-            expect(disadvantageEffects[0]).toMatchObject({
-                target: 'Goblin',
-                source: 'TestHero',
-                // CLA-169: RAW duration "before the end of its next turn"
-                duration: 'until_end_of_next_turn',
-            });
-        });
-
-        it('returns info popup when no uses remaining', async () => {
-            makeUsesMock('hillsTumbleUses', 0);
-            const result = await handleHillsTumble(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('no uses remaining');
-            expect(result.payload.description).toContain('Long Rest');
-            expectNoWrites();
-        });
-    });
-
-    // Direct lane is a thin wiring twin of dispatch over the same shared gate and
-    // effect helpers (giantAncestryUtils.js) — it keeps only its own-composition
-    // success (hardcoded 'hills_tumble' automationType + exact-key spend), one
-    // attacker-mismatch wiring refusal, and the no-uses refusal shape.
+describe('giantAncestry Hill\'s Tumble', () => {
+    // The direct lane keeps its own-composition success (hardcoded 'hills_tumble'
+    // automationType + exact-key spend), one attacker-mismatch wiring refusal over
+    // the shared gate, and the no-uses refusal shape.
     describe('handleHillsTumbleDirect', () => {
         const directAction = {
             name: "Hill's Tumble",

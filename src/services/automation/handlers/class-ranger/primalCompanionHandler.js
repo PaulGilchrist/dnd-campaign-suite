@@ -492,7 +492,10 @@ function hunterMarkArmedOnTarget(campaignName, monsterName, targetName) {
     const caster = cs?.creatures?.find(c => c.name === companion?.summonedBy);
     const conc = caster?.concentration;
     if (conc?.spell !== "Hunter's Mark") return false;
-    return !conc.target || conc.target === targetName;
+    // RAW (2014 PHB + 2024 PHB): the bonus die lands only on the MARKED
+    // target. A targetless mark (addConcentration default null / honest-null
+    // cast) never arms Bestial Fury — Q13 rules fidelity 2026-12-19.
+    return !!conc.target && conc.target === targetName;
 }
 
 // CLA-036 lane (b): Hunter's Mark extra-Force rider on a HIT companion

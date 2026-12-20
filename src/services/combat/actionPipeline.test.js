@@ -69,7 +69,10 @@ describe('createPipeline', () => {
 
     it('pauses at a modal step: writes the full resume envelope over existing resume state and stops before the next step', async () => {
       const resumeRef = { current: { existingProp: 'keep' } };
-      const ctx = { attack: { name: 'Test' }, formula: '1d20', total: 10, rolls: [5], modifier: 3, popupHtml: '<p>test</p>' };
+      // Owner ruling 2026-12-19 [10]: the crit flag rides the pause envelope as
+      // damage state (the modal-resolved rider lane crit-doubles its die from
+      // it) — pinned here with the rest of the envelope.
+      const ctx = { attack: { name: 'Test' }, formula: '1d20', total: 10, rolls: [5], modifier: 3, popupHtml: '<p>test</p>', isCrit: true };
       const nextCalls = [];
       pipeline
         .step({
@@ -91,6 +94,7 @@ describe('createPipeline', () => {
         rolls: [5],
         modifier: 3,
         popupHtml: '<p>test</p>',
+        isCrit: true,
         chosen: 'yes',
         _pausedStep: 'modalStep',
         _modalType: 'choice',

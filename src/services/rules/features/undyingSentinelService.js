@@ -65,6 +65,11 @@ export function checkUndyingSentinel(creature, playerComputed, campaignName) {
     // auto-intercept row rides the hp_change heal family (delta/currentHp/
     // maxHp were already authored — only the type and the isHealing literal
     // were split from the family), so hp_change-keyed audits see revives.
+    // W11(a) stamp (owner ruling 2026-12-19 BATCH 3): a pre-death intercept IS
+    // a death→life crossing, so the row carries resurrection:true like the
+    // HoUoM/Revivify writers — audit/display-only flag (HpChangeEntry dove/badge
+    // face; no logic branch reads it). Literal true is honest: the crossing
+    // always lands (newHp ≥ 1, isDead:0 written above).
     // sourceName names the lane, matching the 'sheet editor'/'GM HP override'
     // forged-source convention for writer-attributed rows.
     addEntry(campaignName, {
@@ -76,6 +81,7 @@ export function checkUndyingSentinel(creature, playerComputed, campaignName) {
         isHealing: newHp > 0,
         isUnconscious: false,
         sourceName: 'Undying Sentinel',
+        resurrection: true,
     }).catch((e) => { console.error("[undyingSentinelService] Error:", e); });
 
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

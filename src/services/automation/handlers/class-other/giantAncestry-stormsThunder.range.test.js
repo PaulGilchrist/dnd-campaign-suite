@@ -1,17 +1,14 @@
-// @maintained-by-ai 2026-12-18
+// @maintained-by-ai 2026-12-19
 // CLA-337 regression: 60-ft isWithinRange gate wired + ability_use spend log + honest option text
 //
-// RANGE SEAM LANE. The old entry-point arg-slot defect (handle()/handleDirectType
-// passing `option` into the dispatch handleStormsThunder _mapName slot, so range
-// silently fell back to rangeToFeet(undefined) ?? 60) was fixed 2026-12-13 by
-// dropping the vestigial param from the dispatch signature. This lane calls the two
-// sub-handlers directly — the correct-behaviour counterpart of the entry-point
-// routing pins in giantAncestry-selection.test.js. These pins must stay green.
+// RANGE SEAM LANE. This lane calls the direct sub-handler — the range gate is
+// sourced from action.automation.range ('60_ft' → 60). These pins must stay green.
+// (The dispatch/option-variant lane — rangeFt ← option.range — retired with its
+// dead module: owner ruling 2026-12-19, :648 dead-code-retire.)
+// Refusal coverage (storms_thunder_refused, zero-spend) is pinned by the direct
+// lane's out-of-range test below.
 //
-// The two success lanes pin DIFFERENT range sources (not duplicates):
-//   - Direct lane:  rangeFt ← action.automation.range ('60_ft' → 60)
-//   - Dispatch lane: rangeFt ← option.range (makeAction() automation carries no range)
-// Refusal coverage (storms_thunder_refused, zero-spend) exists nowhere else.
+// The GIANT_OPTIONS fixture pin (option text) is the live option-fixture contract.
 import { vi } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -54,14 +51,13 @@ vi.mock('../../common/damageRollback.js', () => ({
 beforeEach(() => { vi.resetAllMocks(); });
 import { describe, it, expect } from 'vitest';
 import {
-    handleStormsThunder,
     handleStormsThunderDirect,
 } from './giantAncestryHandler.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { GIANT_OPTIONS } from './giantAncestryOptions.js';
-import { makeAction, makePlayerStats } from './giantAncestry.test.setup.js';
+import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 const directAction = {
     name: "Storm's Thunder",
@@ -76,8 +72,6 @@ const directAction = {
         casting_time: '1 reaction',
     },
 };
-
-const option = { name: "Storm's Thunder", type: 'reaction_damage', damage: '1d8', damageType: 'Thunder', range: '60_ft' };
 
 // Own-composition of stormsThunderRangeRefusal text (giantAncestryUtils.js) with the
 // 60-ft gate interpolated — pins that rangeFt reaches the refusal, not just the gate.
@@ -128,44 +122,6 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
                 type: 'automation',
                 automationType: 'storms_thunder_refused',
                 characterName: 'TestHero',
-            }));
-            const loggedTypes = addEntry.mock.calls.map(c => c[1]?.type);
-            expect(loggedTypes).not.toContain('ability_use');
-            expect(loggedTypes).not.toContain('roll');
-        });
-    });
-
-    describe('handleStormsThunder (dispatch/option variant)', () => {
-        it('consults isWithinRange with attacker→self and 60ft, and logs ability_use spend on activation', async () => {
-            makeUsesMock('stormsThunderUses', 3);
-            // makeAction() automation carries NO range — 60 must come from option.range.
-            // Correct-behaviour counterpart of the entry-point routing pins.
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(isWithinRange).toHaveBeenCalledWith('Orc', 'TestHero', 60);
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('damage');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stormsThunderUses', 2, 'campaign');
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestHero',
-                abilityName: "Storm's Thunder",
-                description: expect.stringContaining('2 uses remaining'),
-            }));
-        });
-
-        it('refuses and logs when attacker is out of range, consuming no use', async () => {
-            makeUsesMock('stormsThunderUses', 3);
-            isWithinRange.mockResolvedValueOnce(false);
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe(REFUSAL_TEXT);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'automation',
-                automationType: 'storms_thunder_refused',
             }));
             const loggedTypes = addEntry.mock.calls.map(c => c[1]?.type);
             expect(loggedTypes).not.toContain('ability_use');

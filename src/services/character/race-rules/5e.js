@@ -76,21 +76,35 @@ const raceRules = {
     getResistances: (playerSummary) => {
             // Dependencies: None
         let resistances = [];
-        if(playerSummary.race.name === "Dwarf") {
-            resistances.push("Poison"); // Dwarven Resilience
-        } else if(playerSummary.race.subrace && playerSummary.race.subrace.damage_resistance) {
+        // Structured damage_resistance reads — ONE canonical reader shape
+        // (owner ruling 2026-12-19 BATCH 4): race + subrace level, both through
+        // normalizeDamageResistanceTypes, matching raceBuffService.addDamageResistance
+        // and the 2024 lanes. The Dwarf/Tiefling race-NAME hardcodes are retired:
+        // the disk rows carry the fields (Dwarf "Poison", Tiefling "Fire" —
+        // public/data/races.json), so the granted values are unchanged and only
+        // the read mechanism converged. Race- and subrace-level reads are
+        // independent (the old else-if chain let a race name shadow a subrace
+        // field — no disk race carries both faces, so no value moves).
+        if(playerSummary.race.damage_resistance) {
+            resistances.push(...normalizeDamageResistanceTypes(
+                playerSummary.race.damage_resistance,
+                `${playerSummary.race.name || 'unknown'} race`));
+        }
+        if(playerSummary.race.subrace && playerSummary.race.subrace.damage_resistance) {
             resistances.push(...normalizeDamageResistanceTypes(
                 playerSummary.race.subrace.damage_resistance,
                 `${playerSummary.race.subrace.name || playerSummary.race.name} subrace`));
-         } else if(playerSummary.race.name === "Elf") {
+        }
+        // Condition-resistance constants: the Elf/Halfling disk rows carry NO
+        // structured damage_resistance face, so these name checks are the only
+        // carriers — a separate concept, not a fallback alongside the field read.
+        if(playerSummary.race.name === "Elf") {
             resistances.push("Charm"); // Fey Ancestry
          } else if(playerSummary.race.name === "Halfling") {
             resistances.push("Frightened"); // Brave
             if(playerSummary.race.subrace && playerSummary.race.subrace.name === "Stout Halfling") {
                 resistances.push("Poison"); // Stout Resilience
            }
-        } else if(playerSummary.race.name === "Tiefling") {
-            resistances.push("Fire"); // Hellish Resistance
         }
          if(playerSummary.resistances) {
              resistances = deduplicateAndSort([...resistances, ...playerSummary.resistances]);

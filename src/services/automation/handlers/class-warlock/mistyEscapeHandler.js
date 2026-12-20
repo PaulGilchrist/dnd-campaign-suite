@@ -11,6 +11,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const featureName = action.name || 'Misty Escape';
 
     // Check that the player has recently taken damage
+    // Intentional non-attack reader — ungated per ruling 2026-12-19 :1119.
+    // Feature text (2014 + 2024 classes.json): "When you take damage, you can use
+    // your reaction…" / "cast Misty Step as a Reaction in response to taking
+    // damage" — the trigger is DAMAGE taken (any source), not an attack roll, so
+    // the #803 attack-only rollType gate does NOT apply to this lane.
     const attackResult = await findLastAttack(campaignName);
     const damageEvent = attackResult.attackEvent;
     if (!damageEvent || attackResult.targetName !== playerName || !attackResult.totalDamage) {

@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-12-15
-// Stone's Endurance steady-state lane (family recipe: the dispatch and direct
-// lanes ride the SAME shared utils — resolveAncestryUses → ancestryNoUsesPopup
-// → stonesEnduranceDamageGate → heal body — so each shared behaviour is pinned
-// ONCE): the heal is a two-lane table (byte-identical popup/log composition;
-// only the popup automationType differs — dispatch flows option.type, direct
-// hardcodes 'stones_endurance'); the gate's three refusal faces run on the
-// dispatch lane with the direct lane keeping ONE wiring refusal; no-uses is a
-// two-lane table pinning the shared ancestryNoUsesPopup refusal row.
+// @maintained-by-ai 2026-12-19
+// Stone's Endurance steady-state lane at the direct entry (shared utils:
+// resolveAncestryUses → ancestryNoUsesPopup → stonesEnduranceDamageGate → heal
+// body): the heal is pinned through the lane table (popup/log composition; the
+// popup automationType is the direct lane's hardcoded 'stones_endurance'); the
+// gate's wiring is pinned by ONE direct refusal pin; no-uses pins the shared
+// ancestryNoUsesPopup refusal row.
+// (The dispatch-lane tables — the two-lane heal/no-uses rows and the three-face
+// gate table — retired with their dead module: owner ruling 2026-12-19,
+// :648 dead-code-retire.)
 // Round-latch behaviour (stamp, re-arm, refire refusal, cap texts) is owned by
 // giantAncestry-stonesEndurance.refire.test.js — deliberately NOT re-pinned
 // here (makeUsesMock never sets _Stones_Endurance_usedRound).
@@ -50,19 +51,13 @@ vi.mock('../../common/damageRollback.js', () => ({
 beforeEach(() => { vi.resetAllMocks(); });
 import { describe, it, expect } from 'vitest';
 import {
-    handleStonesEndurance,
     handleStonesEnduranceDirect,
 } from './giantAncestryHandler.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { addEntry } from '../../../ui/logService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
-import { makeAction, makePlayerStats } from './giantAncestry.test.setup.js';
-
-// Dispatch-lane option: handleStonesEndurance reads ONLY name + type from it
-// (the heal roll is hardcoded 1d12 + CON per the canonical races.json data —
-// reductionExpression is never read, so the fixture omits the dead field).
-const option = { name: "Stone's Endurance", type: 'damage_reduction' };
+import { makePlayerStats } from './giantAncestry.test.setup.js';
 
 // Direct-lane action mirrors the canonical races.json automation block.
 const directAction = {
@@ -92,12 +87,9 @@ function expectNoWrites() {
 }
 
 describe("Stone's Endurance steady-state lane", () => {
-    // Both lanes emit byte-identical popup/log strings from their (duplicated)
-    // heal bodies; only the popup automationType is lane-specific. Honest
-    // fixture: rollExpression total 5 + CON 2 = 7 total heal, damage taken 15
-    // → rawHeal = min(7, 15) = 7.
+    // The direct lane's heal body. Honest fixture: rollExpression total 5 +
+    // CON 2 = 7 total heal, damage taken 15 → rawHeal = min(7, 15) = 7.
     describe.each([
-        { lane: 'dispatch', automationType: 'damage_reduction', invoke: (stats, campaign) => handleStonesEndurance(makeAction(), stats, campaign, option) },
         { lane: 'direct', automationType: 'stones_endurance', invoke: (stats, campaign) => handleStonesEnduranceDirect(directAction, stats, campaign) },
     ])('heal ($lane)', ({ automationType, invoke }) => {
         it('when the giant was targeted and took damage: spends a use, heals min(roll+CON, damage), logs ability_use + sourceName healing row', async () => {
@@ -131,50 +123,7 @@ describe("Stone's Endurance steady-state lane", () => {
         });
     });
 
-    // stonesEnduranceDamageGate's three faces (shared by both lanes; dispatch
-    // runs all three, the direct lane's wiring is pinned below). Every face:
-    // exact refusal popup + ONE stones_endurance_refused row + zero spend.
-    describe.each([
-        {
-            face: 'no recent attack',
-            lastAttack: { attackEvent: null },
-            token: 'no_recent_attack',
-            refusal: "Stone's Endurance requires a recent attack where you were the target and took damage.",
-        },
-        {
-            face: 'player was not the target',
-            lastAttack: { attackEvent: { rollType: 'attack' }, attackerName: 'Orc', targetName: 'Goblin', totalDamage: 10 },
-            token: 'not_target_of_last_attack',
-            refusal: "Stone's Endurance can only be used when you were the target of the attack and took damage.",
-        },
-        {
-            face: 'no damage was dealt',
-            lastAttack: { attackEvent: { rollType: 'attack' }, attackerName: 'Orc', targetName: 'TestHero', totalDamage: 0 },
-            token: 'no_damage_dealt',
-            refusal: "Stone's Endurance requires that you took damage from the attack. No damage was dealt.",
-        },
-    ])('trigger gate: $face', ({ lastAttack, token, refusal }) => {
-        it('refuses with the logged refusal row and zero spend', async () => {
-            makeUsesMock('stonesEnduranceUses', 3);
-            findLastAttack.mockResolvedValue(lastAttack);
-
-            const result = await handleStonesEndurance(makeAction(), makePlayerStats(), 'campaign', option);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(refusal);
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-                type: 'automation',
-                characterName: 'TestHero',
-                automationType: 'stones_endurance_refused',
-                name: "Stone's Endurance",
-                description: `Stone's Endurance refused — ${token}: ${refusal}`,
-            }));
-            expectNoWrites();
-        });
-    });
-
-    it('direct lane wires the shared gate: refuses wrong-target with zero spend and one refusal row', async () => {
+    it('direct lane wires the shared stonesEnduranceDamageGate: refuses wrong-target with zero spend and one refusal row', async () => {
         makeUsesMock('stonesEnduranceUses', 3);
         findLastAttack.mockResolvedValue({
             attackEvent: { rollType: 'attack' },
@@ -187,8 +136,8 @@ describe("Stone's Endurance steady-state lane", () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe("Stone's Endurance can only be used when you were the target of the attack and took damage.");
-        // Full row shape is pinned once by the dispatch gate table above — this
-        // wiring pin only proves the direct lane routes through the shared helper.
+        // This wiring pin proves the direct lane routes through the shared
+        // stonesEnduranceDamageGate helper (refusal row + zero spend).
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
             type: 'automation',
@@ -197,10 +146,9 @@ describe("Stone's Endurance steady-state lane", () => {
         expectNoWrites();
     });
 
-    // ancestryNoUsesPopup (shared, both lanes): 0 uses → info popup + the
-    // no_uses_remaining refusal row, before any spend.
+    // ancestryNoUsesPopup (shared): 0 uses → info popup + the no_uses_remaining
+    // refusal row, before any spend.
     describe.each([
-        { lane: 'dispatch', invoke: (stats, campaign) => handleStonesEndurance(makeAction(), stats, campaign, option) },
         { lane: 'direct', invoke: (stats, campaign) => handleStonesEnduranceDirect(directAction, stats, campaign) },
     ])('no uses ($lane)', ({ invoke }) => {
         it('returns the info popup and logs no_uses_remaining with zero writes', async () => {

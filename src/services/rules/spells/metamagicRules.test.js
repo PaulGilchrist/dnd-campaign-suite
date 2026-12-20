@@ -70,7 +70,8 @@ const SORCERER = { class: { name: 'Sorcerer' } };
 const CAMPAIGN = 'test-campaign';
 const APOTHEOSIS_STATS = { automation: { passives: [{ name: 'Arcane Apotheosis' }] } };
 
-// Latch-aware store stub: 'activeBuffs' -> innate, latch key -> stored round.
+// Latch-aware store stub: 'activeBuffs' -> innate, latch key -> stored
+// { round, activeCreature } record (W11(a) batch-2 convergence).
 function stubStore({ latch, innate = true }) {
   buffs.mockImplementation((_name, key) => {
     if (key === ARCANE_APOTHEOSIS_USED_ROUND_KEY) return latch;
@@ -311,10 +312,10 @@ describe('computeMetamagicCost', () => {
       .toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
     // Waived cast confirms — consume stamps the latch at the current round (7).
     consumeArcaneApotheosisWaiver({ name: 'player' }, CAMPAIGN);
-    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, 7, CAMPAIGN);
+    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, { round: 7, activeCreature: 'player' }, CAMPAIGN);
     // Store reflects the stamp; cast 2 SAME TURN (e.g. Quickened bonus + action):
     // disk grants the waiver once per TURN -> pays 3, waivedName null.
-    stubStore({ latch: 7 });
+    stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
       .toEqual({ totalCost: 3, waivedName: null });
   });
@@ -323,12 +324,12 @@ describe('computeMetamagicCost', () => {
     const list = opts([['Heightened Spell', 3]]);
     const multi = opts([['Careful Spell', 1], ['Heightened Spell', 3]]);
     // stale (previous round) — CLA-381 `=== currentRound` gate: waiver re-armed
-    stubStore({ latch: 6 });
+    stubStore({ latch: { round: 6, activeCreature: 'player' } });
     expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
       .toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
     // current round: waiver burned — full sum, and NO option is waived either
     // (a spent waiver must not partially discount the remaining options)
-    stubStore({ latch: 7 });
+    stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(computeMetamagicCost(
       ['Careful Spell', 'Heightened Spell'], multi, APOTHEOSIS_STATS, 'player', CAMPAIGN,
     )).toEqual({ totalCost: 4, waivedName: null });
@@ -352,14 +353,18 @@ describe('arcane apotheosis waiver latch', () => {
   });
 
   it('isArcaneApotheosisWaiverSpent: exact-round match is spent; stale/absent stamps are not', () => {
-    stubStore({ latch: 7 });
+    stubStore({ latch: { round: 7, activeCreature: 'player' } });
     expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(true);
-    stubStore({ latch: 6 });
+    stubStore({ latch: { round: 6, activeCreature: 'player' } });
     expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(false);
     stubStore({ latch: undefined });
-    expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(false); // ?? 0, round 7
-    stubStore({ latch: '7' }); // numeric coercion, numericRound family
-    expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(true);
+    expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(false); // stored?.round null leg, round 7
+    // W11(a) batch-2 single-shape read: a legacy BARE numeric stamp is no longer
+    // honored — '7'?.round reads undefined (absent), the same fail-open leg as the
+    // corrupt-store matrix. One canonical shape; the cold-disk numeric stamps
+    // self-heal at the round-wrap eviction seam.
+    stubStore({ latch: '7' });
+    expect(isArcaneApotheosisWaiverSpent('player', CAMPAIGN)).toBe(false);
     expect(buffs).toHaveBeenLastCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY);
     expect(round).toHaveBeenLastCalledWith(CAMPAIGN);
   });
@@ -368,7 +373,7 @@ describe('arcane apotheosis waiver latch', () => {
     const stamp = consumeArcaneApotheosisWaiver({ name: 'player' }, CAMPAIGN);
     expect(stamp).toBe(7);
     expect(writes).toHaveBeenCalledTimes(1);
-    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, 7, CAMPAIGN);
+    expect(writes).toHaveBeenCalledWith('player', ARCANE_APOTHEOSIS_USED_ROUND_KEY, { round: 7, activeCreature: 'player' }, CAMPAIGN);
   });
 });
 

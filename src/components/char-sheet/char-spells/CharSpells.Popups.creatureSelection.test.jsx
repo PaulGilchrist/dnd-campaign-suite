@@ -7,7 +7,10 @@
  * selection props (maxCR from character level, allowAnyCreature, excludeTypes
  * construct/undead) and confirming dispatches to the spell-preparation and
  * shapechange services with the correct slot-payment semantics. Cancel is the
- * negative path: nothing is dispatched or spent.
+ * negative path: nothing is dispatched or spent. The service's {ok:false}
+ * settles must SURFACE as an honest automation_info popup (owner ruling
+ * 2026-12-19, :1123 sibling extension of the #696/#813 idiom) — one test per
+ * refusal reason, copy byte-identical with the CharSheet.jsx landed twin.
  *
  * Not re-tested here (covered elsewhere):
  * - Modal internals (CR parsing, search, exclusion UI, empty state): modals/PolymorphSelectionModal*.test.jsx
@@ -19,6 +22,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSpells from './CharSpells.jsx';
 import { mockPlayerStats } from './CharSpells.test-utils.js';
 import { useSpellMetamagicFlow } from '../../../hooks/combat/useSpellMetamagicFlow.js';
+import { useDiceRollPopup } from '../../../hooks/combat/DiceRollContext.js';
 import { loadMonsters } from '../../../services/ui/dataLoader.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js';
@@ -94,7 +98,7 @@ vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
 }));
 
 vi.mock('../../../services/automation/handlers/spells/shapechangeService.js', () => ({
-  confirmShapechangeTransform: vi.fn(async () => {}),
+  confirmShapechangeTransform: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock('./CharSpellSlots.jsx', () => ({
@@ -116,6 +120,12 @@ const CREATURE_FORMS = [
 
 const SHAPECHANGE_LEVEL_3_CHARACTER = { ...mockPlayerStats, level: 3 };
 
+// Stable capture for the shared popup lane the Shapechange confirm refusal
+// rides (CreatureTargetPopups reads it through useDiceRollPopup; CharSheet's
+// provider wraps the tree in production). Re-bound in beforeEach so a prior
+// test's mockReturnValue never leaks.
+const setPopupHtmlMock = vi.fn();
+
 function renderShapechangeFlow({ monsters = CREATURE_FORMS, combat = { creatures: [] }, playerStats = SHAPECHANGE_LEVEL_3_CHARACTER } = {}) {
   vi.mocked(loadMonsters).mockResolvedValue(monsters);
   vi.mocked(getCombatSummary).mockReturnValue(combat);
@@ -134,6 +144,10 @@ describe('CharSpells - Shapechange creature selection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(isFreeCastAuthorized).mockReturnValue(false);
+    // Reset the settle default (clearAllMocks keeps implementations) and re-bind
+    // the popup-lane capture.
+    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: true });
+    vi.mocked(useDiceRollPopup).mockReturnValue({ popupHtml: null, setPopupHtml: setPopupHtmlMock });
   });
 
   it('offers creature forms within the CR cap, excluding construct and undead, while the cast is pending', async () => {
@@ -181,6 +195,46 @@ describe('CharSpells - Shapechange creature selection', () => {
       campaignName: 'test-campaign',
       formChange: false,
     }));
+    // An accepted transform surfaces nothing — no popup on the success path.
+    expect(setPopupHtmlMock).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an honest refusal popup when the caster is not in combat (no_target)', async () => {
+    // The service's no_target settle (a caster missing from the initiative
+    // tracker) must SURFACE — copy byte-identical with the CharSheet.jsx
+    // landed twin's shared not-in-combat face.
+    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: false, reason: 'no_target' });
+    renderShapechangeFlow();
+    await selectForm('Brown Bear');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shapechange' }));
+
+    await waitFor(() => expect(setPopupHtmlMock).toHaveBeenCalledTimes(1));
+    expect(setPopupHtmlMock).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Shapechange',
+      description: 'Test Character is not in combat — the transformation was not applied. Add them to the initiative tracker first.',
+    });
+  });
+
+  it('surfaces the form-change refusal copy when the caster is not transformed (not_shapechanged)', async () => {
+    // isFormChange rides the combat summary (shapechangeOriginal); the service
+    // refuses the form-change leg at an untransformed target — never the
+    // combat claim over that cause (landed-twin mapping).
+    renderShapechangeFlow({
+      combat: { creatures: [{ name: 'Test Character', shapechangeOriginal: { name: 'Test Character' } }] },
+    });
+    vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: false, reason: 'not_shapechanged' });
+    await selectForm('Brown Bear');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shapechange' }));
+
+    await waitFor(() => expect(setPopupHtmlMock).toHaveBeenCalledTimes(1));
+    expect(setPopupHtmlMock).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Shapechange',
+      description: 'Test Character is not transformed — the form change was not applied. Cast Shapechange on them first.',
+    });
   });
 
   it('does not spend a spell slot when recasting into a new form while already transformed (SP-103)', async () => {

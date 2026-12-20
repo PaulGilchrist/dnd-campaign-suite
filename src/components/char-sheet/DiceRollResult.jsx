@@ -4,6 +4,7 @@ import { useDiceRollState } from './DiceRollResult.computed.js';
 import { createDiceRollHandlers } from './DiceRollResult.handlers.js';
 import { DIRECT_DAMAGE_ROLL_NOTE } from '../../hooks/combat/useSimpleDamageRoll.js';
 import { signFormatter } from '../../services/ui/formatUtils.js';
+import { useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 function AutoDamageActionButton({ autoDamage, computedHit, onDone }) {
     if (autoDamage.damageTypeChoices?.length > 0) {
@@ -641,7 +642,11 @@ const TRIGGER_BUTTON_SPECS = [
     },
     {
         key: 'darkOnesLuck',
-        show: (p, s) => p.darkOnesLuck && !s.darkOnesLuckUsed && s.isD20 && (p.rollType === 'check' || p.rollType === 'skill' || p.rollType === 'save'),
+        // :1124 offer gate (owner ruling 2026-12-19): s.darkOnesLuckRemaining is
+        // the FeatureTriggerButtons store read below — the SAME truth the #814
+        // engine gate consumes. At zero uses the row is never offered (the
+        // engine's loud refusal stays the backstop for stale popups).
+        show: (p, s) => p.darkOnesLuck && !s.darkOnesLuckUsed && s.darkOnesLuckRemaining > 0 && s.isD20 && (p.rollType === 'check' || p.rollType === 'skill' || p.rollType === 'save'),
         icon: 'fa-fire',
         handler: 'handleDarkOnesLuck',
         label: () => 'Dark One\'s Own Luck (1d10)',
@@ -649,12 +654,23 @@ const TRIGGER_BUTTON_SPECS = [
 ];
 
 function FeatureTriggerButtons({ props, state, handlers }) {
-    const { availableSuperiorityManeuvers, availableMissManeuvers, superiorityDieAdded } = props;
+    const { availableSuperiorityManeuvers, availableMissManeuvers, superiorityDieAdded, playerStats } = props;
     const { superiorityUsed } = state;
+    // :1124 DRL offer gate (owner ruling 2026-12-19): the luck row is offered
+    // only while the warlock HAS uses left — reading the SAME truth the #814
+    // engine gate (CharSheet.handlers.handleDarkOnesLuck) gates on: the
+    // darkOnesLuckUses runtime bucket (null = unspent/rearmed) falling back to
+    // the producer-computed trackedResources max (rulesFactory → the
+    // addFiendBlessing {current,max} row — the 5e/2024 axis math lives THERE,
+    // never re-derived here). Live subscription: a spend or rest re-arm
+    // anywhere flips the offer without a re-mount.
+    const darkOnesLuckStoredUses = useRuntimeValue(playerStats?.name, 'darkOnesLuckUses');
+    const darkOnesLuckRemaining = Number(darkOnesLuckStoredUses ?? playerStats?._trackedResources?.darkOnesLuckUses?.max ?? 0);
+    const gatedState = { ...state, darkOnesLuckRemaining };
     return (
         <>
             {TRIGGER_BUTTON_SPECS.map((spec) => {
-                if (!spec.show(props, state)) return null;
+                if (!spec.show(props, gatedState)) return null;
                 return (
                   <div key={spec.key} className="dice-roll-reroll">
                     <button className="dice-roll-reroll-btn" onClick={handlers[spec.handler]} type="button">

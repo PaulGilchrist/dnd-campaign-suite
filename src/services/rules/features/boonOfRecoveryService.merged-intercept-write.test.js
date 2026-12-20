@@ -13,7 +13,8 @@
 // untouched neighbours like hitPoints/tempHp stay server-side, never
 // re-shipped). Functional bytes (1 + floor(maxHp/2) heal incl. the odd-floor
 // branch, death-bucket reset, case-insensitive Unconscious strip with
-// neighbours preserved, hp_change audit row) are pinned in the census test;
+// neighbours preserved, hp_change audit row with the W11(a)
+// resurrection:true stamp) are pinned in the census test;
 // latch no-refire, feature-absent silence and the missing-maxHp throw get
 // their own negative tests.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -144,7 +145,10 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       activeConditions: ['Poisoned'],
     });
 
-    // Audit row unchanged (AC4): the hp_change heal-family rescue leg stays.
+    // Audit row (AC4, stamped 2026-12-19 BATCH 3): the hp_change heal-family
+    // rescue leg carries the W11(a) resurrection:true discriminator (exact pin —
+    // the pre-death intercept is a death→life crossing, mirroring the HoUoM/
+    // Revivify writer rows; the undyingSentinel twin's shape).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'hp_change',
@@ -155,6 +159,7 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       isHealing: true,
       isUnconscious: false,
       sourceName: 'Boon Of Recovery - Last Stand',
+      resurrection: true,
     });
   });
 

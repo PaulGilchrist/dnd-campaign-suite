@@ -31,9 +31,13 @@
 // CANON (family #2205-#2209): the runtime fake is a strict argument-keyed store that
 // throws on unknown owner|key bytes or off-campaign traffic — a wrong-key read fails
 // loudly instead of inheriting a blanket mockReturnValue. Tripwires (must never run in
-// this lane): rollExpressionDoubled/Maximized, parseConstant, rollD20, loadCombatSummary,
-// setRuntimeObject. Dice stub (deterministic #1026): half-max rolls, 1d6 -> [4]/total 4;
-// the '1d4' ctx values are supplied directly — this lane rolls only the rider '1d6' bonus.
+// this lane): rollExpressionMaximized, parseConstant, rollD20, loadCombatSummary,
+// setRuntimeObject. Owner ruling 2026-12-19 [10] REMOVED rollExpressionDoubled from
+// the tripwire set: the rider's crit face legitimately rolls the canonical doubled
+// dispatcher (crits double damage dice) — the non-crit invariant is now pinned by
+// not-called assertions on the replacement tests. Dice stub (deterministic #1026):
+// half-max rolls, 1d6 -> [4]/total 4; the '1d4' ctx values are supplied directly —
+// this lane rolls only the rider '1d6' bonus (plain or crit-doubled).
 // Dead module mocks dropped 2026-11-28: bardicInspirationState (BI-offense rider lane
 // deleted), resourceCheck, ui/utils (none reachable from buildAttackRollDamageSteps()).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -78,9 +82,19 @@ vi.mock('../../dice/diceRoller.js', () => {
       if (!p) throw new Error(`unexpected roll in feature-damage lane: ${formula}`);
       return { total: p.sum + p.mod, rolls: p.rolls, modifier: p.mod };
     }),
+    // Owner ruling 2026-12-19 [10] (rider crit = CRIT-DOUBLES): the rider's
+    // crit face legitimately rolls the canonical doubled dispatcher — this
+    // stub mirrors the live rollExpressionDoubled shape (crit-ledger-shape
+    // twin: single-set rolls, doubledRolls list, total = 2×dice + flat
+    // modifier kept once). The NON-CRIT invariant (doubler never rolls off a
+    // crit) is pinned by not-called assertions on the replacement tests.
+    rollExpressionDoubled: vi.fn((formula) => {
+      const p = formula ? parseNdM(formula) : null;
+      if (!p) throw new Error(`unexpected doubled roll in feature-damage lane: ${formula}`);
+      return { total: p.sum * 2 + p.mod, rolls: p.rolls, doubledRolls: p.rolls.concat(p.rolls), modifier: p.mod };
+    }),
     // Tripwires: named exports required by module bindings across the step chain —
-    // crit doubling, maximization, constant parsing and d20 saves never roll here.
-    rollExpressionDoubled: vi.fn(() => { throw new Error('crit doubling must not roll in feature-damage lane'); }),
+    // maximization, constant parsing and d20 saves never roll here.
     rollExpressionMaximized: vi.fn(() => { throw new Error('maximize must not roll in feature-damage lane'); }),
     parseConstant: vi.fn(() => { throw new Error('parseConstant must not run in feature-damage lane'); }),
     rollD20: vi.fn(() => { throw new Error('d20 save rolls must not run in feature-damage lane'); }),
@@ -160,7 +174,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
 const { setRuntimeValue } = await import('../../../hooks/runtime/useRuntimeState.js');
-const { rollExpression } = await import('../../dice/diceRoller.js');
+const { rollExpression, rollExpressionDoubled } = await import('../../dice/diceRoller.js');
 const { addEntry } = await import('../../ui/logService.js');
 const { getCombatContext, getTargetFromAttacker } = await import('../../rules/combat/damageUtils.js');
 const { featureModules } = await import('./features/index.js');
@@ -513,6 +527,48 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     // 1d4 roll (total 3, rolls [5]).
     expect(result).toEqual({
       data: { formula: '1d8-2 [Bludgeoning]', total: 3, rolls: [5] },
+    });
+  });
+
+  // Owner ruling 2026-12-19 [10] (Enhanced Unarmed Strike rider crit =
+  // CRIT-DOUBLES — rules-faithful: crits double damage dice): the rider die is
+  // part of THIS attack's damage dice, so a crit rolls it through the canonical
+  // doubled dispatcher (the base/sneak lane's own rollExpressionDoubled — never
+  // a re-implemented doubling) and stamps the sheet-lane `*2` marker
+  // (markCritDoubledGroups — shared zero-import stamp) so the doubled die is
+  // visible in the breakdown like every other doubled die. W6(a) REPLACEMENT
+  // semantics are UNCHANGED: the crit-doubled rider roll still REPLACES the
+  // base payload, never adds to it (the crit-maximized base is replaced, not
+  // stacked — the ruling governs the rider die's doubling ONLY).
+  it('CRIT-DOUBLES the rider die on a critical hit — doubled total via rollExpressionDoubled, *2 marker, single-set rolls, replacement intact', async () => {
+    runtimeStore.set('TestChar|_Unarmed_Fighting_selectedOption', '1d6 Damage');
+    const ctx = makeUnarmedCtx([UNARMED_FIGHTING_RIDER], {}, { abilities: [{ name: 'Strength', bonus: 3 }] });
+    ctx.isCrit = true;
+
+    const result = await step.handler(ctx);
+
+    // The doubled roller receives the UNMARKED resolved expression (marker is
+    // post-roll display — crit-ledger-shape idiom). Stub: 1d6 → [4] half-max;
+    // doubled total = 2×4 + 3 (flat STR kept once) = 11; rolls stay single-set.
+    expect(rollExpressionDoubled).toHaveBeenCalledWith('1d6 + 3');
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: { formula: '1d6*2 + 3 [Bludgeoning]', total: 11, rolls: [4] },
+    });
+    // The selection token is still consumed — replacement semantics untouched.
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_Unarmed_Fighting_selectedOption', null, 'test-campaign');
+  });
+
+  it('non-crit rider face never touches the doubled roller (dispatcher gate is ctx.isCrit)', async () => {
+    runtimeStore.set('TestChar|_Unarmed_Fighting_selectedOption', '1d6 Damage');
+    const ctx = makeUnarmedCtx([UNARMED_FIGHTING_RIDER], {}, { abilities: [{ name: 'Strength', bonus: 3 }] });
+
+    const result = await step.handler(ctx);
+
+    expect(rollExpression).toHaveBeenCalledWith('1d6 + 3');
+    expect(rollExpressionDoubled).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: { formula: '1d6 + 3 [Bludgeoning]', total: 7, rolls: [4] },
     });
   });
 

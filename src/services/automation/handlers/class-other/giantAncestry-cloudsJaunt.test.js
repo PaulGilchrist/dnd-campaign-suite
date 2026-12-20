@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-12-15
+// @maintained-by-ai 2026-12-19
 // giantAncestry-cloudsJaunt — Cloud's Jaunt lane seam map (simplest trait:
 // no attack gate, no damage, no targetEffects — pure uses-consumption).
 //
 // This file OWNS:
-// - Both Cloud's Jaunt lanes as ONE pin table: handleCloudsJaunt
-//   (giantAncestryDispatch.js, option-driven) and handleCloudsJauntDirect
-//   (giantAncestryTraits.js, hardcoded). For the same uses state they emit
-//   byte-identical results, so each case runs over both lanes — a lane that
-//   drifts from the other fails here, naming itself.
+// - The Cloud's Jaunt direct lane (handleCloudsJauntDirect,
+//   giantAncestryTraits.js, hardcoded) as the lane pin table: uses resolution,
+//   the spend, the full popup, and the refusal all run through the one live
+//   entry point. (The former option-driven dispatch lane retired with its
+//   dead module — owner ruling 2026-12-19, :648 dead-code-retire.)
 // - uses resolution as ONE table: written counts spend normally (including
 //   the LAST use — a gate that over-refuses at 1 fails), and an unwritten key
 //   falls back to proficiency max (`?? usesMax`, inline here — other traits
@@ -24,15 +24,12 @@
 //   (contrast Hill's Tumble, which logs two).
 //
 // Owned ELSEWHERE (do not re-pin here):
-// - giantAncestry-selection.test.js — handle()/handleDirectType() routing,
-//   confirmGiantAncestry, option list, getters.
 // - usesKey.test.js — getRuntimeUsesKey derivation itself.
 // - targetEffectDefinitions.test.js — registry internals (Cloud's Jaunt
 //   creates no targetEffect at all).
 //
 // Deterministic: pure handler behaviour over an in-memory runtime-store
-// mock, no timers, no DOM, no network. The OPTION row mirrors
-// giantAncestryOptions.GIANT_OPTIONS so rule-data edits fail here on purpose.
+// mock, no timers, no DOM, no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -70,7 +67,6 @@ vi.mock('../../common/damageRollback.js', () => ({
 }));
 
 import {
-    handleCloudsJaunt,
     handleCloudsJauntDirect,
 } from './giantAncestryHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -79,16 +75,6 @@ import { addEntry } from '../../../ui/logService.js';
 function makePlayerStats(overrides = {}) {
     return { name: 'TestHero', proficiency: 3, ...overrides };
 }
-
-// Mirrors the GIANT_OPTIONS "Cloud's Jaunt" row — edits to the rule data
-// must fail this suite.
-const CLOUDS_OPTION = { name: "Cloud's Jaunt", type: 'teleport', range: '30_ft' };
-
-const RESOURCE_POOL_ACTION = {
-    name: 'Giant Ancestry',
-    description: 'Choose a giant ancestry benefit.',
-    automation: { type: 'resource_pool', options: [], recharge: 'short_rest', casting_time: '1 action' },
-};
 
 const DIRECT_ACTION = {
     name: "Cloud's Jaunt",
@@ -102,10 +88,8 @@ const DIRECT_ACTION = {
     },
 };
 
-// Both lanes produce byte-identical popups/logs for the same uses state —
-// pin them through one table so a lane drift names itself on failure.
+// The live direct lane, pinned through the lane table.
 const LANES = [
-    ['handleCloudsJaunt (option lane)', RESOURCE_POOL_ACTION, (stats) => handleCloudsJaunt(RESOURCE_POOL_ACTION, stats, 'campaign', CLOUDS_OPTION)],
     ['handleCloudsJauntDirect (trait lane)', DIRECT_ACTION, (stats) => handleCloudsJauntDirect(DIRECT_ACTION, stats, 'campaign')],
 ];
 

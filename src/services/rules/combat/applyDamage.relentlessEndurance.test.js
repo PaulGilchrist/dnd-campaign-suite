@@ -171,7 +171,9 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
     expect(sendDeathSavePrompt).not.toHaveBeenCalled();
 
     // hp_change log entry verbatim (maxHp read from the runtime bucket, not the
-    // combat-summary row's 30 — the bucket is the authority).
+    // combat-summary row's 30 — the bucket is the authority). resurrection:true
+    // is the W11(a) audit-family stamp (owner ruling 2026-12-19 BATCH 3): the
+    // full death-bucket clear above makes this rescue a death→life crossing.
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'hp_change',
       targetName: 'Grushnak',
@@ -180,6 +182,7 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
       maxHp: 78,
       isUnconscious: false,
       sourceName: 'Relentless Endurance',
+      resurrection: true,
     });
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
     dispatchSpy.mockRestore();

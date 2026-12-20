@@ -15,6 +15,10 @@
 // the MARKED target — the targetless-mark allowance is removed; a concentration
 // with no target (null/missing/empty) REFUSES every attack. This file is the new
 // unit lane for the rider (none existed before the Q13 pin flip).
+// Ruling [8] 2026-12-19 (strict 2014 RAW): the 2014 text says "weapon attack",
+// the 2024 text says "attack roll" — the 5e leg gates the attack type (spell
+// attacks REFUSE, SP-112 discriminator tokens); the 2024 leg keeps ANY-attack-roll.
+// The gate sits AFTER the target guard and BEFORE the roll — zero burn on refusal.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -137,6 +141,62 @@ describe('huntersMarkDamage', () => {
 
       expect(result).toEqual({ data: prevData });
       expect(rollExpression).toHaveBeenCalledTimes(1);
+      expect(rollExpression).toHaveBeenCalledWith('1d6');
+    });
+  });
+
+  // Ruling [8] 2026-12-19 (strict 2014 RAW): the 2014 text says "weapon attack",
+  // the 2024 says "attack roll". The 5e leg refuses spell attacks — the SP-112
+  // discriminator token set (attackRollBonuses.js isSpellAttackContext mirror).
+  // Refusal is exact: prevData byte-identical, dice never touched.
+  describe('5e attack-type gate — weapon attacks only', () => {
+    it.each([
+      ['ctx.autoDamageSchool (spell-damage school)', { autoDamageSchool: 'evocation' }],
+      ['attack.weaponType "spell"', { attack: { weaponType: 'spell' } }],
+      ['attack.attackType "spell"', { attack: { attackType: 'spell' } }],
+      ['attack.school set', { attack: { school: 'evocation' } }],
+      ['attack.isWeaponAttack === false', { attack: { isWeaponAttack: false } }],
+    ])('refuses a 5e spell attack (%s) vs the marked target', async (_label, ctxOverrides) => {
+      armMark();
+      await expectRefusal(makeCtx({ playerStats: { name: ATK, rules: '5e' }, ...ctxOverrides }));
+    });
+
+    it('treats a missing rules field as the 5e default — the gate applies', async () => {
+      armMark();
+      await expectRefusal(makeCtx({ attack: { attackType: 'spell' } }));
+    });
+
+    it.each([
+      ['melee weaponType', { attack: { weaponType: 'melee' } }],
+      ['ranged weaponType', { attack: { weaponType: 'ranged' } }],
+      ['unarmed strike', { attack: { weaponType: 'unarmed' } }],
+      ['normalized auto-damage weapon (weaponType fallback, empty school)', { attack: { weaponType: 'weapon' }, autoDamageSchool: '' }],
+    ])('5e %s vs the marked target still lands the die', async (_label, ctxOverrides) => {
+      armMark();
+      rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0, formula: '1d6' });
+
+      const result = await huntersMarkDamage.handler(makeCtx({ playerStats: { name: ATK, rules: '5e' }, ...ctxOverrides }), makePrev());
+
+      expect(result).toEqual({ data: { formula: '1d8+3 + 1d6 [force]', total: 15, rolls: [8, 3, 4] } });
+      expect(rollExpression).toHaveBeenCalledWith('1d6');
+    });
+  });
+
+  // 2024 leg: "attack roll" — ANY attack qualifies. The same spell-token shapes
+  // the 5e leg refuses must STILL land the die for a 2024 caster.
+  describe('2024 any-attack-roll leg preserved', () => {
+    it.each([
+      ['attack.attackType "spell"', { attack: { attackType: 'spell' } }],
+      ['attack.weaponType "spell"', { attack: { weaponType: 'spell' } }],
+      ['ctx.autoDamageSchool', { autoDamageSchool: 'evocation' }],
+      ['attack.isWeaponAttack === false', { attack: { isWeaponAttack: false } }],
+    ])('2024 caster + non-weapon attack (%s) vs the marked target lands the die', async (_label, ctxOverrides) => {
+      armMark();
+      rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0, formula: '1d6' });
+
+      const result = await huntersMarkDamage.handler(makeCtx({ playerStats: { name: ATK, rules: '2024' }, ...ctxOverrides }), makePrev());
+
+      expect(result).toEqual({ data: { formula: '1d8+3 + 1d6 [force]', total: 15, rolls: [8, 3, 4] } });
       expect(rollExpression).toHaveBeenCalledWith('1d6');
     });
   });

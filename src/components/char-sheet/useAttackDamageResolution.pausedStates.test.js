@@ -145,6 +145,10 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 oncePerTurnKey: '_ElementalWeapon_usedRound',
                 _damageTypeModifier: undefined,
                 _attackRider: undefined,
+                // Owner ruling 2026-12-19 [10]: isCrit is stashed on EVERY
+                // damageTypeChoice pause (stashed-undefined discipline — this
+                // fixture's pause carries no crit).
+                isCrit: undefined,
             },
         },
         {
@@ -173,6 +177,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 oncePerTurnKey: undefined,
                 _damageTypeModifier: EMPOWERED_MOD,
                 _attackRider: undefined,
+                isCrit: undefined,
             },
         },
         {
@@ -181,7 +186,11 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
             // pendingDamage._attackRider is the routing key InlineChoiceModals
             // branches on (→ handleEnhancedUnarmedChoice); pre-fix the data-less
             // pause left it absent and clicks fell to the generic '+ undefined' face.
-            scenario: 'damageTypeChoice via the unarmed rider step carries _attackRider byte-exact (fixpass#391 — pause→click route)',
+            // Owner ruling 2026-12-19 [10]: the rider pause ALSO carries the
+            // attack's crit flag (the pipeline snapshot stamps isCrit on every
+            // pause) — handleEnhancedUnarmedChoice crit-doubles the rider die
+            // from pendingDamage.isCrit; pinned here as the true face.
+            scenario: 'damageTypeChoice via the unarmed rider step carries _attackRider byte-exact AND the crit flag (fixpass#391 pause→click route + ruling [10] crit carry)',
             pause: {
                 _pausedStep: 'damageTypeModifiers',
                 _modalType: 'damageTypeChoice',
@@ -192,6 +201,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 rolls: [4],
                 modifier: 3,
                 _attackRider: UNARMED_FIGHTING_RIDER,
+                isCrit: true,
             },
             modalKey: 'damageTypeChoice',
             pendingStash: {
@@ -206,6 +216,7 @@ describe('useAttackDamageResolution — paused-state matrix at the resolve seam'
                 oncePerTurnKey: undefined,
                 _damageTypeModifier: undefined,
                 _attackRider: UNARMED_FIGHTING_RIDER,
+                isCrit: true,
             },
         },
         {

@@ -842,7 +842,37 @@ describe('bonusActionAttackHandler', () => {
                 expect(result.payload.description).toBe(
                     'You take the Disengage action and the Grappled condition ends on you.',
                 );
-                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // Census extension (owner ruling 2026-12-19): the leg ALWAYS
+                // stamps the Disengage event (see the stamp pin below) — the
+                // pin's intent is zero CONDITION rewrite, so filter the
+                // activeConditions writes.
+                const conditionWrites = setRuntimeValue.mock.calls.filter(
+                    call => call[1] === 'activeConditions',
+                );
+                expect(conditionWrites).toHaveLength(0);
+            });
+
+            it('stamps the campaign lastDisengageAction event alongside the condition write (owner ruling 2026-12-19)', async () => {
+                getRuntimeValue.mockImplementation((name, key) => {
+                    if (key === 'activeConditions') return ['grappled'];
+                    return null;
+                });
+                const action = makeAction({ name: 'Escape Artist', automation: { effect: 'disengage_end_grappled' } });
+
+                await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                // The event — the 2024 Sentinel Guardian disjunct's own read
+                // path (common/disengageEvent.js; real combatData cache is
+                // cold → round 1). sourceName = the producing feat's row name.
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'campaign', 'lastDisengageAction',
+                    expect.objectContaining({ creatureName: 'TestHero', sourceName: 'Escape Artist', round: 1 }),
+                    CAMPAIGN_NAME,
+                );
+                // Alongside, never replacing: the Grappled removal still lands.
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'TestHero', 'activeConditions', [], CAMPAIGN_NAME,
+                );
             });
 
             it('should handle case-insensitive grappled matching', async () => {

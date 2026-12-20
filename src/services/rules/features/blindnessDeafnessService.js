@@ -80,8 +80,9 @@ function capitalize(word) {
 }
 
 // Per-condition round latch on the TARGET bucket (the `_Counterspell_usedRound`
-// self-disarming idiom: the latch IS the round it was consumed in, so a new
-// round re-opens the cadence with zero cleanup pass).
+// self-disarming idiom: the latch IS the { round, activeCreature } record it was
+// consumed in, so a new round re-opens the cadence with zero cleanup pass).
+// W11(a) batch-2 convergence: the record shape is the canonical one.
 function repeatSaveLatchKey(conditionKey) {
     return `_bdRepeatSave_${conditionKey}_usedRound`;
 }
@@ -175,7 +176,12 @@ async function adjudicateMarkedCondition({ targetName, conditionKey, metaEntry, 
         return null;
     }
 
-    if (getRuntimeValue(targetName, repeatSaveLatchKey(conditionKey), campaignName) === currentRound) {
+    // W11(a) single-shape read (batch-2 convergence): the latch is the
+    // { round, activeCreature } record; stored?.round keeps the null leg —
+    // an absent or corrupt store reads undefined, which never matches
+    // currentRound, so the cadence stays open (the pre-convergence gate's
+    // fail-open leg, preserved).
+    if (getRuntimeValue(targetName, repeatSaveLatchKey(conditionKey), campaignName)?.round === currentRound) {
         return null;
     }
 
@@ -254,7 +260,7 @@ export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campa
     let refusal = null;
     if (!isActive) {
         refusal = `the repeat save belongs to ${creatureName}'s own turn — the badge is only clickable while that creature is the active combatant`;
-    } else if (getRuntimeValue(creatureName, latchKey, campaignName) === currentRound) {
+    } else if (getRuntimeValue(creatureName, latchKey, campaignName)?.round === currentRound) {
         refusal = `${creatureName} already repeated this save this turn (round ${currentRound}) — RAW grants one repeat at the end of each of its turns`;
     }
     if (refusal) {
@@ -267,7 +273,12 @@ export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campa
         }).catch((e) => { console.error('[blindnessDeafnessService] Error logging click refusal:', e); });
         return false;
     }
-    setRuntimeValue(creatureName, latchKey, currentRound, campaignName);
+    // W11(a) batch-2 convergence: the spend writes the canonical { round,
+    // activeCreature } record (direct record idiom — the gate is SYNC and the
+    // lane already holds the round; markOncePerTurn's async playerStats shape
+    // doesn't fit). activeCreature is the HOLDER — the target creature owing
+    // the repeat, never the caster (FT-082: the holder's own name).
+    setRuntimeValue(creatureName, latchKey, { round: currentRound, activeCreature: creatureName }, campaignName);
     dispatch();
     return true;
 }

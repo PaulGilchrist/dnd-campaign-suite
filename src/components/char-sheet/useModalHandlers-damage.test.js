@@ -22,8 +22,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useModalHandlers from './useModalHandlers.js';
 
 // Services the damage lane calls directly — controllable, deterministic values.
+// Owner ruling 2026-12-19 [10] (rider crit = CRIT-DOUBLES): rollExpressionDoubled
+// joins the factory — the rider modal lane's crit face rolls the canonical
+// doubled dispatcher (the step lane's twin pin lives in
+// attackRollDamageSteps-featureDamage.test.js). markCritDoubledGroups is NOT
+// mocked: the shared zero-import stamp (services/combat/critFormulaStamp.js)
+// runs REAL here, so the `*2` formula bytes are pinned against the live idiom.
 vi.mock('../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
+    rollExpressionDoubled: vi.fn(),
 }));
 
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -64,7 +71,7 @@ vi.mock('../../services/automation/handlers/combat/bonusAttacksHandler.js', () =
     handle: vi.fn(),
 }));
 
-import { rollExpression } from '../../services/dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
@@ -337,6 +344,9 @@ describe('useModalHandlers - damage type handlers', () => {
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
             expect(rollExpression).toHaveBeenCalledWith('1d4');
+            // Non-crit face: the doubled roller is never touched (the dispatcher
+            // gate is pending.isCrit — owner ruling 2026-12-19 [10]).
+            expect(rollExpressionDoubled).not.toHaveBeenCalled();
             expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
@@ -454,6 +464,51 @@ describe('useModalHandlers - damage type handlers', () => {
                 rolls: [5],
                 modifier: 'rider-ctx',
             });
+        });
+
+        // Owner ruling 2026-12-19 [10] (Enhanced Unarmed Strike rider crit =
+        // CRIT-DOUBLES — rules-faithful: crits double damage dice): the modal
+        // twin of the step lane's crit face (attackRollDamageSteps-featureDamage
+        // .test.js). The crit flag rides pendingDamage from the pipeline pause
+        // snapshot (actionPipeline.js stamps it; applyPauseState carries it),
+        // so a crit rolls the rider die through the canonical doubled
+        // dispatcher and stamps the `*2` marker with the REAL shared stamp
+        // (critFormulaStamp.js — zero-import, not mocked). W6(a) REPLACEMENT
+        // semantics UNCHANGED: the doubled rider roll still REPLACES the base
+        // payload, never adds to it.
+        it('CRIT-DOUBLES the rider die on a critical hit — doubled total via rollExpressionDoubled, *2 marker, single-set rolls, replacement intact', () => {
+            const pending = {
+                attack: { name: 'Unarmed Strike' },
+                formula: '1d4',
+                total: 5,
+                rolls: [5],
+                rider: 'rider-ctx',
+                isCrit: true,
+                _attackRider: {
+                    name: 'Unarmed Fighting',
+                    options: [{ name: '1d6 Damage', effect: 'damage_bonus', damageExpression: '1d6 + STR modifier', damageType: 'Bludgeoning' }],
+                },
+            };
+            // Faithful doubled face for '1d6 + 3' (crit-ledger-shape twin
+            // shape): rolled 4, doubled 2×4 + flat 3 = 11, single-set rolls.
+            rollExpressionDoubled.mockReturnValueOnce({ total: 11, rolls: [4], doubledRolls: [4, 4], modifier: 3 });
+            const deps = createDeps({
+                pendingDamage: pending,
+                playerStats: { name: 'TestFighter', abilities: [{ name: 'Strength', bonus: 3 }] },
+            });
+            useModalHandlers(deps).handleEnhancedUnarmedChoice('1d6 Damage');
+            // The doubled roller receives the UNMARKED resolved expression
+            // (marker is post-roll display — crit-ledger-shape idiom).
+            expect(rollExpressionDoubled).toHaveBeenCalledWith('1d6 + 3');
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(deps.proceedWithDamage).toHaveBeenCalledWith({
+                attack: pending.attack,
+                formula: '1d6*2 + 3 [Bludgeoning]',
+                total: 11,
+                rolls: [4],
+                modifier: 'rider-ctx',
+            });
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
         });
 
         it('refuses LOUDLY (console.error) on an unresolvable rider expression — the silent drop was the inertness face', () => {

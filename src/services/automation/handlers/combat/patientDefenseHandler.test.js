@@ -100,7 +100,14 @@ describe('patientDefenseHandler — insufficient focus (plain Disengage refusal)
         expect(result.payload.description).toBe(
             'TestMonk used Patient Defense: Disengage as a bonus action. (No Focus Points available for Dodge. 0/1 Focus Points)'
         );
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // Census extension (owner ruling 2026-12-19): the refusal branch STILL
+        // stamps the Disengage event (it grants Disengage) — the pin's intent
+        // is ZERO FP SPEND, so filter the focusPoints writes (the CLA-247
+        // idiom the heightened sibling below uses).
+        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'focusPoints',
+        );
+        expect(focusWrites).toHaveLength(0);
         expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
@@ -308,6 +315,72 @@ describe('patientDefenseHandler — CLA-247 single FP writer', () => {
 
         expect(listener).toHaveBeenCalledTimes(1);
         window.removeEventListener('focus-points-updated', listener);
+    });
+});
+
+// ── Census extension (owner ruling 2026-12-19): the Disengage event ───────
+// Patient Defense grants the Disengage action on BOTH branches ("Take Disengage
+// as Bonus Action, or expend 1 Focus Point for Disengage + Dodge") — each branch
+// stamps the campaign-level lastDisengageAction event ALONGSIDE the branch's
+// existing state writes (common/disengageEvent.js; real combatData cache is
+// cold → round 1, the sibling-lane idiom).
+
+describe('patientDefenseHandler — Disengage event census extension (owner ruling 2026-12-19)', () => {
+
+    it('spend branch (FP≥cost) stamps the event alongside the FP spend + Dodge state', async () => {
+        setupRuntimeMocks({
+            'TestMonk:focusPoints:test-campaign': 2,
+        });
+        stubRolls([]);
+
+        await handle(makeAction(), makePlayerStats(2, 2), campaignName);
+
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'lastDisengageAction',
+            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Patient Defense', round: 1 }),
+            campaignName,
+        );
+        // Alongside, never replacing: the branch's FP spend still lands.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'focusPoints', 1, campaignName);
+    });
+
+    it('refusal branch (FP<cost) still stamps — the branch grants Disengage without the spend', async () => {
+        setupRuntimeMocks({
+            'TestMonk:focusPoints:test-campaign': 0,
+        });
+
+        await handle(makeAction(), makePlayerStats(2, 0), campaignName);
+
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'lastDisengageAction',
+            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Patient Defense', round: 1 }),
+            campaignName,
+        );
+        // Zero spend: no focusPoints write accompanies the stamp.
+        const focusWrites = runtimeState.setRuntimeValue.mock.calls.filter(
+            call => call[1] === 'focusPoints',
+        );
+        expect(focusWrites).toHaveLength(0);
+    });
+
+    it('heightened spend branch stamps with the Heightened source name', async () => {
+        setupRuntimeMocks({
+            'TestMonk:focusPoints:test-campaign': 2,
+            'TestMonk:tempHp:test-campaign': 0,
+        });
+        stubRolls([0.9, 0.8]); // d6 rolls: 6 + 5 = 11
+
+        await handle(
+            makeAction({ name: 'Heightened Patient Defense' }),
+            makePlayerStats(10, 2, 6),
+            campaignName
+        );
+
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+            'campaign', 'lastDisengageAction',
+            expect.objectContaining({ creatureName: 'TestMonk', sourceName: 'Heightened Patient Defense', round: 1 }),
+            campaignName,
+        );
     });
 });
 

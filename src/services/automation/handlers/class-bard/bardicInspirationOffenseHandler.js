@@ -30,6 +30,13 @@ export async function handle(action, playerStats, campaignName) {
     }
 
     const grantedBy = getRuntimeValue(playerName, 'bardicInspirationGrantedBy', campaignName) || 'unknown';
+    // Intentional non-attack reader — ungated per ruling 2026-12-19 :1119.
+    // This read is COSMETIC: it only decorates the popup copy ("Bonus damage
+    // applied to <target>" vs the manual-add fallback) — the BI die is rolled and
+    // spent unconditionally, and NO refusal path keys off the record, so there is
+    // no trigger decision to gate. The synthesized "Combat Inspiration - Offense"
+    // row (CharSheet.jsx) consumes the die after the player's own attack hit; the
+    // record's rollType never decides anything here.
     const lastAttack = await findLastAttack(campaignName);
     let bonusDescription = '';
     let defenderHp = null;

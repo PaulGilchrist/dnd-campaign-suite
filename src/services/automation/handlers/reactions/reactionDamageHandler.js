@@ -136,7 +136,13 @@ async function gateCreatureHitHolder(action, auto, playerStats, campaignName) {
     const lastAttack = await findLastAttack(campaignName);
     const attackerName = lastAttack.attackerName;
 
-    if (!lastAttack.attackEvent || !attackerName) {
+    // #803 rollType gate (owner ruling 2026-12-19 :1119 BATCH 2): this holder-hit
+    // gate serves the ATTACK-ONLY 'creature_within_5ft_hits_on_attack_roll' trigger
+    // (2024 Warrior of Mercy "when a creature you can see within 5 feet of you hits
+    // on an attack roll"). A non-attack stamp (save, spell-save, check, …) or a
+    // missing rollType is refused — fail-closed, #689 canonical shape, same refusal
+    // face as the missing record.
+    if (!lastAttack.attackEvent || lastAttack.attackEvent.rollType !== 'attack' || !attackerName) {
         return { refusal: refuse(`No recent attack found. ${action.name} triggers when a creature within 5 feet of you hits you on an attack roll.`) };
     }
     if (attackerName === playerName) {

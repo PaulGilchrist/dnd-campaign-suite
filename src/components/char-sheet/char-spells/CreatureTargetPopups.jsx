@@ -8,6 +8,7 @@ import { rangeToFeet } from '../../../services/rules/combat/rangeValidation.js';
 import { authoredCubeSideFt } from '../../../services/maps/areaMembership.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { recastToggleOffDisclosure } from '../../../services/automation/common/buffToggle.js';
+import { useDiceRollPopup } from '../../../hooks/combat/DiceRollContext.js';
 
 function renderCreaturePopup(spec, props) {
     if (!spec.guard) return null;
@@ -141,6 +142,10 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
         handleTruePolymorphPathSelect,
         handleTruePolymorphSkip,
     } = props;
+    // The char-sheet shared popup lane (DiceRollContext.Provider wraps the whole
+    // sheet tree — CharSheet.modals.jsx renderPopup renders the automation_info
+    // face), the same setter CharSpells.jsx itself feeds the spell flow.
+    const { setPopupHtml } = useDiceRollPopup();
 
     const handleShapechangeConfirm = async (form) => {
         // SP-103: recast while transformed is a free RAW form change — no slot spend.
@@ -159,7 +164,17 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
                 freeCastAuthorized,
             });
         }
-        await confirmShapechangeTransform({
+        // Q14 (:1123 sibling extension of the #696/#813 idiom, owner ruling
+        // 2026-12-19): the service's {ok:false} settles must SURFACE — the
+        // transform stays unexecuted and the player learns why. Two refusal
+        // reasons, copy byte-identical with the CharSheet.jsx landed twin:
+        // not_shapechanged (a form change at a caster that is not transformed —
+        // never the combat claim over that cause) and no_target (the shared
+        // not-in-combat copy — the self-target caster missing from the
+        // initiative tracker refuses here). Success keeps the lane's existing
+        // close semantics (this local runner never closed the chooser; the
+        // pendingShapechange machine owns its lifecycle).
+        const result = await confirmShapechangeTransform({
             targetName: playerStats.name,
             form,
             casterName: playerStats.name,
@@ -169,6 +184,15 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
             campaignName,
             formChange: isFormChange,
         });
+        if (!result.ok) {
+            setPopupHtml({
+                type: 'automation_info',
+                name: 'Shapechange',
+                description: result.reason === 'not_shapechanged'
+                    ? `${playerStats.name} is not transformed — the form change was not applied. Cast Shapechange on them first.`
+                    : `${playerStats.name} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`,
+            });
+        }
     };
 
     return (

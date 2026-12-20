@@ -6,8 +6,11 @@
 //    it — the target-confirm payload leg defaults to 'creature_to_creature' when the
 //    persist is missing, so complex-handlers.spells passes with or without it.
 //  * Animal Shapes stage-2→3 handoff: the beast map threads to applyAnimalShapes and
-//    the beast-picker popup closes even when the apply is rejected (ok:false) —
-//    a stuck picker blocks the turn.
+//    the beast-picker popup is REPLACED by the honest automation_info refusal on
+//    a rejected apply (ok:false) — the service's own reason mapped to copy
+//    byte-identical with the CharSheet.jsx landed twin (owner ruling 2026-12-19,
+//    :1123 sibling extension of the #696/#813 idiom; the old "closes even when
+//    rejected" pin flipped with the fix). No stuck picker, no silent close.
 // Deliberately NOT here (owned elsewhere): picker popup payload authority + TP slot
 // payment legs (confirm-payloads, complex-handlers.spells), TP skip mid-machine
 // (special-paths.animal-polymorph), no-pending guards (handler-guards), the
@@ -21,6 +24,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
 import { applyAnimalShapes } from '../../services/automation/handlers/spells/animalShapesService.js';
+import { setRuntimeValue } from '../runtime/useRuntimeState.js';
 
 // ── Minimal mocks (only what this lane's state machines exercise) ──────────────
 
@@ -148,7 +152,9 @@ vi.mock('../../services/automation/handlers/spells/polymorphService.js', () => (
 }));
 
 vi.mock('../../services/automation/handlers/spells/animalShapesService.js', () => ({
-  applyAnimalShapes: vi.fn(() => Promise.resolve({ ok: false })),
+  // Configurable per test — the settle's ok/reason IS the unit under test now
+  // (the honest-refusal faces pin the exact payload per reason).
+  applyAnimalShapes: vi.fn(),
 }));
 
 vi.mock('../../services/automation/handlers/spells/truePolymorphService.js', () => ({
@@ -283,7 +289,8 @@ describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
     vi.clearAllMocks();
   });
 
-  it('beast-confirm threads the beast map to applyAnimalShapes and closes the popup even when rejected', async () => {
+  it('beast-confirm threads the beast map to applyAnimalShapes and surfaces a no_targets refusal as an honest automation_info popup', async () => {
+    vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, reason: 'no_targets' });
     const { result, setPopupHtml } = renderFlow();
 
     await openAnimalShapesBeastPicker(result);
@@ -295,16 +302,63 @@ describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
       targets: ['Goblin A'],
     }));
 
+    // Scope the zero-write census to the beast-confirm press itself.
+    vi.mocked(setRuntimeValue).mockClear();
     await act(async () => {
       await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
     });
 
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
     expect(applyAnimalShapes).toHaveBeenCalledWith(expect.objectContaining({
       targetBeastMap: { 'Goblin A': 'Wolf' },
       casterName: 'TestSorcerer',
       campaignName: 'test-campaign',
     }));
-    // Rejection must still tear the picker down — a stuck popup blocks the turn.
+    // The refusal SURFACES (owner ruling 2026-12-19, :1123 sibling extension):
+    // the picker is REPLACED by the automation_info popup carrying the
+    // service's own reason mapped to the landed-twin copy — never a silent
+    // close, never a stuck picker.
+    expect(setPopupHtml).toHaveBeenLastCalledWith({
+      type: 'automation_info',
+      name: 'Animal Shapes',
+      description: 'No allies were selected — the transformation was not applied. Choose at least one ally to transform.',
+    });
+    // Zero state writes on the refusal path.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('aggregate refusal ({ok:false, results}) surfaces the not-in-combat remedial copy', async () => {
+    // The service's aggregate shape: per-target causes are no_target, so the
+    // remedial mirrors the shared not-in-combat step (landed-twin copy).
+    vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, results: [{ ok: false, reason: 'no_target' }] });
+    const { result, setPopupHtml } = renderFlow();
+
+    await openAnimalShapesBeastPicker(result);
+
+    await act(async () => {
+      await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
+    });
+
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    expect(setPopupHtml).toHaveBeenLastCalledWith({
+      type: 'automation_info',
+      name: 'Animal Shapes',
+      description: 'One or more allies could not be transformed. Add them to the initiative tracker first.',
+    });
+  });
+
+  it('accepted apply still tears the picker down (setPopupHtml(null))', async () => {
+    vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: true });
+    const { result, setPopupHtml } = renderFlow();
+
+    await openAnimalShapesBeastPicker(result);
+
+    await act(async () => {
+      await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
+    });
+
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
     expect(setPopupHtml).toHaveBeenLastCalledWith(null);
+    expect(setPopupHtml).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'automation_info' }));
   });
 });

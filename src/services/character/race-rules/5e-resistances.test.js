@@ -1,9 +1,12 @@
 // @maintained-by-ai 2026-12-18
 /**
- * Lane: getResistances (5e.js:76-99) per FAMILY SEAM MAP in 2024-immunities.test.js
- * and 5e-immunities.test.js headers (cited, not edited) — CONSTANT-driven channel
- * (Dwarf/Elf/Halfling/Tiefling name equality), subrace.damage_resistance canonical
- * type-string extraction, nested Stout Halfling name check, custom playerSummary.resistances
+ * Lane: getResistances (5e.js:76-113) per FAMILY SEAM MAP in 2024-immunities.test.js
+ * and 5e-immunities.test.js headers (cited, not edited) — structured race +
+ * subrace damage_resistance reads via normalizeDamageResistanceTypes (owner
+ * ruling 2026-12-19 BATCH 4 convergence: the Dwarf/Tiefling race-NAME
+ * hardcodes retired, the disk rows carry the fields), CONDITION-resistance
+ * constants (Elf 'Charm' / Halfling 'Frightened' — no structured face on
+ * disk), nested Stout Halfling name check, custom playerSummary.resistances
  * merge/dedup/sort. Do not re-pin other lanes here.
  *
  * MIRROR DELTAS vs 2024-resistances (pinned from THIS lane's 5e.js,
@@ -13,19 +16,21 @@
  *    and NO runtime lineage channel — getResistances never calls
  *    getRuntimeValue, so no mocks, no spies, no afterEach needed (the single
  *    console.error spy below pins the loud-shape contract, not runtime state).
- *  - else-if chain order is the contract: Dwarf constant beats any
- *    subrace.damage_resistance, and subrace.damage_resistance shadows the
- *    Elf/Halfling/Tiefling constants (proven below, synthetic shadows).
+ *  - race- and subrace-level damage_resistance reads are INDEPENDENT (BATCH 4:
+ *    the old else-if chain — Dwarf constant beating any subrace field, a
+ *    subrace field shadowing the Elf constant — is retired; no disk race
+ *    carries both faces, so no value moves; proven below, synthetic shadows).
  *  - Comparator: BOTH branches end in default ASCII sort() — deduplicateAndSort
  *    without a sortKey is unique.sort() (shared/deduplicateAndSort.js:11), so
  *    'Zebra' < 'apple'. No localeCompare here (unlike 2024's final sort).
  *
  * DISK ANCHOR: public/data/races.json (verified verbatim 2026-12-11):
- *  - Dwarf race-level "damage_resistance": "Poison" (races.json:246) is IGNORED
- *    (code reads subrace.damage_resistance only); the constant Dwarf→'Poison'
- *    matches the disk trait intent "resistance against poison damage"
- *    (lowercase 'against' wording — 5e differs from 2024 'Resistance to', and
- *    no regex reads it).
+ *  - Dwarf race-level "damage_resistance": "Poison" (races.json:246) and
+ *    Tiefling "Fire" ARE READ (owner ruling 2026-12-19 BATCH 4 — the
+ *    race-NAME hardcodes retired; the fields are the canonical grant, values
+ *    unchanged). The disk trait prose ("resistance against poison damage",
+ *    lowercase 'against' wording — 5e differs from 2024 'Resistance to') is
+ *    never parsed by this lane; no regex reads it.
  *  - Dragonborn subraces (e.g. Gold Dragonborn 'Fire') and Genasi subraces
  *    are the disk population of subrace.damage_resistance. Disk carries exactly
  *    two shapes: a single type string, or an array of type strings (Earth
@@ -35,14 +40,14 @@
  *    Shapes disk never carries are loud (console.error) and grant nothing.
  *  - Disk Halfling subraces are 'Lightfoot Halfling'/'Stout Halfling'
  *    (races.json:945/:966). The poison grant is the 'Stout Halfling' NAME
- *    check (5e.js:89 — fixpass#606 corrected the dead 'Scout Halfling'
+ *    check (5e.js:105 — fixpass#606 corrected the dead 'Scout Halfling'
  *    constant that existed nowhere on disk). The disk subrace row carries NO
  *    structured damage_resistance; the grant's only disk carrier is the
  *    "Stout Resilience" trait prose (races.json:979-981: "…resistance against
  *    poison damage"), which this lane never parses — name equality is the
  *    canonical channel on BOTH consumer shapes (rules-senses.js:22 raw summary
  *    subrace {name} + rulesFactory.js:48 full getRace race with racial_traits).
- *    Sibling resistancesValidation.js:56-58 reads the same grant from trait
+ *    Sibling resistancesValidation.js:52-54 reads the same grant from trait
  *    text in its own lane — its 'Scout Resilience' text check no longer
  *    matches the corrected disk row (wizard-lane mismatch reported for a
  *    follow-up ruling; this lane is unaffected). (FIX LANDED 2026-12-18,
@@ -87,18 +92,25 @@ describe('raceRules 5e - getResistances', () => {
     expect(raceRules.getResistances({ race: { name: 'Human', traits: [DWARVEN_RESILIENCE_5E] } })).toEqual([]);
   });
 
-  it('grants constant resistances for exact case-sensitive race names only (exact set)', () => {
-    expect(raceRules.getResistances({ race: { name: 'Dwarf' } })).toEqual(['Poison']);
+  it('grants the disk structured race fields (BATCH 4: field, not name — values unchanged) and the condition constants for exact case-sensitive names', () => {
+    // disk-verbatim race rows carry the fields (races.json: Dwarf "Poison", Tiefling "Fire")
+    expect(raceRules.getResistances({ race: { name: 'Dwarf', damage_resistance: 'Poison' } })).toEqual(['Poison']);
+    expect(raceRules.getResistances({ race: { name: 'Tiefling', damage_resistance: 'Fire' } })).toEqual(['Fire']);
+    // condition-resistance constants: no structured face on disk — name equality
     expect(raceRules.getResistances({ race: { name: 'Elf' } })).toEqual(['Charm']);
     expect(raceRules.getResistances({ race: { name: 'Halfling' } })).toEqual(['Frightened']);
-    expect(raceRules.getResistances({ race: { name: 'Tiefling' } })).toEqual(['Fire']);
     // strict === : lowercase and disk subrace-style names fall through
     expect(raceRules.getResistances({ race: { name: 'elf' } })).toEqual([]);
     expect(raceRules.getResistances({ race: { name: 'High Elf' } })).toEqual([]);
     expect(raceRules.getResistances({ race: { name: 'Human' } })).toEqual([]);
+    // the retired name-hardcode shape: a race NAME alone no longer grants —
+    // the structured field is the carrier (mutant: re-adding a Dwarf/Tiefling
+    // name hardcode turns these RED)
+    expect(raceRules.getResistances({ race: { name: 'Dwarf' } })).toEqual([]);
+    expect(raceRules.getResistances({ race: { name: 'Tiefling' } })).toEqual([]);
   });
 
-  it('Halfling nested subrace check: disk name "Stout Halfling" adds Poison; Lightfoot does not; the dead "Scout Halfling" name matches nothing (mutant: reverting the 5e.js:89 constant turns the Stout assertion RED)', () => {
+  it('Halfling nested subrace check: disk name "Stout Halfling" adds Poison; Lightfoot does not; the dead "Scout Halfling" name matches nothing (mutant: reverting the 5e.js:105 constant turns the Stout assertion RED)', () => {
     // disk subrace verbatim (races.json:966): 5e poison resistance via
     // "Stout Resilience" — the NAME channel grants on both consumer shapes
     expect(raceRules.getResistances({ race: { name: 'Halfling', subrace: { name: 'Stout Halfling' } } }))
@@ -116,15 +128,19 @@ describe('raceRules 5e - getResistances', () => {
       .toEqual(['Frightened']);
   });
 
-  it('subrace.damage_resistance: canonical individual type strings, beats Dwarf constant, shadows Elf constant; race-level field ignored', () => {
-    // branch 1 precedence: Dwarf constant wins over any subrace value
-    expect(raceRules.getResistances({ race: { name: 'Dwarf', subrace: { damage_resistance: 'Fire' } } }))
-      .toEqual(['Poison']);
-    // race-level damage_resistance (disk Dwarf:246, Tiefling:1112) is never read
-    expect(raceRules.getResistances({ race: { name: 'Human', damage_resistance: 'Poison' } })).toEqual([]);
-    // else-if chain reality: subrace value shadows the Elf constant (synthetic shadow)
+  it('race + subrace damage_resistance: INDEPENDENT reads (BATCH 4), canonical individual type strings; the old else-if shadowing is retired', () => {
+    // disk-verbatim Dwarf shape (race field) + a synthetic subrace field: BOTH
+    // grant — the reads are independent (old chain: the Dwarf constant won and
+    // the subrace field was never read; no disk Dwarf subrace carries a field)
+    expect(raceRules.getResistances({ race: { name: 'Dwarf', damage_resistance: 'Poison', subrace: { damage_resistance: 'Fire' } } }))
+      .toEqual(['Fire', 'Poison']);
+    // race-level damage_resistance is now read for ANY race (disk population:
+    // Dwarf/Tiefling only — the synthetic Human row proves the mechanism)
+    expect(raceRules.getResistances({ race: { name: 'Human', damage_resistance: 'Poison' } })).toEqual(['Poison']);
+    // the Elf constant and a subrace field coexist (old chain: the field
+    // shadowed the constant — synthetic shadow)
     expect(raceRules.getResistances({ race: { name: 'Elf', subrace: { damage_resistance: 'Fire' } } }))
-      .toEqual(['Fire']);
+      .toEqual(['Charm', 'Fire']);
     // disk scalar row (Gold Dragonborn, races.json verbatim 'Fire')
     expect(raceRules.getResistances({ race: { name: 'Dragonborn', subrace: { name: 'Gold Dragonborn', damage_resistance: 'Fire' } } }))
       .toEqual(['Fire']);
@@ -139,7 +155,8 @@ describe('raceRules 5e - getResistances', () => {
       expect(raceRules.getResistances({ race: { name: 'Genasi', subrace: { name, damage_resistance: damageResistances } } }))
         .toEqual(damageResistances);
     }
-    // subrace present without damage_resistance falls through to the race constant
+    // subrace present without damage_resistance: the Elf constant still grants
+    // independently (BATCH 4: no else-if chain between the reads)
     expect(raceRules.getResistances({ race: { name: 'Elf', subrace: { name: 'High Elf' } } }))
       .toEqual(['Charm']);
   });
@@ -164,7 +181,7 @@ describe('raceRules 5e - getResistances', () => {
     expect(raceRules.getResistances({ race: { name: 'Elf' }, resistances: ['Charm', 'Lightning'] }))
       .toEqual(['Charm', 'Lightning']); // Charm deduplicated to one
     // ASCII sort(), not localeCompare: uppercase precedes lowercase
-    expect(raceRules.getResistances({ race: { name: 'Dwarf' }, resistances: ['apple', 'Zebra'] }))
+    expect(raceRules.getResistances({ race: { name: 'Dwarf', damage_resistance: 'Poison' }, resistances: ['apple', 'Zebra'] }))
       .toEqual(['Poison', 'Zebra', 'apple']);
     expect(raceRules.getResistances({ race: { name: 'Elf' }, resistances: [] })).toEqual(['Charm']);
     expect(raceRules.getResistances({ race: { name: 'Elf' }, resistances: undefined })).toEqual(['Charm']);

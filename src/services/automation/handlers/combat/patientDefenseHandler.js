@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 async function applyPatientDefense({ action, auto, playerStats, playerName, campaignName, isHeightened, cost, currentFocus }) {
     await setRuntimeValue(playerName, 'focusPoints', currentFocus - cost, campaignName);
@@ -34,6 +35,14 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
 
     description += ` (${currentFocus - cost} Focus Points remaining).`;
 
+    // Census extension (owner ruling 2026-12-19): Patient Defense grants the
+    // Disengage action on BOTH branches ("Take Disengage as Bonus Action, or
+    // expend 1 Focus Point for Disengage + Dodge") — this FP branch stamps the
+    // campaign-level lastDisengageAction event ALONGSIDE the state writes above
+    // (the 2024 Sentinel Guardian disjunct's own read path,
+    // common/disengageEvent.js).
+    stampDisengageActionEvent({ creatureName: playerName, sourceName: action.name, campaignName });
+
     const logDesc = isHeightened && tempHpRoll
         ? `${playerName} used ${action.name} to Disengage and Dodge with ${tempHpRoll} temporary hit points`
         : `${playerName} used ${action.name} to Disengage and Dodge`;
@@ -57,6 +66,11 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
 }
 
 async function refusePatientDefenseDodge({ action, auto, playerName, campaignName, isHeightened, cost, currentFocus }) {
+    // Census extension (owner ruling 2026-12-19): the no-FP branch STILL grants
+    // the Disengage action (Disengage-only, no Dodge) — stamp the campaign-level
+    // lastDisengageAction event ALONGSIDE the branch (common/disengageEvent.js).
+    stampDisengageActionEvent({ creatureName: playerName, sourceName: action.name, campaignName });
+
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,

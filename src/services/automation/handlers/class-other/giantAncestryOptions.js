@@ -1,5 +1,3 @@
-export const GIANT_ANCESTRY_KEY = 'giantAncestrySelection';
-
 export const GIANT_OPTIONS = [
     {
         name: "Cloud's Jaunt",

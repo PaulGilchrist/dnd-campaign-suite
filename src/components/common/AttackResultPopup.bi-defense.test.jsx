@@ -258,6 +258,71 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
     });
   });
 
+  // #763 follow-on (owner ruling 2026-12-19 — the BI-defense log face, twin of
+  // the #788 Q3 fix 2 for the precision-conversion face): the log's attack
+  // total reads the MODE-SELECTED d20 (computeFinalRoll — advantage → higher,
+  // disadvantage → lower, normal → first), never rolls[0], and never
+  // fabricates a 0 for a missing die (#33b no-fabrication doctrine).
+  describe('log-face attack total (mode-selected die)', () => {
+    it('logs the HIGHER die under advantage when rolls[0] is the discarded lower die', async () => {
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+      // rolls[0] = 5 would log the discarded face (5 + 3 = 8); the mode-selected
+      // face is 17 → 17 + 3 = 20 < 29, so the miss narrative carries the honest
+      // total the popup itself displays.
+      renderPopup({ popupHtml: biDefensePopup({ rolls: [5, 17], forcedMode: 'advantage' }) });
+      clickBiDefense();
+
+      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
+
+      const [, entry] = logService.addEntry.mock.calls[0];
+      expect(entry.description).toContain(`Attack total (20) < new AC (${MISS_AC + DIE})`);
+      expect(entry.description).not.toContain('Attack total (8)');
+    });
+
+    it('logs the LOWER die under disadvantage when rolls[0] is the discarded higher die', async () => {
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+      // rolls[0] = 17 would log 20; the mode-selected face is 5 → 5 + 3 = 8 >= 4.
+      renderPopup({ popupHtml: biDefensePopup({ rolls: [17, 5], forcedMode: 'disadvantage', targetAc: HIT_AC }) });
+      clickBiDefense();
+
+      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
+
+      const [, entry] = logService.addEntry.mock.calls[0];
+      expect(entry.description).toContain(`(8 >= ${HIT_AC + DIE})`);
+      expect(entry.description).not.toContain('(20 >= 4)');
+    });
+
+    it('logs the first die under normal mode (the second stamped die is ignored)', async () => {
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+      // buildPopupData stamps [r1, r2] even without a forced mode; normal reads r1.
+      renderPopup({ popupHtml: biDefensePopup({ rolls: [18, 4] }) });
+      clickBiDefense();
+
+      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
+
+      const [, entry] = logService.addEntry.mock.calls[0];
+      expect(entry.description).toContain(`Attack total (${ATTACK_TOTAL}) < new AC (${MISS_AC + DIE})`);
+    });
+
+    it('omits the attack total — never fabricates a 0 — when the popup carries no die', async () => {
+      const consoleError = silenceConsole();
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+
+      renderPopup({ popupHtml: biDefensePopup({ rolls: [] }) });
+      clickBiDefense();
+
+      // The defense itself happened (die spent, AC boosted) — the log entry
+      // stands, but the arithmetic clause is omitted instead of invented.
+      await waitFor(defenseResolved);
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      const [, entry] = logService.addEntry.mock.calls[0];
+      expect(entry.description).toContain(`rolling ${DIE} to boost AC to ${MISS_AC + DIE}`);
+      expect(entry.description).not.toContain('Attack total');
+      expect(entry.description).not.toContain('(0');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+    });
+  });
+
   describe('granted-state reset', () => {
     it('clears the granted die, combat options, and grantor after the defense resolves', async () => {
       mockBardReads({ bardicInspirationUses: { current: 1 } });

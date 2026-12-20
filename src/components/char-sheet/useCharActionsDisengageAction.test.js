@@ -7,20 +7,23 @@
 // lastDisengageAction event (common/disengageEvent.js — the #398 lastSpellCast
 // shape; the RECORD's shape — round source, timestamp — is pinned in
 // disengageEvent.test.js, so this rig mocks the stamp module at the seam and
-// pins the lane's contract: the right creature + source). OWNER-RIDER law
-// (QUEUED, not implemented): the ruling's literal mandate is the EVENT SOURCE
-// only — this lane must NOT write the no_opportunity_attacks state (the
-// action's RAW OA-protection effect); the pinned census below proves the
-// event-only shape (the injected createHooks setter is the lane's ONLY store
-// channel — it stays untouched). L5 lane mirrors the verified Hide/Dodge/
+// pins the lane's contract: the right creature + source). OWNER-RIDER (ruled
+// YES 2026-12-19, supersedes the #794 event-only pin): the base click writes
+// BOTH faces — the event AND the no_opportunity_attacks state (self-target te
+// via the canonical writeTargetEffectsBucket seam + the single
+// until-start-of-next-turn expiry clock — the same shape the verified
+// bonusActionChoiceHandler.grantDisengage lane writes; the te module is mocked
+// at the seam here, the clock rides the lane's injected addExpiration channel,
+// the Dodge lane's own channel). L5 lane mirrors the verified Hide/Dodge/
 // Grapple siblings (useCharActionsHideAction.test.js rig): cannotAct gate
-// (zero charge/stamp/log) → action-slot charge → event stamp → popup +
-// ability_use row.
+// (zero charge/write/stamp/log) → action-slot charge → state write → event
+// stamp → popup + ability_use row.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useCharActionsBaseActions from './useCharActionsBaseActions.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { stampDisengageActionEvent } from '../../services/automation/common/disengageEvent.js';
-import { createHooks, mockSetPopupHtml, mockAddEntry, campaignName } from './useCharActionsBaseActions.test-utils.js';
+import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js';
+import { createHooks, mockSetPopupHtml, mockAddEntry, mockAddExpiration, campaignName } from './useCharActionsBaseActions.test-utils.js';
 import { CANNOT_ACT_REASON } from '../../services/combat/canTakeAction.js';
 
 // Pin the L5-002 seam the same way the Hide (#2066), Dodge (#2066) and
@@ -33,11 +36,20 @@ vi.mock('../../services/combat/chargeEconomy.js', () => ({
 // PP173/#402: the event-stamp module is mocked AT THE SEAM — the lane's
 // contract is "stamp with the right creature/source"; the record's shape
 // lives in disengageEvent.test.js. Mocking here also keeps the real runtime
-// store out of the stamp chain, so the injected createHooks setter is the
-// ONLY store channel the lane could write (the owner-rider census below).
+// store out of the stamp chain, so the store writes below are observable at
+// their own seams.
 vi.mock('../../services/automation/common/disengageEvent.js', () => ({
     stampDisengageActionEvent: vi.fn(),
     LAST_DISENGAGE_ACTION_KEY: 'lastDisengageAction',
+}));
+
+// Owner-rider 2026-12-19: the canonical te bucket write seam
+// (targetEffectsBucket.js — the 2026-12-01 owner ruling's canonical home for
+// every targetEffects write) is mocked AT THE SEAM: the lane's contract is
+// "append the self no_opportunity_attacks te row" — the row shape is pinned
+// below, the bucket mechanics live in targetEffectsBucket's own tests.
+vi.mock('../../services/combat/conditions/targetEffectsBucket.js', () => ({
+    writeTargetEffectsBucket: vi.fn(),
 }));
 
 describe('useCharActionsBaseActions — handleDisengageAction (base Disengage lane, PP173/#402)', () => {
@@ -45,7 +57,7 @@ describe('useCharActionsBaseActions — handleDisengageAction (base Disengage la
         vi.clearAllMocks();
     });
 
-    it('cannotAct gate refuses without charging, stamping, or logging — and pops the shared reason (RB-1115)', async () => {
+    it('cannotAct gate refuses without charging, writing, stamping, or logging — and pops the shared reason (RB-1115)', async () => {
         const hooks = createHooks({ cannotAct: true });
         await useCharActionsBaseActions(hooks).handleDisengageAction();
 
@@ -53,6 +65,10 @@ describe('useCharActionsBaseActions — handleDisengageAction (base Disengage la
         expect(chargeSlot).not.toHaveBeenCalled();
         expect(stampDisengageActionEvent).not.toHaveBeenCalled();
         expect(hooks.setRuntimeValue).not.toHaveBeenCalled();
+        // Owner-rider 2026-12-19: the refusal precedes the state faces too —
+        // no te bucket write, no expiry clock.
+        expect(writeTargetEffectsBucket).not.toHaveBeenCalled();
+        expect(mockAddExpiration).not.toHaveBeenCalled();
         // RB-1115: silent gate → assertCanAct reason popup (UI-only feedback).
         expect(mockSetPopupHtml).toHaveBeenCalledWith(CANNOT_ACT_REASON);
         expect(mockAddEntry).not.toHaveBeenCalled();
@@ -84,17 +100,30 @@ describe('useCharActionsBaseActions — handleDisengageAction (base Disengage la
         });
     });
 
-    it('OWNER-RIDER law: the lane stamps the EVENT only — zero state writes through the store channel', async () => {
+    it('OWNER-RIDER ruled YES (2026-12-19): the click writes BOTH faces — the event stamp AND the no_opportunity_attacks state (te + expiry clock)', async () => {
         const hooks = createHooks();
         await useCharActionsBaseActions(hooks).handleDisengageAction();
 
-        // The ruling's literal mandate is the event source; the base-click
-        // state write (the action's RAW OA protection) is the QUEUED owner
-        // decision — until it rules, the lane writes NOTHING through the
-        // component's store channel (no targetEffects / no no_opportunity_
-        // attacks te), only the event.
-        expect(hooks.setRuntimeValue).not.toHaveBeenCalled();
-        expect(hooks.getRuntimeValue).not.toHaveBeenCalled();
+        // Face 1 — the event (the Guardian disjunct's own read path): exactly
+        // one stamp, the clicking character as creature, the base action as
+        // source (pinned above in the happy-path test).
         expect(stampDisengageActionEvent).toHaveBeenCalledTimes(1);
+        // Face 2 — the state: the canonical self-target te row appended through
+        // writeTargetEffectsBucket (the rig's getter returns undefined → the
+        // bucket starts empty), byte-shape per bonusActionChoiceHandler.grantDisengage.
+        expect(hooks.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+        expect(writeTargetEffectsBucket).toHaveBeenCalledWith([
+            { target: 'TestFighter', source: 'Disengage', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+        ], campaignName);
+        // The single expiry clock on the lane's injected addExpiration channel
+        // (the Dodge lane's own channel — remove_target_effect at turn start).
+        expect(mockAddExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'TestFighter',
+            effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Disengage', target: 'TestFighter' }],
+            campaignName,
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
     });
 });
