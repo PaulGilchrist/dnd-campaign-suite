@@ -40,9 +40,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 /*    off a real 2024 disk row); this file pins the 5e {type,size-      */
 /*    number} side via T1;                                              */
 /*  - roll lane / soulstitch throw-catch → savePath-single-target;      */
-/*  - radiantSoulChaMod positive gate → aoeSpells +                     */
-/*    damageCalculation.test.js; zone repeats → zone quad; magic        */
-/*    missile → helpers-magicMissile;                                   */
+/*  - radiantSoulChaMod SIGNED producer gate (Q13 — zero-floor removed) */
+/*    → THIS file (payload bytes); pre-baked fold → damageCalculation;  */
+/*    zone repeats → zone quad; magic missile → helpers-magicMissile;   */
 /*  - rangeToFeet's own byte table (null/''/'Self' → null, '150 feet'   */
 /*    → 150) → rangeValidation.test.js; this file pins only the         */
 /*    savePath-owned fullSpell.range||spell.range chain (:184);         */
@@ -177,6 +177,7 @@ const fetchSpy = vi.fn();
 /*      the AoE payload (:18-26/:34/:37)                → T1 (armed)   */
 /*  M22 dice NOT rolled at cast time — modal rolls per target → T1     */
 /*  M23 hardcoded action.automation:{} on damage popup (:127) → T1     */
+/*  M24 radiantSoulChaMod SIGNED producer gate (:75-79) → T9           */
 /* ------------------------------------------------------------------ */
 
 describe('savePath.js — damageful AoE save path → saveAttackAoe payload + overlay/fetch seam', () => {
@@ -438,5 +439,48 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
       spell: {},
     }))).rejects.toBeInstanceOf(TypeError);
     expect(consoleSpy).not.toHaveBeenCalled(); // crash is loud at the caller, silent in the span
+  });
+
+  /* ---------------------------------------------------------------- */
+  /*  T9 — Q13 signed-fold producer (resolveRadiantSoulChaMod :71-81): */
+  /*  the armed radiant_soul passive's CHA mod ships SIGNED on the      */
+  /*  payload — the zero-floor is REMOVED (owner ruling 2026-12-19: no  */
+  /*  "minimum of 0" clause in the book). The modal consumer gates      */
+  /*  NONZERO (SaveAttackAoeModal.jsx:637/:1826 twins) and folds ' - N' */
+  /*  onto the stamped target's roll; a 0 scalar stays byte-inert.      */
+  /*  Kills M24.                                                        */
+  /* ---------------------------------------------------------------- */
+  it('Q13 signed fold: the armed producer ships the SIGNED CHA mod — negative rides the payload (never clamps), zero/absent/latched/type-mismatch stay 0', async () => {
+    const armed = (cha) => ({
+      name: 'TestCelestial',
+      abilities: cha === undefined ? [] : [{ name: 'Charisma', bonus: cha }],
+      automation: { passives: [{ type: 'radiant_soul', hasAutomation: true, damageTypes: ['Fire', 'Radiant'] }] },
+    });
+
+    // Negative CHA rides SIGNED — pre-fix the Math.max(0,…) floor clamped this to 0 and
+    // the modal's NONZERO gate stayed byte-inert (the adder was silently forfeited).
+    const neg = await handleSavePath(makeSavePathArgs({ playerStats: armed(-2) }));
+    expect(neg.automationPopup.payload.radiantSoulChaMod).toBe(-2);
+
+    // Positive control — unchanged byte.
+    const pos = await handleSavePath(makeSavePathArgs({ playerStats: armed(3) }));
+    expect(pos.automationPopup.payload.radiantSoulChaMod).toBe(3);
+
+    // Deny gates — every non-folding face still ships 0 (the modal stays byte-inert):
+    // zero mod, absent Charisma ability, once-per-turn latch already burned, damage-type mismatch.
+    const zero = await handleSavePath(makeSavePathArgs({ playerStats: armed(0) }));
+    expect(zero.automationPopup.payload.radiantSoulChaMod).toBe(0);
+    const absent = await handleSavePath(makeSavePathArgs({ playerStats: armed(undefined) }));
+    expect(absent.automationPopup.payload.radiantSoulChaMod).toBe(0);
+    const latched = await handleSavePath(makeSavePathArgs({
+      playerStats: armed(-2),
+      getRuntimeValue: vi.fn(() => true), // _radiantSoul_TestCelestial_oncePerTurn already burned
+    }));
+    expect(latched.automationPopup.payload.radiantSoulChaMod).toBe(0);
+    const mismatch = await handleSavePath(makeSavePathArgs({
+      playerStats: armed(-2),
+      effectiveDamageType: 'Cold', // damageTypes [Fire, Radiant] — no Cold
+    }));
+    expect(mismatch.automationPopup.payload.radiantSoulChaMod).toBe(0);
   });
 });

@@ -414,7 +414,7 @@ describe('knowEnemyHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith(
                 'TestFighter',
                 'relentlessUsedRound',
-                expect.any(Number),
+                expect.any(Object),
                 'test-campaign'
             );
         });
@@ -437,7 +437,7 @@ describe('knowEnemyHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestFighter',
                 'relentlessUsedRound',
-                3,
+                { round: 3, activeCreature: 'TestFighter' },
                 'test-campaign'
             );
             expect(setRuntimeValue).not.toHaveBeenCalledWith(
@@ -451,7 +451,7 @@ describe('knowEnemyHandler', () => {
         it('does not allow relentless more than once per round', async () => {
             getRuntimeValue
                 .mockReturnValueOnce(0)  // superiorityDice
-                .mockReturnValueOnce(3); // relentlessUsedRound — already spent this round
+                .mockReturnValueOnce({ round: 3, activeCreature: 'TestFighter' }); // relentlessUsedRound — already spent this round
             getCurrentCombatRound.mockReturnValue(3);
 
             const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
@@ -467,7 +467,7 @@ describe('knowEnemyHandler', () => {
         it('allows relentless in a new round and re-arms at the new round', async () => {
             getRuntimeValue
                 .mockReturnValueOnce(0)  // superiorityDice
-                .mockReturnValueOnce(2); // relentlessUsedRound — latched last round
+                .mockReturnValueOnce({ round: 2, activeCreature: 'TestFighter' }); // relentlessUsedRound — latched last round
             getCurrentCombatRound.mockReturnValue(5);
             evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue({ total: 4, rolls: [4] });
@@ -481,7 +481,7 @@ describe('knowEnemyHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestFighter',
                 'relentlessUsedRound',
-                5,
+                { round: 5, activeCreature: 'TestFighter' },
                 'test-campaign'
             );
             expect(setRuntimeValue).not.toHaveBeenCalledWith(

@@ -490,9 +490,10 @@ export async function handleVitalityOfTheTree(action, playerStats, campaignName,
     }
 
     const currentRound = getCurrentCombatRound(campaignName);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
     const rageActivationRound = getRuntimeValue(playerName, 'vitalityOfTheTreeRageRound');
 
-    const roundsElapsed = currentRound - (rageActivationRound ?? currentRound);
+    const roundsElapsed = currentRound - (rageActivationRound?.round ?? currentRound);
     // CLA-378: RAW is one creature per turn — clamp maxTargets to 1 code-side.
     const maxTargets = 1;
 

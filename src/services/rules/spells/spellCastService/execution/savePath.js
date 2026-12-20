@@ -64,6 +64,10 @@ function resolveAoeDamageExpression(damageAtSlotLevel, slotLevel) {
 // CLA-279: Radiant Soul (Celestial Patron) — one target of the spell's damage roll gains CHA mod.
 // Gate checked here at cast resolution; the SaveAttackAoeModal stamps the first selected eligible
 // target via pendingRadiantSoulTarget and consumes the once-per-turn flag at damage application.
+// Q13 signed fold (owner ruling 2026-12-19): the mod ships SIGNED — no "minimum of 0" clause in
+// the book; the modal's stamp/fold gates are NONZERO (never `> 0`; SaveAttackAoeModal.jsx:637/
+// :1826 twins) and a negative CHA rides the payload so the modal folds ' - N' onto the stamped
+// target's roll. #798 residual producer floor REMOVED — the modal lane was already signed.
 function resolveRadiantSoulChaMod(playerStats, effectiveDamageType, getRuntimeValue, campaignName) {
     const radiantSoulPassive = playerStats.automation?.passives?.find(p => p.type === 'radiant_soul');
     const radiantSoulTypes = (radiantSoulPassive?.damageTypes || []).map(dt => String(dt).toLowerCase());
@@ -71,7 +75,7 @@ function resolveRadiantSoulChaMod(playerStats, effectiveDamageType, getRuntimeVa
     if (radiantSoulPassive?.hasAutomation
         && radiantSoulTypes.includes(String(effectiveDamageType || '').toLowerCase())
         && !getRuntimeValue(playerStats.name, radiantSoulFlagKey, campaignName)) {
-        return Math.max(0, playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0);
+        return playerStats.abilities?.find(a => a.name === 'Charisma')?.bonus || 0;
     }
     return 0;
 }

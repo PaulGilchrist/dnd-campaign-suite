@@ -31,17 +31,22 @@
  *    (#1371): maxHp falls back only on null/undefined (??), currentHp
  *    additionally rejects ''. Both pinned (SP-060 row D).
  *
- * FIXED (W15(a) ruling, test-maintain-gated.md SESSION 25 :179): the
- * undead/construct exclusion gap — the disk text "This spell has no effect on
- * constructs or undead" (5e 'Heal' row) is now enforced; an undead/construct
- * target gets NO effect (silent null, zero downstream work — no heal, no
- * condition removal, no store reads, no log, no popup). The honest gap pin
- * (undead healed) flipped same-change, re-shaped to the real carrier row
- * (type:'npc' + monsterType per encounterToInitiative.js:177-178; the old
+ * FIXED (W15(a) ruling, test-maintain-gated.md SESSION 25 :179 → Q13 item (4)
+ * full-RAW convergence, owner 2026-12-19): the undead/construct exclusion gap
+ * — the disk text "This spell has no effect on constructs or undead" (5e 'Heal'
+ * row) is now enforced for 5e-context casters via the ONE shared mechanism
+ * (undeadConstructExclusion.js — #796's massHealSpellFactory predicates,
+ * extracted verbatim): a 5e/unset caster's undead/construct target gets NO
+ * effect (silent null, zero downstream work — no heal, no condition removal,
+ * no store reads, no log, no popup); a 2024 caster's IS healed (the 2024 books
+ * REMOVED the clause — SRD 5.2.1 / PHB 2024 p.296; the 2024 disk row carries
+ * none, so the old unconditional gate was STRICTER than 2024 RAW). The honest
+ * gap pin (undead healed) flipped same-change, re-shaped to the real carrier
+ * row (type:'npc' + monsterType per encounterToInitiative.js:177-178; the old
  * type:'undead' mock matched no producer). The gate reads the carrier
  * monsterType lowercased (fleet idiom: spellGateHelpers.js:37-38
- * isSpareTheDyingTarget); the ruling's wording is unconditional — no ruleset
- * branch (the 2024 disk row carries no such clause).
+ * isSpareTheDyingTarget); the rules branch is on the CASTER's `rules` field
+ * (5e/unset blocks; '2024' allows) — pinned both faces below.
  *
  * Condition removal (fix#337S/#349, both FIXED in source, pinned here): the
  * remove-list is DISK-driven per ruleset — 5e disk prose set
@@ -394,25 +399,31 @@ describe('healService.triggerHeal', () => {
         expect([...reads].sort()).toEqual(expectedReads);
     });
 
-    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text
-    // "This spell has no effect on constructs or undead" is now enforced — the
-    // honest gap pin (undead healed, "reported gap; pinning current behavior")
-    // FLIPS to the exclusion. Carrier-row shape per the fleet census
-    // (encounterToInitiative.js:177-178: type:'npc' + monsterType from
-    // monsters.json; the old type:'undead' mock matched no producer). Case
-    // faces: monsters.json ships 'Undead'/'Construct' AND 'undead'/'construct'
-    // — the gate folds consumer-side (sleepService.test.js:389 idiom). NO
-    // effect = silent null with ZERO downstream work (the strict store fake's
-    // reads census proves the gate precedes every HP/condition read).
+    // W15(a) ruling (test-maintain-gated.md SESSION 25 :179) → Q13 item (4)
+    // full-RAW convergence (owner, 2026-12-19): the 5e disk text "This spell
+    // has no effect on constructs or undead" is enforced for 5e-context
+    // casters through the ONE shared mechanism (undeadConstructExclusion.js —
+    // #796's massHealSpellFactory predicates, extracted verbatim). The rules
+    // branch is EXPLICIT here ('5e'); the 2024 healed face + the
+    // unset-default arm are pinned below (the #796
+    // massCureWoundsService.test.js reshape pattern). Carrier-row shape per
+    // the fleet census (encounterToInitiative.js:177-178: type:'npc' +
+    // monsterType from monsters.json; the old type:'undead' mock matched no
+    // producer). Case faces: monsters.json ships 'Undead'/'Construct' AND
+    // 'undead'/'construct' — the gate folds consumer-side (sleepService.test.js:389
+    // idiom). NO effect = silent null with ZERO downstream work (the strict
+    // store fake's reads census proves the gate precedes every HP/condition
+    // read).
+    const playerStats5e = { ...playerStats, rules: '5e' };
     it.each([
         ['Undead carrier row (disk-canon mixed case)', { name: 'Target', type: 'npc', monsterType: 'Undead', currentHp: 30, maxHp: 100 }],
         ['undead lowercase disk face', { name: 'Target', type: 'npc', monsterType: 'undead', currentHp: 30, maxHp: 100 }],
         ['Construct carrier row', { name: 'Target', type: 'npc', monsterType: 'Construct', currentHp: 30, maxHp: 100 }],
         ['CONSTRUCT uppercase fold', { name: 'Target', type: 'npc', monsterType: 'CONSTRUCT', currentHp: 30, maxHp: 100 }],
-    ])('undead/construct exclusion — %s gets NO effect (W15(a); gap pin flipped)', async (_label, creature) => {
+    ])('undead/construct exclusion — %s gets NO effect (5e context; W15(a)→Q13(4) gap pin flipped)', async (_label, creature) => {
         combatCtx.creatures = [creature];
 
-        const result = await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
+        const result = await triggerHeal(heal5e, { targetName: 'Target' }, playerStats5e, CAMPAIGN, null);
 
         expect(result).toBeNull();
         expect(applyHealingToTarget).not.toHaveBeenCalled();
@@ -433,5 +444,46 @@ describe('healService.triggerHeal', () => {
 
         expect(applyHealingToTarget).toHaveBeenCalledWith(combatCtx, 'Target', 70, CAMPAIGN);
         expect(result.healAmount).toBe(70);
+    });
+
+    // Q13 item (4) ruling (owner, 2026-12-19; book-verified SRD 5.2.1 /
+    // PHB 2024 p.296): the 2024 books REMOVED the "no effect on undead or
+    // constructs" clause — the 2024 'Heal' disk row carries none, so a 2024
+    // caster's undead/construct targets are RAW-legal: the shared gate is
+    // inert and the heal lands exactly like any other target (exact values —
+    // the 5e pins' refusal face is the mirror). Production-coupled face: the
+    // 2024 disk row + the caster's '2024' rules field (dataLoader routes the
+    // row by rules).
+    it.each([
+        ['Undead carrier row', { name: 'Target', type: 'npc', monsterType: 'Undead', currentHp: 30, maxHp: 100 }],
+        ['Construct carrier row', { name: 'Target', type: 'npc', monsterType: 'Construct', currentHp: 30, maxHp: 100 }],
+    ])('2024 caster: %s is HEALED — no type gate (2024 RAW removed the clause)', async (_label, creature) => {
+        combatCtx.creatures = [creature];
+
+        const result = await triggerHeal(heal2024, { targetName: 'Target' }, { ...playerStats, rules: '2024' }, CAMPAIGN, null);
+
+        expect(applyHealingToTarget).toHaveBeenCalledWith(combatCtx, 'Target', 70, CAMPAIGN);
+        expect(result.healAmount).toBe(70);
+        expect(result.rawTotal).toBe(70);
+        expect(logsOfType('hp_change')[0]).toMatchObject({
+            type: 'hp_change', targetName: 'Target', delta: 70, currentHp: 100, maxHp: 100,
+            isHealing: true, sourceName: 'TestCaster', note: 'Heal',
+        });
+        expect(popupCall().detail.popupText).toBe('Heal on Target: Regained 70 HP');
+    });
+
+    // The rulesFactory.js:27 `rules || '5e'` idiom arm: an UNSET caster rules
+    // field defaults to 5e — the exclusion stands (the #796
+    // massCureWoundsService.test.js:984 twin; "one pin suffices").
+    it('unset caster rules defaults to 5e: the undead/construct exclusion stands', async () => {
+        combatCtx.creatures = [{ name: 'Target', type: 'npc', monsterType: 'Undead', currentHp: 30, maxHp: 100 }];
+
+        const result = await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
+
+        expect(result).toBeNull();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(reads).toEqual([]);
     });
 });

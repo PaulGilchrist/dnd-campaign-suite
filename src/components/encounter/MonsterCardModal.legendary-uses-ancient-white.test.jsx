@@ -26,7 +26,7 @@
 // headers and Pounce rows all byte-identical to white's). The standalone
 // Freezing Burst data lock was consolidated into the live gated-click test —
 // MA-0260 owns the numerics; the live test behaviorally proves the
-// cooldown stamp + half-damage picker default.
+// cooldown stamp + zero-damage-on-success picker (dc_success "none", RAW).
 // Generic counter/latch/exhausted/own-turn/refusal-log/regain legs live with
 // their owners: services/encounters/monsterLegendaryUses.test.js and
 // encounter/MonsterCardModal.legendary-uses.test.jsx — not re-asserted here.
@@ -254,7 +254,7 @@ describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy'
     expect(spend.description).toMatch(/expends a legendary use for Frightful Presence/);
   });
 
-  it('Freezing Burst gated click spends 1, stamps the once-per-turn cooldown and opens the DC 20 half-damage sphere picker (was: fired ungated)', async () => {
+  it('Freezing Burst gated click spends 1, stamps the once-per-turn cooldown and opens the DC 20 zero-damage-on-success sphere picker (was: fired ungated)', async () => {
     renderAWhite({ max: 3, used: 0 });
     fireEvent.click(whiteRow('Freezing Burst').querySelector('.mc-dice-link-save-clickable'));
     await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 1 }));
@@ -265,9 +265,11 @@ describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy'
     await waitFor(() => expect(aoeProps.current).not.toBe(null));
     expect(aoeProps.current.saveDc).toBe(20);
     expect(['CON', 'Constitution']).toContain(aoeProps.current.saveType);
-    // No dc_success authored on the row → the picker defaults to half; a
-    // delegate row would have rolled instead of opening the picker at all.
-    expect(aoeProps.current.dcSuccess).toBe('half');
+    // The row authors dc_success "none" (RAW — SRD 5.2.1: a successful save
+    // pays NOTHING; the book's "Failure or Success" tail is the dragon's own
+    // cooldown, not half damage); a delegate row would have rolled instead
+    // of opening the picker at all.
+    expect(aoeProps.current.dcSuccess).toBe('none');
     // dice/speed-zero honesty is MA-0260 scope (byte-exact owner:
     // SaveAttackAoeModal.freezing-burst-ancient-white.test.jsx) — the gate
     // and its inputs are judged here.

@@ -134,7 +134,12 @@ export function applyPotentSpellcasting(resolved, playerStats, campaignName) {
     if (potentFeature.options.length > 1 && !chosen) return resolved;
     if (chosen && !chosen.toLowerCase().includes('spellcasting')) return resolved;
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisMod = Math.max(0, wis?.bonus || 0);
-    if (wisMod <= 0) return resolved;
-    return `${resolved}+${wisMod}`;
+    // Q13 signed fold (owner ruling 2026-12-19): the WIS adder is RAW-SIGNED — no "minimum of
+    // 0" clause in the book; the gate is NONZERO, never `> 0`, and a negative WIS renders ' - N'
+    // (canonical signed term, diceRoller.js:87 parses [+-]\d+ segments only). The zero-floor is
+    // REMOVED; the spaced term keeps this display lane byte-consistent with the rolled pipeline
+    // twin (cantripBonuses.js ' + N [Cantrip]' / directSpellDamageSteps.js '[Blessed Strikes]').
+    const wisMod = wis?.bonus || 0;
+    if (wisMod === 0) return resolved;
+    return `${resolved} ${wisMod > 0 ? '+' : '-'} ${Math.abs(wisMod)}`;
 }

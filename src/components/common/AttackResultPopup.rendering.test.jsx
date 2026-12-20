@@ -172,7 +172,8 @@ describe('AttackResultPopup rendering', () => {
   describe('FT-007 round-latch consult', () => {
     it('consults the latch for the named attacker and never wires the converter when the boon is spent this round', () => {
       const onStrokeOfLuck = vi.fn();
-      seedBoonRound({ currentRound: 7, usedRound: 7 });
+      // W11(a) single-shape seed: the canonical { round, activeCreature } record.
+      seedBoonRound({ currentRound: 7, usedRound: { round: 7, activeCreature: 'PlayerOne' } });
 
       renderPopup(missPopup({ autoRerollForAttack: true }), { onStrokeOfLuck });
 
@@ -186,7 +187,7 @@ describe('AttackResultPopup rendering', () => {
 
     it('re-arms the converter when the boon was spent on an earlier round', () => {
       const onStrokeOfLuck = vi.fn();
-      seedBoonRound({ currentRound: 7, usedRound: 6 }); // spent last round
+      seedBoonRound({ currentRound: 7, usedRound: { round: 6, activeCreature: 'PlayerOne' } }); // spent last round
 
       renderPopup(missPopup({ autoRerollForAttack: true }), { onStrokeOfLuck });
 

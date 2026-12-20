@@ -213,6 +213,49 @@ describe('massHealingWordHandler handle() opener — config deltas', () => {
     );
   });
 
+  // ── undead/construct exclusion (shared rules-aware gate) ─────
+
+  // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the
+  // shared mechanism (undeadConstructExclusion.js — #796 origin) filters the
+  // factory's eligible pool. The 5e 'Mass Healing Word' disk row carries
+  // "This spell has no effect on undead or constructs" (both rulesets' MHW
+  // rows route through this factory lane); the 2024 row carries NO clause
+  // (SRD 5.2.1 / PHB 2024 p.296) — a 2024 caster's undead/construct targets
+  // are RAW-legal candidates. 8 creatures keep BOTH faces on the modal path
+  // (5e pool 7 > maxTargets 6; 2024 pool 8 > 6).
+  const exclusionBoard = makeCombatSummary([
+    { name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' },
+    { name: 'Zombie', maxHp: 22, currentHp: 10, type: 'npc', monsterType: 'Undead' },
+    { name: 'Rogue', maxHp: 30, currentHp: 10, type: 'player' },
+    { name: 'Barbarian', maxHp: 60, currentHp: 30, type: 'npc' },
+    { name: 'Wizard', maxHp: 25, currentHp: 15, type: 'player' },
+    { name: 'Paladin', maxHp: 50, currentHp: 25, type: 'player' },
+    { name: 'Ranger', maxHp: 40, currentHp: 20, type: 'npc' },
+    { name: 'Druid', maxHp: 35, currentHp: 10, type: 'npc' },
+  ]);
+
+  it('5e caster: the shared exclusion filters undead/constructs from the eligible pool (modal candidates)', async () => {
+    getCombatContext.mockResolvedValue(exclusionBoard);
+
+    const result = await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.payload.creatureTargets).toEqual(
+      ['Fighter', 'Rogue', 'Barbarian', 'Wizard', 'Paladin', 'Ranger', 'Druid'],
+    );
+  });
+
+  it('2024 caster: undead/construct targets are RAW-legal — no type filter (2024 rows carry no clause)', async () => {
+    getCombatContext.mockResolvedValue(exclusionBoard);
+
+    const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.payload.creatureTargets).toEqual(
+      ['Fighter', 'Zombie', 'Rogue', 'Barbarian', 'Wizard', 'Paladin', 'Ranger', 'Druid'],
+    );
+  });
+
   // ── empty combat: own-composition emptyMessage ────────────────
 
   it('returns popup error with its own emptyMessage when no creatures in combat', async () => {

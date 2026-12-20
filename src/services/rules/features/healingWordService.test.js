@@ -541,6 +541,90 @@ describe('triggerHealingWord', () => {
 });
 
 /* ------------------------------------------------------------------ */
+/*  UNDEAD/CONSTRUCT EXCLUSION (Q13 item (4) full-RAW convergence,    */
+/*  owner 2026-12-19): the 5e 'Healing Word' disk row carries "This   */
+/*  spell has no effect on undead or constructs" — enforced for       */
+/*  5e/unset casters via the ONE shared rules-aware mechanism         */
+/*  (undeadConstructExclusion.js, #796 origin). The 2024 row carries  */
+/*  NO clause (SRD 5.2.1 / PHB 2024 p.296) — a 2024 caster heals them. */
+/*  The gate reads the carrier row ALREADY in hand (zero extra reads) */
+/*  and precedes every ceiling resolution / store read / dice / write */
+/*  leg: the refusal is the lane's established silent-null shape.     */
+/* ------------------------------------------------------------------ */
+describe('triggerHealingWord — undead/construct exclusion (shared rules-aware gate)', () => {
+    const csZombie = () => ({
+        round: 1,
+        creatures: [{ name: 'Zombie', type: 'npc', monsterType: 'Undead', currentHp: 10, maxHp: 30 }],
+    });
+
+    it('5e caster: Healing Word at an undead target is REFUSED — silent null, zero downstream work (the gate precedes ceiling/store/dice)', async () => {
+        getCombatContext.mockResolvedValue(csZombie());
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Zombie' }, makePlayerStats({ rules: '5e' }), CAMPAIGN, 'testMap');
+
+        expect(result).toBeNull();
+        // machine proof of the gate's precedence: the strict store fake throws
+        // on ANY read, and the dice/write/log seams stay untouched.
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(rollExpressionMaximized).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(markFortifiedHealthUsed).not.toHaveBeenCalled();
+        expect(dispatchSpy).not.toHaveBeenCalled();
+    });
+
+    // The rulesFactory.js:27 `rules || '5e'` idiom arm: an UNSET caster rules
+    // field defaults to 5e — the exclusion stands (the #796
+    // massCureWoundsService.test.js:984 twin).
+    it('unset caster rules defaults to 5e: the exclusion stands', async () => {
+        getCombatContext.mockResolvedValue(csZombie());
+
+        const result = await triggerHealingWord(hw5e, { targetName: 'Zombie' }, makePlayerStats(), CAMPAIGN, 'testMap');
+
+        expect(result).toBeNull();
+        expect(getRuntimeValue).not.toHaveBeenCalled();
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(applyHealingToTarget).not.toHaveBeenCalled();
+    });
+
+    // Q13 item (4): the 2024 books REMOVED the clause — a 2024 caster's
+    // undead target is RAW-legal: no type gate, the heal lands exactly like
+    // any other target (the 5e pins' refusal face is the mirror).
+    // Production-coupled face: the 2024 disk row + '2024' rules field.
+    it('2024 caster: Healing Word at an undead target HEALS — no type gate (2024 RAW removed the clause)', async () => {
+        getCombatContext.mockResolvedValue(csZombie());
+        seedStore('Zombie', '10');
+        rollExpression.mockReturnValueOnce({ total: 5, rolls: [4, 1], modifier: 3 });
+
+        const result = await triggerHealingWord(hw2024, { targetName: 'Zombie' }, makePlayerStats({ rules: '2024' }), CAMPAIGN, 'testMap');
+
+        expect(rollExpression).toHaveBeenCalledWith('2d4 + 3'); // 2024 slot-1 tier, MOD substituted
+        expect(applyHealingToTarget).toHaveBeenCalledWith(csZombie(), 'Zombie', 5, CAMPAIGN);
+        expect(result).toEqual({
+            targetName: 'Zombie',
+            healAmount: 5,
+            formula: '2d4 + 3',
+            rolls: [4, 1],
+            rawTotal: 5,
+            healingRerollOriginalRolls: null,
+            healingRerollDisplayRolls: [4, 1],
+        });
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'hp_change',
+            targetName: 'Zombie',
+            delta: 5,
+            currentHp: 15,
+            maxHp: 30,
+            isHealing: true,
+            sourceName: 'Cleric',
+            note: 'Healing Word',
+            formula: '2d4 + 3',
+        }));
+    });
+});
+
+/* ------------------------------------------------------------------ */
 /*  MONSTER combatSummary-row law (bug-healing-word-fabricates-        */
 /*  monster-full-hp-never-heals-board-monsters, 2026-12-04).           */
 /*                                                                     */

@@ -45,6 +45,13 @@ import { handleMassCureWounds as handleMassCureWoundsTrigger } from './triggerSp
 import { handleFalseLife as handleFalseLifeTrigger } from './triggerSpells.js';
 import { handleRemoveCurse as handleRemoveCurseTrigger } from './triggerSpells.js';
 import { getCombatSummary } from '../../../../../services/encounters/combatData.js';
+// The ONE shared rules-aware undead/construct gate for the cure/heal family
+// (full-RAW convergence, owner 2026-12-19 — #796 origin): the generic-heal
+// path's live 5e occupants (Cure Wounds; a disk-row Healing Word cast here)
+// carry "This spell has no effect on undead or constructs" on 5e; the 2024
+// rows carry no clause (SRD 5.2.1 / PHB 2024 p.296). Ruling history and
+// conventions live in that module.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../features/undeadConstructExclusion.js';
 
 // CLA-268: Psychic Spells damage-type swap is opt-in — honor the cast-time
 // checkbox flag (_psychicSpellsOverride / usePsychicDamage); otherwise keep RAW.
@@ -696,10 +703,70 @@ async function resolveGenericHeal({ spell, target, metaCtx, playerStats, campaig
     return healResult;
 }
 
+// W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the 5e
+// "This spell has no effect on undead or constructs" clause on this lane's
+// spell rows is service-law for 5e-context casters ONLY — the shared
+// rules-aware gate (undeadConstructExclusion.js) branches on the caster's
+// rules field (5e/unset blocks; 2024 allows — the 2024 books removed the
+// clause, SRD 5.2.1 / PHB 2024 p.296). An excluded target is NOT a candidate
+// at all (the factory selection law): the refusal precedes dice, bounds,
+// combat writes, and the post-cast rider block — the spell simply does
+// nothing to this target. The paid cast still gets the lane's honest refusal
+// face (W13=A refuse-must-log law, the healSkipped twin below —
+// `<slug>_refused` row + popup naming the expended slot); the maxHp
+// healSkipped face keeps its rider pair because that cast ATTEMPTED the
+// heal, while an RAW exclusion never engaged. The board row reads the
+// SSE-synced cache — the SAME source the target picker presented
+// (getCsAndTargets/getCombatSummary; the lastSpellCast round stamp below is
+// the in-file precedent) — so the picker flow guarantees the row's presence
+// and the lane's "no double fetch" law stands (zero extra fetches). Player
+// rows carry no monsterType and never match. Helper-hoisted to hold
+// runGenericHealPath's complexity ceiling (the stampSpellCastEvent idiom).
+async function refuseUndeadConstructHealTarget(spell, targetName, playerStats, campaignName) {
+    if (!is5eUndeadConstructContext(playerStats)) return null;
+    const creature = getCombatSummary(campaignName)?.creatures?.find(c => c.name === targetName);
+    if (!creature || !isUndeadOrConstruct(creature)) return null;
+    await addEntry(campaignName, {
+        type: 'automation',
+        automationType: `${featureSlug(spell.name)}_refused`,
+        reason: 'undead_or_construct_target',
+        characterName: playerStats.name,
+        abilityName: spell.name,
+        spellName: spell.name,
+        targetName,
+        description: `${spell.name} refused: ${targetName} is an undead or construct — this spell has no effect on them. Spell slot expended. No healing.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[spellCast] Error:", e); });
+    return {
+        automationPopup: {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: spell.name,
+                description: `${spell.name} has no effect on ${targetName} — undead and constructs are immune. The spell slot was expended; no healing applied.`,
+            },
+        },
+    };
+}
+
 // Generic healing path (spell.heal_at_slot_level) — returns genericHealResult.
-async function runGenericHealPath({ spell, metaCtx, playerStats, campaignName, mapName, characters, getTargetInfo, spellCastingMod }) {
-    const explicitTarget = metaCtx?.targetName ? { name: metaCtx.targetName } : null;
-    const target = explicitTarget || await getTargetInfo();
+// Thin wrapper: target resolution + the undead/construct exclusion gate, then
+// the landed heal body (runGenericHealCore). The gate refuses a 5e caster's
+// excluded target BEFORE any heal work — the post-cast rider block never fires
+// (the factory selection law: an excluded creature is not a candidate at all).
+// Helper-hoisted shape holds this function's complexity ceiling (the
+// stampSpellCastEvent idiom above).
+async function runGenericHealPath(opts) {
+    const explicitTarget = opts.metaCtx?.targetName ? { name: opts.metaCtx.targetName } : null;
+    const target = explicitTarget || await opts.getTargetInfo();
+    const exclusionRefusal = target?.name
+        ? await refuseUndeadConstructHealTarget(opts.spell, target.name, opts.playerStats, opts.campaignName)
+        : null;
+    if (exclusionRefusal) return exclusionRefusal;
+    return runGenericHealCore({ ...opts, target });
+}
+
+async function runGenericHealCore({ spell, metaCtx, playerStats, campaignName, mapName, characters, spellCastingMod, target }) {
     let genericHealResult = null;
     if (target?.name) {
         genericHealResult = await resolveGenericHeal({ spell, target, metaCtx, playerStats, campaignName, characters, spellCastingMod });

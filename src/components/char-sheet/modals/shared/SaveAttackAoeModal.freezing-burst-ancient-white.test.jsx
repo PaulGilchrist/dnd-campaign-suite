@@ -7,10 +7,16 @@
 //      next turn", so parseSpeedZeroClause arms { effect: 'speed_zero' }
 //      and the key is a registered targetEffect.
 //   2. Successful-save inertness of the speed_zero branch: with the clause
-//      armed, a success pays exact floor-half damage and grants zero
-//      speed_zero artifacts — the only test covering the !success half of
-//      the modal's `!success && speedZeroClause` gate (the sibling
-//      speed-zero.test.jsx pins the failed-save grant + null-clause legs).
+//      armed, a success pays ZERO damage and grants zero speed_zero
+//      artifacts — the only test covering the !success half of the modal's
+//      `!success && speedZeroClause` gate (the sibling speed-zero.test.jsx
+//      pins the failed-save grant + null-clause legs).
+// 2026-12-19 RAW correction (owner ruling — SRD 5.2.1: Freezing Burst's
+// success face is the dragon's OWN cooldown clause, never half damage):
+// the row now authors dc_success "none" (success pays ZERO — the picker's
+// absent-field half default is gone) and save_effect carries the book's
+// "Failure or Success: The dragon can't take this action again…" tail.
+// Leg 2 flipped with it: success = exact zero damage.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -39,15 +45,34 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
   sendSavePrompt: vi.fn(),
 }));
-vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
-  applyDamageToTarget: vi.fn(),
-  computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
-  computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess) => (success && dcSuccess === 'half' ? Math.floor(raw / 2) : raw)),
-  computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
-  hasEvasionForSave: vi.fn(() => false),
-  normalizeSaveType: vi.fn((t) => t),
-}));
+vi.mock('../../../../services/rules/combat/applyDamage.js', async () => {
+  // REAL dc_success semantics mirrored from applyDamage.js computeDamageAfterSave
+  // (:99-108): fail → full, success 'half' → floor-half, 'full' → full,
+  // 'none'/anything-else → ZERO. The row now authors dc_success "none"
+  // (RAW: success pays nothing), so the harness must pay zero too — the
+  // old half-only mock leaked raw damage through the 'none' leg.
+  const computeDamageAfterSave = (rawDamage, saveSuccess, dcSuccess) => {
+    if (!saveSuccess) return rawDamage;
+    if (dcSuccess === 'half') return Math.floor(rawDamage / 2);
+    if (dcSuccess === 'full') return rawDamage;
+    return 0;
+  };
+  return {
+    addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
+    applyDamageToTarget: vi.fn(),
+    computeDamageAfterSave: vi.fn(computeDamageAfterSave),
+    computeDamageAfterEvasion: vi.fn((rawDamage, saveSuccess, dcSuccess, evasionActive) => {
+      if (evasionActive && dcSuccess === 'half') {
+        if (saveSuccess) return 0;
+        return Math.floor(rawDamage / 2);
+      }
+      return computeDamageAfterSave(rawDamage, saveSuccess, dcSuccess);
+    }),
+    computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
+    hasEvasionForSave: vi.fn(() => false),
+    normalizeSaveType: vi.fn((t) => t),
+  };
+});
 vi.mock('../../../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => ({
@@ -78,6 +103,8 @@ vi.mock('./CreatureSelectionModal.jsx', async () => {
 });
 
 import { addEntry } from '../../../../services/ui/logService.js';
+import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
+import { applyDamageToTarget } from '../../../../services/rules/combat/applyDamage.js';
 import { parseSpeedZeroClause } from '../../../encounter/MonsterCardHelpers.js';
 import { getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
 
@@ -102,7 +129,7 @@ function renderBurst() {
       damageType="Cold"
       saveType="Constitution"
       saveDc={BURST.save_dc}
-      dcSuccess="half"
+      dcSuccess={BURST.dc_success}
       titleOverride="30-ft Radius (GM positions tokens; selection advisory)"
       excludeNames={['Ancient White Dragon 1']}
       saveConditions={[]}
@@ -130,21 +157,35 @@ describe('MA-0260 Ancient White Freezing Burst canonical-data lane', () => {
     expect(BURST.damage_dice_primary).not.toMatch(/5d6/);
     expect(BURST.save_dc).toBe(20);
     expect(BURST.save_type).toBe('Constitution');
-    expect(BURST.save_effect).toBe("Failure: 14 (4d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Success: Half damage.");
+    // RAW byte shape (2026-12-19 owner ruling): the failure leg keeps the
+    // Speed-0 clause; the success leg is the dragon's OWN cooldown tail —
+    // NO half-damage clause anywhere on the row, and dc_success "none"
+    // (MA-0030 placement, immediately after save_type) is the canonical
+    // zero-on-success byte the picker consumes.
+    expect(BURST.save_effect).toBe("Failure: 14 (4d6) Cold damage, and the target's Speed is 0 until the end of the target's next turn. Failure or Success: The dragon can't take this action again until the start of its next turn.");
+    expect(BURST.save_effect).not.toMatch(/half/i);
+    expect(BURST.dc_success).toBe('none');
+    expect(BURST.description).toContain("can't take this action again until the start of its next turn");
     expect(parseSpeedZeroClause(BURST.save_effect)).toEqual({ effect: 'speed_zero' });
     expect(getEffectDefinition('speed_zero')).toBeTruthy();
   });
 
-  it('successful NPC CON save with the clause armed takes exact floor-half damage and grants zero speed_zero artifacts', async () => {
+  it('successful NPC CON save with the clause armed pays ZERO damage (dc_success none) and grants zero speed_zero artifacts', async () => {
     spyRandom([0.99, 0.99, 0.99, 0.99]);
     const { getByText } = renderBurst();
     await waitFor(() => expect(seenTargets.current).toHaveLength(1));
     fireEvent.click(getByText('Confirm'));
 
-    // Positive leg first: the save/damage flow provably ran — success pays
-    // the floor-halved mocked 7 (floor(7/2) = 3), so the absence below is
-    // the !success gate, not a dead flow.
-    await waitFor(() => expect(logEntries().some(e => e.finalDamage === 3)).toBe(true));
+    // Positive leg first: the save flow provably ran — the target result
+    // records the successful save with appliedDamage 0 (RAW: dc_success
+    // 'none' pays NOTHING on success), so the absences below are the
+    // zero-damage + !success gates, not a dead flow.
+    await waitFor(() => expect(addTargetResult).toHaveBeenCalledWith(
+      'test-campaign',
+      expect.objectContaining({ targetName: 'Thug 1', saveResult: 'success', appliedDamage: 0 }),
+    ));
+    // RAW: a successful save takes NO damage — the damage applier never runs.
+    expect(applyDamageToTarget).not.toHaveBeenCalled();
 
     expect((runtime.store['campaign.targetEffects'] || []).filter(t => t.effect === 'speed_zero')).toHaveLength(0);
     expect(runtime.store['Thug 1.activeConditions'] || []).toHaveLength(0);

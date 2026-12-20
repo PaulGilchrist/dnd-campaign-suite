@@ -4,6 +4,12 @@ import { applyHealingToTarget } from '../combat/applyHealing.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes, markFortifiedHealthUsed } from '../../combat/automation/automationService.js';
+// The ONE shared rules-aware undead/construct gate for the cure/heal family
+// (full-RAW convergence, owner 2026-12-19 — #796 origin): the 5e 'Healing
+// Word' disk row carries "This spell has no effect on undead or constructs";
+// the 2024 row carries no clause (SRD 5.2.1 / PHB 2024 p.296). Ruling history
+// and conventions live in that module.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from './undeadConstructExclusion.js';
 
 const HEALING_WORD_NAME = 'Healing Word';
 
@@ -182,6 +188,22 @@ function commitHealingWordHeal({ combatSummary, targetName, clampedHeal, campaig
     return { actualHeal, newHp };
 }
 
+// W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the 5e
+// "no effect on undead or constructs" clause is service-law for 5e-context
+// casters ONLY — the shared rules-aware gate (undeadConstructExclusion.js)
+// branches on the caster's rules field (5e/unset blocks; 2024 allows — the
+// 2024 books removed the clause, SRD 5.2.1 / PHB 2024 p.296). The gate reads
+// the carrier row ALREADY in hand (zero extra reads) and precedes every
+// ceiling resolution / store read / dice / write leg: the refusal is the
+// lane's established silent-null shape (cf. the null-leg returns in the
+// trigger). Player rows carry no monsterType and never match. Helper-
+// hoisted to hold triggerHealingWord's complexity ceiling.
+function isExcludedUndeadConstructTarget(combatSummary, targetName, playerStats) {
+    if (!is5eUndeadConstructContext(playerStats)) return false;
+    const creature = combatSummary.creatures.find(c => c.name === targetName);
+    return Boolean(creature) && isUndeadOrConstruct(creature);
+}
+
 export async function triggerHealingWord(spell, metaCtx, playerStats, campaignName, _mapName) {
     if (!isHealingWord(spell)) {
         return null;
@@ -196,6 +218,11 @@ export async function triggerHealingWord(spell, metaCtx, playerStats, campaignNa
 
     const targetName = metaCtx?.targetName || (getTargetFromAttacker(combatSummary, playerStats.name)?.name);
     if (!targetName) return null;
+
+    // The undead/construct exclusion gate (isExcludedUndeadConstructTarget
+    // above) — precedes every downstream leg; the refusal is this lane's
+    // established silent-null shape.
+    if (isExcludedUndeadConstructTarget(combatSummary, targetName, playerStats)) return null;
 
     // The ceiling resolves + validates BEFORE any roll (massHealSpellFactory
     // healMassTarget idiom — zero reads past the max face); null = the loud

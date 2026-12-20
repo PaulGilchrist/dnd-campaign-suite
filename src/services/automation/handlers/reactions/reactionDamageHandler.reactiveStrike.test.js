@@ -180,7 +180,7 @@ describe('FT-103 Reactive Strike lane', () => {
         const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
 
         expect(result.type).toBe('attack_roll');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, 3, campaignName);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 3, activeCreature: 'EvasiveFighter' }, campaignName);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: 'EvasiveFighter',
@@ -209,13 +209,13 @@ describe('FT-103 Reactive Strike lane', () => {
     });
 
     it('re-arms next round: latch from round 1 does not refuse at round 2 and re-stamps round 2', async () => {
-        runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = 1;
+        runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = { round: 1, activeCreature: 'EvasiveFighter' };
         csRound(2);
 
         const result = await handle(makeAction(), polearmFighter(), campaignName, null, []);
 
         expect(result.type).toBe('attack_roll');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, 2, campaignName);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', LATCH_KEY, { round: 2, activeCreature: 'EvasiveFighter' }, campaignName);
     });
 
     // corrupt-store FAIL-OPEN LATCH family (fixpass⚠#361 NaN-GATE family
@@ -317,7 +317,7 @@ describe('FT-103 Reactive Strike lane', () => {
     });
 
     it('round latch refuses BEFORE the equipped-polearm gate (spent-Reaction authoritative guard)', async () => {
-        runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = 1;
+        runtimeStore[`EvasiveFighter.${LATCH_KEY}`] = { round: 1, activeCreature: 'EvasiveFighter' };
         const fighter = polearmFighter({
             inventory: { equipped: ['Scimitar'] },
             attacks: [{ name: 'Scimitar', type: 'Action', range: 5, hitBonus: 8, damage: '1d6+4', damageType: 'Slashing' }],

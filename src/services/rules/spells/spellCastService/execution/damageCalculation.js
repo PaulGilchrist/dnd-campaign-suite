@@ -131,8 +131,12 @@ function computeBlessedStrikes(spell, empEvocFormula, playerStats, campaignName,
     if (!blessedStrikesApplies(potentFeature, chosen)) return empEvocFormula;
 
     const wis = playerStats.abilities?.find(a => a.name === 'Wisdom');
-    const wisMod = Math.max(0, wis?.bonus || 0);
-    if (wisMod > 0) {
+    // Q13 signed fold (owner ruling 2026-12-19): "add your Wisdom modifier" is RAW-SIGNED —
+    // no "minimum of 0" clause in the book; the gate is NONZERO, never `> 0`, and a negative
+    // WIS folds ' - N' (appendBonusTerm :93 renders the signed term; diceRoller.js:87 parses
+    // [+-]\d+ segments only). Mirrors the landed directSpellDamageSteps.js:54-76 lane.
+    const wisMod = wis?.bonus || 0;
+    if (wisMod !== 0) {
         // fix#1469(b): was `${empEvocFormula} + ${wisMod} [Blessed Strikes]` — a null
         // base concatenated literally ('null + 5 [Blessed Strikes]').
         return appendBonusTerm(empEvocFormula, wisMod, 'Blessed Strikes');
@@ -149,8 +153,13 @@ function computeRadiantSoul(spell, playerStats, campaignName, getRuntimeValue, e
     const radiantSoulOnceUsed = getRuntimeValue(playerStats.name, oncePerTurnKey, campaignName);
     if (radiantSoulPassive && radiantSoulPassive.hasAutomation && !radiantSoulOnceUsed && damageTypes.includes(spellDamageType)) {
         const charismaAbility = playerStats.abilities?.find(a => a.name === 'Charisma');
-        const chaMod = Math.max(0, charismaAbility?.bonus || 0);
-        if (chaMod > 0) {
+        // Q13 signed fold (owner ruling 2026-12-19): the CHA adder is RAW-SIGNED — the gate
+        // is NONZERO, never `> 0`, and a negative CHA folds ' - N' (appendBonusTerm renders
+        // the signed term). Latch honesty (#1028): the '[Radiant Soul]' byte is the
+        // applied-nonzero proof the consume owner keys on — a negative adder LANDS (it
+        // subtracts), so the latch burns exactly like the positive leg.
+        const chaMod = charismaAbility?.bonus || 0;
+        if (chaMod !== 0) {
             // fix#1469(b): was `${empEvocFormula} + ${chaMod} [Radiant Soul]` — null-base
             // concat garbage ('null + 4 [Radiant Soul]').
             finalFormula = appendBonusTerm(empEvocFormula, chaMod, 'Radiant Soul');

@@ -162,7 +162,6 @@ describe('useAttackDamageResolution - advanced automations (cantrip damage rider
     it.each([
         { case: 'rider action is absent', stats: () => ({ ...mockPlayerStats }) },
         { case: 'spellAbilities is missing (not detected as cantrip)', stats: () => statsWithRider({ spellAbilities: undefined }) },
-        { case: 'Wisdom modifier is negative (clamped to 0)', stats: () => statsWithRider({ abilities: [{ name: 'Wisdom', bonus: -2 }] }) },
     ])('does not add cantrip bonus when $case', async ({ stats }) => {
         await ResolveWith(stats());
         await new Promise((r) => setTimeout(r, 0));
@@ -172,5 +171,21 @@ describe('useAttackDamageResolution - advanced automations (cantrip damage rider
         expect(payload.name).toBe('Fire Bolt');
         expect(payload.formula).toBe('1d10 [fire]'); // base roll only — no bonus leaked
         expect(payload.total).toBe(5);
+    });
+
+    // Q13 signed fold (owner ruling 2026-12-19, #798 residual): a negative WIS modifier
+    // is RAW-SIGNED — the cantripBonuses zero-floor is REMOVED, so the adder folds
+    // ' - N' and SUBTRACTS from the rolled total. Pre-fix this case sat in the deny
+    // table above clamped to 0 (the adder was silently forfeited). The temp-HP
+    // sub-lane is untouched (no tempHpExpression on this rider — never fires here).
+    it('folds a negative Wisdom modifier SIGNED as " - 2 [Cantrip]" (never clamps)', async () => {
+        await ResolveWith(statsWithRider({ abilities: [{ name: 'Wisdom', bonus: -2 }] }));
+        await new Promise((r) => setTimeout(r, 0));
+
+        expect(deps.rollDamage).toHaveBeenCalledTimes(1);
+        const payload = deps.rollDamage.mock.calls[0][0];
+        expect(payload.name).toBe('Fire Bolt');
+        expect(payload.formula).toBe('1d10 [fire] - 2 [Cantrip]');
+        expect(payload.total).toBe(5 - 2); // base roll 5 − Wisdom 2 (the adder landed)
     });
 });

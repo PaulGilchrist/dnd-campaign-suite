@@ -157,10 +157,29 @@ function triggerRefusal(auto, featureName, playerName, campaignName) {
 async function gateFallingReaction({ auto, combatContext, playerName, usedRoundKey, featureName, campaignName }) {
     if (auto.trigger !== 'falling') return null;
     const currentRound = combatContext?.round || 1;
-    // W11(a) single-shape read: the stamp is the canonical { round, activeCreature }
-    // record (or absent — the record read of a non-record face is undefined, which
-    // never equals the current round, so the inverted gate admits exactly as before).
-    const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
+    // W11(a) single-shape read (#822 record-shape convergence): the stamp is the
+    // canonical { round, activeCreature } record (or absent — the null leg keeps
+    // the provably finite 0 default; the round-wrap / initiative-roll clear lanes
+    // null this key unconditionally, so the guard below can never brick the
+    // latch).
+    const storedLatch = getRuntimeValue(playerName, usedRoundKey, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
+    // FAIL-OPEN LATCH dispatch 2026-12-16; the reactionDamageHandler
+    // holder-hit / adjacent-damage / Mage-Slayer twins and the executeActionManeuvers
+    // Commander's Strike / Riposte / Parry guards are the fleet shape): a corrupt
+    // stored latch resolves to a non-finite round (a non-record face has no .round;
+    // a record's .round can be NaN/'abc'), and `NaN !== currentRound` is TRUE —
+    // the inverted once-per-round gate FAILS OPEN and admits same-round re-use (a
+    // DECISION leak, not a NaN write — the stamp side writes a finite round). The
+    // null-leg 0 default is provably finite, so non-finite can ONLY be a corrupt
+    // stored bucket. FAIL CLOSED: loud console.error + defect-naming popup, ZERO
+    // writes, NO slow_fall_refused row (a corrupt store is NOT an already-used
+    // row). Finiteness, not typeof.
+    if (!Number.isFinite(usedRound)) {
+        console.error('[damageReductionHandler] Refusing falling reaction — stored round latch is not a finite number:', playerName, usedRoundKey);
+        return infoPopup(featureName, `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`, auto);
+    }
     if (usedRound !== currentRound) {
         // W11(a): canonical { round, activeCreature } record shape.
         await setRuntimeValue(playerName, usedRoundKey, { round: currentRound, activeCreature: playerName }, campaignName);

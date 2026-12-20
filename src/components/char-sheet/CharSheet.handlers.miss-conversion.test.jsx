@@ -165,7 +165,8 @@ describe('miss→hit conversion persists the hit flag', () => {
 
     await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup(), 'boonOfCombatProwess');
 
-    expect(mockStore.get(`${playerName}:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toBe(1);
+    // W11(a) single-shape pin: the canonical { round, activeCreature } record.
+    expect(mockStore.get(`${playerName}:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toEqual({ round: 1, activeCreature: playerName });
     const entry = addEntry.mock.calls.at(-1)[1];
     expect(entry.abilityName).toBe('Boon of Combat Prowess');
     expect(entry.description).toContain('Miss converted to Hit');

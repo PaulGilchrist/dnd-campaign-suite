@@ -116,6 +116,43 @@ describe('cantripBonuses — grantCantripTempHp modal-interrupt branch', () => {
   });
 });
 
+// Q13 signed fold (owner ruling 2026-12-19, #798 residual): "add your Wisdom modifier"
+// is RAW-SIGNED — no "minimum of 0" clause in the book. The WIS zero-floor is REMOVED
+// and the handler's append gate is NONZERO (never `> 0`), so a negative WIS folds ' - N'
+// (diceRoller.js:87 parses [+-]\d+ segments only; '+-N' never rolls). The lv14
+// twice-your-WIS temp-HP sub-lane is a SEPARATE negative-temp-HP RAW question — untouched.
+describe('cantripBonuses — Q13 signed WIS fold (zero-floor REMOVED)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    grv.mockReturnValue(0);
+    evaluateAutoExpression.mockReturnValue(7);
+    getCombatContext.mockResolvedValue({ creatures: [] });
+  });
+
+  const prevData = { formula: '1d8', total: 4, rolls: [{ dice: '1d8', value: 4 }] };
+
+  it('a negative WIS mod subtracts from the formula and the total (renders " - N", never clamps)', async () => {
+    const ctx = ctxBase({ setSecondaryTargetModal: null });
+    ctx.playerStats.abilities = [{ name: 'Wisdom', bonus: -2 }];
+
+    const result = await cantripBonuses.handler(ctx, prevData);
+
+    expect(result.modal).toBeUndefined();
+    expect(result.data.formula).toBe('1d8 - 2 [Cantrip]');
+    expect(result.data.total).toBe(4 - 2);
+  });
+
+  it('a WIS mod of 0 stays byte-inert (NONZERO gate — formula and total untouched)', async () => {
+    const ctx = ctxBase({ setSecondaryTargetModal: null });
+    ctx.playerStats.abilities = [{ name: 'Wisdom', bonus: 0 }];
+
+    const result = await cantripBonuses.handler(ctx, prevData);
+
+    expect(result.data.formula).toBe('1d8');
+    expect(result.data.total).toBe(4);
+  });
+});
+
 // W4 ruling (artifact-678 rank 86): the temp-HP picker is legitimate — its
 // faces are WIRED and every face RESUMES the flow. The picker consumer passes
 // the config through verbatim (CharActions.jsx secondaryTargetModal seam —

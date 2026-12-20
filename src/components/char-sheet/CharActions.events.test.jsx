@@ -411,7 +411,8 @@ describe('CharActions damage_type_choice popup armed through DiceRollContext', (
       context: expect.objectContaining({ damageType: 'Radiant', targetName: 'Goblin', attackerName: 'TestCharacter' }),
     });
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'test_key', 1, CAMPAIGN);
+    // W11(a) single-shape pin: the latch rides the canonical { round, activeCreature } record.
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'test_key', { round: 1, activeCreature: 'TestCharacter' }, CAMPAIGN);
 
     // Skip while a popup is still armed: dismisses without rolling or latching.
     // (No-active-popup and post-unmount silences are ledger-pinned at the hook

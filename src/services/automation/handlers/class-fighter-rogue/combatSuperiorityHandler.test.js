@@ -157,7 +157,7 @@ describe('combatSuperiorityHandler.handle', () => {
             getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
                 if (key === 'superiorityDice') return 0;
                 if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return 1;
+                if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' };
                 return undefined;
             });
 
@@ -190,7 +190,7 @@ describe('combatSuperiorityHandler.handle', () => {
             getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
                 if (key === 'superiorityDice') return 0;
                 if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return 3;
+                if (key === 'relentlessUsedRound') return { round: 3, activeCreature: 'TestFighter' };
                 return undefined;
             });
             vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
@@ -220,7 +220,7 @@ describe('combatSuperiorityHandler.handle', () => {
             getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
                 if (key === 'superiorityDice') return 0;
                 if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return 1;
+                if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' };
                 return undefined;
             });
             vi.mocked(getCurrentCombatRound).mockReturnValueOnce(3);
@@ -242,14 +242,16 @@ describe('combatSuperiorityHandler.handle', () => {
             expect(result.modalName).toBe('combatSuperiority');
         });
 
-        it('normalizes a string round stamp through the canonical Number casts', async () => {
+        it('normalizes a string round field through the canonical Number casts', async () => {
             dataLoader.loadManeuvers.mockResolvedValue([
                 { name: 'Trip Attack', effect: 'knock_prone' },
             ]);
             getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
                 if (key === 'superiorityDice') return 0;
                 if (key === SELECTION_KEY) return [];
-                if (key === 'relentlessUsedRound') return '2';
+                // W11(a): the stamp is the { round, activeCreature } record — a
+                // string round field still rides the gate's Number cast.
+                if (key === 'relentlessUsedRound') return { round: '2', activeCreature: 'TestFighter' };
                 return undefined;
             });
             vi.mocked(getCurrentCombatRound).mockReturnValueOnce(2);
@@ -266,7 +268,7 @@ describe('combatSuperiorityHandler.handle', () => {
             );
 
             // Old copy: '2' === 1 → "unused" → modal. Canonical: Number('2') >=
-            // Number(2) → used → popup (the latch tolerates string stamps).
+            // Number(2) → used → popup (the record's round field tolerates strings).
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No Superiority Dice remaining. Recharges on a Short or Long Rest.');
         });

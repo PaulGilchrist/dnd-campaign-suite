@@ -384,9 +384,11 @@ describe('damageTypeModifiers step (steps[15]) — unarmed damage-type bytes', (
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
     // Rider arm: same latch on the attack_rider path — no bonus dice, no modal.
+    // Seed rides the canonical { round, activeCreature } record (owner ruling
+    // 2026-12-19 convergence): the reader gates on stored?.round === round.
     setRuntimeValue.mockClear();
     runtimeStore.clear();
-    runtimeStore.set('TestChar|_Chosen_Rider_usedRound', 1);
+    runtimeStore.set('TestChar|_Chosen_Rider_usedRound', { round: 1, activeCreature: 'TestChar' });
     runtimeStore.set('TestChar|_Chosen_Rider_selectedOption', 'Option A');
     const riderCtx = makeUnarmedCtx([{ ...CHOSEN_RIDER, oncePerTurn: true }]);
 

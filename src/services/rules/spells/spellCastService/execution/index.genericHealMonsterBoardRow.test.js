@@ -233,6 +233,10 @@ const { getCombatContext } = await import('../../../combat/damageUtils.js');
 const { applyHealingToTarget } = await import('../../../combat/applyHealing.js');
 const { resolveHealingBonusesWithDetails, markFortifiedHealthUsedIfGranted } = await import('../../../../combat/automation/automationService.js');
 const { rollExpression } = await import('../../../../dice/diceRoller.js');
+// The gate's board source (SSE-synced cache — the picker's own source) + the
+// post-cast rider seam (the 5e refusal precedes the rider block):
+const { getCombatSummary } = await import('../../../../../services/encounters/combatData.js');
+const { triggerPostCastSelfHeals } = await import('../../../../rules/spells/postCastHealService.js');
 
 const CAMPAIGN = 'test-campaign';
 const CASTER = 'FixtureLandDruid';
@@ -440,5 +444,83 @@ describe('generic-heal lane monster law: picker-targeted heal resolves against t
     expect(hpLog).toMatchObject({ type: 'hp_change', targetName: WOLF, delta: 4, currentHp: 9, maxHp: 11 });
     expect(consoleError).toHaveBeenCalledTimes(0);
     randomSpy.mockRestore();
+  });
+
+  // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the ONE
+  // shared rules-aware gate (undeadConstructExclusion.js — #796 origin) heads
+  // the generic-heal path. The 5e 'Cure Wounds' row carries "This spell has no
+  // effect on undead or constructs"; the gate reads the SSE-synced board cache
+  // (the picker's own source — zero extra fetches, the lane's "no double
+  // fetch" law) and refuses BEFORE dice/bounds/writes/riders with the lane's
+  // paid-cast refusal face (W13=A refuse-must-log law, the healSkipped twin:
+  // a paid cast can never be silent). The 2024 row carries NO clause (SRD
+  // 5.2.1 / PHB 2024 p.296) — the gate is inert and the heal lands.
+  const zombieBoard = {
+    round: 1,
+    creatures: [
+      { name: CASTER, type: 'player', maxHp: 138, currentHp: 138 },
+      { name: 'Zombie', type: 'npc', monsterType: 'Undead', maxHp: 22, currentHp: 5 },
+    ],
+  };
+
+  it('5e Cure Wounds at an undead board row: REFUSED with the paid-cast face — cure_wounds_refused row + popup, zero dice/writes/latch/riders, zero board fetches (Q13 item (4))', async () => {
+    getCombatContext.mockResolvedValue(zombieBoard);
+    getCombatSummary.mockReturnValue(zombieBoard);
+
+    const result = await executeSpellCast(diskRow(spells5e, 'Cure Wounds'), { slotLevel: 1, targetName: 'Zombie' }, makeServices(casterStats('5e')));
+
+    expect(result).toStrictEqual({
+      automationPopup: {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Cure Wounds',
+          description: 'Cure Wounds has no effect on Zombie — undead and constructs are immune. The spell slot was expended; no healing applied.',
+        },
+      },
+    });
+    // the excluded target is NOT a candidate at all (the factory selection
+    // law): the gate precedes dice, bounds, the combat write, the latch, and
+    // the post-cast rider block — and the bounds board fetch never happens.
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(getCombatContext).not.toHaveBeenCalled();
+    expect(applyHealingToTarget).not.toHaveBeenCalled();
+    expect(markFortifiedHealthUsedIfGranted).not.toHaveBeenCalled();
+    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled();
+    // TWO logs — the generic cast row + the cure_wounds_refused row; the
+    // hp_change row is never written
+    const entries = loggedEntries();
+    expect(entries).toHaveLength(2);
+    expect(entries[0].type).toBe('spell');
+    expect(entries[1]).toStrictEqual({
+      type: 'automation',
+      automationType: 'cure_wounds_refused',
+      reason: 'undead_or_construct_target',
+      characterName: CASTER,
+      abilityName: 'Cure Wounds',
+      spellName: 'Cure Wounds',
+      targetName: 'Zombie',
+      description: 'Cure Wounds refused: Zombie is an undead or construct — this spell has no effect on them. Spell slot expended. No healing.',
+    });
+    expect(consoleError).toHaveBeenCalledTimes(0);
+  });
+
+  it('2024 disk Cure Wounds at an undead board row: HEALS — the gate is inert (2024 RAW removed the clause; SRD 5.2.1 / PHB 2024 p.296)', async () => {
+    getCombatContext.mockResolvedValue(zombieBoard);
+    getCombatSummary.mockReturnValue(zombieBoard);
+
+    const result = await executeSpellCast(diskRow(spells2024, 'Cure Wounds'), { slotLevel: 1, targetName: 'Zombie' }, makeServices(casterStats('2024')));
+
+    // the 5e-only gate adds NO cache probe for a 2024 caster — the single
+    // getCombatSummary call is the PRE-EXISTING lastSpellCast round stamp
+    // (stampSpellCastEvent, every cast); a leaking gate would make it two.
+    expect(getCombatSummary).toHaveBeenCalledTimes(1);
+    expect(rollExpression).toHaveBeenCalledWith('2d8 + 3');
+    expect(result).toMatchObject({ targetName: 'Zombie', healAmount: 4, formula: '2d8 + 3' });
+    expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+    expect(applyHealingToTarget).toHaveBeenCalledWith(zombieBoard, 'Zombie', 4, CAMPAIGN);
+    const hpLog = loggedEntries()[1];
+    expect(hpLog).toMatchObject({ type: 'hp_change', targetName: 'Zombie', delta: 4, currentHp: 9, maxHp: 22, note: 'Cure Wounds' });
+    expect(consoleError).toHaveBeenCalledTimes(0);
   });
 });

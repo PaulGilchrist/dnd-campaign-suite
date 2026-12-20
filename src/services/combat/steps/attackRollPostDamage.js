@@ -179,7 +179,12 @@ export function buildDamageTypeModifiersStep() {
       for (const rider of riders) {
         const key = `_${rider.name.replace(/\s+/g, '_')}_usedRound`;
         const round = getCurrentCombatRound(ctx.campaignName);
-        if (rider.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName) === round) continue;
+        // W11(a) single-shape read (converged with the Empowered arm above and
+        // the modal writers — owner ruling 2026-12-19): the canonical
+        // { round, activeCreature } record. stored?.round keeps the null leg —
+        // an absent or corrupt store reads undefined, which never matches a
+        // round number (same gate comparison as the W11(a) read above).
+        if (rider.oncePerTurn && getRuntimeValue(ps.name, key, ctx.campaignName)?.round === round) continue;
         const outcome = await resolveUnarmedRiderOption(ctx, rider, ps, damage);
         if (outcome) return outcome;
       }

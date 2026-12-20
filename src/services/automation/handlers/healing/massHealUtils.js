@@ -6,6 +6,14 @@ import { addEntry } from '../../../ui/logService.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximization, hasHealingMaximizationForTarget } from '../../../combat/automation/automationService.js';
 import { triggerPostCastSelfHeals } from '../../../rules/spells/postCastHealService.js';
 import { isAffectedByPrayerOfHealing, refusePrayerOfHealingTarget, applyPrayerOfHealingShortRestBenefit, finalizePrayerPostCast } from './prayerOfHealingLatch.js';
+// The ONE shared rules-aware undead/construct gate for the cure/heal family
+// (full-RAW convergence, owner 2026-12-19 — #796 origin). This factory drives
+// the automation lanes whose 5e disk rows carry the "no effect on undead or
+// constructs" clause (Mass Healing Word, Prayer of Healing — both rulesets'
+// rows route here; Mass Cure Wounds routes here on 2024, whose row carries NO
+// clause — SRD 5.2.1 / PHB 2024 p.296). The rules-field branch keeps every
+// served face RAW-correct. Ruling history and conventions live in that module.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../rules/features/undeadConstructExclusion.js';
 
 export function getSpellCastingMod(playerStats, spell) {
     const cantripSpellAbility = spell.spellCastingAbility || playerStats.spellAbilities?.spellCastingAbility;
@@ -122,8 +130,17 @@ export function createMassHealHandler(config) {
         const enforcement = enforcementEnabled(playerStats);
         const currentRound = enforcement ? (combatSummary?.round || 1) : undefined;
 
+        // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the
+        // shared rules-aware gate (undeadConstructExclusion.js) filters the
+        // eligible pool — for a 5e/unset caster the served rows' "no effect on
+        // undead or constructs" clause keeps undead/constructs out ENTIRELY
+        // (not candidates at all: no modal slot, no confirmFn leg); a 2024
+        // caster's undead/construct targets are RAW-legal (the 2024 books
+        // removed the clause — SRD 5.2.1 / PHB 2024 p.296). Player rows carry
+        // no monsterType and never match.
         const allCreatures = combatSummary.creatures || [];
-        const eligible = allCreatures.filter(c => c.name);
+        const exclusionApplies = is5eUndeadConstructContext(playerStats);
+        const eligible = allCreatures.filter(c => c.name && !(exclusionApplies && isUndeadOrConstruct(c)));
 
         if (eligible.length === 0) {
             return {

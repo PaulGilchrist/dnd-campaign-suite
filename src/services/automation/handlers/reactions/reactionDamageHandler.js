@@ -158,7 +158,9 @@ async function gateCreatureHitHolder(action, auto, playerStats, campaignName) {
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const latchKey = holderHitReactionLatchKey(action.name);
-    const usedRound = Number(getRuntimeValue(playerName, latchKey, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, latchKey, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family PRECEDENT — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN
     // through Number(), and `NaN === currentRound` is FALSE — the once-per-round
@@ -246,7 +248,9 @@ async function gateAdjacentDamageReaction(action, auto, playerStats, lastAttackR
     }
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, ADJACENT_DAMAGE_REACTION_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, ADJACENT_DAMAGE_REACTION_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16, same lane shape as the holder-hit gate
     // above): a corrupt stored latch coerces to NaN, `NaN === currentRound` is
@@ -425,7 +429,9 @@ async function gateNearbySpellCast(action, auto, playerStats, lastAttackResult, 
     // 'already_used_this_round' (parry / commandingPresence twins above).
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, MAGE_SLAYER_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, MAGE_SLAYER_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16, same lane shape as the
     // gateAdjacentDamageReaction gate above): a corrupt stored latch coerces to
@@ -601,7 +607,9 @@ async function gateGuardianAllyDefense(action, auto, playerStats, lastAttackResu
     // twins above).
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    const usedRound = Number(getRuntimeValue(playerName, GUARDIAN_ALLY_DEFENSE_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, GUARDIAN_ALLY_DEFENSE_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16, same lane shape as the
     // gateNearbySpellCast gate above): a corrupt stored latch coerces to
@@ -759,8 +767,9 @@ async function resolveSaveBranchTarget({ action, auto, playerStats, campaignName
 
     // Stamp the latch before the save prompt so a spent Reaction cannot refire
     // within the round (CLA-361 order; FP pre-modal spend = paid value, CLA-113).
+    // W11(a): canonical { round, activeCreature } record shape.
     if (holderGate) {
-        await setRuntimeValue(playerStats.name, holderGate.latchKey, holderGate.currentRound, campaignName);
+        await setRuntimeValue(playerStats.name, holderGate.latchKey, { round: holderGate.currentRound, activeCreature: playerStats.name }, campaignName);
     }
 
     return { targetName };
@@ -982,7 +991,9 @@ async function gateReactiveStrike(action, auto, playerStats, campaignName) {
 
     const cs = await getCombatContext(campaignName);
     const currentRound = Number(cs?.round ?? 1);
-    const usedRound = Number(getRuntimeValue(playerName, REACTIVE_STRIKE_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(playerName, REACTIVE_STRIKE_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
     // `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
@@ -1027,7 +1038,8 @@ async function handleReactiveStrike(action, auto, playerStats, campaignName) {
     // Stamp the latch BEFORE the attack resolves (CLA-361 order) so a spent
     // Reaction cannot refire within the round even if the attack popup is
     // abandoned mid-flight.
-    await setRuntimeValue(playerStats.name, REACTIVE_STRIKE_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerStats.name, REACTIVE_STRIKE_ROUND_KEY, { round: currentRound, activeCreature: playerStats.name }, campaignName);
 
     addEntry(campaignName, {
         type: 'ability_use',
@@ -1057,7 +1069,8 @@ async function handleReactiveStrike(action, auto, playerStats, campaignName) {
 async function stampReactionRoundLatch(playerName, latchKey, campaignName) {
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
-    await setRuntimeValue(playerName, latchKey, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, latchKey, { round: currentRound, activeCreature: playerName }, campaignName);
 }
 
 async function handleMeleeReactionAttack(action, auto, playerStats, campaignName) {
@@ -1256,7 +1269,9 @@ async function gateThoughtShieldRoundLatch(action, cs, warlockName, campaignName
     }
 
     const currentRound = cs.round || 1;
-    const usedRound = Number(getRuntimeValue(warlockName, THOUGHT_SHIELD_ROUND_KEY, campaignName) ?? 0);
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
+    const storedLatch = getRuntimeValue(warlockName, THOUGHT_SHIELD_ROUND_KEY, campaignName);
+    const usedRound = Number(storedLatch == null ? 0 : storedLatch.round);
     // Validate-first guard (fixpass⚠#361 NaN-GATE family precedent — corrupt-store
     // FAIL-OPEN LATCH dispatch 2026-12-16): a corrupt stored latch coerces to NaN,
     // `NaN === currentRound` is FALSE and the once-per-round gate FAILS OPEN
@@ -1373,7 +1388,8 @@ async function handleThoughtShield(action, playerStats, campaignName) {
 
     // Stamp the latch before applying so a thrown apply cannot leave the
     // Reaction refirable within the same round.
-    await setRuntimeValue(warlockName, THOUGHT_SHIELD_ROUND_KEY, currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(warlockName, THOUGHT_SHIELD_ROUND_KEY, { round: currentRound, activeCreature: warlockName }, campaignName);
 
     // CLA-361 FIX: persist through the verified applyDamageToTarget consumer
     // (CLA-337 Storm's Thunder pattern) — it writes combatSummary via storage.set

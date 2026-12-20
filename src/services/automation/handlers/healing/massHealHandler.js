@@ -6,6 +6,12 @@ import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { resolveHealingBonusesWithDetails, markFortifiedHealthUsed } from '../../../combat/automation/automationService.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
+// The ONE shared rules-aware undead/construct gate for the cure/heal family
+// (full-RAW convergence, owner 2026-12-19 — #796 origin): the 5e 'Mass Heal'
+// disk row carries "This spell has no effect on undead or constructs"; the
+// 2024 row carries no clause (SRD 5.2.1 / PHB 2024 p.296). Ruling history and
+// conventions live in that module.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from '../../../rules/features/undeadConstructExclusion.js';
 
 const MASS_HEAL_NAME = 'Mass Heal';
 const CONDITIONS_TO_REMOVE = ['blinded', 'deafened', 'poisoned'];
@@ -49,7 +55,16 @@ function resolveTotalHealPool(action, slotLevel) {
     return Number.isNaN(parsed) ? 700 : parsed;
 }
 
-async function collectAlliesInRange(combatSummary, playerName, rangeFt) {
+// W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the shared
+// rules-aware gate (undeadConstructExclusion.js) — for a 5e/unset caster the
+// 5e disk clause "This spell has no effect on undead or constructs" keeps
+// undead/constructs out of the opener pool ENTIRELY: the type gate runs FIRST,
+// before the range probe (an excluded creature is not a candidate at all —
+// never range-consulted), mirroring the massHealSpellFactory selection law.
+// A 2024 caster's undead/construct allies are RAW-legal candidates (the 2024
+// books removed the clause — SRD 5.2.1 / PHB 2024 p.296). Player rows carry
+// no monsterType and never match.
+async function collectAlliesInRange(combatSummary, playerName, rangeFt, exclusionApplies) {
     const allyNames = getAllyList(playerName);
     const allyList = Array.isArray(allyNames) && allyNames.length > 0 ? allyNames : [];
     const effectiveAllies = allyList.length > 1 || (allyList.length === 1 && allyList[0] !== playerName)
@@ -60,6 +75,7 @@ async function collectAlliesInRange(combatSummary, playerName, rangeFt) {
     for (const allyName of effectiveAllies) {
         const creature = combatSummary.creatures?.find(c => c.name === allyName);
         if (!creature) continue;
+        if (exclusionApplies && isUndeadOrConstruct(creature)) continue;
         if (await isWithinRange(playerName, allyName, rangeFt)) {
             eligible.push(creature);
         }
@@ -86,7 +102,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
 
-    const eligible = await collectAlliesInRange(combatSummary, playerName, rangeFt);
+    const eligible = await collectAlliesInRange(combatSummary, playerName, rangeFt, is5eUndeadConstructContext(playerStats));
 
     if (eligible.length === 0) {
         return {

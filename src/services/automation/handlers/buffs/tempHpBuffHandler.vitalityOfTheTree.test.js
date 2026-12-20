@@ -61,7 +61,8 @@ function gateMocks({ rage = true, available = true, rageRound = 1 } = {}) {
   useRuntimeState.getRuntimeValue.mockImplementation((name, prop) => {
     if (prop === 'activeBuffs') return rage ? RAGE_BUFF : [];
     if (prop === 'vitalityOfTheTreeAvailable') return available;
-    if (prop === 'vitalityOfTheTreeRageRound') return rageRound;
+    // W11(a): the store holds the canonical { round, activeCreature } record.
+    if (prop === 'vitalityOfTheTreeRageRound') return { round: rageRound, activeCreature: name };
     if (prop === 'vitalityOfTheTreeGrantedTargets') return [];
     return 0;
   });

@@ -673,7 +673,7 @@ describe('reactionDamageHandler', () => {
             // Gate reads cs, then the commit leg re-reads it for a FRESH round.
             expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign']]);
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', RETALIATION_USED_ROUND_KEY, 1, 'test-campaign'],
+                ['TestHero', RETALIATION_USED_ROUND_KEY, { round: 1, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
             expect(addEntry.mock.calls).toEqual([[
                 'test-campaign', {
@@ -690,7 +690,7 @@ describe('reactionDamageHandler', () => {
         it('refuses a second use in the same round (round-keyed latch) with a zero-spend census', async () => {
             armTrigger();
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === RETALIATION_USED_ROUND_KEY ? 1 : undefined);
+                key === RETALIATION_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeRetaliation(), makeHero(), 'test-campaign', null, []);
 
@@ -718,13 +718,13 @@ describe('reactionDamageHandler', () => {
             armTrigger();
             getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === RETALIATION_USED_ROUND_KEY ? 1 : undefined);
+                key === RETALIATION_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeRetaliation(), makeHero(), 'test-campaign', null, []);
 
             expect(result.type).toBe('attack_roll');
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', RETALIATION_USED_ROUND_KEY, 2, 'test-campaign'],
+                ['TestHero', RETALIATION_USED_ROUND_KEY, { round: 2, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
         });
 
@@ -930,7 +930,7 @@ describe('reactionDamageHandler', () => {
             // re-reads it for a FRESH round (the Retaliation fire-pin census).
             expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign']]);
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 1, 'test-campaign'],
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, { round: 1, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
             // PP170 filing 2 (#399 follow-on 2): the fire-path ability_use row —
             // the Retaliation fire-pin census idiom (the exact sibling lane),
@@ -1056,7 +1056,7 @@ describe('reactionDamageHandler', () => {
         it('refuses a second use in the same round (round-keyed latch) with a zero-spend census', async () => {
             armCast();
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === MAGE_SLAYER_USED_ROUND_KEY ? 1 : undefined);
+                key === MAGE_SLAYER_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
 
@@ -1080,13 +1080,13 @@ describe('reactionDamageHandler', () => {
             armCast();
             getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === MAGE_SLAYER_USED_ROUND_KEY ? 1 : undefined);
+                key === MAGE_SLAYER_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
 
             expect(result.type).toBe('attack_roll');
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 2, 'test-campaign'],
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, { round: 2, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
         });
 
@@ -1149,7 +1149,7 @@ describe('reactionDamageHandler', () => {
             // stamp-block cs read (the Retaliation fire-pin census idiom).
             expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign'], ['test-campaign']]);
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, 1, 'test-campaign'],
+                ['TestHero', MAGE_SLAYER_USED_ROUND_KEY, { round: 1, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
             // The fire-path ability_use row — the reaction's target IS the
             // cast-event caster (the gate's pass face), NOT lastAttackResult
@@ -1325,7 +1325,7 @@ describe('reactionDamageHandler', () => {
             // token creature_disengages_or_hits_other_within_5ft.
             expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign']]);
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', GUARDIAN_USED_ROUND_KEY, 1, 'test-campaign'],
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, { round: 1, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
             expect(addEntry.mock.calls).toEqual([[
                 'test-campaign', {
@@ -1352,7 +1352,7 @@ describe('reactionDamageHandler', () => {
         it('refuses a second use in the same round (round-keyed latch) with a zero-spend census', async () => {
             armAllyHit();
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === GUARDIAN_USED_ROUND_KEY ? 1 : undefined);
+                key === GUARDIAN_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
 
@@ -1376,13 +1376,13 @@ describe('reactionDamageHandler', () => {
             armAllyHit();
             getCombatContext.mockResolvedValue({ round: 2, creatures: [] });
             getRuntimeValue.mockImplementation((_name, key) =>
-                key === GUARDIAN_USED_ROUND_KEY ? 1 : undefined);
+                key === GUARDIAN_USED_ROUND_KEY ? { round: 1, activeCreature: 'TestHero' } : undefined);
 
             const result = await handle(makeGuardian(), makeHero(), 'test-campaign', null, []);
 
             expect(result.type).toBe('attack_roll');
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', GUARDIAN_USED_ROUND_KEY, 2, 'test-campaign'],
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, { round: 2, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
         });
 
@@ -1540,7 +1540,7 @@ describe('reactionDamageHandler', () => {
             // stamp-block cs read (the #398 fire-pin census idiom).
             expect(getCombatContext.mock.calls).toEqual([['test-campaign'], ['test-campaign'], ['test-campaign']]);
             expect(setRuntimeValue.mock.calls).toEqual([
-                ['TestHero', GUARDIAN_USED_ROUND_KEY, 1, 'test-campaign'],
+                ['TestHero', GUARDIAN_USED_ROUND_KEY, { round: 1, activeCreature: 'TestHero' }, 'test-campaign'],
             ]);
             // The fire-path ability_use row — the reaction's target IS the
             // disengager (the gate's pass face), NOT lastAttackResult

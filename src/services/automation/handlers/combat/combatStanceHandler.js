@@ -409,7 +409,8 @@ async function runRageActivation(auto, playerStats, newBuffs, specialActions, ca
     const playerName = playerStats.name;
 
     const currentRound = getCurrentCombatRound(campaignName);
-    await setRuntimeValue(playerName, 'vitalityOfTheTreeRageRound', currentRound, campaignName);
+    // W11(a): canonical { round, activeCreature } record shape.
+    await setRuntimeValue(playerName, 'vitalityOfTheTreeRageRound', { round: currentRound, activeCreature: playerName }, campaignName);
     await setRuntimeValue(playerName, 'vitalityOfTheTreeGrantedTargets', null, campaignName);
     await setRuntimeValue(playerName, 'vitalityOfTheTreeAvailable', false, campaignName);
 

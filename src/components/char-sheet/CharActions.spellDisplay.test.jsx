@@ -270,23 +270,27 @@ describe('CharActions action spell bar', () => {
   // Potent Spellcasting at the display seam: boost applies to cantrips only, and
   // only once a Spellcasting-Ability option is chosen. Cell clickability is
   // pinned by spellRendering's row-column/dispatch tests, not restated here.
+  // Q13 signed fold (owner ruling 2026-12-19, #798 residual): applyPotentSpellcasting
+  // now renders the canonical spaced signed term ('1d6 + 2' — a negative WIS would
+  // fold '1d6 - 2'), byte-consistent with the rolled pipeline twin; the pre-Q13
+  // compact '1d6+2' display byte is retired.
   it.each([
     {
       label: 'adds the Wis bonus to cantrip damage when Spellcasting Ability is chosen',
       spell: { name: 'Burning Hands', level: 0, damage: '1d6', casting_time: '1 action', prepared: 'Prepared' },
-      chosenOption: 'Spellcasting Ability', expectedText: '1d6+2', absentText: null,
+      chosenOption: 'Spellcasting Ability', expectedText: '1d6 + 2', absentText: null,
     },
     {
       label: 'leaves cantrip damage unmodified until an option is chosen',
       spell: { name: 'Burning Hands', level: 0, damage: '1d6', casting_time: '1 action', prepared: 'Prepared' },
-      chosenOption: null, expectedText: '1d6', absentText: '1d6+2',
+      chosenOption: null, expectedText: '1d6', absentText: '1d6 + 2',
     },
     {
       label: 'never boosts leveled spell damage (cantrip-only guard)',
       spell: { name: 'Fireball', level: 3, range: '150 ft', damage: '8d6', casting_time: '1 action', prepared: 'Prepared' },
       // Bonus is fully opted-in (Wis 2) — if it leaked past the cantrip-only
-      // guard the cell would read 8d6+2.
-      chosenOption: 'Spellcasting Ability', expectedText: '8d6', absentText: '8d6+2',
+      // guard the cell would read 8d6 + 2.
+      chosenOption: 'Spellcasting Ability', expectedText: '8d6', absentText: '8d6 + 2',
     },
   ])('Potent Spellcasting: $label', async ({ spell, chosenOption, expectedText, absentText }) => {
     getRuntimeValue.mockImplementation((_name, key) => (key === '_Potent_Spellcasting_option' ? chosenOption : null));

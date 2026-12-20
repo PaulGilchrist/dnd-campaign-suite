@@ -196,7 +196,7 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
 
         await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
 
-        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', 1, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', { round: 1, activeCreature: 'Disciplined_Monk' }, CAMPAIGN);
     });
 
     it('refuses with no recent attack — hand_of_harm_refused logged, zero spend', async () => {
@@ -264,7 +264,7 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
 
     it('refuses a second press in the same round (Reaction spent) with zero spend', async () => {
         hitAgainst();
-        armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: 1 });
+        armedState({ focusPoints: 20, _Hand_of_Harm_usedRound: { round: 1, activeCreature: 'Disciplined_Monk' } });
 
         const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
 
@@ -317,7 +317,7 @@ describe('CLA-158 Hand of Harm standalone reaction', () => {
         const result = await handle(HOH_ROW, makeMonk(), CAMPAIGN, null, []);
 
         expect(result.payload.description).toContain('CON saving throw');
-        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', 2, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('Disciplined_Monk', '_Hand_of_Harm_usedRound', { round: 2, activeCreature: 'Disciplined_Monk' }, CAMPAIGN);
     });
 
     it('refuses an out-of-range attacker (isWithinRange lenient seam)', async () => {

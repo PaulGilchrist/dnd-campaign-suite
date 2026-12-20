@@ -245,7 +245,7 @@ describe('useModalHandlers - damage type handlers', () => {
                 modifier: 3,
             });
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Empowered_Strikes_usedRound', 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Empowered_Strikes_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
         });
     });
 
@@ -262,7 +262,7 @@ describe('useModalHandlers - damage type handlers', () => {
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps).handleDamageTypeModifierSkip();
             expect(pending.attack.damageType).toBe('slashing');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Empowered_Strikes_usedRound', 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Empowered_Strikes_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({
@@ -272,6 +272,49 @@ describe('useModalHandlers - damage type handlers', () => {
                 rolls: [5],
                 modifier: 0,
             });
+        });
+    });
+
+    // Owner ruling 2026-12-19 (Empowered Strikes latch fix): the once-per-turn
+    // reader (attackRollPostDamage.js:59, W11(a)) gates on stored?.round ===
+    // round. The writers above formerly stamped a BARE round number, so a spent
+    // latch read unspent (undefined !== round), the gate never fired, and the
+    // damage-type chooser re-offered on every unarmed hit in the same round.
+    // These pins wire each writer's stamp through the reader's EXACT predicate:
+    // a spent Empowered Strikes must read as SPENT — no re-offer. A regression
+    // to the bare-number stamp fails both the toEqual and the predicate leg.
+    describe('once-per-turn gate contract — a spent Empowered Strikes reads as spent', () => {
+        const spentPending = () => ({
+            attack: { name: 'Unarmed Strike', damageType: 'bludgeoning' },
+            formula: '1d8 [bludgeoning]',
+            total: 5,
+            rolls: [5],
+            modifier: 0,
+            _damageTypeModifier: { name: 'Empowered Strikes' },
+        });
+
+        const stampedLatch = () => {
+            const call = setRuntimeValue.mock.calls.find(([, key]) => key === '_Empowered_Strikes_usedRound');
+            expect(call).toBeDefined();
+            return call[2];
+        };
+
+        it('handleDamageTypeModifierChoice: the stamp satisfies the reader predicate (stored?.round === round) — the chooser does NOT re-offer', () => {
+            const deps = createDeps({ pendingDamage: spentPending() });
+            useModalHandlers(deps).handleDamageTypeModifierChoice('Radiant');
+            const stored = stampedLatch();
+            expect(stored).toEqual({ round: 4, activeCreature: 'TestFighter' });
+            // The reader's verbatim comparison (attackRollPostDamage.js:59), fed
+            // the same round source (getCurrentCombatRound → 4 in this lane).
+            expect(stored?.round === getCurrentCombatRound('test-campaign')).toBe(true);
+        });
+
+        it('handleDamageTypeModifierSkip: the skip face burns the same gate-matching record', () => {
+            const deps = createDeps({ pendingDamage: spentPending() });
+            useModalHandlers(deps).handleDamageTypeModifierSkip();
+            const stored = stampedLatch();
+            expect(stored).toEqual({ round: 4, activeCreature: 'TestFighter' });
+            expect(stored?.round === getCurrentCombatRound('test-campaign')).toBe(true);
         });
     });
 
@@ -294,7 +337,7 @@ describe('useModalHandlers - damage type handlers', () => {
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps).handleEnhancedUnarmedChoice('Damage Bonus');
             expect(rollExpression).toHaveBeenCalledWith('1d4');
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
             // W6(a) replacement: the rider roll REPLACES the base 1d4 payload
@@ -381,7 +424,7 @@ describe('useModalHandlers - damage type handlers', () => {
                 rolls: [4],
                 modifier: 'rider-ctx',
             });
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
         });
 
         it('resolves a NEGATIVE-STR disk-row rider sign-aware (#385 fold rides the resolver) and rolls NON-NULL', () => {
@@ -460,7 +503,7 @@ describe('useModalHandlers - damage type handlers', () => {
             };
             const deps = createDeps({ pendingDamage: pending });
             useModalHandlers(deps).handleEnhancedUnarmedSkip();
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', 4, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', '_Unarmed_Fighting_usedRound', { round: 4, activeCreature: 'TestFighter' }, 'test-campaign');
             expect(deps.setModalState).toHaveBeenCalledWith({ damageTypeChoice: null });
             expect(deps.setPendingDamage).toHaveBeenCalledWith(null);
             expect(deps.proceedWithDamage).toHaveBeenCalledWith({

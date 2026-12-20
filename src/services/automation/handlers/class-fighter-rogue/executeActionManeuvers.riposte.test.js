@@ -276,7 +276,7 @@ describe('executeReactionManeuver — MN-017 Riposte gates', () => {
 
         expect(result.type).toBe('attack_roll');
         expect(rollExpression).toHaveBeenCalledWith('1d8');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 1, activeCreature: 'EvasiveFighter' }, 'test-campaign');
         expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', 5, 'test-campaign');
         expect(setRuntimeBatch).toHaveBeenCalledWith('EvasiveFighter', expect.objectContaining({ pendingRiposteDieValue: 5 }), 'test-campaign');
     });

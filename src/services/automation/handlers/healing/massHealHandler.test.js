@@ -221,6 +221,50 @@ describe('massHealHandler', () => {
             ]);
         });
 
+        // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the
+        // shared rules-aware gate (undeadConstructExclusion.js — #796 origin)
+        // filters the opener pool. The 5e 'Mass Heal' disk row carries "This
+        // spell has no effect on undead or constructs"; the type gate runs
+        // BEFORE the range probe (an excluded creature is not a candidate at
+        // all — never range-consulted, the massHealSpellFactory selection law).
+        // The 2024 row carries NO clause (SRD 5.2.1 / PHB 2024 p.296) — a 2024
+        // caster's undead/construct allies are RAW-legal candidates.
+        const undeadBoard = {
+            players: [{ name: 'Cleric', gridX: 1, gridY: 1 }],
+            creatures: [
+                { name: 'Fighter', maxHp: 45, currentHp: 20, type: 'player' },
+                { name: 'Zombie', maxHp: 22, currentHp: 10, type: 'npc', monsterType: 'Undead' },
+                { name: 'Iron Golem', maxHp: 100, currentHp: 50, type: 'npc', monsterType: 'Construct' },
+                { name: 'Barbarian', maxHp: 60, currentHp: 30, type: 'npc' },
+            ],
+        };
+
+        it('5e caster: undead/construct allies are EXCLUDED from the opener pool — the type gate precedes the range probe', async () => {
+            getCombatContext.mockResolvedValue(undeadBoard);
+            getAllyList.mockReturnValue(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
+
+            const result = await handle(baseAction, { ...casterStats, rules: '5e' }, campaignName, null);
+
+            expect(result.type).toBe('modal');
+            expect(result.payload.creatureTargets).toEqual(['Fighter', 'Barbarian']);
+            // excluded rows are never range-consulted (factory selection law)
+            expect(isWithinRange.mock.calls).toEqual([
+                ['Cleric', 'Fighter', 60],
+                ['Cleric', 'Barbarian', 60],
+            ]);
+        });
+
+        it('2024 caster: undead/construct allies are RAW-legal opener candidates — no type gate', async () => {
+            getCombatContext.mockResolvedValue(undeadBoard);
+            getAllyList.mockReturnValue(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
+
+            const result = await handle(baseAction, { ...casterStats, rules: '2024' }, campaignName, null);
+
+            expect(result.type).toBe('modal');
+            expect(result.payload.creatureTargets).toEqual(['Fighter', 'Zombie', 'Iron Golem', 'Barbarian']);
+            expect(isWithinRange.mock.calls).toHaveLength(4);
+        });
+
         it.each([
             ['exact slot key', { spell: { level: 5, heal_at_slot_level: { 5: '200', 9: '700' } } }, 200],
             ['highest key when cast level absent from map', { spell: { level: 9, heal_at_slot_level: { 5: '200' } } }, 200],

@@ -164,9 +164,10 @@ describe('damageTypeModifierHandler', () => {
       await applyDamageTypeChoice(action, ps, otherCampaign, 'Thunder');
 
       // attackRollPostDamage reads exactly these keys — pin them verbatim.
+      // W11(a) single-shape: the round latch rides the canonical { round, activeCreature } record.
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
         ['RogueNine', 'empoweredStrikesDamageType', 'Thunder', otherCampaign],
-        ['RogueNine', '_Empowered_Strikes_usedRound', 5, otherCampaign],
+        ['RogueNine', '_Empowered_Strikes_usedRound', { round: 5, activeCreature: 'RogueNine' }, otherCampaign],
       ]);
 
       vi.clearAllMocks();
@@ -176,7 +177,7 @@ describe('damageTypeModifierHandler', () => {
 
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
         ['RogueNine', 'empoweredStrikesDamageType', 'Thunder', otherCampaign],
-        ['RogueNine', '_Empowered_Strikes_usedRound', 1, otherCampaign],
+        ['RogueNine', '_Empowered_Strikes_usedRound', { round: 1, activeCreature: 'RogueNine' }, otherCampaign],
       ]);
     });
 

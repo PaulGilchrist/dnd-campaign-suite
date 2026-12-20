@@ -18,13 +18,15 @@
 //   _Mage_Slayer_usedRound (reactionDamageHandler.js MAGE_SLAYER_ROUND_KEY,
 //     landed fixpass#399, registered fixpass#400) — Mage Slayer's
 //     once-per-round reaction latch (creature_within_5ft_casts_spell trigger),
-//     bare-numeric stamp; a combat-A round-1 survivor EQUALS combat B's round 1
+//     W11(a)-converged {round, activeCreature} record stamp; a combat-A
+//     round-1 survivor EQUALS combat B's round 1
 //     and reads as SPENT through the === leg of gateNearbySpellCast; the FRESH
 //     un-stamped read is pinned UNMODIFIED in reactionDamageHandler.test.js
 //     ("a nearby spell cast fires the reaction…" runs off the absent latch).
 //   _Counterspell_usedRound (counterSpellHandler.js, the CLA-322 stamp,
 //     registered fixpass#401) — Counterspell's once-per-round reaction latch,
-//     bare-numeric stamp; the IDENTICAL collision through the INVERTED
+//     {round, activeCreature} record stamp (markOncePerTurn); the IDENTICAL
+//     collision through the INVERTED
 //     `usedRound !== currentRound` leg of counterspellRoundRefusal (a combat-A
 //     round-1 survivor falsely refuses round 1 of combat B); the FRESH
 //     un-stamped read is pinned UNMODIFIED in
@@ -33,7 +35,8 @@
 //   _Guardian_usedRound (reactionDamageHandler.js GUARDIAN_ALLY_DEFENSE_ROUND_KEY,
 //     the #402 gate's landed latch, registered fixpass#402 follow-on 1) — the
 //     2024 Sentinel Guardian's once-per-round reaction latch
-//     (creature_disengages_or_hits_other_within_5ft trigger), bare-numeric
+//     (creature_disengages_or_hits_other_within_5ft trigger), W11(a)-converged
+//     {round, activeCreature} record
 //     stamp; the IDENTICAL collision through the === leg of
 //     gateGuardianAllyDefense (a combat-A round-1 survivor reads as SPENT at
 //     round 1 of combat B); the FRESH un-stamped read is pinned UNMODIFIED in
@@ -108,9 +111,10 @@ describe('fixpass#340/#400/#401/#402 cross-combat same-round latches re-arm at r
     // Byte-level filters over ALL store writes, one per fixed key: any stray
     // write (any creature, any value, any count) fails — the exact-byte equality
     // pins the clear byte null, falsifiably distinct from the survivor stamp the
-    // handlers write ({round, activeCreature, …} / {round, activeCreature} /
-    // bare numeric round for _Mage_Slayer_usedRound,
-    // _Counterspell_usedRound and _Guardian_usedRound).
+    // handlers write ({round, activeCreature, …} for interceptionUsedRound /
+    // {round, activeCreature} for _extraAttackGrantedTurn and — W11(a)
+    // converged — _Mage_Slayer_usedRound, _Counterspell_usedRound and
+    // _Guardian_usedRound).
     const interceptionWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === 'interceptionUsedRound');
     const extraAttackWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_extraAttackGrantedTurn');
     const mageSlayerWrites = () => runtimeState.setRuntimeValue.mock.calls.filter(([, key]) => key === '_Mage_Slayer_usedRound');

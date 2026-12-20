@@ -103,7 +103,7 @@ describe('CLA-378 rage activation', () => {
 
         await handle(makeRageAction(), makePlayerStats(), campaignName);
 
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestBarbarian', 'vitalityOfTheTreeRageRound', 1, campaignName);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestBarbarian', 'vitalityOfTheTreeRageRound', { round: 1, activeCreature: 'TestBarbarian' }, campaignName);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestBarbarian', 'vitalityOfTheTreeGrantedTargets', null, campaignName);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestBarbarian', 'vitalityOfTheTreeAvailable', false, campaignName);
     });

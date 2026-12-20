@@ -443,7 +443,8 @@ describe('contextBuilder-sync: boon of combat prowess', () => {
 
   it('sets boonOfCombatProwess false when auto_reroll passive exists but already used', async () => {
     getRuntimeValue.mockImplementation((name, key) => {
-      if (key === BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY) return 1;
+      // W11(a) single-shape seed: the canonical { round, activeCreature } record.
+      if (key === BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY) return { round: 1, activeCreature: 'Fighter1' };
       return undefined;
     });
     const stats = {

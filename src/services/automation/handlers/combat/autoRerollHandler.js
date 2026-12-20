@@ -317,7 +317,22 @@ async function handleBardicInspiration({ action, auto, playerName, playerStats, 
 
     let currentUses = usesMax;
     if (usesMax > 0) {
-        currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);
+        const storedUses = getRuntimeValue(playerName, 'bardicInspirationUses');
+        currentUses = storedUses != null ? Number(storedUses) : usesMax;
+
+        // Validate-first guard (fixpass#18 NaN-GATE family idiom — the
+        // consumeChannelDivinity/consumeFocusPoints twins in this file): a
+        // non-numeric stored bucket coerces to NaN through Number(), and
+        // `NaN <= 0` is FALSE — the zero-uses gate below would PASS and the
+        // spend would write NaN−1 into the runtime store. Refuse loudly naming
+        // the defect, ZERO writes, no refusal-log row (a corrupt store is NOT a
+        // W13=A exhaustion row). The unset leg keeps the usesMax baseline.
+        // Finiteness, not typeof.
+        if (storedUses != null && !Number.isFinite(currentUses)) {
+            console.error('[autoRerollHandler] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:', playerName, storedUses);
+            return infoPopup(action.name, `${action.name} could not be used — its stored bardicInspirationUses counter is invalid. Nothing was spent.`, auto);
+        }
+
         if (currentUses <= 0) {
             // W13=G12c promotion (G11-a list): press-path zero-uses refusal was
             // popup-only; log the '<feature>_refused' row before the popup.
@@ -433,7 +448,23 @@ function buildPsionicAttackRerollText({ playerName, actionName, lastAttack, dieR
 async function handlePsionicEnergyDie({ action, auto, playerName, playerStats, lastAttack, campaignName }) {
     const usesKey = 'psionicEnergy';
     const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
-    const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? defaultMax);
+    const storedUses = getRuntimeValue(playerName, usesKey);
+    const currentUses = storedUses != null ? Number(storedUses) : defaultMax;
+
+    // Validate-first guard (fixpass#18 NaN-GATE family idiom — the same lane
+    // shape as the consumeChannelDivinity/consumeFocusPoints twins): a
+    // non-numeric stored bucket coerces to NaN through Number(), and `NaN <= 0`
+    // is FALSE — the zero-pool gate below would PASS and the spend would write
+    // NaN−1 into the runtime store. The guard sits ABOVE the homing dispatch,
+    // so both spend legs (handleHomingStrikes and the generic leg) are covered
+    // with the zero-pool gate's ordering. Refuse loudly naming the defect,
+    // ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A
+    // exhaustion row). The unset leg keeps the defaultMax baseline. Finiteness,
+    // not typeof.
+    if (storedUses != null && !Number.isFinite(currentUses)) {
+        console.error('[autoRerollHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:', playerName, storedUses);
+        return infoPopup(action.name, `${action.name} could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.`, auto);
+    }
 
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared

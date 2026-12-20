@@ -171,9 +171,10 @@ describe('handleStrokeOfLuck', () => {
 
     await handleStrokeOfLuck(stats, campaignName, { name: 'Shortsword', rolls: [4], bonus: 8, hit: false, targetName: 'Knight 1' }, 'boonOfCombatProwess');
 
-    // getCurrentCombatRound is mocked to round 1 — the latch must stamp exactly that round,
-    // and the real lock helper must consult it to refuse a second spend this round.
-    expect(mockStore.get(`Test Character:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toBe(1);
+    // getCurrentCombatRound is mocked to round 1 — the latch must stamp exactly that
+    // round (W11(a) canonical { round, activeCreature } record), and the real lock
+    // helper must consult it to refuse a second spend this round.
+    expect(mockStore.get(`Test Character:${BOON_OF_COMBAT_PROWESS_USED_ROUND_KEY}`)).toEqual({ round: 1, activeCreature: 'Test Character' });
     expect(boonOfCombatProwessLocked('Test Character', campaignName)).toBe(true);
     expect(mockStore.get('Test Character:strokeOfLuckUsed')).toBeUndefined();
     expect(addEntry).toHaveBeenCalled();

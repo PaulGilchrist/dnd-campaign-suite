@@ -205,7 +205,7 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
         // (CLA-337 caveat) — the round latch must beat the identity gates.
         title: 'reaction already spent this round',
         lastAttack: { targetName: 'Goblin', damageTypes: ['Psychic'], actualDamage: 5, attackerName: 'Warlock' },
-        latchRound: 1,
+        latchRound: { round: 1, activeCreature: 'Warlock' },
         fragment: 'already used Thought Shield this round',
       },
       {
@@ -355,7 +355,7 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
         attackerName: 'Warlock',
       });
       // Once-per-round latch on the holder's playerStats.name, round from the fresh cs.
-      expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', '_Thought_Shield_usedRound', 1, 'TestCampaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', '_Thought_Shield_usedRound', { round: 1, activeCreature: 'Warlock' }, 'TestCampaign');
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('reflects 5 psychic damage back to Goblin');
@@ -371,13 +371,13 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
 
     it('re-fires and re-stamps the latch when the stamped round is older than the current round', async () => {
       const cs = makeCs({ round: 2 });
-      stubRuntime({ 'campaign.lastAttack': VALID_LAST_ATTACK, 'Warlock._Thought_Shield_usedRound': 1 });
+      stubRuntime({ 'campaign.lastAttack': VALID_LAST_ATTACK, 'Warlock._Thought_Shield_usedRound': { round: 1, activeCreature: 'Warlock' } });
 
       const result = await handle(tsAction(), makeWarlock(), 'TestCampaign');
 
       expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
       expect(applyDamageToTarget).toHaveBeenCalledWith(cs, 'Goblin', 5, ['Psychic'], expect.objectContaining({ ignoreResistance: true }));
-      expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', '_Thought_Shield_usedRound', 2, 'TestCampaign');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Warlock', '_Thought_Shield_usedRound', { round: 2, activeCreature: 'Warlock' }, 'TestCampaign');
       expect(result.payload.description).toContain('reflects 5 psychic damage back to Goblin');
     });
   });

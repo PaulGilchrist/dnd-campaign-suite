@@ -3,6 +3,12 @@ import { applyHealingToTarget } from '../combat/applyHealing.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { resolveHealingBonusesWithDetails } from '../../combat/automation/automationService.js';
+// The ONE shared rules-aware undead/construct gate for the cure/heal family
+// (full-RAW convergence, owner 2026-12-19 — #796 origin): 5e/unset casters
+// are blocked from undead/construct targets; 2024 casters are NOT (the 2024
+// books removed the clause — SRD 5.2.1 / PHB 2024 p.296). Ruling history and
+// the carrier-row/rules-field conventions live in that module.
+import { is5eUndeadConstructContext, isUndeadOrConstruct } from './undeadConstructExclusion.js';
 
 const HEAL_NAME = 'Heal';
 // fix#349 #1372: the remove-list is DISK-driven per ruleset, never hardcoded
@@ -27,20 +33,6 @@ const CONDITIONS_TO_REMOVE_5E = ['blinded', 'deafened', 'diseased'];
 // PascalCase, the comparison is case-insensitive.
 function isHealSpell(spell) {
     return (spell.name || '').toLowerCase() === HEAL_NAME.toLowerCase();
-}
-
-// W15(a) ruling (test-maintain-gated.md SESSION 25 :179): the disk text "This
-// spell has no effect on constructs or undead" (public/data/spells.json 'Heal'
-// row) is service-law — an undead/construct target gets NO effect. The type
-// read mirrors the fleet exclusion idiom (spellGateHelpers.js:37-38
-// isSpareTheDyingTarget — the same "no effect on undead or constructs" spell
-// family): the combatSummary carrier row's monsterType, lowercased
-// consumer-side (monsters.json ships both 'Construct'/'construct' faces). The
-// ruling's wording is unconditional — no ruleset branch. Player rows carry no
-// monsterType and never match.
-function isUndeadOrConstruct(creature) {
-    const monsterType = String(creature.monsterType || '').toLowerCase();
-    return monsterType.includes('undead') || monsterType.includes('construct');
 }
 
 function getConditionsToRemove(spell) {
@@ -147,12 +139,19 @@ export async function triggerHeal(spell, { targetName }, playerStats, campaignNa
         return null;
     }
 
-    // W15(a): "no effect on constructs or undead" — the gate precedes every
-    // downstream leg (bonus resolution, HP bounds, store reads, condition
-    // removal, popup, dispatch): the spell simply does nothing to this target.
-    // The lane's established invalid-target shape is a silent null (cf.
-    // target-not-found above); the caller discards the result.
-    if (isUndeadOrConstruct(creature)) {
+    // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the 5e
+    // disk text "This spell has no effect on constructs or undead"
+    // (public/data/spells.json 'Heal' row) is service-law for 5e-context
+    // casters ONLY — the shared rules-aware gate (undeadConstructExclusion.js)
+    // branches on the caster's rules field: 5e/unset blocks, 2024 allows (the
+    // 2024 books REMOVED the clause — SRD 5.2.1 / PHB 2024 p.296; the 2024
+    // 'Heal' row carries none, so an unconditional gate was STRICTER than 2024
+    // RAW). The gate precedes every downstream leg (bonus resolution, HP
+    // bounds, store reads, condition removal, popup, dispatch): the spell
+    // simply does nothing to this target. The lane's established invalid-target
+    // shape is a silent null (cf. target-not-found above); the caller discards
+    // the result.
+    if (is5eUndeadConstructContext(playerStats) && isUndeadOrConstruct(creature)) {
         return null;
     }
 

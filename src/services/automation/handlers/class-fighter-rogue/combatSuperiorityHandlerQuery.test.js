@@ -182,7 +182,7 @@ describe('getAvailableAttackRiderManeuvers', () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 0;
             if (key === SELECTION_KEY) return ['Trip Attack'];
-            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' }; // the mocked current round
             return undefined;
         });
 
@@ -264,7 +264,7 @@ describe('getAvailableAttackRiderManeuversByTrigger', () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 0;
             if (key === SELECTION_KEY) return ['Trip Attack'];
-            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' }; // the mocked current round
             return undefined;
         });
 
@@ -351,7 +351,7 @@ describe('getAvailableSkillCheckManeuvers', () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 0;
             if (key === SELECTION_KEY) return ['Ambush'];
-            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' }; // the mocked current round
             return undefined;
         });
 
@@ -586,7 +586,7 @@ describe('handleSkillCheckPrompt', () => {
             if (key === 'pendingCombatSuperiorityPrompt') return { skillContext: { skillName: 'Stealth' } };
             if (key === 'superiorityDice') return 0;
             if (key === SELECTION_KEY) return ['Ambush'];
-            if (key === 'relentlessUsedRound') return 1; // the mocked current round
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'TestFighter' }; // the mocked current round
             return undefined;
         });
 

@@ -71,9 +71,10 @@ function buildLogDescription({ playerName, auto, targetName, usedRelentless, die
 // CLA-286: round-keyed self-re-arming latch (CLA-109 pattern).
 function resolveRelentlessState(playerStats, campaignName) {
     const hasRelentless = (playerStats.automation?.passives ?? []).some(p => p.type === 'passive_rule' && p.effect === 'relentless');
+    // W11(a) single-shape read: the stamp is the { round, activeCreature } record.
     const storedRound = getRuntimeValue(playerStats.name, 'relentlessUsedRound', campaignName);
     const currentRound = getCurrentCombatRound(campaignName);
-    const relentlessUsed = hasRelentless && storedRound != null && Number(storedRound) >= Number(currentRound);
+    const relentlessUsed = hasRelentless && storedRound != null && Number(storedRound.round) >= Number(currentRound);
     return { relentlessAvailable: hasRelentless && !relentlessUsed, currentRound };
 }
 
@@ -82,7 +83,8 @@ async function spendSuperiorityOrRelentless({ auto, playerStats, campaignName, u
         const superiorityDieSize = evaluateAutoExpression(auto.dieExpression || 'superiority_die', playerStats);
         const relentlessRoll = rollExpression(`1d${superiorityDieSize}`);
         const dieValue = relentlessRoll?.total || superiorityDieSize;
-        await setRuntimeValue(playerStats.name, 'relentlessUsedRound', currentRound, campaignName);
+        // W11(a): canonical { round, activeCreature } record shape.
+        await setRuntimeValue(playerStats.name, 'relentlessUsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
         return { dieValue, usedRelentless: true };
     }
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);

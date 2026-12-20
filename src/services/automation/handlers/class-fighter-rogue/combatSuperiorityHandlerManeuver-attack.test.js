@@ -250,7 +250,7 @@ describe('executeManeuver — attack/bonus action effects', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Relentless');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'relentlessUsedRound', 1, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'relentlessUsedRound', { round: 1, activeCreature: 'TestFighter' }, 'test-campaign');
     });
 
     it('MN-008: Feinting Attack — regression test for advantage_and_damage effect', async () => {

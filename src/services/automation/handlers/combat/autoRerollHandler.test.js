@@ -455,6 +455,46 @@ describe('autoRerollHandler', () => {
             }));
         });
 
+        // Corrupt bucket (validate-first, NaN-GATE family face — the miscPaths
+        // consume* twins): `Number('abc')` is NaN and `NaN <= 0` is FALSE —
+        // pre-fix the zero-uses gate PASSED and the spend wrote NaN−1 into the
+        // runtime store. Post-fix: FAILS CLOSED — loud console.error, defect-
+        // naming popup (Q14 corrupt-face copy shape; the zero-uses copy is NOT
+        // it), ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A
+        // exhaustion row). The unset/rules-true baselines (null → usesMax,
+        // numeric-string coercion) stay pinned by the tests above.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('names the defect — never exhaustion — with zero writes when the stored bardicInspirationUses bucket is %s', async (_label, corrupt) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'bardicInspirationUses') return corrupt;
+                return null;
+            });
+
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(bardicAction(), stats, 'campaign', 'map');
+
+                expect(result.payload.name).toBe('Test Auto Reroll');
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its stored bardicInspirationUses counter is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] Refusing Bardic Inspiration spend — stored bardicInspirationUses is not a finite number:',
+                    'TestHero', corrupt,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
         it('should skip the bardic lane when bardic_die is 0 and route to the terminal popup', async () => {
             // Distinct from miscPaths' class:null guard pin: here class_levels exist but
             // bardic_die resolves 0, so the router's `bardicDieSize > 0` gate must skip
@@ -563,6 +603,47 @@ describe('autoRerollHandler', () => {
                 description: 'Test Auto Reroll refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
             }));
             expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        });
+
+        // Corrupt bucket (validate-first, NaN-GATE family face — the same
+        // idiom as the bardic lane above and the miscPaths consume* twins):
+        // `NaN <= 0` is FALSE, so pre-fix the zero-pool gate PASSED and the
+        // spend wrote NaN−1 (the homing and generic legs both sit below the
+        // guard — same ordering as the zero-pool gate above). The
+        // _trackedResources-default and unset baselines stay pinned above.
+        it.each([
+            ['a non-numeric string', 'abc'],
+            ['an object', {}],
+            ['a literal NaN', NaN],
+            ['an infinite number', Infinity],
+        ])('names the defect — never exhaustion — with zero writes when the stored psionicEnergy bucket is %s', async (_label, corrupt) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'psionicEnergy') return corrupt;
+                return null;
+            });
+            vi.mocked(evaluateAutoExpression).mockReturnValue(6);
+
+            const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 6 } } });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(psionicAction(), stats, 'campaign', 'map');
+
+                expect(result.payload.name).toBe('Test Auto Reroll');
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:',
+                    'TestHero', corrupt,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // The guard sits above the die-size evaluation — no roll work.
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
 
         it('should default to 6 psionic energy when _trackedResources is missing', async () => {

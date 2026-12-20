@@ -26,7 +26,11 @@ export const cantripBonuses = {
       const result = await applyCantripDamageBonusOption(ps, ctx, a);
       if (!result) continue;
       if (result.modal) return result.modal;
-      if (result.wisMod > 0) { formula += ` + ${result.wisMod} [Cantrip]`; total += result.wisMod; }
+      // Q13 signed fold (owner ruling 2026-12-19): the gate is NONZERO, never `> 0` — a
+      // negative WIS folds ' - N' (diceRoller.js:87 parses [+-]\d+ segments only; '+-N' never
+      // rolls). The temp-HP sub-lane (applyCantripDamageBonusOption's thp) is a SEPARATE
+      // negative-temp-HP RAW question — untouched here.
+      if (result.wisMod !== 0) { formula += ` ${result.wisMod > 0 ? '+' : '-'} ${Math.abs(result.wisMod)} [Cantrip]`; total += result.wisMod; }
     }
 
     return { data: { formula, total, rolls } };
@@ -126,7 +130,10 @@ async function applyCantripDamageBonusOption(ps, ctx, a) {
   if (!cantripBonusOptionApplies(a, chosen)) return null;
 
   const wis = ps.abilities?.find(x => x.name === 'Wisdom');
-  const wisMod = Math.max(0, wis?.bonus || 0);
+  // Q13 signed fold (owner ruling 2026-12-19): RAW-SIGNED — no "minimum of 0" clause; the
+  // zero-floor is REMOVED so the handler's NONZERO gate folds ' - N' for a negative WIS
+  // (the thp/temp-HP lane below is a separate RAW question — untouched).
+  const wisMod = wis?.bonus || 0;
 
   const thp = evaluateAutoExpression(a.tempHpExpression, ps);
   if (thp && !isNaN(thp)) {

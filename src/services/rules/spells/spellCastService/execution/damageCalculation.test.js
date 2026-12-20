@@ -13,7 +13,8 @@
 // Quirk ledger (pinned honestly below):
 //   - Upcast producers stamp {level:slotLevel, baseLevel:0}; BOTH cantrip gates honor baseLevel
 //     (computeRange :31, computeBlessedStrikes :101), so an upcast cantrip keeps its bonus.
-//   - WIS/CHA ability mods clamp at 0 (Math.max) — a negative modifier never subtracts.
+//   - Q13 signed fold (owner ruling 2026-12-19): WIS/CHA mods fold SIGNED — the zero-floor is
+//     REMOVED and the gates are NONZERO (never `> 0`), so a negative modifier subtracts (' - N').
 //   - computeRadiantSoul :130 derefs playerStats.name before any gate — missing name is a
 //     TypeError with console untouched (#1360 family).
 //   - A raw-disk passive without the producer's hasAutomation stamp is inert for Radiant Soul.
@@ -212,7 +213,9 @@ describe('computeBlessedStrikes — Wisdom-on-cantrip fold (damageCalculation.js
       { label: 'chosen Divine Strike (the other disk option) skips', spell: PS24, ps: cleric(5), chosen: 'Divine Strike', expect: F, reads: 1 },
       { label: 'multi-option with no choice yet skips (:95)', spell: PS24, ps: cleric(5), chosen: undefined, expect: F, reads: 1 },
       { label: 'Wisdom ability absent -> mod 0 skip', spell: PS24, ps: cleric(undefined), chosen: 'Potent Spellcasting', expect: F, reads: 1 },
-      { label: 'QUIRK: WIS -2 clamps to 0 (RAW would subtract)', spell: PS24, ps: cleric(-2), chosen: 'Potent Spellcasting', expect: F, reads: 1 },
+      // Q13 signed fold (owner ruling 2026-12-19): "add your Wisdom modifier" is RAW-SIGNED —
+      // no "minimum of 0" clause; the pre-fix Math.max(0,…) floor CLAMPED this to passthrough.
+      { label: 'Q13: WIS -2 folds SIGNED " - 2" (never clamps)', spell: PS24, ps: cleric(-2), chosen: 'Potent Spellcasting', expect: '1d12 - 2 [Blessed Strikes]', reads: 1 },
       { label: 'non-cantrip (Guiding Bolt lv1) skips before any read', spell: GB24, ps: cleric(5), chosen: 'Potent Spellcasting', formula: GB24.damage.damage_at_slot_level['1'], expect: '4d6', reads: 0 },
       { label: 'cantrip without damage (Spare the Dying) skips before any read', spell: SPD24, ps: cleric(5), chosen: 'Potent Spellcasting', formula: null, expect: null, reads: 0 },
       // upcast shape {level:3, baseLevel:0} (useSimpleSpellHandlers.js:168): baseLevel===0 IS honored here —
@@ -274,14 +277,17 @@ describe('computeRadiantSoul — Radiant/Fire Charisma fold (damageCalculation.j
     vi.mocked(setRuntimeValue).mockReset();
   });
 
-  it('folds +CHA for matching damage types and clamps every denied gate (disk-byte table)', () => {
+  it('folds SIGNED CHA for matching damage types and denies every non-folding gate (disk-byte table)', () => {
     const rows = [
       { label: 'radiant spell folds +4', spell: GB24, formula: GB, cha: 4, onceUsed: false, expect: '4d6 + 4 [Radiant Soul]', reads: 1 },
       { label: 'fire spell folds too (damageTypes [Radiant,Fire])', spell: FIREBALL24, formula: FB, cha: 4, onceUsed: false, expect: '8d6 + 4 [Radiant Soul]', reads: 1 },
       { label: 'spell damage_type case-normalized', spell: { ...GB24, damage: { ...GB24.damage, damage_type: 'radiant' } }, formula: GB, cha: 4, onceUsed: false, expect: '4d6 + 4 [Radiant Soul]', reads: 1 },
       { label: 'once-per-turn latch set -> passthrough (read still happens, never written here)', spell: GB24, formula: GB, cha: 4, onceUsed: true, expect: GB, reads: 1 },
       { label: 'non-matching damage type (Chill Touch Necrotic)', spell: CHILL24, formula: '1d10', cha: 4, onceUsed: false, expect: '1d10', reads: 1 },
-      { label: 'QUIRK: CHA -1 clamps to 0 — chaMod>0 gate skips (bonus 0 and absent ability ride the same gate)', spell: GB24, formula: GB, cha: -1, onceUsed: false, expect: GB, reads: 1 },
+      // Q13 signed fold (owner ruling 2026-12-19): the CHA adder is RAW-SIGNED — the pre-fix
+      // Math.max(0,…) floor + `> 0` gate CLAMPED this to passthrough. Bonus 0 and the absent
+      // ability still ride the same NONZERO gate (next row).
+      { label: 'Q13: CHA -1 folds SIGNED " - 1" (never clamps)', spell: GB24, formula: GB, cha: -1, onceUsed: false, expect: '4d6 - 1 [Radiant Soul]', reads: 1 },
       { label: 'Charisma ability absent skips (optional chaining, no throw)', spell: GB24, formula: GB, cha: undefined, onceUsed: false, expect: GB, reads: 1 },
       { label: 'no radiant passive -> passthrough (key read still runs :130-131)', spell: GB24, formula: GB, cha: 4, onceUsed: false, passives: [], expect: GB, reads: 1 },
       // raw disk automation byte WITHOUT the core-handlers.js:454 hasAutomation stamp -> inert:

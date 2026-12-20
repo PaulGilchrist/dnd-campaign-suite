@@ -122,7 +122,16 @@ export default function useModalHandlers({
         if (_damageTypeModifier) {
             attack.damageType = chosenType.toLowerCase();
             const usedKey = `_${_damageTypeModifier.name.replace(/\s+/g, '_')}_usedRound`;
-            setRuntimeValue(playerStats.name, usedKey, getCurrentCombatRound(campaignName), campaignName);
+            // Latch-shape law (owner ruling 2026-12-19, "Empowered + Unarmed"):
+            // the spent stamp is the canonical { round, activeCreature } record —
+            // the reader (attackRollPostDamage.js:59, W11(a)) gates on
+            // stored?.round. This writer formerly stamped a BARE round number,
+            // so a spent Empowered Strikes read unspent (undefined !== round),
+            // the gate never fired and the damage-type chooser re-offered on
+            // every unarmed hit in the same round. activeCreature is the HOLDER's
+            // name (FT-082 — never the stale cs mirror); same idiom as
+            // damageTypeModifierHandler.js:52 / markOncePerTurn.
+            setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
         }
         // Guard (#1348): rewrite the bracket annotation ONLY when the modifier is present —
         // absence means nothing was spent, so the displayed label must stay byte-untouched.
@@ -143,7 +152,9 @@ export default function useModalHandlers({
         const { attack, formula, total, rolls, modifier, _damageTypeModifier } = pending;
         if (_damageTypeModifier) {
             const usedKey = `_${_damageTypeModifier.name.replace(/\s+/g, '_')}_usedRound`;
-            setRuntimeValue(playerStats.name, usedKey, getCurrentCombatRound(campaignName), campaignName);
+            // Same record spend as the choice lane above — both faces burn the
+            // once-per-turn latch into the shape the reader gate consumes.
+            setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
         }
         setModalState({ damageTypeChoice: null });
         setPendingDamage(null);
@@ -183,7 +194,13 @@ export default function useModalHandlers({
                     const newTotal = riderResult.total;
                     const newRolls = [...riderResult.rolls];
                     const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
-                    setRuntimeValue(playerStats.name, usedKey, getCurrentCombatRound(campaignName), campaignName);
+                    // Shape convergence (owner ruling 2026-12-19): the Unarmed
+                    // Fighting latch joins the canonical { round, activeCreature }
+                    // record — this lane was self-consistent bare-on-bare, but ONE
+                    // canonical shape is the law; its reader
+                    // (attackRollPostDamage.js:182) flips to stored?.round in the
+                    // same change.
+                    setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
                     setModalState({ damageTypeChoice: null });
                     setPendingDamage(null);
                     proceedWithDamage({ attack, formula: newFormula, total: newTotal, rolls: newRolls, modifier: rider });
@@ -206,7 +223,9 @@ export default function useModalHandlers({
         const { attack, formula, total, rolls, rider, _attackRider } = pending;
         if (_attackRider) {
             const usedKey = `_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`;
-            setRuntimeValue(playerStats.name, usedKey, getCurrentCombatRound(campaignName), campaignName);
+            // Same record spend as the choice lane above (shape convergence,
+            // owner ruling 2026-12-19).
+            setRuntimeValue(playerStats.name, usedKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
         }
         setModalState({ damageTypeChoice: null });
         setPendingDamage(null);

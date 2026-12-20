@@ -85,12 +85,12 @@ describe('rollManeuverDie — self-re-arming round latch', () => {
 
         rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
 
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', 2, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
     });
 
     it('second maneuver in the SAME round pays with the lv18 d12 superiority die', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
-        mockStoredRound(2);
+        mockStoredRound({ round: 2, activeCreature: 'EvasiveFighter' });
 
         const result = rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
 
@@ -102,19 +102,19 @@ describe('rollManeuverDie — self-re-arming round latch', () => {
 
     it('re-arms in a NEW round — stale stamp 1 vs round 2 grants a free d8', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
-        mockStoredRound(1);
+        mockStoredRound({ round: 1, activeCreature: 'EvasiveFighter' });
 
         const result = rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
 
         expect(result.expendedDie).toBe(false);
         expect(rollExpression).toHaveBeenCalledWith('1d8');
         expect(result.dieDescription).toContain('(Relentless)');
-        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', 2, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'relentlessUsedRound', { round: 2, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
     });
 
     it('stale future stamp blocks the free use (never over-grants backwards)', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
-        mockStoredRound(3);
+        mockStoredRound({ round: 3, activeCreature: 'EvasiveFighter' });
 
         const result = rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
 
@@ -142,7 +142,7 @@ describe('checkSuperiorityDice — re-arm consistency', () => {
     it('grants remaining availability when the latch round is older than the current round', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
         getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'relentlessUsedRound') return 1;
+            if (key === 'relentlessUsedRound') return { round: 1, activeCreature: 'EvasiveFighter' };
             if (key === 'superiorityDice') return 0;
             return undefined;
         });
@@ -156,7 +156,7 @@ describe('checkSuperiorityDice — re-arm consistency', () => {
     it('reports no dice when the latch was stamped this round and pool is empty', () => {
         setCombatSummaryCache({ round: 2 }, CAMPAIGN);
         getRuntimeValue.mockImplementation((_name, key) => {
-            if (key === 'relentlessUsedRound') return 2;
+            if (key === 'relentlessUsedRound') return { round: 2, activeCreature: 'EvasiveFighter' };
             if (key === 'superiorityDice') return 0;
             return undefined;
         });

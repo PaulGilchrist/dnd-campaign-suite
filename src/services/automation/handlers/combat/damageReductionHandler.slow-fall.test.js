@@ -221,6 +221,50 @@ describe('damageReductionHandler — CLA-315 Slow Fall', () => {
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestHero', LATCH_KEY, { round: 3, activeCreature: 'TestHero' }, campaignName);
     });
 
+    // Corrupt latch (validate-first, NaN-GATE family — fixpass⚠#361 corrupt-store
+    // FAIL-OPEN LATCH precedent, dispatch 2026-12-16; the reactionDamageHandler
+    // holder-hit / adjacent-damage / Mage-Slayer twins and the executeActionManeuvers
+    // Commander's Strike / Riposte / Parry guards are the fleet shape): a corrupt
+    // stored latch resolves to a non-finite round (a non-record face has no .round;
+    // a record's .round can be NaN/'abc'), and the inverted `usedRound !==
+    // currentRound` gate FAILS OPEN — pre-fix a corrupt latch read as "unused" and
+    // ADMITTED same-round re-use (a DECISION leak, not a NaN write). Post-fix:
+    // FAILS CLOSED — loud console.error, defect-naming popup, ZERO writes, no
+    // slow_fall_refused row (a corrupt store is NOT an already-used row). The
+    // finite spent-face / re-arm pins above stay byte-identical.
+    it.each([
+        ['a non-record face', 'abc'],
+        ['an empty record (no round)', {}],
+        ['a record with a NaN round', { round: NaN }],
+        ['a record with a non-numeric round', { round: 'abc' }],
+        ['a literal NaN', NaN],
+        ['an infinite number', Infinity],
+    ])('corrupt round latch (%s): refuses loudly with zero writes and no refusal row', async (_label, stored) => {
+        armHappyPath(2);
+        damageRollback.findLastAttack.mockResolvedValue(makeFallingLastAttack());
+        runtimeState.getRuntimeValue.mockImplementation((name, key) => (key === LATCH_KEY ? stored : undefined));
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeSlowFallAction(), makePlayerStats(), campaignName, null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Slow Fall could not be used — its stored round latch is invalid. Nothing was spent.');
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[damageReductionHandler] Refusing falling reaction — stored round latch is not a finite number:',
+                'TestHero', LATCH_KEY,
+            );
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            // The guard sits before the reduction roll — no roll work.
+            expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+            // A corrupt store is NOT an already-used row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('never stamps the latch for a non-falling trigger, even when its reduction succeeds', async () => {
       armHappyPath(2);
       damageRollback.findLastAttack.mockResolvedValue(makeMaceLastAttack());
