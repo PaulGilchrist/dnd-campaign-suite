@@ -16,13 +16,17 @@ import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntrance
 // onConfirm as a refusal string — the lane keeps pending armed, this picker stays
 // open and renders the copy on its own sp-note sp-note-danger face (the shipped
 // MagicMissileTargetPopup UnpaidRefusalNote transport). A module component (not
-// an inline &&) keeps the picker under the complexity cap.
+// an inline &&) keeps the picker under the complexity cap. The tail copy is
+// RESOURCE-NEUTRAL by owner ruling (B6-1): this note is shared across ~20 hosts
+// whose refusal heads span slot lanes AND use-based lanes (Breath Weapon uses no
+// slots at all; Channel Divinity is a use resource) — the tail must never name
+// slots or "cast"; each head already names its own resource and recharge.
 function UnpaidRefusalNote({ refusal }) {
     if (!refusal) return null;
     return (
         <p className="sp-note sp-note-danger" role="alert" data-testid="picker-unpaid-refusal">
             <i className="fa-solid fa-triangle-exclamation"></i>{' '}
-            {refusal} Nothing was spent — Skip, or cast again once slots are available.
+            {refusal} Nothing was spent — Skip, or try again once the resource is available.
         </p>
     );
 }

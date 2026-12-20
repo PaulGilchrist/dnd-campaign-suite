@@ -25,6 +25,20 @@
 - Discovered mismatches get recorded in `.opencode/plans/test-maintain-bugs.md` and fixed at their turn; editing `public/data/**` requires an owner ruling, which then authorizes the cold-disk migration + same-change code follow-through.
 - Origin + worked examples: petrification ruling 2026-11-29 (app-invented `petrified_hours: 24` contradicted the textbook's "until cured" → JSON migrates to indefinite/GM-only, engine class 5, no hours field survives).
 
+## Defect Class Charter (owner-approved 2026-12-20 — STANDING LAW; governs bug-fix dispatch intake)
+
+**Purpose:** stop per-item adjudication inflation. The owner rules a CLASS once; instances of a ruled class become dispatch work, not new owner questions. The orchestrator MUST triage EVERY subagent follow-on at filing time into exactly one of: **(A) auto-dispatch under a charter class**, **(B) owner short-list (a hard gate)**, or **(C) close-as-by-design / informational with the record**. Only (B) reaches the owner.
+
+- **Class A — No-fallback law** (owner ruling B5-13, 2026-12-20): every silent value-fabricating fallback (`||6`, `||0`, `||700`, fail-open defaults) → validate-first guard + loud `console.error` + honest refusal, zero writes. Instances auto-dispatch. Pinned intentional contracts are EXCLUDED (report them).
+- **Class B — Book-text data corrections** (owner ruling B1-4 "objective data errors" + the Data Authority law): objective, unambiguous errors in `public/data/**` where the book/SRD text is known → markers-only fix + JSON-validity + diff evidence in the record. Auto-dispatch. Book-silent/ambiguous cases go to the owner short-list.
+- **Class C — Family extension** (owner ruling B4-1 "extend the fix to the family"): an adjudicated fix's proven shape applied to IDENTICAL instances elsewhere → auto-dispatch. Divergent or ambiguous instances return to the owner.
+- **Class D — Log-row honesty families** (owner rulings B3-5 sign-stamp, B3-11 hp_change family, B2-3 no-save-no-claim): the same row class → the same stamps/types/claims. Auto-dispatch.
+- **Class E — Dead code** (owner B7 policy, codified): verify-trace at the 100%-sure bar → DELETE + honest pin handling. Auto-dispatch.
+
+**Hard gates — ALWAYS owner short-list, never auto:** (1) book-silent design calls (e.g. the B2-6 DC formula); (2) feature-sized builds; (3) semantics questions (what a field means / how lanes route); (4) behavior changes not derivable from an existing ruling; (5) shared-lane semantic changes (e.g. the interceptionHandler protection grant); (6) campaign/production data (Frostfall — never).
+
+**Origin:** owner directive 2026-12-20 (SESSION 29) — "each time I adjudicate EVERYTHING the next session there are hundred+ new adjudications needed" → class-level standing rulings + triage-at-filing. The charter codifies rulings the owner ALREADY gave piecemeal (B5-13 no-fallback · SESSION 20 W1(a) uses floor · B4-1 family extension · B3-5/B3-11 row families · B7 dead code); it adds no new law, only the intake discipline.
+
 ## Commands
 
 ```bash

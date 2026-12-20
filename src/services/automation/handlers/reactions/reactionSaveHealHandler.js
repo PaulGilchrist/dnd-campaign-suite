@@ -167,20 +167,52 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const saveTotal = event.detail.total;
 
         if (event.detail.success) {
+            // maxHp for the hp_change row — read from the runtime 'hitPoints'
+            // bucket exactly like the B3-11 interceptor twin and the #831/#832
+            // siblings (the bucket is the authority, not the combat-summary
+            // row). Absent bucket = corrupt store: refuse loudly BEFORE any
+            // write — named console.error, zero writes, no row, no uses bump
+            // (this file's guard idiom; the no-fallback law forbids
+            // fabricating a maxHp for the row).
+            const storedMaxHp = getRuntimeValue(playerName, 'hitPoints', campaignName);
+            if (storedMaxHp == null) {
+                console.error(`[reactionSaveHeal] Refusing resurrection commit — hitPoints not found for ${playerName} in ${campaignName}`);
+                return;
+            }
+            const maxHp = storedMaxHp;
+
             await setRuntimeValue(playerName, 'currentHitPoints', healAmount, campaignName);
 
+            // Log-family parity + W11(a) stamp (owner ruling 2026-12-20 BATCH 3
+            // B3-11 — reaction-lane TWIN): this save-SUCCESS row is a
+            // save-gated death-prevention HP change (manual use at 0 HP — the
+            // playerHp > 0 gate above), so it rides the hp_change resurrection
+            // family exactly like the interceptor twin and the Undying
+            // Sentinel/Last Stand siblings (resurrection is audit/display-only
+            // — no logic branch reads it; HpChangeEntry dove/badge face).
+            // SAVE-GATE SEMANTICS: unlike the siblings' AUTOMATIC intercepts,
+            // this crossing is save-gated — the row lands only on a successful
+            // save, and the saveRoll/saveBonus/saveTotal/saveDc/saveResult
+            // bytes below record that gate (the trigger + failure rows stay
+            // ability_use — no HP change on those legs).
+            // Sign stamp (owner ruling 2026-12-20 B3-5, healingRoll.js law):
+            // isHealing mirrors the delta sign — never claimed beside a
+            // non-heal.
             addEntry(campaignName, {
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: featureName,
-                description: `${playerName} succeeded on ${saveType} save. ${featureName} sets Hit Points to ${healAmount}.`,
+                type: 'hp_change',
+                targetName: playerName,
+                delta: healAmount,
+                currentHp: healAmount,
+                maxHp: maxHp,
+                isHealing: healAmount > 0,
+                isUnconscious: false,
+                sourceName: featureName,
+                resurrection: true,
                 saveRoll,
                 saveBonus,
                 saveTotal,
                 saveDc,
                 saveResult: 'success',
-                hpGained: healAmount,
-                source: featureName,
             }).catch((e) => { console.error("[reactionSaveHeal] Error:", e); });
 
             window.dispatchEvent(new CustomEvent('combat-summary-updated'));

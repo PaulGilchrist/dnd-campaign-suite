@@ -1,4 +1,14 @@
 // @maintained-by-ai 2026-10-18: 2026-12-16
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4b — the B4-4 shape
+// extended to the host-opened Maneuvering Attack ally picker): the executor's
+// open leg rolls + displays the face but spends NOTHING; the spend intent
+// transports via the result's expendedDie and the picker's confirm leg
+// (spendSuperiorityDieOnConfirm — mocked here; the gate's own faces live in
+// executeActionManeuvers.confirmSpend.test.js) is the ONE spend leg. Pins:
+// confirm pays through the gate (transported intent + the maneuver's own
+// name), confirm-time drain refuses (popup + no grant + modal clears + zero
+// spend), cancel/no-picker faces (skip, no-allies, non-ally, refusals) never
+// touch the gate — the rolled die dies with zero spend.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
 
@@ -37,9 +47,20 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
     applyManeuveringAllyGrant: vi.fn(),
 }));
 
+// W10(a) spend-on-confirm gate (owner ruling 2026-12-20 B4-4b): the ally
+// picker's confirm leg is the ONE spend leg — this routing suite pins the
+// gate's CALL contract + refusal face; the gate's own faces (spend-once /
+// corrupt-bucket / Relentless-free / default-max / drain) live in
+// executeActionManeuvers.confirmSpend.test.js.
+vi.mock('../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js', () => ({
+    spendSuperiorityDieOnConfirm: vi.fn(),
+}));
+
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { addEntry } from '../../services/ui/logService.js';
+import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { executeAttackRiderManeuver, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
+import { spendSuperiorityDieOnConfirm } from '../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js';
 
 const mockPlayerStats = { name: 'GoliathFireGiant', level: 5, proficiency: 3, automation: {} };
 const mockCampaignName = 'test-campaign';
@@ -57,9 +78,15 @@ const GRANT_DESC = `Maneuvering Attack: HeroesFeastBard can move up to half thei
 const PICKER_DESC = `Choose a willing creature within 30 feet who can see or hear you. That creature can use its Reaction to move up to half its Speed without provoking Opportunity Attacks from ${ENEMY}.`;
 
 const hitContext = (targetName = ENEMY) => ({ isMiss: false, hit: true, targetName });
+// W10(a) producer-mirroring shape (B4-4b): the FIRED ally_movement result
+// carries the transported spend intent (expendedDie — the executor defers the
+// spend to this picker's confirm leg). The refusal fixtures below predate the
+// roll (not-found / no-dice / size-gate) and carry NEITHER dieValue NOR
+// expendedDie — the producer-mirroring invariant.
 const riderPopup = (dieValue, description, name = 'Maneuvering Attack') => ({
     type: 'popup',
     dieValue,
+    expendedDie: true,
     payload: { type: 'automation_info', name, description },
 });
 
@@ -110,6 +137,9 @@ function UseAttackDamageResolution() {
 describe('MN-011 Maneuvering Attack ally grant', () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        // W10(a): the confirm-leg gate pays the spend — default OK face for
+        // the routing tests (the drain refusal face is pinned separately).
+        spendSuperiorityDieOnConfirm.mockResolvedValue({ ok: true });
         getCombatContext.mockResolvedValue({
             creatures: [
                 { name: 'GoliathFireGiant', type: 'player', currentHp: 49, maxHp: 49 },
@@ -144,13 +174,16 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         expect(setPopupHtml).not.toHaveBeenCalled();
     });
 
-    it('confirming the picker closes it, writes the grant via the service verbatim, and pops the grant description', async () => {
+    it('confirming the picker closes it, spends the transported die through the gate, writes the grant via the service verbatim, and pops the grant description', async () => {
         executeAttackRiderManeuver.mockResolvedValue(riderPopup(6, 'Rolled d8 for 6.'));
         const { api, modalState, setPopupHtml } = UseAttackDamageResolution();
 
         await api.handleAttackRiderManeuverUse(maneuvering, attack, hitContext());
         await modalState.secondaryTargetModal.onTargetSelected('HeroesFeastBard');
 
+        // W10(a) SPEND ON CONFIRM (B4-4b): the gate is the ONE spend leg —
+        // called with the transported spend intent + the maneuver's own name.
+        expect(spendSuperiorityDieOnConfirm).toHaveBeenCalledWith(mockPlayerStats, mockCampaignName, true, 'Maneuvering Attack');
         // fixpass#327: the 5th arg carries the rider payload's maneuver name
         // (result.payload.name = maneuver.name) into the grant service.
         // fixpass#329: the popup title derives from the same payload name — the
@@ -176,17 +209,66 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         expect(modalState.secondaryTargetModal.title).toBe('Custom Maneuvering — Choose Ally');
         await modalState.secondaryTargetModal.onTargetSelected('HeroesFeastBard');
 
+        // W10(a) (B4-4b): the gate carries the CUSTOM name too — the refusal
+        // row + popup name the maneuver the player actually picked.
+        expect(spendSuperiorityDieOnConfirm).toHaveBeenCalledWith(mockPlayerStats, mockCampaignName, true, 'Custom Maneuvering');
         expect(applyManeuveringAllyGrant).toHaveBeenCalledWith('HeroesFeastBard', 'GoliathFireGiant', ENEMY, mockCampaignName, 'Custom Maneuvering');
         expect(setPopupHtml).toHaveBeenCalledWith({ type: 'automation_info', name: 'Custom Maneuvering', description: GRANT_DESC });
     });
 
-    it('skipping the picker closes it, never writes the grant, and pops an honest no-grant tail', async () => {
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4b): the picker
+    // opened while dice remained; the pool drained during the picker dwell;
+    // the confirm re-read refuses honestly — popup + ZERO spend + the grant
+    // service never called + the modal still clears. The rolled die dies with
+    // the pick. (The gate's own W13=A row/pool faces live in
+    // executeActionManeuvers.confirmSpend.test.js — this suite pins the HOST
+    // leg's contract: refusal stops the grant, clears the modal, spends
+    // nothing.)
+    it('confirm-time pool drain refuses at the gate — popup, no grant, modal clears, zero spend', async () => {
+        executeAttackRiderManeuver.mockResolvedValue(riderPopup(6, 'Rolled d8 for 6.'));
+        spendSuperiorityDieOnConfirm.mockResolvedValue({
+            ok: false,
+            popup: {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Maneuvering Attack',
+                    description: 'Maneuvering Attack: No Superiority Dice remaining. Recharges on a Short or Long Rest. Nothing spent.',
+                },
+            },
+        });
+        const { api, modalState, setPopupHtml } = UseAttackDamageResolution();
+
+        await api.handleAttackRiderManeuverUse(maneuvering, attack, hitContext());
+        await modalState.secondaryTargetModal.onTargetSelected('HeroesFeastBard');
+
+        // The gate ran with the transported spend intent + the maneuver name.
+        expect(spendSuperiorityDieOnConfirm).toHaveBeenCalledWith(mockPlayerStats, mockCampaignName, true, 'Maneuvering Attack');
+        // Zero spend on this lane's channel: the host never writes the pool
+        // bucket itself (the gate owns the write) — nothing decremented.
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('GoliathFireGiant', 'superiorityDice', expect.anything(), mockCampaignName);
+        // The grant service is never called — the effect does not apply.
+        expect(applyManeuveringAllyGrant).not.toHaveBeenCalled();
+        // Honest popup on the lane's own channel; the modal cleared (the dead
+        // pick does not linger).
+        expect(setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'automation_info',
+            description: expect.stringContaining('Nothing spent.'),
+        }));
+        expect(modalState.secondaryTargetModal).toBeNull();
+    });
+
+    it('skipping the picker closes it, never writes the grant, spends NOTHING through the gate, and pops an honest no-grant tail', async () => {
         executeAttackRiderManeuver.mockResolvedValue(riderPopup(2, 'Rolled d8 for 2.'));
         const { api, modalState, setPopupHtml } = UseAttackDamageResolution();
 
         await api.handleAttackRiderManeuverUse(maneuvering, attack, hitContext());
         modalState.secondaryTargetModal.onSkip();
 
+        // W10(a) (B4-4b): cancel is a pure unmount — the gate (the ONE spend
+        // leg) never runs, so the rolled die is discarded with zero spend.
+        expect(spendSuperiorityDieOnConfirm).not.toHaveBeenCalled();
         expect(applyManeuveringAllyGrant).not.toHaveBeenCalled();
         expect(modalState.secondaryTargetModal).toBeNull();
         expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ description: 'Rolled d8 for 2. No ally received the movement grant.' }));
@@ -230,6 +312,10 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         await api.handleAttackRiderManeuverUse(maneuver, attack, hitContext('Goblin'));
 
         expect(modalState.secondaryTargetModal).toBeFalsy();
+        // W10(a) (B4-4b): no picker opens on either face — no confirm seam, so
+        // the gate (the ONE spend leg) never runs and the rolled die is
+        // discarded with zero spend.
+        expect(spendSuperiorityDieOnConfirm).not.toHaveBeenCalled();
         expect(setPopupHtml).toHaveBeenCalledWith(expectedPopup);
         if (noAllies) {
             expect(getCombatContext).toHaveBeenCalledWith(mockCampaignName);
@@ -270,6 +356,9 @@ describe('MN-011 Maneuvering Attack ally grant', () => {
         // or writable for a maneuver that never fired.
         expect(getCombatContext).not.toHaveBeenCalled();
         expect(applyManeuveringAllyGrant).not.toHaveBeenCalled();
+        // W10(a) (B4-4b): no picker, no confirm seam — the gate (the ONE spend
+        // leg) never runs for a refusal.
+        expect(spendSuperiorityDieOnConfirm).not.toHaveBeenCalled();
         expect(modalState.secondaryTargetModal).toBeFalsy();
         // The refusal payload itself is the terminal face (exact bytes).
         expect(setPopupHtml).toHaveBeenCalledTimes(1);

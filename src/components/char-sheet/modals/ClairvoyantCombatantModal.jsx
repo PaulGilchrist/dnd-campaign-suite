@@ -8,6 +8,29 @@ import { getRuntimeValue, setRuntimeObject } from '../../../hooks/runtime/useRun
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 import { writeTargetEffectsBucket } from '../../../services/combat/conditions/targetEffectsBucket.js'
 
+// fixpass#859 cross-fence finding B5-12 — FENCE-B TWIN GUARD, mirroring
+// HurlThroughHellModal's readPactSlotSpend (fixpass#842 NaN-GATE TIER-2) in
+// semantics: the pact-spend decrement reads the slot bucket with a
+// `?? playerStats.spellAbilities?.[slotKey] ?? 0` default (a character-data
+// fallback chain — NOT provably finite from this expression), so the
+// TWO-operand presence form applies (the celestialRevelationHandler fence-S
+// precedent): a PRESENT non-finite stored bucket is refused ('abc' → NaN —
+// the Math.max(0, NaN−1) floor MISSES the NaN face and writes NaN, resetting
+// the slot pool); an absent key keeps the rules-true data/0 default. The
+// finite floor (#458 face 2) stays inside the helper. Corrupt face: loud
+// console.error naming the defect + null — the caller refuses BEFORE any
+// write (the #458 face-5 refuse-before-the-spend idiom); NO refusal-log row
+// (developer guard — a corrupt store is NOT an exhaustion face). Finiteness,
+// not typeof. Returns the finite post-spend slot count otherwise.
+function readPactSlotSpend(slotKey, playerName, storedSlots, dataSlots) {
+    const currentSlots = Number(storedSlots ?? dataSlots ?? 0);
+    if (storedSlots != null && !Number.isFinite(currentSlots)) {
+        console.error(`[clairvoyantCombatant] Refusing pact slot spend — stored ${slotKey} is not a finite number:`, playerName, storedSlots);
+        return null;
+    }
+    return Math.max(0, currentSlots - 1);
+}
+
 function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetName, saveType, saveDc, currentUses, maxUses, pactSlotLevel, pactSlotsAvailable, pactMagicRecharge, onClose }) {
     const [step, setStep] = useState('info'); // 'info' | 'result'
     const [result, setResult] = useState(null);
@@ -73,6 +96,28 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
         // their own .catch; writeTargetEffectsBucket/setRuntimeObject are sync
         // mirror writes) and no retry face exists → HOLDS.
         if (dispatchedRef.current) return;
+
+        // fixpass#859 cross-fence finding B5-12 — FENCE-B TWIN of
+        // HurlThroughHellModal's pact-slot gate: pre-validation BEFORE any
+        // write AND before the committed latch below (the #458 face-5
+        // refuse-before-the-spend idiom): a corrupt slot cell ('abc' → NaN)
+        // used to sail into playerUpdates[slotKey] = NaN−1 — riding the
+        // CLA-053 merged write into the slot pool and resetting it. The
+        // corrupt face refuses HERE: info screen intact, nothing spent,
+        // Cancel works (the fixpass#456 defect-3 trapped-user law — a refusal
+        // must not blank the modal), the latch stays unstamped; the loud
+        // console.error already fired inside readPactSlotSpend. The read runs
+        // only on the needsPactSlot face (the same condition as the spend
+        // branch — needsPactSlot implies !hasUse), so the hasUse and no-pact
+        // arms never touch the bucket.
+        const slotKey = `spell_slots_level_${pactSlotLevel}`;
+        let pactSlotSpend = null;
+        if (needsPactSlot) {
+            const storedSlots = getRuntimeValue(playerName, slotKey, campaignName);
+            pactSlotSpend = readPactSlotSpend(slotKey, playerName, storedSlots, playerStats.spellAbilities?.[slotKey]);
+            if (pactSlotSpend === null) return;
+        }
+
         dispatchedRef.current = true;
 
         setStep('result');
@@ -88,9 +133,10 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
         if (hasUse) {
             playerUpdates.clairvoyantCombatantUses = currentUses + 1;
         } else if (needsPactSlot) {
-            const slotKey = `spell_slots_level_${pactSlotLevel}`;
-            const currentSlots = Number(getRuntimeValue(playerName, slotKey, campaignName) ?? playerStats.spellAbilities?.[slotKey] ?? 0);
-            playerUpdates[slotKey] = currentSlots - 1;
+            // Spend amount pre-validated + floored by readPactSlotSpend at the
+            // gate above (B5-12 fence-B twin — finite by contract): the NaN
+            // face can no longer ride this CLA-053 merged write into the pool.
+            playerUpdates[slotKey] = pactSlotSpend;
             // The slot PAYS for this activation (fixpass#324; #322/PP92 twin):
             // this arm fires only at an exhausted counter (hasUse is false) and
             // the merged write carries the slot key but NOT
@@ -334,7 +380,7 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                             <>
                                 <p className="sp-note sp-note-danger">
                                     {pactMagicRecharge
-                                        ? 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
+                                        ? `No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use ${featureName}. No Pact Magic slots available.`
                                         : 'No uses remaining. Recharges on a Short or Long Rest.'}
                                 </p>
                                 {/* fixpass#456 defect 3 (trapped-user fix, run2#1951

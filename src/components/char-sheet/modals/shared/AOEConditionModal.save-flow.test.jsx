@@ -271,6 +271,30 @@ describe('AOEConditionModal save flow', () => {
         expect(summaryText()).toMatch(/1\s*target saved,\s*0\s*targets failed/);
     });
 
+    // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+    // ONLY an exact 'player' type takes the player-prompt branch. The former
+    // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+    // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+    // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
+    // DC-21 engineering fails ANY roll) and NO prompt is sent.
+    it.each([
+        { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 11, maxHp: 11, saveBonuses: { con: 0 } } },
+        { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 11, maxHp: 11, saveBonuses: { con: 0 } } },
+    ])('routing: $label auto-rolls on the MONSTER branch — blinded lands, no prompt', async ({ creature }) => {
+        getCombatSummary.mockReturnValue({ creatures: [creature] });
+        render(<AOEConditionModal {...makeProps({ saveDc: ALWAYS_FAIL_DC })} />);
+        selectTarget(creature.name);
+        await flush(clickApply);
+
+        // The monster branch fired: blinded landed locally through the failed
+        // save, and NO player prompt was sent.
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+        expect(conditionWritesFor(creature.name)[0][2]).toEqual(['blinded']);
+        expect(saveResultFor(creature.name)).toMatchObject({ success: false, saveBonus: 0 });
+        expect(targetResultFor(creature.name)).toMatchObject({ saveResult: 'failure', conditions: ['blinded'] });
+        expect(persistAndNotify).toHaveBeenCalled();
+    });
+
     it('Careful Spell auto-saves a protected NPC and skips the prompt for a protected player', async () => {
         getAllyList.mockReturnValue(['Goblin', 'PlayerAlly']);
         render(<AOEConditionModal {...makeProps({ metamagicCareful: true, saveDc: ALWAYS_FAIL_DC })} />);

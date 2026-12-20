@@ -10,7 +10,7 @@
 // owner (seam mocked here; only call bytes pinned). Single-target ally routing
 // belongs to the healingHandler targeted lane; shared massHealUtils.js branches are
 // canonically owned by massCureWounds.main — the pool pins below exercise only this
-// file's LOCAL resolveTotalHealPool duplicate (massHealHandler.js:40-47), which has
+// file's LOCAL resolveTotalHealPool duplicate (massHealHandler.js:58-65), which has
 // no other coverage; they retire if production consolidates onto massHealUtils.
 // NOTE (run2#1828-1831 mirrored-fixture sweep 2026-11-27): applyHealingToTarget is a
 // bare spy — every clamp/pool/row number below is COMPUTED by the real handler from
@@ -268,14 +268,40 @@ describe('massHealHandler', () => {
         it.each([
             ['exact slot key', { spell: { level: 5, heal_at_slot_level: { 5: '200', 9: '700' } } }, 200],
             ['highest key when cast level absent from map', { spell: { level: 9, heal_at_slot_level: { 5: '200' } } }, 200],
-            ['missing heal_at_slot_level map', { spell: { level: 9, heal_at_slot_level: undefined } }, 700],
-            ["'max' expression", { spell: { level: 9, heal_at_slot_level: { 9: 'max' } } }, 700],
-            ['unparsable expression', { spell: { level: 9, heal_at_slot_level: { 9: 'abc' } } }, 700],
             ['automation.slotLevel outranks spell level', { automation: { slotLevel: 5 }, spell: { heal_at_slot_level: { 5: '200', 9: '700' } } }, 200],
-        ])('pool: %s resolves to 700- or map-driven total', async (_title, overrides, expectedPool) => {
+        ])('pool: %s resolves the authored map value', async (_title, overrides, expectedPool) => {
             const result = await handle(makeAction(overrides), casterStats, campaignName, null);
 
             expect(result.payload.totalPool).toBe(expectedPool);
+        });
+
+        // Charter Class A (A5, 2026-12-20): the retired resolver defaulted these
+        // faces to a FABRICATED 700 pool (the disk base value worn as a fail-open
+        // default). They now refuse the cast — null result + one loud
+        // console.error, validate-first (B3-1 console-only family shape): no
+        // combat context read, no bonus resolve, no ally/range read, zero
+        // writes, zero log rows.
+        it.each([
+            ['missing heal_at_slot_level map', { spell: { level: 9, heal_at_slot_level: undefined } }],
+            ["'max' expression", { spell: { level: 9, heal_at_slot_level: { 9: 'max' } } }],
+            ['unparsable expression', { spell: { level: 9, heal_at_slot_level: { 9: 'abc' } } }],
+        ])('pool: %s refuses the cast — loud console.error, zero reads/writes', async (_title, overrides) => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            const result = await handle(makeAction(overrides), casterStats, campaignName, null);
+
+            expect(result).toBeNull();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy.mock.calls[0][0]).toContain('Mass Heal');
+            expect(errorSpy.mock.calls[0][0]).toContain('slot level 9');
+            expect(getCombatContext).not.toHaveBeenCalled();
+            expect(resolveHealingBonusesWithDetails).not.toHaveBeenCalled();
+            expect(getAllyList).not.toHaveBeenCalled();
+            expect(isWithinRange).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(addEntry.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            errorSpy.mockRestore();
         });
 
         it.each([

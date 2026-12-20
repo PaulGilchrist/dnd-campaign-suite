@@ -50,12 +50,33 @@ function resolveSpiritualWeaponDamageFormula(formula) {
     return formula || '1d8 + 3';
 }
 
-function buildSpiritualWeaponForceBuff({ spell, forceMarkerName, appearsInRange, slotLevel, damageFormula, campaignName }) {
+// No-fallback law (B5-13, charter Class A): never fabricate a duration. The
+// Spiritual Weapon rows are EDITION-DIVERGENT (A12 edition-lens sweep
+// 2026-12-20 — the getForcecageDuration precedent, A9-w2): 5e
+// public/data/spells.json authors '1 minute' / concentration FALSE; the 2024
+// row authors 'Concentration, up to 1 minute' / concentration TRUE (PHB 2024
+// p.319 made the spell concentration — book-verified). The former
+// `spell.duration || 'Concentration, up to 1 minute'` fallback laundered the
+// 2024 claim text onto ANY corrupt row — edition-wrong for a 5e-shaped row
+// (5e Spiritual Weapon is NOT concentration). LOUD + honest null (the
+// getBarkskinDuration/getForcecageDuration template, A7 2026-12-20): the
+// force buff still lands with NO duration claim and NO clock — the
+// concentration flag rides its OWN byte (never laundered either way) and
+// initiative/rest cleanup still drops the buff.
+function resolveSpiritualWeaponDuration(spell) {
+    if (typeof spell.duration !== 'string' || spell.duration.trim() === '') {
+        console.error(`[spiritualWeaponService] Missing/invalid spell.duration (spell.duration = ${JSON.stringify(spell.duration)}) — NO duration claim stamped and NO clock armed (B5-13: never fabricate 'Concentration, up to 1 minute'; the 5e row authors '1 minute'/non-concentration and the 2024 row authors 'Concentration, up to 1 minute' — a fabricated label launders the 2024 claim onto a 5e-shaped row; investigate the disk row)`);
+        return null;
+    }
+    return spell.duration;
+}
+
+function buildSpiritualWeaponForceBuff({ spell, durationLabel, forceMarkerName, appearsInRange, slotLevel, damageFormula, campaignName }) {
     return {
         name: FORCE_BUFF_NAME,
         effect: FORCE_EFFECT,
         spell: FORCE_BUFF_NAME,
-        duration: spell.duration || 'Concentration, up to 1 minute',
+        duration: durationLabel,
         concentration: !!spell.concentration,
         slotLevel,
         damageFormula,
@@ -84,8 +105,14 @@ function buildSpiritualWeaponForceBuff({ spell, forceMarkerName, appearsInRange,
 // concentrationService unchanged. Unparseable/absent duration is LOUD
 // (no-fallbacks, MA-1215 never-fabricate) with no expiry armed — initiative/
 // rest cleanup still drops the buff. Returns { clock, lastsNote }.
+// The lane's designed honest-absence duration note (NO clock armed): the
+// enders that remain are concentration cleanup + initiative/rest sweeps.
+// Single source shared by resolveForceDurationClock's unparseable face and
+// the A12 missing-duration gate (both faces arm the same shape).
+const FORCE_NO_CLOCK_LASTS_NOTE = 'Force lasts until concentration breaks or the next initiative roll.';
+
 function resolveForceDurationClock(duration) {
-    const noClock = { clock: null, lastsNote: 'Force lasts until concentration breaks or the next initiative roll.' };
+    const noClock = { clock: null, lastsNote: FORCE_NO_CLOCK_LASTS_NOTE };
     const combatScoped = clauseDurationClock(duration);
     if (!combatScoped) {
         console.error(`[spiritualWeaponService:duration-unparseable] "${duration}" — no minute/hour clause for the canonical ladder parser; no expiration armed (force drops at initiative/rest cleanup).`);
@@ -111,16 +138,27 @@ export async function activateSpiritualWeaponForce(spell, playerStats, campaignN
     const targetName = casterCreature?.targetName || null;
     const appearsInRange = targetName ? await isWithinRange(casterName, targetName, APPEARS_RANGE_FT) : true;
 
-    const buff = buildSpiritualWeaponForceBuff({ spell, casterName, forceMarkerName, appearsInRange, slotLevel: resolveSpiritualWeaponSlotLevel(spell, slotLevel), damageFormula: resolveSpiritualWeaponDamageFormula(formula), campaignName });
+    // A12 edition-lens (B5-13): the duration byte is VALIDATED once up front —
+    // the buff claim and the clock derivation both ride the same validated
+    // label (the forcecage A9-w2 shape). A missing/corrupt byte stamps NO
+    // claim, arms NO clock, and the clock leg is gated so the missing face
+    // does not double-log under "Unparseable".
+    const durationLabel = resolveSpiritualWeaponDuration(spell);
+
+    const buff = buildSpiritualWeaponForceBuff({ spell, durationLabel, casterName, forceMarkerName, appearsInRange, slotLevel: resolveSpiritualWeaponSlotLevel(spell, slotLevel), damageFormula: resolveSpiritualWeaponDamageFormula(formula), campaignName });
 
     const stored = getRuntimeValue(casterName, 'activeBuffs', campaignName);
     const buffs = Array.isArray(stored) ? stored : [];
     await setRuntimeValue(casterName, 'activeBuffs', [...buffs.filter(b => b.name !== FORCE_BUFF_NAME), buff], campaignName);
 
     // Duration→clock resolution lives in resolveForceDurationClock (owner
-    // duration law + #1420 falsy-zero law, documented there).
+    // duration law + #1420 falsy-zero law, documented there). The validated
+    // label feeds it — a null (missing) label skips the parse entirely (the
+    // validate-first guard already logged; MA-1215 never-fabricate-a-clock).
     const expiryEffects = [{ type: 'remove_active_buff', buffName: FORCE_BUFF_NAME }];
-    const { clock, lastsNote } = resolveForceDurationClock(spell.duration);
+    const { clock, lastsNote } = durationLabel !== null
+        ? resolveForceDurationClock(durationLabel)
+        : { clock: null, lastsNote: FORCE_NO_CLOCK_LASTS_NOTE };
     if (clock) {
         addExpiration({ attackerName: casterName, targetName: casterName, effects: expiryEffects, campaignName, rounds: clock.rounds, ...(clock.until ? { until: clock.until } : {}) });
     }

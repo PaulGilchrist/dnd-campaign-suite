@@ -40,7 +40,7 @@
 //   exact-level 5e row) and other level gates (15/7, 10/9, 6/5, 5*level) ->
 //   ladder rows; falsy-check instead of != null in applyServerOverride ->
 //   serverValue 0 row; >= vs > clamps / drop Math.max(1,..) -> warPriest,
-//   lucky, superiority rows; drop class gates -> non-class rows; inline
+//   lucky, superiority, bard (W1(a) floor) rows; drop class gates -> non-class rows; inline
 //   classLevel row-lookup (exact-level match) -> actionSurge 5e miss row;
 //   store projection reading max instead of current -> full-set toEqual.
 //
@@ -403,7 +403,13 @@ describe('computeTrackedResources', () => {
   it('class/ability-gated pools: bardic (CHA), layOnHands (5x level), divineIntervention (cleric >=10), wholeness (monk >=6), warPriest (default-1 quirk)', () => {
     const rows = [
       ['bard CHA 3', basePlayerStats({ class: wizardClass({ name: 'Bard' }), abilities: [{ name: 'Charisma', bonus: 3 }] }), 'bardicInspirationUses', { current: 3, max: 3 }],
-      ['bard no CHA entry', basePlayerStats({ class: wizardClass({ name: 'Bard' }) }), 'bardicInspirationUses', { current: 0, max: 0 }],
+      // W1(a) minimum-1 floor (owner ruling SESSION 20; the sibling maxGD/maxWP
+      // floors below — same Math.max(bonus || 0, 1) shape): BI's max is
+      // "Charisma modifier (minimum of once)" — a CHA≤10 bard seeds the
+      // floored 1, never the raw 0/-1 (pre-floor these rows pinned {0,0}).
+      ['bard CHA 10 (bonus 0) -> 1', basePlayerStats({ class: wizardClass({ name: 'Bard' }), abilities: [{ name: 'Charisma', bonus: 0 }] }), 'bardicInspirationUses', { current: 1, max: 1 }],
+      ['bard CHA 8 (bonus -2) -> 1', basePlayerStats({ class: wizardClass({ name: 'Bard' }), abilities: [{ name: 'Charisma', bonus: -2 }] }), 'bardicInspirationUses', { current: 1, max: 1 }],
+      ['bard no CHA entry -> 1 (W1(a) floor)', basePlayerStats({ class: wizardClass({ name: 'Bard' }) }), 'bardicInspirationUses', { current: 1, max: 1 }],
       // GATED (owned-only pass): the key itself is Bard-owned — non-bards get
       // no row at all (was a `: 0` ghost).
       ['bard gate: non-bard with CHA -> ABSENT', basePlayerStats({ abilities: [{ name: 'Charisma', bonus: 3 }] }), 'bardicInspirationUses', undefined],

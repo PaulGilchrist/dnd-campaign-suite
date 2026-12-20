@@ -128,7 +128,7 @@ beforeEach(() => {
 
 // ── Tests ──
 
-const LONG_NOTE = 'No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.';
+const LONG_NOTE = 'No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to use Hurl Through Hell. No Pact Magic slots available.';
 const ARM_NOTES = [
   'Uses available: 2 / 3 (Long Rest).',
   'Cost: Expend a Pact Magic spell slot (level 2) to use Hurl Through Hell.',

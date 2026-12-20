@@ -10,7 +10,12 @@
 // the misty_wanderer dispatch/UI legs by their lanes (no cross-file re-pin).
 // Fixture rows mirror REAL disk shapes, mutually distinguishable per lane:
 //   public/data/2024/classes.json  uses_expression "WIS modifier_min_1" (x7 post owner-ruling-2026-12-14 Cosmic Omen fix; fixtures mirror this shape)
-//   public/data/classes.json       uses_expression "CHA modifier"      (x4, Bardic Inspiration, UNFLOORED)
+//   public/data/classes.json       uses_expression "CHA modifier"      (the Bardic Inspiration fixture below KEEPS the
+//                                                     pre-2026-12-20 UNFLOORED shape as the guard drift-detector —
+//                                                     the disk BI rows (5e x4 + 2024 x1) migrated to
+//                                                     "CHA modifier_min_1" that day: W1(a) floor, owner ruling
+//                                                     SESSION 20; the guard/evaluator behavior this file pins is
+//                                                     unchanged by the migration)
 //   public/data/feats.json         uses_expression "1d6"                 (Martial Adept superiority pool)
 // Cited by spellCastHandler.resourceCost.test.js:26 — keep the usesMax=3 pin.
 import { describe, it, expect, vi } from 'vitest'
@@ -283,9 +288,12 @@ describe('rules.getPlayerStats — uses_expression pools re-resolve after final 
         hasAutomation: true,
       },
       {
-        // UNFLOORED disk expression with CHA -1: today's guard accepts any
-        // finite number, so the ceiling resolves NEGATIVE (quirk pinned as
-        // drift-detector; prose min-1 clamp lives nowhere in this lane).
+        // UNFLOORED fixture expression (the pre-2026-12-20 disk shape, kept
+        // as the guard drift-detector; the migrated disk rows carry the floor
+        // as "CHA modifier_min_1" in the DATA) with CHA -1: today's guard
+        // accepts any finite number, so the ceiling resolves NEGATIVE (quirk
+        // pinned as drift-detector; prose min-1 clamp lives nowhere in this
+        // lane).
         type: 'bardic_inspiration',
         name: 'Bardic Inspiration',
         description: 'Inspire one creature.',

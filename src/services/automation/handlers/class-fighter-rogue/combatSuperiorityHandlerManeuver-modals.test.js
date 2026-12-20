@@ -164,6 +164,12 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('baitAndSwitchChoice');
         expect(result.payload.options).toHaveLength(2);
+        // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the
+        // ac_bonus_and_swap open leg spends NOTHING — the spend intent rides
+        // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm);
+        // a cancelled pick wastes nothing.
+        expect(result.payload.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
     });
 
     it('handles temp_hp (Rally) by showing ally selection modal', async () => {

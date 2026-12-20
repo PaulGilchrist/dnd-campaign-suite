@@ -174,12 +174,16 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
     // combat-summary row's 30 — the bucket is the authority). resurrection:true
     // is the W11(a) audit-family stamp (owner ruling 2026-12-19 BATCH 3): the
     // full death-bucket clear above makes this rescue a death→life crossing.
+    // isHealing is the sign stamp (healingRoll.js law, extended to the
+    // intercept-rescue rows by owner ruling 2026-12-20 B3-5): mirrors the delta
+    // sign — the #831 siblings (undyingSentinel/boonOfRecovery) carry the same.
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'hp_change',
       targetName: 'Grushnak',
       delta: 1,
       currentHp: 1,
       maxHp: 78,
+      isHealing: true,
       isUnconscious: false,
       sourceName: 'Relentless Endurance',
       resurrection: true,

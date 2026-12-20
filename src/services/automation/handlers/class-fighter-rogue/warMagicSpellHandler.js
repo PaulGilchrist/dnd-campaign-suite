@@ -367,26 +367,23 @@ function resolveWarMagicSpellcastingMod(playerStats, spell) {
 // base key = cast level, MOD substituted). The roll rides the canonical
 // applyHealingToTarget chokepoint (dead-target / no_healing seam + max-HP
 // clamp + Infernal Wound close), then one hp_change row. An unresolvable
-// expression on a heal row is an authored data hole: LOUD skip — the slot is
-// already spent, so the refusal row says so (the execution-lane fix#126
-// post-payment idiom; logFeatureRefusal's "Nothing spent." wording would be
-// a lie here).
-async function resolveWarMagicSpellHealing({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName }) {
+// expression on a heal row is an authored data hole — a CORRUPT face, not a
+// game refusal (B3-1 owner ruling 2026-12-20): console-only per family law,
+// detailed at the guard below.
+async function resolveWarMagicSpellHealing({ spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName }) {
     const spellCastingMod = resolveWarMagicSpellcastingMod(playerStats, spell);
     const expression = resolveHealExpression(spell, spell.level, spellCastingMod);
     if (!expression) {
+        // B3-1 corrupt face: the loud console.error names the defect (the
+        // #810/PP143 guard idiom) and NOTHING player-facing rides it — the
+        // retired 'war_magic_refused'/'unresolved_heal_expression' row
+        // surfaced a developer/data issue to the player as a campaign-log
+        // refusal (fixpass#394 follow-on 1). healAmount 0 keeps the post-cast
+        // popup honest about the no-heal outcome: the cast EXECUTED (slot
+        // paid, weapon fired), so the popup is the execution report, not a
+        // refusal surface. The genuine game refusals on this lane (the six
+        // confirm-time eligibility gates) keep their popup + census rows.
         console.error(`[warMagicSpellHandler] Spell "${selectedSpellName}" carries heal_at_slot_level but resolves no heal expression at level ${spell.level} — slot expended, no healing applied.`);
-        addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'war_magic_refused',
-            reason: 'unresolved_heal_expression',
-            characterName: playerName,
-            abilityName: action.name,
-            spellName: selectedSpellName,
-            targetName,
-            description: `${action.name} refused: ${selectedSpellName} resolved no heal expression at level ${spell.level} — spell slot expended. No healing.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[warMagicSpellHandler:heal-refusal-log-error]', e); });
         return { healAmount: 0 };
     }
 
@@ -595,7 +592,7 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
         spellDamage = resolved.spellDamage;
         healAmount = resolved.healAmount;
     } else if (spell.heal_at_slot_level) {
-        const resolved = await resolveWarMagicSpellHealing({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
+        const resolved = await resolveWarMagicSpellHealing({ spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
         healAmount = resolved.healAmount;
     }
 

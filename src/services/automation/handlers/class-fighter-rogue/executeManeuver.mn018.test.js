@@ -107,6 +107,15 @@ describe('executeManeuver — MN-018 Sweeping Attack chooser + stash', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sweepingAttackTarget');
+        // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
+        // rolls + displays the face but spends NOTHING — the spend intent rides
+        // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm);
+        // a cancelled pick wastes nothing. The open log row makes NO spend
+        // claim (it flushes while the picker is open and the die is not yet
+        // spent — the #866 Commander's Strike precedent).
+        expect(result.payload.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('EvasiveFighter', 'superiorityDice', expect.anything(), CAMPAIGN);
+        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
     // fixpass#327: the chooser payload must carry the maneuver's OWN name

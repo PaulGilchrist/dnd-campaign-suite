@@ -1,5 +1,6 @@
 // @improved-by-ai
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../critFormulaStamp.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { resolveDiceExpression, resolveNumericExpression } from '../../automation/automationExpressions.js';
@@ -21,6 +22,26 @@ function inBonusWindow(ctx, cs, round) {
   if (round !== 1) return false;
   const pc = cs.creatures?.find(c => c.name === ctx.playerStats.name);
   return !pc?.hasActed;
+}
+
+// B2-1 crit dispatcher (complexity ratchet — the handler sits AT 15, so the
+// ternaries live here instead of inline: the same file-local-helper idiom as
+// readLatchRound above). Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the
+// crit-aware doubled roll (#833 template — dice-only doubling) + its `*2`-stamped
+// label. The production 'rogue_level' expression resolves to a FLAT number:
+// rollExpressionDoubled returns null for constants, so the
+// resolveNumericExpression fallback keeps it flat — byte-identical to the
+// non-crit face (flat modifiers never double). A dice-shaped expression doubles
+// on the crit face and the label carries the `*2` marker.
+function rollAssassinateBonus(a, ctx) {
+  // CLA-016: token-resolve before rolling ("rogue_level" → flat number;
+  // raw token reached rollExpression unparseable and the bonus was inert).
+  const resolved = resolveDiceExpression(a.damageExpression, ctx.playerStats);
+  const wasCrit = !!ctx.isCrit;
+  const roll = wasCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
+  const bonus = roll ? roll.total : resolveNumericExpression(a.damageExpression, ctx.playerStats);
+  const label = roll ? (wasCrit ? markCritDoubledGroups(resolved) : resolved) : String(bonus);
+  return { roll, bonus, label };
 }
 
 export const assassinate = {
@@ -60,17 +81,14 @@ export const assassinate = {
     }
     if (latchRound === round) return null;
 
-    // CLA-016: token-resolve before rolling ("rogue_level" → flat number;
-    // raw token reached rollExpression unparseable and the bonus was inert).
-    const resolved = resolveDiceExpression(a.damageExpression, ctx.playerStats);
-    const roll = rollExpression(resolved);
-    const bonus = roll ? roll.total : resolveNumericExpression(a.damageExpression, ctx.playerStats);
+    // CLA-016 token-resolve + the B2-1 crit-aware doubled roll live in the
+    // file-local dispatcher (complexity ratchet) — see rollAssassinateBonus above.
+    const { roll, bonus, label } = rollAssassinateBonus(a, ctx);
     if (!(typeof bonus === 'number' && !isNaN(bonus) && bonus > 0)) return null;
 
     setRuntimeValue(ctx.playerStats.name, latchKey, { round, activeCreature: ctx.playerStats.name }, ctx.campaignName);
 
     const damageType = a.damageType || 'Sneak Attack';
-    const label = roll ? resolved : String(bonus);
     addEntry(ctx.campaignName, {
       type: 'ability_use',
       characterName: ctx.playerStats.name,

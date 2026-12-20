@@ -297,6 +297,7 @@ export async function getLog(campaignName) {
    return response.json();
 }
 
+// Client timestamps are vestigial/optional: the server (server/routes/log.js addEntry) unconditionally overwrites timestamp/id/session (anti-forgery), so stamped and unstamped rows are byte-identical.
 export async function addEntry(campaignName, entry) {
   const response = await fetch(`${BASE_URL}/${encodeURIComponent(campaignName)}/log`, {
     method: 'POST',

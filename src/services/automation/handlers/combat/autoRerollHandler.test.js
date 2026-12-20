@@ -654,13 +654,72 @@ describe('autoRerollHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('d20(5)');
-            // The log denominators pin the `|| 6` defaultMax (vs max-8 tracked above).
+            // The log denominators pin the `?? 6` defaultMax (vs max-8 tracked above).
             expect(addEntry).toHaveBeenCalledWith(
                 'campaign',
                 expect.objectContaining({
                     description: expect.stringContaining('Psionic Energy: 5/6'),
                 })
             );
+        });
+
+        // fixpass#583 / A3 template (protectiveFieldHandler max:0 pin):
+        // `?.max || 6` resurrected an explicit max:0 pool. `??` honors the
+        // genuine 0: a re-armed (null) pool against a zeroed max resolves to
+        // 0 and refuses at the zero-pool gate — not resurrected to 6.
+        // Mutant-discriminating: revert `??` to `||` → RED.
+        it('honors an explicit max:0 pool — a re-armed zero-max pool refuses, not resurrects to 6', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'psionicEnergy') return null;
+                return null;
+            });
+
+            const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 0 } } });
+            const result = await handle(psionicAction(), stats, 'campaign', 'map');
+
+            expect(result.payload.description).toBe('Test Auto Reroll: No Psionic Energy remaining. Recharges on a Short or Long Rest.');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                reason: 'no_psionic_energy',
+            }));
+            // The zero-pool gate sits above the die evaluation — no roll work.
+            expect(evaluateAutoExpression).not.toHaveBeenCalled();
+        });
+
+        // No-fallback law (B5-13 family / charter Class A — A3b die-guard
+        // wave, the protectiveFieldHandler corrupt-die suite template): the
+        // resolver refuses a corrupt/missing energy_die_type with a
+        // non-numeric face (the token survives verbatim). Pre-fix the generic
+        // leg rolled the face as-is → NaN bonus (or, via the resolver's old
+        // `|| 6`, a fabricated d6). Validate-first: loud refusal, no roll, no
+        // spend, no log row, zero writes (developer guard — no W13=A row).
+        // B5-13 test shape (it.each corrupt faces).
+        it.each([
+            ['the surviving token face', 'psionic_energy_die'],
+            ['a legacy non-numeric die string', 'd8'],
+            ['an undefined die', undefined],
+            ['a zero die', 0],
+        ])('refuses on a corrupt psionic die (%s) — zero writes, no roll, no log row', async (_label, dieFace) => {
+            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
+            vi.mocked(evaluateAutoExpression).mockReturnValue(dieFace);
+
+            const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 6 } } });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(psionicAction(), stats, 'campaign', 'map');
+
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its Psionic Energy die is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                    'TestHero', dieFace,
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });

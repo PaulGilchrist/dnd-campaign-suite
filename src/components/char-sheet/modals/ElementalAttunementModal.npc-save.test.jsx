@@ -202,6 +202,7 @@ import * as aoeService from '../../../services/rules/combat/aoeService.js';
 import * as combatData from '../../../services/encounters/combatData.js';
 import * as logService from '../../../services/ui/logService.js';
 import { persistAndNotify } from './shared/AreaEffectTargetModalBase.utils.jsx';
+import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 
 const { cells } = runtime;
 const { applyDamageToTarget } = applyDamage;
@@ -346,6 +347,35 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             // the live cells are the proof, not a call echo.
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);
+        });
+
+        // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+        // ONLY an exact 'player' type takes the player-prompt branch. The former
+        // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+        // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+        // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
+        // failed Fire save lands damage through the live mutator) and NO prompt
+        // is sent.
+        it.each([
+            { label: 'a "monster"-typed creature', makeCreature: () => ({ name: 'Monster M', type: 'monster', currentHp: 7, maxHp: 7, resistances: [], immunities: [], saveBonuses: { dex: -10 } }) },
+            { label: 'a type-less creature', makeCreature: () => ({ name: 'Mystery M', currentHp: 7, maxHp: 7, resistances: [], immunities: [], saveBonuses: { dex: -10 } }) },
+        ])('routing: $label auto-rolls on the MONSTER branch — damage lands, no prompt', async ({ makeCreature }) => {
+            const target = makeCreature();
+            const summary = Object.freeze({ creatures: Object.freeze([target]) });
+            combatData.getCombatSummary.mockReturnValue(summary);
+            aoeService.getAffectedCreatures.mockReturnValue(summary.creatures.map(c => ({ creature: c })));
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Fire');
+
+            // The monster branch fired: the failed save (11 - 10 = 1 < DC 12)
+            // landed the full 1d10 (=5) damage through the live mutator, and NO
+            // player prompt was sent.
+            await waitFor(() => expect(target.currentHp).toBe(2));
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, target.name, 5, ['fire'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: true, preResistanceRawDamage: 5, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(sendSavePrompt).not.toHaveBeenCalled();
         });
 
         // fixpass#645 (DOUBLE-RESISTANCE regression — mutant-discriminating, the

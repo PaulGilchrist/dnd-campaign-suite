@@ -7,7 +7,7 @@ import { getActions } from './rules-actions.js';
 import { getProficiencies } from './rules-proficiencies.js';
 import { getArmorClass } from './rules-armorClass.js';
 import { getLanguages } from './rules-languages.js';
-import { getMagicItems } from './rules-magicItems.js';
+import { getMagicItems, applyMagicItemSaveBonuses } from './rules-magicItems.js';
 import { applyFightingStyleReactions5e, applyFightingStyleReactions2024, applyFightingStyleSpecialActions5e, applyFightingStyleSpecialActionsUniversal, addFightingStyleFeatFeatures, addBackgroundFeatures, sortActionArrays } from './rules-fightingStyles.js';
 import { addHunterPreyAttack } from './rules-hunterPrey.js';
 import { computeInitiative } from './rules-initiative.js';
@@ -538,6 +538,11 @@ const rules = {
   playerStats.allFeatures = allFeatures;
 
   playerStats.abilities = await rules.getAbilities(playerStats, playerSummary);
+  // B1-7 (test-maintain-adjudications.md): magic items declaring
+  // bonuses.saving_throw_bonus fold into every ability's save — the save-side
+  // twin of the shared AC lane (applyProtectionItems, W2(a) ruling 2026-12-18;
+  // both rulesets, one shared consumer, ungated).
+  applyMagicItemSaveBonuses(playerStats);
   // CLA-229: automation was collected at :171/:266 with abilities not yet
   // computed, so uses_expression pools (Misty Wanderer, Steps of the Fey,
   // every `uses_expression` free-cast family) baked usesMax at the min-1

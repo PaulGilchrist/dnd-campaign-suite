@@ -313,17 +313,32 @@ describe('SaveAttackHealModal — save flows', () => {
 
   // ── Pending-prompt edge cases ──
 
-  it('treats a creature with no type as a player (pending prompt), never an auto-resolved NPC', async () => {
+  // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20): ONLY
+  // an exact 'player' type takes the player-prompt branch — this pin USED TO
+  // assert the #560-traced quirk itself (the former `type === 'npc'` allowlist
+  // sent type-less creatures into the PLAYER prompt). Flipped to the fixed
+  // routing, #728 shape: BOTH former misroute classes auto-resolve on the
+  // MONSTER branch — pinned d20, auto save-result, halved-on-success damage,
+  // NO prompt. (An exact-'player' target's prompt lane is pinned by the
+  // pending-player tests above.)
+  it.each([
+    { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', maxHp: 82, currentHp: 82 } },
+    { label: 'a type-less creature', creature: { name: 'Mystery Creature', maxHp: 82, currentHp: 82 } },
+  ])('routing: $label auto-resolves on the MONSTER branch — never a player prompt', async ({ creature }) => {
     const { getByRole } = render(<SaveAttackHealModal {...makeProps({
-      combatSummary: { creatures: [{ name: 'Mystery Creature' }] },
+      combatSummary: { creatures: [creature] },
     })} />);
-    await applySaves(getByRole, ['Mystery Creature']);
+    await applySaves(getByRole, [creature.name]);
 
-    expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
-    expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({ targetName: 'Mystery Creature' }));
-    expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-    expect(screen.getByText('Waiting for save roll...')).toBeInTheDocument();
+    expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+    expect(savePromptService.sendSaveResult).toHaveBeenCalledTimes(1);
+    expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', creature.name, expect.objectContaining({
+      success: true, roll: 12, total: 12, saveBonus: 0,
+    }));
+    // One 1d20 save + one 4d6 damage roll — the monster branch fired.
+    expect(diceRoller.rollExpression).toHaveBeenCalledTimes(2);
+    getResultRow(creature.name, 'Saved — takes 5 Radiant damage (rolled 10, halved)');
+    expect(screen.queryByText('Waiting for save roll...')).not.toBeInTheDocument();
   });
 
   it('keeps an unanswered player pending while another player responds', async () => {

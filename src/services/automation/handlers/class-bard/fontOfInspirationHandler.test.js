@@ -112,22 +112,59 @@ describe('fontOfInspirationHandler.handle', () => {
         );
       }
     });
+  });
 
-    it('defaults max to 0 when Charisma ability is missing or undefined', async () => {
-      for (const abilities of [[], undefined]) {
-        mockRuntimeState({ bardicInspirationUses: 0 });
+  // ── W1(a) minimum-1 floor — CHA≤10 / missing CHA (read-side max) ──
+  // Owner ruling SESSION 20 (W1(a)): "uses = max(1, CHA modifier)"; RAW (both
+  // rulesets' Bardic Inspiration): "Charisma modifier (minimum of once)".
+  // getBardicInspirationMax was the un-floored `charisma?.bonus || 0` read —
+  // a CHA≤10 bard (or a missing CHA entry) saw "already at maximum (0/0)" and
+  // could NEVER spend a Font of Inspiration slot: fail-closed (honest
+  // direction), but not RAW's "minimum of once". C5 floored the DATA rows
+  // (uses_expression "CHA modifier_min_1" — bardicInspirationHandler.test.js
+  // census) and the short-rest re-seed (restRules-shortRest.js
+  // addFontOfInspirationUpdates); B3-2 floored the reaction read
+  // (reactionDebuffHandler resolveUsesBudget); this lane owns the FoI
+  // spend-gate read — same Math.max(bonus || 0, 1) shape as the sibling
+  // maxGD/maxWP seed floors in trackedResources.js.
+  describe('W1(a) minimum-1 floor — CHA≤10 / missing CHA', () => {
+    it.each([
+      ['CHA 10 (bonus 0)', [{ name: 'Charisma', bonus: 0 }]],
+      ['CHA 8 (bonus -2)', [{ name: 'Charisma', bonus: -2 }]],
+      ['Charisma ability missing', []],
+      ['abilities undefined', undefined],
+    ])('%s: a 0-use bard is BELOW the floored max — the slot SPENDS (regain 0→1)', async (_label, abilities) => {
+      mockRuntimeState({ bardicInspirationUses: 0, spell_slots_level_1: 4 });
 
-        const result = await handle(
-          makeAction(),
-          makePlayerStats({ abilities }),
-          campaignName,
-          null
-        );
+      const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName, null);
 
-        expect(result.payload.description).toBe(
-          'Font of Inspiration: Bardic Inspiration uses are already at maximum (0/0).'
-        );
-      }
+      // The discriminator vs the un-floored read: `0 >= 0` was TRUE →
+      // "already at maximum (0/0)" refusal, ZERO writes (the old
+      // 'defaults max to 0 when Charisma ability is missing or undefined'
+      // pin). Post-floor the slot spends and the pool regains to the floored 1.
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
+        1, playerName, 'spell_slots_level_1', 3, campaignName,
+      );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenNthCalledWith(
+        2, playerName, 'bardicInspirationUses', 1, campaignName,
+      );
+      expect(result.payload.description).toBe(
+        'Font of Inspiration: Expended a level 1 spell slot. Bardic Inspiration uses: 1/1.'
+      );
+    });
+
+    it.each([
+      ['CHA 10 (bonus 0)', [{ name: 'Charisma', bonus: 0 }]],
+      ['CHA 8 (bonus -2)', [{ name: 'Charisma', bonus: -2 }]],
+    ])('%s: at the floored max the regain REFUSES — the gate fires at 1/1 where the raw 0 max called EVERY state "maximum"', async (_label, abilities) => {
+      mockRuntimeState({ bardicInspirationUses: 1, spell_slots_level_1: 4 });
+
+      const result = await handle(makeAction(), makePlayerStats({ abilities }), campaignName, null);
+
+      expect(result.payload.description).toBe(
+        'Font of Inspiration: Bardic Inspiration uses are already at maximum (1/1).'
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
   });
 

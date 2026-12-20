@@ -136,7 +136,10 @@ function createBaseProps(overrides) {
 // these rows complete touch-target-modal coverage for the remaining specs, including the
 // per-spell payload shape (pick: 'array' sends [name], pick: 'object' sends { targetName }).
 const TOUCH_TARGET_SPELLS = [
-  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: 'AC becomes 17' },
+  // B5-7: the barkskin copy speaks the CASTER's floor — the base-props caster
+  // carries no rules field, which defaults to the 5e floor of 16
+  // (rulesFactory.js:27); the 2024 face is pinned by the dedicated test below.
+  { name: 'Barkskin', pending: 'actionPendingBarkskin', confirm: 'actionHandleBarkskinConfirm', skip: 'actionHandleBarkskinSkip', pick: 'array', description: 'AC becomes 16' },
   { name: 'Mage Armor', pending: 'actionPendingMageArmor', confirm: 'actionHandleMageArmorConfirm', skip: 'actionHandleMageArmorSkip', pick: 'array', description: '13 + Dexterity modifier' },
   { name: 'Heal', pending: 'actionPendingHeal', confirm: 'actionHandleHealConfirm', skip: 'actionHandleHealSkip', pick: 'object', description: '70 hit points' },
   { name: 'Cure Wounds', pending: 'actionPendingCureWounds', confirm: 'actionHandleCureWoundsConfirm', skip: 'actionHandleCureWoundsSkip', pick: 'object', description: 'touch range' },
@@ -179,6 +182,17 @@ describe('CharActionSpellPopups - SecondaryTargetModal Spells', () => {
       expect(skipFn).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('Barkskin copy speaks the 2024 floor (17) for a 2024 caster', () => {
+    render(
+      <CharActionSpellPopups
+        {...createBaseProps({ actionPendingBarkskin: { creatureTargets: ['Ally1'] } })}
+        playerStats={{ name: 'Test Character', level: 5, rules: '2024' }}
+      />
+    );
+    expect(screen.getByTestId('secondary-modal-Barkskin')).toBeInTheDocument();
+    expect(screen.getByTestId('description')).toHaveTextContent('AC becomes 17');
+  });
 
   it('still opens Haste when every creature target is empty so the cast can be cancelled', () => {
     const skipFn = vi.fn();

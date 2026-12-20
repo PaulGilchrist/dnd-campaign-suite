@@ -275,6 +275,41 @@ describe('BlindnessDeafnessModal handlers', () => {
             }
         });
 
+        // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+        // ONLY an exact 'player' type takes the player-prompt branch. The former
+        // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+        // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+        // arms pin the fixed routing: both auto-roll on the MONSTER branch. (The
+        // `!target` arm — a creature MISSING from combatSummary — is already
+        // pinned by the table above.)
+        it.each([
+            { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', saveBonuses: { con: 2 } } },
+            { label: 'a type-less creature', creature: { name: 'Mystery M', saveBonuses: { con: 2 } } },
+        ])('routing: $label auto-rolls on the MONSTER branch — exact save-result, no prompt', ({ creature }) => {
+            diceRoller.rollD20.mockReturnValue(15);
+            const combatSummary = { creatures: [creature] };
+            const applyFn = getApplyFn({ combatSummary });
+            const ctx = makeCtx({ combatSummary, selected: new Set([creature.name]) });
+
+            act(() => {
+                applyFn(ctx);
+            });
+
+            // The monster branch fired: one pinned d20, one auto save-result, NO prompt.
+            expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', creature.name, {
+                promptId: 'test-guid-123',
+                success: true,
+                roll: 15,
+                total: 17,
+                saveBonus: 2,
+                rawRolls: [15, 15],
+            });
+            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+            expect(ctx.setResults).toHaveBeenCalledWith([{ targetName: creature.name, success: true, roll: 15, total: 17, saveBonus: 2 }]);
+            expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
+        });
+
         it('applies the full write contract to the NPC when the blinded save fails', () => {
             const applyFn = getApplyFn();
             diceRoller.rollD20.mockReturnValue(1);

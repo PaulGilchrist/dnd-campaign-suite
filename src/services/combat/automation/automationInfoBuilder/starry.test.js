@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-20
 // ── starry.test.js — automationInfoBuilder starry slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of starryHandlers (starry.js):
 // sorcerer Starry Vision family feature automation rows → handler-input
@@ -51,8 +51,19 @@
 //     unreachable via the only supported call path (temp.test.js /
 //     psionic.test.js precedent) and pins throw-instead-of-guard as an
 //     implementation detail.
+//
+// 2026-12-20 B3-7 (owner ruling): starry.js's starry_form fallback
+//     `auto.resourceKey || 'starryFormUses'` RETIRED — dead (the sole disk
+//     row always declares resourceKey 'wildShapeUses', fixpass#711) and
+//     wrong-key (no lane reads the fabricated key; starryFormHandler
+//     hardcodes 'wildShapeUses' and never reads this byte). The pin-and-
+//     fallback unit flips TOGETHER: BARE.starry_form's resourceKey (:77)
+//     becomes the honest undefined; the falsy-collapse arm drops
+//     resourceKey (no longer a || site); a DEDICATED test pins the new
+//     face — loud console.error + honest pass-through on missing/falsy,
+//     verbatim on declared, 'starryFormUses' gone from every shape.
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { starryHandlers } from './starry.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
@@ -74,7 +85,12 @@ const BARE = {
         // into a fabricated 10-round clock instead of the loud refusal).
         duration: '10_minutes',
         options: ['Archer', 'Chalice', 'Dragon'],
-        resourceKey: 'starryFormUses',
+        // B3-7 (owner ruling 2026-12-20): the retired fallback's fabrication
+        // ('starryFormUses') is gone — the bare feature declares no
+        // resourceKey, so the envelope carries the honest undefined absence.
+        // The disk row's declared 'wildShapeUses' passes through verbatim
+        // (pinned in the custom-fields test below).
+        resourceKey: undefined,
         uses: 0,
         hasAutomation: true
     },
@@ -98,6 +114,18 @@ const BARE = {
 const TYPES = Object.keys(BARE)
 
 describe('starryHandlers', () => {
+    // B3-7: the starry_form handler console.errors when the feature declares
+    // no resourceKey (the retired fallback's loud face). Several arms here
+    // build starry_form features without one — a per-test spy keeps the runs
+    // clean; the dedicated test below asserts the calls themselves.
+    let consoleErrorSpy
+    beforeEach(() => {
+        consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+    afterEach(() => {
+        consoleErrorSpy.mockRestore()
+    })
+
     it('emits the exact default envelope for every handler (census of all 3)', () => {
         // Census (#952): a new starry handler added to neither table fails here.
         expect(Object.keys(starryHandlers).sort()).toEqual(TYPES.slice().sort())
@@ -162,8 +190,10 @@ describe('starryHandlers', () => {
     it('collapses falsy at || sites, passes truthy falsy-lookalikes through, and runs the REAL evaluator for cosmic_omen', () => {
         const build = (type, auto) => starryHandlers[type](makeFeature({ type, ...auto }), BASE_STATS)
 
-        // Empty-string || sites fall back to their defaults (= BARE).
-        expect(build('starry_form', { effect: '', duration: '', resourceKey: '' })).toEqual(BARE.starry_form)
+        // Empty-string || sites fall back to their defaults (= BARE). B3-7:
+        // resourceKey is NO LONGER a || site — the retired fallback is gone;
+        // its missing/falsy face is pinned by the dedicated test below.
+        expect(build('starry_form', { effect: '', duration: '' })).toEqual(BARE.starry_form)
         expect(build('cosmic_omen', { recharge: '', action: '', casting_time: '' })).toEqual(BARE.cosmic_omen)
 
         // options || CONSTELLATION_OPTIONS: [] is TRUTHY — a declared empty
@@ -181,5 +211,31 @@ describe('starryHandlers', () => {
         // Dice notation is NOT evaluated: evaluator returns the string, which
         // is truthy and survives the eval-result || 0 untouched.
         expect(build('cosmic_omen', { uses_expression: '2d4' }).usesMax).toBe('2d4')
+    })
+
+    it('B3-7 retired fallback: missing/falsy resourceKey is loud + honest, declared passes verbatim, never fabricated', () => {
+        const build = (auto) => starryHandlers.starry_form(makeFeature(auto, 'Starry Form'), BASE_STATS)
+
+        // Declared: verbatim pass-through, NO loud face (the production path —
+        // the disk row declares 'wildShapeUses').
+        const declared = build({ type: 'starry_form', resourceKey: 'wildShapeUses' })
+        expect(declared.resourceKey).toBe('wildShapeUses')
+        expect(consoleErrorSpy).not.toHaveBeenCalled()
+
+        // Missing: loud console.error + the honest undefined absence.
+        const missing = build({ type: 'starry_form' })
+        expect(missing.resourceKey).toBeUndefined()
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(1)
+
+        // Falsy '': loud + the honest declared value passes through — the old
+        // || site collapsed it to the fabricated key.
+        const empty = build({ type: 'starry_form', resourceKey: '' })
+        expect(empty.resourceKey).toBe('')
+        expect(consoleErrorSpy).toHaveBeenCalledTimes(2)
+
+        // The fabricated key is gone from every shape.
+        for (const env of [declared, missing, empty]) {
+            expect(JSON.stringify(env)).not.toContain('starryFormUses')
+        }
     })
 })

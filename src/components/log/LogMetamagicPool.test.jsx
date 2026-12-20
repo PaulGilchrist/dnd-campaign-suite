@@ -21,8 +21,7 @@
 //   dice pool rolls/diceUsed/dieType + header feature→target -> T5 one dice render with
 //     custom names covering both
 //   flat pool for empty/undefined rolls -> T6 flat matrix
-//   save success + save failure -> T7 save polarity matrix (failure leg also covers the
-//     hpGained == null absence guard)
+//   save success + save failure -> T7 save polarity matrix
 //   death save success + failure -> T8 death-save polarity matrix
 //   source tag show/hide -> T9 kept, exact bytes
 //   minimal entry -> T10 default-path absence guards plus ability-name byte
@@ -160,7 +159,7 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
   it('renders save details success and failure legs exactly', () => {
     setup(Log, [abilityUse({
       abilityName: 'Second Wind', saveRoll: 14, saveBonus: 3,
-      saveTotal: 17, saveDc: 15, saveResult: 'success', hpGained: 5,
+      saveTotal: 17, saveDc: 15, saveResult: 'success',
     })]);
     expect(q('.log-entry.log-ability-use .log-name')).toHaveTextContent('Second Wind');
     expect(q('.log-ability-save-details')).toBeInTheDocument();
@@ -168,9 +167,7 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
     expect(q('.log-save-info')).toHaveTextContent('+3 = 17 vs DC 15');
     expect(q('.log-save-result')).toHaveTextContent('SUCCESS');
     expect(q('.log-save-result')).toHaveClass('log-condition-success');
-    expect(q('.log-hp-gained')).toHaveTextContent('+5 HP');
 
-    // Failure leg without hpGained also pins the `!= null` absence guard.
     cleanup();
     setup(Log, [abilityUse({
       abilityName: 'Test Ability', saveRoll: 8, saveBonus: 2,
@@ -178,7 +175,6 @@ describe('AbilityUseEntry - save, death save, source, minimal', () => {
     })]);
     expect(q('.log-save-result')).toHaveTextContent('FAILURE');
     expect(q('.log-save-result')).toHaveClass('log-condition-failure');
-    expect(q('.log-hp-gained')).not.toBeInTheDocument();
   });
 
   it('renders death save success and failure legs exactly', () => {

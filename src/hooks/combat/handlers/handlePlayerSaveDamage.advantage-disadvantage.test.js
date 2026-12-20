@@ -202,7 +202,6 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler);
 
-        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('saveAdvantage', true);
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
             expect.objectContaining({ advantage: true, disadvantage: false })
@@ -215,7 +214,6 @@ describe('handlePlayerSaveDamage - advantage/disadvantage calculation', () => {
 
         expect(deps.pendingSaves['test-guid-1234']).toMatchObject({
             metamagicHeighten: false,
-            saveAdvantage: false,
         });
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',

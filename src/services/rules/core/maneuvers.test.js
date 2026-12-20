@@ -101,7 +101,12 @@ describe('processManeuvers', () => {
             reactionDuration: 'until_end_of_next_turn',
             reactionRange: '30_ft',
             saveDc: 'ability',
-            saveAbility: 'CHA',
+            // B2-7 (owner ruling 2026-12-20): the maneuver save DC ability follows
+            // the 2024 class data (classes.json Combat Superiority authors
+            // saveAbility ["STR", "DEX"]) — the retired 'CHA' lane constant
+            // contradicted it. The builder mirror resolves the array to the higher
+            // modifier (pinned in combatSuperiority.mn004.test.js).
+            saveAbility: ['STR', 'DEX'],
             hasAutomation: true,
         });
     });

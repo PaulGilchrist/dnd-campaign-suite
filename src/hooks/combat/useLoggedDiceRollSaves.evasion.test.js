@@ -12,6 +12,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../services/encounters/combatData.js', () => ({
     loadCombatSummary: vi.fn(),
     getCombatContext: vi.fn(),
+    // B5-6: the converged lane reads the FULL canonical census — the Holy
+    // Nimbus face reads the combat summary through getCombatSummary (undefined
+    // ⇒ no attacker creature ⇒ the face grants nothing; deterministic).
+    getCombatSummary: vi.fn(),
 }));
 
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({

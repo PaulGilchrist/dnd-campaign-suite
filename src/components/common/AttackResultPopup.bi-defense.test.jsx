@@ -306,6 +306,24 @@ describe('AttackResultPopup — Bardic Inspiration (Defense)', () => {
       expect(entry.description).toContain(`Attack total (${ATTACK_TOTAL}) < new AC (${MISS_AC + DIE})`);
     });
 
+    // #827 template law (B6-7): the Lucky-reroll single stamp IS the selected
+    // face in any mode — under disadvantage the log must read the rerolled die,
+    // never min(reroll, 0) = 0 (the halfling roll_equals_1 auto-reroll fires
+    // while forcedMode stays 'disadvantage': buildPopupData stamps rolls: [x]).
+    it('logs the REROLLED die under disadvantage — never a fabricated 0 for the absent second die', async () => {
+      mockBardReads({ bardicInspirationUses: { current: 1 } });
+      // The single stamped die is 14 → 14 + 3 = 17; the raw 'disadvantage' mode
+      // would fabricate min(14, 0) = 0 → "Attack total (3)".
+      renderPopup({ popupHtml: biDefensePopup({ rolls: [14], forcedMode: 'disadvantage', luckyRerolled: true, luckyRerollValue: 14 }) });
+      clickBiDefense();
+
+      await waitFor(() => expect(logService.addEntry).toHaveBeenCalledTimes(1));
+
+      const [, entry] = logService.addEntry.mock.calls[0];
+      expect(entry.description).toContain(`Attack total (17) < new AC (${MISS_AC + DIE})`);
+      expect(entry.description).not.toContain('Attack total (3)');
+    });
+
     it('omits the attack total — never fabricates a 0 — when the popup carries no die', async () => {
       const consoleError = silenceConsole();
       mockBardReads({ bardicInspirationUses: { current: 1 } });

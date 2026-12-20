@@ -177,13 +177,12 @@ function comboCritAndTrapArms(context) {
     };
 }
 
-function buildPendingData({ context, target, campaignName, characterName, setPopupHtml, name, formula, modifier, rolls, adjustedTotal, saveDc, saveType, dcSuccess, damageType, saveDisadvantage, saveAdvantage }) {
+function buildPendingData({ context, target, campaignName, characterName, setPopupHtml, name, formula, modifier, rolls, adjustedTotal, saveDc, saveType, dcSuccess, damageType, saveDisadvantage }) {
     const { attackerName, isCantrip, overchannelActive, overchannelUseCount, overchannelSpellLevel, statusEffects, playerStats, viciousMockerySpell, viciousMockeryMapName, autoDamageSecondaryFormula, autoDamageSecondaryName, autoDamageSecondaryDamageType } = context || {};
     return {
         targetName: target.name, rawDamage: adjustedTotal, saveDc, saveType, dcSuccess,
         damageType, attackerName: attackerName || characterName, name, formula, modifier, rolls, campaignName, setPopupHtml,
         metamagicHeighten: saveDisadvantage,
-        saveAdvantage,
         isCantrip: isCantrip || false,
         overchannelActive: overchannelActive || false,
         overchannelUseCount: overchannelUseCount || 0,
@@ -333,7 +332,7 @@ export function createPlayerSaveDamageHandler(deps) {
         const saveDisadvantage = await resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, saveType });
         const saveAdvantage = computePlayerSaveAdvantage({ targetConditionEffects, saveType, target, campaignName });
 
-        const pendingData = buildPendingData({ context, target, campaignName, characterName, setPopupHtml, name, formula, modifier, rolls, adjustedTotal, saveDc, saveType, dcSuccess, damageType, saveDisadvantage, saveAdvantage });
+        const pendingData = buildPendingData({ context, target, campaignName, characterName, setPopupHtml, name, formula, modifier, rolls, adjustedTotal, saveDc, saveType, dcSuccess, damageType, saveDisadvantage });
         pendingSaves[promptId] = pendingData;
         registerPendingSavePrompt(promptId, pendingData);
         registerPendingPopupSetter(promptId, setPopupHtml);

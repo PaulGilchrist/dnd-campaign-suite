@@ -236,6 +236,42 @@ describe('MassSuggestionModal', () => {
         });
     });
 
+    // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+    // ONLY an exact 'player' type takes the player-prompt branch. The former
+    // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+    // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+    // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
+    // seeded roll fails DC 14) and NO prompt is sent.
+    it.each([
+        { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 11, maxHp: 11, saveBonuses: { wis: 0 } } },
+        { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 11, maxHp: 11, saveBonuses: { wis: 0 } } },
+    ])('routing: $label auto-rolls on the MONSTER branch — charmed lands, no prompt', async ({ creature }) => {
+        getCombatSummary.mockReturnValue({ creatures: [creature] });
+        vi.spyOn(Math, 'random').mockReturnValue(0.01); // roll 1 < DC 14 → fails
+        try {
+            render(<MassSuggestionModal {...makeProps()} />);
+            await selectAndConfirm(creature.name);
+
+            // persistAndNotify is the last call in the resolution chain.
+            await waitFor(() => {
+                expect(persistAndNotify).toHaveBeenCalledWith({ creatures: [creature] }, campaignName);
+            });
+
+            // The monster branch fired: charmed + the day-scale expiry landed
+            // locally, and NO player prompt was sent.
+            expect(sendSavePrompt).not.toHaveBeenCalled();
+            expect(activeConditionWrites(creature.name)[0][2]).toEqual(['charmed']);
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: creature.name }));
+            expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                targetName: creature.name,
+                saveResult: 'failure',
+                conditions: ['charmed'],
+            }));
+        } finally {
+            vi.restoreAllMocks();
+        }
+    });
+
     it('player targets get a save prompt: promptId is sent, tracked on the campaign, and nothing resolves locally', async () => {
         render(<MassSuggestionModal {...makeProps()} />);
         await selectAndConfirm('PlayerAlly');

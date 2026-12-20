@@ -14,11 +14,16 @@
 //     DiceRollResult.combatDisplay.test.jsx — only the mode suffix is asserted here.
 //   - Psi-Bolstered Knack panel offer / adjudication clicks: owned here per the
 //     DiceRollResult.interactive.test.jsx header ("Psi-Bolstered Knack panel/offer").
-//   - console.error paths: missing onBardicInspirationDefense callback and
+//     B6-8 (#791/Q12 template): the benefit face rolls in the CANONICAL executor
+//     — the offer click dispatches {} (no client die face), the result row lands
+//     from the executor's returned roll, and the refusal/rejection shapes mirror
+//     the DiceRollResult.superiorityDie.test.jsx seam.
+//   - console.error paths: missing onBardicInspirationDefense callback,
 //     onSuperiorityManeuver callback rejection (Q12 parity: the row lands only
 //     from the executor's resolved roll — a rejection commits NOTHING: no row,
 //     the offer stays; the retired pre-roll evaluate-throw half is gone with
-//     the client-side die face).
+//     the client-side die face), and onPsiBolsteredKnack callback rejection
+//     (B6-8: the same commits-nothing shape).
 //   - forced-mode badge text/title: DiceRollResult.rendering.test.jsx.
 //   - click-dispatch of prop callbacks generally: DiceRollResult.interactive.test.jsx.
 import { render, screen, fireEvent, act } from '@testing-library/react';
@@ -148,7 +153,13 @@ describe('DiceRollResult — psi-bolstered knack offer gates (CLA-270)', () => {
     it.each([
         // label, extra props, expected exact offer label (or null when hidden)
         ['failed skill check offers d10 knack', { psiBolsteredKnackDieSize: 10 }, 'Psi-Bolstered Knack (d10) — failed proficient check?'],
-        ['missing die size falls back to d6', { psiBolsteredKnackDieSize: undefined }, 'Psi-Bolstered Knack (d6) — failed proficient check?'],
+        // A4 (B6-8 follow-on #5 — no-fallback law B5-13): the label's `|| 6`
+        // fabrication is GONE — a missing/zero/corrupt stamp earns NO die claim
+        // (honest absence), never a fabricated d6. The executor rolls the
+        // canonical die regardless; the label never claims a face it cannot verify.
+        ['missing die size shows no die claim', { psiBolsteredKnackDieSize: undefined }, 'Psi-Bolstered Knack — failed proficient check?'],
+        ['zero die size shows no die claim', { psiBolsteredKnackDieSize: 0 }, 'Psi-Bolstered Knack — failed proficient check?'],
+        ['corrupt die size shows no die claim', { psiBolsteredKnackDieSize: 'abc' }, 'Psi-Bolstered Knack — failed proficient check?'],
         ['explicit success hides the offer', { success: true }, null],
         ['non-check rollType hides the offer', { rollType: 'attack' }, null],
     ])('%s', (_label, extraProps, expectedLabel) => {
@@ -171,11 +182,17 @@ describe('DiceRollResult — psi-bolstered knack offer gates (CLA-270)', () => {
         }
     });
 
+    // B6-8 (#791/Q12 template): the Knack benefit face rolls in the CANONICAL
+    // executor (CharSheet.handlers.handlePsiBolsteredKnack) — the popup mock
+    // RETURNS the honest roll and the result row lands from it verbatim; the
+    // client rolls nothing (the stage-1 dispatch payload is {}). Mirrors the
+    // DiceRollResult.superiorityDie.test.jsx canonical-executor shape.
     it.each([
         ['Succeeded', true],
         ['Still Failed', false],
     ])('%s click dispatches the exact { dieValue, dieSize, success } payload and consumes the offer', async (buttonText, success) => {
-        const onPsiBolsteredKnack = vi.fn();
+        // The executor's canonical roll: d6 face 4 → boosted total (5 + 3) + 4 = 12.
+        const onPsiBolsteredKnack = vi.fn().mockResolvedValue({ dieValue: 4, dieSize: 6, newTotal: 12 });
         const { container } = render(
             <DiceRollResult
                 name="Insight"
@@ -188,20 +205,72 @@ describe('DiceRollResult — psi-bolstered knack offer gates (CLA-270)', () => {
                 onPsiBolsteredKnack={onPsiBolsteredKnack}
             />
         );
-        fireEvent.click(screen.getByRole('button', { name: /Psi-Bolstered Knack/ }));
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Psi-Bolstered Knack/ }));
+        });
 
-        // d6 rolled with random=0.5 → 4; boosted total = (5 + 3) + 4 = 12
-        const row = await screen.findByText(/Psi-Bolstered Knack/);
+        // Stage 1: the offer click dispatches with NO die value — the client
+        // never rolls; the row lands from the executor's returned roll.
+        expect(onPsiBolsteredKnack).toHaveBeenCalledWith({});
+        const row = screen.getByText(/Psi-Bolstered Knack/);
         expect(normalize(row.textContent).startsWith('Psi-Bolstered Knack: +4 (d6) → 12')).toBe(true);
         expect(screen.getByText(/expended only if the boosted total succeeds/)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: buttonText }));
 
-        expect(onPsiBolsteredKnack).toHaveBeenCalledWith({ dieValue: 4, dieSize: 6, success });
+        // Stage 2: the declare click carries the executor's OWN rolled values back.
+        expect(onPsiBolsteredKnack).toHaveBeenNthCalledWith(2, { dieValue: 4, dieSize: 6, success });
         // Consumed: adjudication buttons and declaration note are gone, result row stays
         expect(screen.queryByRole('button', { name: /Succeeded|Still Failed/ })).not.toBeInTheDocument();
         expect(screen.queryByText(/expended only if the boosted total succeeds/)).not.toBeInTheDocument();
         expect(container.querySelector('.dice-roll-reroll-result')).toBeInTheDocument();
+    });
+
+    it('a falsy executor result (ineligible refusal) lands no row and keeps the offer', async () => {
+        const onPsiBolsteredKnack = vi.fn().mockResolvedValue(null);
+        const { container } = render(
+            <DiceRollResult
+                name="Insight"
+                type="d20"
+                rolls={[5]}
+                bonus={3}
+                rollType="skill"
+                psiBolsteredKnack={true}
+                psiBolsteredKnackDieSize={6}
+                onPsiBolsteredKnack={onPsiBolsteredKnack}
+            />
+        );
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Psi-Bolstered Knack/ }));
+        });
+
+        expect(onPsiBolsteredKnack).toHaveBeenCalledWith({});
+        expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Psi-Bolstered Knack/ })).toBeInTheDocument();
+    });
+
+    it('logs console.error with the exact rejection, lands NO result row, and keeps the offer', async () => {
+        const error = new Error('test error');
+        const onPsiBolsteredKnack = vi.fn().mockRejectedValue(error);
+        const { container } = render(
+            <DiceRollResult
+                name="Insight"
+                type="d20"
+                rolls={[5]}
+                bonus={3}
+                rollType="skill"
+                psiBolsteredKnack={true}
+                psiBolsteredKnackDieSize={6}
+                onPsiBolsteredKnack={onPsiBolsteredKnack}
+            />
+        );
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Psi-Bolstered Knack/ }));
+        });
+
+        expect(consoleSpy).toHaveBeenCalledWith('[DiceRollResult] Psi-Bolstered Knack failed:', error);
+        expect(container.querySelector('.dice-roll-reroll-result')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Psi-Bolstered Knack/ })).toBeInTheDocument();
     });
 });
 

@@ -24,6 +24,11 @@ vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn((formula) =>
     formula === '1d8' ? { total: 5, rolls: [5], modifier: 0, formula: '1d8' } : null
   ),
+  // Doubled twin mirrors the 1d8 → 5 stub: doubled total = 2×5 = 10, rolls
+  // single-set (owner ruling 2026-12-20 [B2-1 fleet-rider-crit] crit face).
+  rollExpressionDoubled: vi.fn((formula) =>
+    formula === '1d8' ? { total: 10, rolls: [5], doubledRolls: [5, 5], modifier: 0, formula: '1d8' } : null
+  ),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -49,7 +54,7 @@ vi.mock('../../../ui/logService.js', () => ({
 // ── Imports ──────────────────────────────────────────────────────
 
 import { colossusSlayer } from './colossusSlayer.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -164,6 +169,30 @@ describe('colossusSlayer', () => {
     // #1050 mandate pin: exactly one honest trigger log, campaign-first, rolled values carried.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
+  });
+
+  // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the +1d8 joins the crit
+  // doubling — the #833 template shape (rollExpressionDoubled on the crit face +
+  // `*2` marker + single-set rolls; dice-only doubling). The application tests
+  // above pin the non-crit face.
+  it('crit doubles the +1d8 — rollExpressionDoubled + 1d8*2 marker, single-set rolls', async () => {
+    arm(); // 7/10, round 3
+    const result = await colossusSlayer.handler(makeCtx({ isCrit: true }), makePrevData());
+
+    // The factory stub rolls 1d8 → 5; doubled total = 2×5 = 10, rolls single-set [5].
+    expect(rollExpressionDoubled).toHaveBeenCalledWith('1d8');
+    expect(rollExpression).not.toHaveBeenCalled(); // the dispatcher gate is ctx.isCrit
+    expect(result.data).toEqual({ formula: '1d8+3 + 1d8*2 [extra]', total: 21, rolls: [8, 3, 5] });
+
+    await result.sideEffects();
+    // The trigger log carries the doubled total + single-set rolls (template shape).
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'ability_use',
+      characterName: 'Fighter1',
+      abilityName: 'Colossus Slayer',
+      description: 'Fighter1 used Colossus Slayer on Goblin — +1d8 extra damage rolled 10 [5] (target below HP maximum 7/10, once per turn).',
+      targetName: 'Goblin',
+    });
   });
 
   it('latches once per round: same-round follow-up refused, next round applies again at 0 HP', async () => {

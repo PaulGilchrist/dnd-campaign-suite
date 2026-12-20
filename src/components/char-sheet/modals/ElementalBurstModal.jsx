@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { addEntry } from '../../../services/ui/logService.js';
+import { buildSaveDc } from '../../../services/automation/common/savePrompt.js';
 import SaveAttackAoeModal from './shared/SaveAttackAoeModal.jsx';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -22,6 +23,13 @@ function ElementalBurstModal({ action, playerStats, campaignName, characters = n
 
     const martialArtsDie = resolveMartialArtsDie(playerStats);
     const resolvedDamage = `3d${martialArtsDie}`;
+    // B2-6 (owner ruling: DEX): the DC rides the row's saveDc contract through
+    // the canonical resolution lane (buildSaveDc — the same lane the saveDc
+    // contract feeds), never inline math. A contract-less row (synthetic /
+    // undefined action) abstains honestly (null — the #629 absent-renders-null
+    // idiom); production rows always carry automation (the router dispatches
+    // on its type).
+    const saveDc = action?.automation ? buildSaveDc(action.automation, playerStats) : null;
 
     const handleTypeChoice = useCallback(async (typeName) => {
         setPhase('processing');
@@ -33,8 +41,6 @@ function ElementalBurstModal({ action, playerStats, campaignName, characters = n
             description: `${action.name}: Chose ${typeName} damage type.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[ElementalBurstModal] Error logging type choice:', e); });
-
-        const saveDc = 8 + (playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus || 0) + playerStats.proficiency;
 
         const payload = {
             action,
@@ -51,7 +57,7 @@ function ElementalBurstModal({ action, playerStats, campaignName, characters = n
 
         setAoePayload(payload);
         setPhase('aoe');
-    }, [action, playerStats, campaignName, resolvedDamage]);
+    }, [action, playerStats, campaignName, resolvedDamage, saveDc]);
 
     const handleAoeClose = useCallback(() => {
         onClose();
@@ -68,7 +74,7 @@ function ElementalBurstModal({ action, playerStats, campaignName, characters = n
                         <i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Burst
                     </div>
                     <div className="sp-body">
-                        <p>Choose a damage type for the elemental burst. Each creature in a 20-foot-radius sphere within 120 feet must make a Dexterity saving throw (DC {8 + (playerStats.abilities?.find(a => a.name === 'Dexterity')?.bonus || 0) + playerStats.proficiency}).</p>
+                        <p>Choose a damage type for the elemental burst. Each creature in a 20-foot-radius sphere within 120 feet must make a Dexterity saving throw (DC {saveDc}).</p>
                         <p className="sp-note">On a failed save, a creature takes 3d{martialArtsDie} damage of the chosen type. On a successful save, a creature takes half as much damage.</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '16px' }}>
                             {DAMAGE_TYPES.map(({ name, icon }) => (

@@ -209,7 +209,6 @@ describe('telekineticLeapHandler', () => {
             it.each([
                 ['energy is undefined', undefined, {}],
                 ['energy is null', null, {}],
-                ['tracked max is 0 (falsy || guard)', undefined, { _trackedResources: { psionicEnergy: { max: 0 } } }],
             ])('defaults max psionic energy to 6 when %s', async (_label, energy, statsOverride) => {
                 mockAlreadyActive(energy);
 
@@ -240,6 +239,35 @@ describe('telekineticLeapHandler', () => {
                     7,
                     campaignName,
                 );
+            });
+
+            // fixpass#583 / A3 template (protectiveFieldHandler max:0 pin — the
+            // A10 landed twins' shape): `?.max || 6` resurrected an explicit
+            // max:0 pool over the fabricated 6. `??` honors the genuine 0: an
+            // unset stored pool against a zeroed max resolves to 0 and refuses
+            // at the zero gate — not resurrected to 6. Mutant-discriminating:
+            // revert `??` to `||` → RED.
+            it('honors an explicit max:0 pool — an unset pool against a zero-max refuses, not resurrects to 6', async () => {
+                mockAlreadyActive(undefined);
+
+                const result = await handle(
+                    makeAction(),
+                    makePlayerStats({ _trackedResources: { psionicEnergy: { max: 0 } } }),
+                    campaignName,
+                    'map',
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Telekinetic Leap',
+                        automationType: 'telekinetic_leap',
+                        description: 'Telekinetic Leap is already active. Spend a Psionic Energy Die to refresh, or wait for end of turn to expire.',
+                        automation: { type: 'telekinetic_leap', flySpeed: '2x_speed' },
+                    },
+                });
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             });
 
             it('corrupt stored psionicEnergy refuses the refresh: loud console.error, zero writes (NaN-GATE FENCE S lane 5)', async () => {

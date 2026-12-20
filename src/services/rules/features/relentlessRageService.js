@@ -211,6 +211,21 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
                 // overwrite could write HP 0 (evaluator zero, malformed rows) while
                 // clearing death saves below — the illegal alive-at-0 state. Floor at 1.
                 const newHp = Math.max(1, healAmount);
+
+                // maxHp for the hp_change row — read from the runtime 'hitPoints'
+                // bucket exactly like the #831/#832 intercept siblings (the bucket
+                // is the authority, not the combat-summary row). Absent bucket =
+                // corrupt store: refuse loudly BEFORE any write — this file's
+                // slot-machine refusal idiom (one named console.error, zero writes,
+                // no uses bump); the siblings' throw shape has no equivalent here
+                // because this branch sits inside the lane's surface-once try/catch.
+                const storedMaxHp = getRuntimeValue(creature.name, 'hitPoints', campaignName);
+                if (storedMaxHp == null) {
+                    console.error(`[relentlessRage] Refusing resurrection commit — hitPoints not found for ${creature.name} in ${campaignName}`);
+                    return;
+                }
+                const maxHp = storedMaxHp;
+
                 await setRuntimeValue(creature.name, 'currentHitPoints', newHp, campaignName);
 
                 creature.currentHp = newHp;
@@ -225,18 +240,38 @@ export function checkRelentlessRage(creature, playerComputed, campaignName) {
                 const filtered = conditions.filter(c => String(c).toLowerCase() !== 'unconscious');
                 await setRuntimeValue(creature.name, 'activeConditions', filtered, campaignName);
 
+                // Log-family parity + W11(a) stamp (owner ruling 2026-12-20 BATCH 3
+                // B3-11): the 4th ZERO_HP_INTERCEPTOR's save-SUCCESS leg clears the
+                // FULL death bucket (isDead:0, death saves/failures reset,
+                // Unconscious strip) and lands HP >= 1 — a death→life crossing, so
+                // the row rides the hp_change resurrection family like the Undying
+                // Sentinel/Last Stand/Relentless Endurance/Death Ward writers
+                // (resurrection is audit/display-only — no logic branch reads it).
+                // SAVE-GATE SEMANTICS: unlike the siblings' AUTOMATIC intercepts,
+                // this crossing is save-gated — the row lands only on a successful
+                // CON save, and the saveRoll/saveBonus/saveTotal/saveDc/saveResult
+                // bytes below record that gate (the trigger + failure rows stay
+                // ability_use — no HP change on those legs). Literal true is
+                // honest: the crossing always lands (newHp >= 1 via the #1403
+                // clamp, isDead:0 written above).
+                // Sign stamp (owner ruling 2026-12-20 B3-5, healingRoll.js law):
+                // isHealing mirrors the delta sign — newHp >= 1 always, so the
+                // stamp is sign-consistent, never claimed beside a non-heal.
                 addEntry(campaignName, {
-                    type: 'ability_use',
-                    characterName: creature.name,
-                    abilityName: 'Relentless Rage',
-                    description: `${creature.name} succeeded on CON save. Relentless Rage sets Hit Points to ${newHp}.`,
+                    type: 'hp_change',
+                    targetName: creature.name,
+                    delta: newHp,
+                    currentHp: newHp,
+                    maxHp: maxHp,
+                    isHealing: newHp > 0,
+                    isUnconscious: false,
+                    sourceName: 'Relentless Rage',
+                    resurrection: true,
                     saveRoll,
                     saveBonus,
                     saveTotal,
                     saveDc,
                     saveResult: 'success',
-                    hpGained: newHp,
-                    source: 'Relentless Rage',
                 }).catch((e) => { console.error("[relentlessRage] Error:", e); });
 
                 window.dispatchEvent(new CustomEvent('combat-summary-updated'));

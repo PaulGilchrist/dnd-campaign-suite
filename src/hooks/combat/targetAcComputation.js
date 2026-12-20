@@ -4,15 +4,33 @@ import { getRuntimeValue } from '../runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { readCoverShot } from '../../services/combat/coverService.js';
 
-// SP-013: Barkskin floor: AC can't be less than 17 (2024; display consumers
-// displayCreatureUtils.js / CharSummary.jsx stamp 17). FLOOR semantics, NOT an
-// additive buff — shield/staff/warding bonuses still fold on top in
-// computeEffectiveAc (hitResolution.js), mirroring how getShieldAcBonus /
-// getParryAcBonus ride the defender's activeBuffs channel.
-export function isBarkskinAcFloorActive(targetName, campaignName) {
-    if (!targetName) return false;
+// SP-013/B5-7: Barkskin floor — RULESET-AWARE, mirroring the #695 handler fix
+// (barkskinHandler.js barkskinAcFloor): the floor follows the CASTER's rules
+// field — 5e spells.json "the target's AC can't be less than 16" vs 2024
+// spells.json "an Armor Class of 17 if its AC is lower than that". The caster
+// is the buff's sourceCharacter resolved against the campaign's character
+// roster; rules-absent defaults to 5e (rulesFactory.js:27
+// `playerSummary.rules || '5e'`, the forcecageService.js:21 optional-chained
+// idiom). FLOOR semantics, NOT an additive buff — shield/staff/warding
+// bonuses still fold on top in computeEffectiveAc (hitResolution.js),
+// mirroring how getShieldAcBonus / getParryAcBonus ride the defender's
+// activeBuffs channel.
+function barkskinAcFloor(casterRules) {
+    return casterRules === '2024' ? 17 : 16;
+}
+
+// ONE floor chain shared by this enforcement leg and the buff-reading display
+// lanes (displayCreatureUtils.js, charSummaryCalc.js, ConditionEffectBadges.jsx):
+// the barkskin buff's sourceCharacter → the roster's caster row → its rules.
+export function resolveBarkskinAcFloor(barkskinBuff, characters) {
+    const caster = (characters || []).find(c => c.name === barkskinBuff?.sourceCharacter);
+    return barkskinAcFloor(caster?.rules);
+}
+
+function findBarkskinBuff(targetName, campaignName) {
+    if (!targetName) return null;
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
-    return Array.isArray(activeBuffs) && activeBuffs.some(b => b && b.effect === 'barkskin');
+    return Array.isArray(activeBuffs) ? (activeBuffs.find(b => b && b.effect === 'barkskin') ?? null) : null;
 }
 
 // RAW no-stacking law (PHB 2024 "Cover": "when a target has cover from more
@@ -63,8 +81,9 @@ export function computeTargetAc(context, target, characters, campaignName) {
     if (typeof targetAc !== 'number') {
         throw new Error(`[AC] Target "${target.name}" has no AC defined.`);
     }
-    if (isBarkskinAcFloorActive(target.name, campaignName)) {
-        targetAc = Math.max(targetAc, 17);
+    const barkskinBuff = findBarkskinBuff(target.name, campaignName);
+    if (barkskinBuff) {
+        targetAc = Math.max(targetAc, resolveBarkskinAcFloor(barkskinBuff, characters));
     }
     // L5-003 §8.3 cover: half-cover stamp armed by the LoS/cover gate at
     // this shot's click (sync cached read). A winning stamp rides the context

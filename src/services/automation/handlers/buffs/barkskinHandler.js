@@ -18,8 +18,22 @@ function barkskinAcFloor(playerStats) {
     return playerStats.rules === '2024' ? 17 : 16;
 }
 
+// No-fallback law (B5-13, charter Class A): never fabricate a duration. BOTH
+// barkskin disk rows author a duration (5e 'Up to 1 hour' / 2024 '1 hour' —
+// public/data/spells.json + public/data/2024/spells.json), so this never fires
+// on healthy data — but a missing/corrupt byte (undefined/null/non-string/
+// whitespace-only) must NOT silently claim 5e's 'Up to 1 hour': that is
+// edition-wrong for the 2024 row AND would fabricate the 600-round 'rest'
+// clock downstream. LOUD + honest null: the buff stands with NO duration claim
+// and NO expiry clock (the designed-immortal dead-hold ruling below — removal
+// stays GM/concentration/rest-owned). MA-1215 idiom (heroesFeastHandler
+// resolveFeastClock / trueSeeingHandler precedents).
 function getBarkskinDuration(spell) {
-    return spell.duration || 'Up to 1 hour';
+    if (typeof spell.duration !== 'string' || spell.duration.trim() === '') {
+        console.error(`[barkskin] Missing/invalid spell.duration (action.spell.duration = ${JSON.stringify(spell.duration)}) — NO duration stamped and NO clock armed (B5-13/MA-1215: never fabricate 'Up to 1 hour'; both barkskin disk rows author a duration — investigate the row)`);
+        return null;
+    }
+    return spell.duration;
 }
 
 // Duration → expiry-clock verdict (owner duration law, AGENTS.md restated

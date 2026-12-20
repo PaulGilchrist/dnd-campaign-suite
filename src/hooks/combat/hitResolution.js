@@ -202,8 +202,37 @@ function logHomingNatOneMiss(characterName, campaignName) {
     }).catch((e) => { console.error('[homingStrikes] Log error:', e); });
 }
 
+// No-fallback law (B5-13 family / charter Class A — A3b die-guard wave, the
+// protectiveFieldHandler resolveValidatedPsionicDie template): validate-first
+// gate on the resolver's die face. The resolver refuses a corrupt/missing
+// energy_die_type with a non-numeric face (the token survives verbatim —
+// getPsionicEnergyDieSize returns null, no pair emitted); the pre-fix inline
+// `Number(…) || 6` fabricated a d6 for a falsy/coercion-NaN face, and a
+// TRUTHY non-numeric face ('d8') rode straight through into
+// Math.floor(Math.random() * face) → NaN bonus. A valid die is used as-is
+// (numeric strings included — Number() normalization, finite-and-positive,
+// the family idiom); a corrupt/missing/non-positive die is refused LOUDLY
+// (the helper names holder + raw face) and returns null — attemptHomingStrike
+// returns before the roll, the spend, the hit-mark, and every log row.
+function resolveValidatedPsionicDie(resolvedDie, characterName) {
+    const dieSize = Number(resolvedDie);
+    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        console.error('[hitResolution] psionic energy die is missing or corrupt — refusing to fabricate a die:', characterName, resolvedDie);
+        return null;
+    }
+    return dieSize;
+}
+
 function attemptHomingStrike(state, result, { characterName, campaignName, context, ps, homingAc, effectiveD20Roll }) {
-    const psionicDieSize = Number(evaluateAutoExpression('psionic_energy_die', ps)) || 6;
+    // No-fallback law (A3b die-guard wave): validate-first on the resolver's
+    // die face BEFORE the roll — the helper logged the defect loudly and
+    // returns null. The refusal adjudicates nothing: no roll, no spend, no
+    // hit-mark, no log rows, zero writes (developer guard: corrupt data is
+    // not a feature face, so no refusal row — the result keeps its defaults,
+    // 'nothing attempted', and the miss stands).
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', ps);
+    const psionicDieSize = resolveValidatedPsionicDie(resolvedDie, characterName);
+    if (psionicDieSize == null) return;
     const psionicBonus = Math.floor(Math.random() * psionicDieSize) + 1;
     result.homingStrikesAttempted = true;
     const newTotal = effectiveD20Roll + context.bonus + psionicBonus;

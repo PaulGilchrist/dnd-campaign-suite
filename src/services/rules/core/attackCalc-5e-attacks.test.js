@@ -281,7 +281,11 @@ describe('attackCalc getAttacks edge cases', () => {
       ${'Nick in extraMasteries'}       | ${'Push'}   | ${['Nick', 'Topple']} | ${ { round: 3, activeCreature: 'TestFighter' } } | ${'Action'}
       ${'no Nick anywhere'}             | ${'Push'}   | ${['Topple']}       | ${ { round: 3, activeCreature: 'TestFighter' } } | ${'Bonus Action'}
     `('$scenario → $expected', ({ baseMastery, extraMasteries, nickUsedRound, expected }) => {
-      vi.mocked(getCurrentCombatRound).mockReturnValue(3);
+      // B5-11 flip: the classifier reads the CAMPAIGN-threaded round — the mock
+      // returns 3 only when campaignName is threaded; an unthreaded read gets the
+      // falsy-campaign default (1), the latch never matches, and the 'Action'
+      // rows below would fail honestly.
+      vi.mocked(getCurrentCombatRound).mockImplementation((campaignName) => (campaignName ? 3 : 1));
       vi.mocked(getRuntimeValue).mockReturnValue(nickUsedRound);
       vi.mocked(collectWeaponMastery).mockReturnValue({ baseMastery, extraMasteries });
 

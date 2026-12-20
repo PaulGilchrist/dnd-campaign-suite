@@ -13,7 +13,8 @@
  * mint + single exact ability_use row wired to its promptId + the confirm-latch:
  * the roll affordance is gone after the click, so no second-commit lane exists),
  * prop flow-through into every confirm-side outlet, Pact Magic expenditure
- * (exact slot decrement + ordered log pair), save-result listener lifecycle +
+ * (exact slot decrement + ordered log pair + the B5-12 fence-B corrupt-bucket
+ * refusal face + floor), save-result listener lifecycle +
  * the fix#145 unmount drain, and addEntry rejection resilience (only real
  * .catch sites).
  *
@@ -35,6 +36,11 @@
  *   removed on unmount — FIXED fixpass#456 via the StepsOfTheFeyTauntModal
  *   fix#145 ledger idiom (unmount drain); the drain pin lives in the lifecycle
  *   section below.
+ * - B5-12 (fixpass#859 cross-fence finding): the pact-SLOT bucket was read
+ *   unguarded at the spend branch (corrupt cell → NaN−1 into the CLA-053
+ *   merged write; empty bucket → −1) — FIXED via the fence-B twin guard
+ *   (readPactSlotSpend, the HurlThroughHellModal mirror); the refusal + floor
+ *   pins live in the Pact section below.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -360,6 +366,75 @@ describe('ClairvoyantCombatantModal - confirm seam', () => {
       [CAMPAIGN, pactEntry],
       [CAMPAIGN, exactAbilityUseEntry(FEATURE, TARGET, 'Wisdom', 13, createSaveListener.mock.results[0].value.promptId)],
     ]);
+  });
+
+  // ── fixpass#859 cross-fence finding B5-12 — FENCE-B TWIN (mirrors the
+  // HurlThroughHellModal-branches.test.jsx corrupt-cell refusal face :488-515
+  // + the no-cell/no-stats floor :463-478): the old unguarded read wrote
+  // NaN−1 (corrupt cell) or −1 (empty bucket) into the CLA-053 merged write.
+  // readPactSlotSpend pre-validates BEFORE any write AND before the committed
+  // latch: the corrupt face refuses with a loud console and the info screen
+  // stays intact (Cancel works — the fixpass#456 defect-3 trapped-user law);
+  // the absent face keeps the rules-true default, floored at 0. Finiteness,
+  // not typeof. ──
+
+  it('pact arm with a corrupt slot cell refuses before any spend — loud console, info screen intact, zero writes/prompts/rows, bucket never repaired', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runtime.getRuntimeValue.mockImplementation((key, prop) => {
+      if (key === PLAYER && prop === 'spell_slots_level_2') return 'abc';
+      return null;
+    });
+    renderModal({
+      currentUses: 3,
+      maxUses: 3,
+      pactMagicRecharge: true,
+      pactSlotLevel: 2,
+      pactSlotsAvailable: true,
+    });
+
+    clickConfirm();
+    await act(async () => {});
+
+    expect(consoleSpy).toHaveBeenCalledWith(
+      '[clairvoyantCombatant] Refusing pact slot spend — stored spell_slots_level_2 is not a finite number:',
+      PLAYER,
+      'abc',
+    );
+    // The gate actually read the bucket (and refused) — not skipped it.
+    expect(runtime.getRuntimeValue).toHaveBeenCalledWith(PLAYER, 'spell_slots_level_2', CAMPAIGN);
+    // Info screen intact (Cancel works) — nothing spent, no prompt, no rows.
+    expect(screen.getByRole('button', { name: /Clairvoyant Combatant/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    // Zero outlets: the NaN never rides the merged write; the corrupt bucket
+    // is never repaired (the guard idiom leaves it in place — the mock keeps
+    // serving 'abc' because no write path ran).
+    expect(runtime.setRuntimeObject).not.toHaveBeenCalled();
+    expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    consoleSpy.mockRestore();
+  });
+
+  it('pact arm with no cell AND no stats floors the decrement at 0 — the negative-count write is closed (fence-B twin floor)', async () => {
+    // afterEach default: getRuntimeValue → null everywhere; playerStats has
+    // no spellAbilities — the same no-cell/no-stats face as the
+    // HurlThroughHell floor test (HurlThroughHellModal-branches.test.jsx:463).
+    renderModal({
+      currentUses: 3,
+      maxUses: 3,
+      pactMagicRecharge: true,
+      pactSlotLevel: 2,
+      pactSlotsAvailable: true,
+    });
+    clickConfirm();
+
+    await waitFor(() => {
+      expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
+    });
+    const payload = runtime.setRuntimeObject.mock.calls[0][1];
+    // The old unguarded expression wrote -1 here; Math.max(0, …) inside the
+    // helper keeps the counter in its honest domain (>= 0).
+    expect(payload.spell_slots_level_2).toBe(0);
   });
 
   // ── addEntry rejection: only real .catch site (component logs, flow completes) ──

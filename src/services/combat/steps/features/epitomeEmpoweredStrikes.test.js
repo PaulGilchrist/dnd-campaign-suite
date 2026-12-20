@@ -37,8 +37,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // ── Mocks ────────────────────────────────────────────────────────
 
 // Deterministic dice stub (#1026): every formula rolls a 1 — one math fact.
+// The doubled twin mirrors it: the die rolls 1, doubled total = 2×1 = 2
+// (owner ruling 2026-12-20 [B2-1 fleet-rider-crit] crit face).
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn((formula) => ({ total: 1, rolls: [1], modifier: 0, formula })),
+  rollExpressionDoubled: vi.fn((formula) => ({ total: 2, rolls: [1], doubledRolls: [1, 1], modifier: 0, formula })),
 }));
 
 // Faithful to useRuntimeState.js: reads consume (characterKey, propertyName)
@@ -69,7 +72,7 @@ vi.mock('../../../ui/logService.js', () => ({
 // ── Imports ──────────────────────────────────────────────────────
 
 import { epitomeEmpoweredStrikes } from './epitomeEmpoweredStrikes.js';
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -169,6 +172,25 @@ describe('epitomeEmpoweredStrikes', () => {
     // sideEffects deferral: nine open hands, zero writes, zero logs.
     expect(runtimeWrites).toEqual([]);
     expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the Empowered Strikes die
+  // joins the crit doubling — the #833 template shape (rollExpressionDoubled on
+  // the crit face + `*2` marker + single-set rolls; dice-only doubling). The
+  // die-table + latch-cycle tests above pin the non-crit face.
+  it('crit doubles the Empowered Strikes die — rollExpressionDoubled + 1d4*2 marker, single-set rolls', async () => {
+    getCurrentCombatRound.mockReturnValue(1);
+
+    const result = await epitomeEmpoweredStrikes.handler(makeCtx({ isCrit: true }), PREV);
+
+    // The factory stub rolls the die 1 → doubled total = 2×1 = 2 (#1026 one math fact).
+    expect(rollExpressionDoubled).toHaveBeenCalledWith('1d4');
+    expect(rollExpression).not.toHaveBeenCalled(); // the dispatcher gate is ctx.isCrit
+    expect(result.data).toEqual({
+      formula: '1d4+3 + 1d4*2 [Empowered Strikes]',
+      total: 10, // 8 + 2×1
+      rolls: [4, 3, 1], // single set
+    });
   });
 
   it('latch cycle: fires fresh at round 4, defers the campaign-pinned stamp to sideEffects, refuses the same round, re-arms at a new round, and rides ctx.campaignName through read and write', async () => {

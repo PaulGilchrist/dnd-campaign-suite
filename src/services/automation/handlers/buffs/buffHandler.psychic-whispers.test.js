@@ -4,7 +4,9 @@
 // Pins the psychic-whispers lane of buffHandler: multiTarget routing to the
 // psychicWhispersTarget picker (cap = proficiency, dieSize from psionic
 // expression), confirm-time cost ledger (free first use / die expenditure /
-// empty-pool refusal), the zero-target spend-free no-op (owner ruling
+// empty-pool refusal), the corrupt psionic die refusal on both legs (A3b
+// die-guard wave — validate-first on the resolver's die face), the zero-target
+// spend-free no-op (owner ruling
 // 2026-12-17, #466 sibling), stale-target relink, the target-cap grant slice,
 // and the psychicWhispersFreeUsed long-rest latch registration. Fully mocked;
 // Math.random spied only where a die roll is asserted.
@@ -132,6 +134,46 @@ describe('CLA-276 Psychic Whispers', () => {
       expect(result.payload.dieSize).toBe(10);
       expect(result.payload.creatureTargets.map(t => t.name)).toEqual(['Ally1', 'Ally2']);
     });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim). Pre-fix the picker embedded a fabricated d6
+    // (`|| 6`) in its modal copy. Validate-first: loud refusal INSTEAD of the
+    // modal, zero writes, no log row (developer guard — no W13=A row). B5-13
+    // test shape (it.each corrupt faces).
+    it.each([
+      ['the surviving token face', 'psionic_energy_die'],
+      ['a legacy non-numeric die string', 'd8'],
+      ['an undefined die', undefined],
+      ['a zero die', 0],
+    ])('corrupt psionic die (%s): refuses with a popup instead of the picker — zero writes, no log row', async (_label, dieFace) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        automationService.evaluateAutoExpression.mockReturnValue(dieFace);
+
+        const result = await handle(makeWhispersAction(), makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Psychic Whispers',
+            automationType: 'temp_buff',
+            description: 'Psychic Whispers could not be used — its Psionic Energy die is invalid. Nothing was spent.',
+            automation: makeWhispersAction().automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[buffHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+          'AasimarTest', dieFace,
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   describe('confirmPsychicWhispers', () => {
@@ -243,6 +285,54 @@ describe('CLA-276 Psychic Whispers', () => {
           '[buffHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:',
           'AasimarTest',
         );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim). Pre-fix the confirm rolled the face as-is →
+    // NaN duration hours (or, via the old `|| 6`, a fabricated d6) and the
+    // paid leg spent on the NaN roll. Validate-first: loud refusal, no roll,
+    // no spend (neither spend face), no buffs, no stored-link write, no log
+    // row, zero writes (developer guard — no W13=A row). The guard is
+    // FACE-AGNOSTIC — one die-resolution site serves the free AND paid legs
+    // (the die rolls the duration either way), so the paid face pins it here.
+    // B5-13 test shape (it.each corrupt faces).
+    it.each([
+      ['the surviving token face', 'psionic_energy_die'],
+      ['a legacy non-numeric die string', 'd8'],
+      ['an undefined die', undefined],
+      ['a zero die', 0],
+    ])('corrupt psionic die (%s) on confirm refuses — no roll, no spend, no buffs, no log row', async (_label, dieFace) => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const randomSpy = vi.spyOn(Math, 'random');
+      try {
+        stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: true, psychicWhispersTargets: [], psionicEnergy: 7 });
+        automationService.evaluateAutoExpression.mockReturnValue(dieFace);
+
+        const result = await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, ['Ally1']);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Psychic Whispers',
+            automationType: 'temp_buff',
+            description: 'Psychic Whispers could not be used — its Psionic Energy die is invalid. Nothing was spent.',
+            automation: makeWhispersAction().automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[buffHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+          'AasimarTest', dieFace,
+        );
+        expect(randomSpy).not.toHaveBeenCalled();
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
         expect(logService.addEntry).not.toHaveBeenCalled();

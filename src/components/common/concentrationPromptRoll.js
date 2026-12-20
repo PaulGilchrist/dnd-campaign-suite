@@ -4,6 +4,8 @@ import { hasSaveModifier } from '../../services/combat/conditions/conditionEffec
 import { getHolyAuraSaveAdvantage } from './savePromptUtils.js';
 import { rollSaveDice, saveRollMode } from '../../services/shared/saveRollAdvantage.js';
 import { getActiveTargetEffect } from '../../services/combat/conditions/targetEffectDefinitions.js';
+import { getCombatSummary } from '../../services/encounters/combatData.js';
+import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 
 function findCharacter(characters, name) {
   return (characters || []).find(c => {
@@ -70,11 +72,45 @@ function hasStarryFormBuff(current, characters, saveModifiers) {
   return buffs.some(b => b.name === 'Starry Form' && b.constellation === 'Dragon');
 }
 
-export function resolveConcentrationRoll({ current, characters, campaignName, auraBonus, auraSourceName }) {
-  const { saveBonus, saveModifiers, hasAdvantage, advantageSources } = getConcentrationAdvantage(current, characters, campaignName);
+// Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2): this player
+// concentration PROMPT (ConcentrationPromptModal — a distinct lane from the
+// generic extended SavePromptModal) rolls its own dice at the Roll Con Save
+// seam, so an armed holder within 60 ft who can see the roller cancels the
+// save's Advantage/Disadvantage to a single normal d20, mirroring #777's
+// cancelSaveForcedModeIfArmed seam (SavePromptModal.jsx). The RAW-offset
+// doctrine gates the consult: both flags (or neither) already offset to a
+// plain d20, so an unaffected roll never spends the reaction. All-or-nothing:
+// both flags clear on consumption and ride EVERYTHING downstream — the dice,
+// the mode, the single-die rawRolls, and the source attribution (a consumed
+// save never logs advantage/disadvantage) — one honest mode across the lane.
+// The Starry Form dragon floor is a minimum-roll mechanic, not adv/dis — never
+// consumed. The consume owns the campaign-log row (restoreBalanceState.js
+// addEntry); this lane stamps NO second row.
+async function cancelConcentrationForcedModeIfArmed({ hasAdvantage, hasDisadvantage, advantageSources, current, campaignName }) {
+  if (hasAdvantage === hasDisadvantage) return { hasAdvantage, hasDisadvantage, advantageSources };
+  const cancelledBy = await consumeArmedRestoreBalance(
+    campaignName, getCombatSummary(campaignName), current.targetName, 'Concentration', 'save',
+  );
+  if (!cancelledBy) return { hasAdvantage, hasDisadvantage, advantageSources };
+  return { hasAdvantage: false, hasDisadvantage: false, advantageSources: [] };
+}
+
+export async function resolveConcentrationRoll({ current, characters, campaignName, auraBonus, auraSourceName }) {
+  const { saveBonus, saveModifiers, hasAdvantage: rawHasAdvantage, advantageSources: rawAdvantageSources } = getConcentrationAdvantage(current, characters, campaignName);
   const teDisadvantage = getActiveTargetEffect(campaignName, current.targetName, 'concentration_disadvantage');
-  const hasDisadvantage = hasConcentrationDisadvantage(current, characters, campaignName);
+  const rawHasDisadvantage = hasConcentrationDisadvantage(current, characters, campaignName);
   const starryFormBuff = hasStarryFormBuff(current, characters, saveModifiers);
+
+  // Restore Balance (CLA-295, B4-2): the raw source census feeds the cancel seam;
+  // everything below reads the EFFECTIVE mode (one derive point).
+  const { hasAdvantage, hasDisadvantage, advantageSources } =
+    await cancelConcentrationForcedModeIfArmed({
+      hasAdvantage: rawHasAdvantage,
+      hasDisadvantage: rawHasDisadvantage,
+      advantageSources: rawAdvantageSources,
+      current,
+      campaignName,
+    });
 
   // RAW-offset arithmetic + mode: the SHARED module (W15(a) consolidation —
   // the primary modal, the reroll lane and this twin formerly each carried a

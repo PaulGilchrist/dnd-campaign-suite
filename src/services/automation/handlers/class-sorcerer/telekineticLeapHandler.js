@@ -14,7 +14,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     if (isAlreadyActive) {
         const usesKey = 'psionicEnergy';
-        const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
+        // Canonical resolver shape (A3 protectiveFieldHandler fixpass#583 /
+        // guardedMindHandler CLA-027 canon): max via ?? so an explicit max:0 is
+        // honored — `||` resurrected the 6 default over a genuine 0 pool.
+        const defaultMax = playerStats._trackedResources?.[usesKey]?.max ?? 6;
         const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
         const currentUses = Number(storedUses ?? defaultMax);
 

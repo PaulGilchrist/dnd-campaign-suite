@@ -6,12 +6,34 @@ import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 
+// No-fallback law (B5-13 family / charter Class A — A3b die-guard wave, the
+// protectiveFieldHandler resolveValidatedPsionicDie template): validate-first
+// gate on the resolver's die face. The resolver refuses a corrupt/missing
+// energy_die_type with a non-numeric face (the token survives verbatim —
+// getPsionicEnergyDieSize returns null, no pair emitted); rolling the face
+// as-is rolls NaN into the distance (Math.floor(Math.random() * NaN) + 1),
+// and a silent `|| 6` would fabricate a d6. A valid die is used as-is; a
+// corrupt/missing/non-positive die is refused LOUDLY (the helper names holder
+// + raw face) and returns null — the caller's refusal teleports nothing and
+// spends nothing.
+function resolveValidatedPsionicDie(resolvedDie, playerName) {
+    const dieSize = Number(resolvedDie);
+    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        console.error('[psychicTeleportationHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
+        return null;
+    }
+    return dieSize;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Psychic Teleportation';
     const usesKey = 'psionicEnergy';
-    const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
+    // Canonical resolver shape (A3 protectiveFieldHandler fixpass#583 /
+    // guardedMindHandler CLA-027 canon): max via ?? so an explicit max:0 is
+    // honored — `||` resurrected the 6 default over a genuine 0 pool.
+    const defaultMax = playerStats._trackedResources?.[usesKey]?.max ?? 6;
     const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
     const currentUses = Number(storedUses ?? defaultMax);
 
@@ -60,7 +82,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const psionicDieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
+    // validate-first on the resolver's die face BEFORE the roll — a corrupt
+    // face rolls NaN into the distance; the helper logged the defect loudly
+    // and returns null. The refusal teleports nothing, spends nothing, and
+    // logs no row (developer guard: corrupt data is not a feature face, so
+    // no W13=A row), zero writes.
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', playerStats);
+    const psionicDieSize = resolveValidatedPsionicDie(resolvedDie, playerName);
+    if (psionicDieSize == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its Psionic Energy die is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
     const dieRoll = Math.floor(Math.random() * psionicDieSize) + 1;
     const teleportDistance = dieRoll * 10;
 

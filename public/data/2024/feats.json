@@ -1644,14 +1644,13 @@
         "description": "When a creature you can see hits another creature within 5 feet of you with an attack roll, you can take a Reaction to reduce the damage dealt to the target by 1d10 plus your Proficiency Bonus. You must be holding a Shield or a Simple or Martial weapon to use this Reaction.",
         "type": "reaction",
         "automation": {
-          "type": "damage_reduction",
+          "type": "interception",
           "trigger": "creature_hits_ally_within_5ft",
-          "reductionExpression": "1d10 + proficiency_bonus",
-          "reaction": true,
-          "target": "ally",
+          "range": "5_ft",
+          "damageExpression": "1d10",
+          "damageBonusExpression": "proficiency_bonus",
           "requiresShieldOrWeapon": true,
-          "casting_time": "1 reaction",
-          "condition": "interception"
+          "casting_time": "1 reaction"
         }
       }
     ],

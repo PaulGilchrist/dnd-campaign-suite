@@ -129,7 +129,7 @@ function resolveOriginalAttackRoll(attackInfo, lastAttack, maneuver) {
     return { damageType, attackBonus, originalTotal, originalD20Roll };
 }
 
-async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, campaignName, attackInfo, dieValue, dieDescription }) {
+async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, campaignName, attackInfo, dieValue, expendedDie, dieDescription }) {
     const cs = await getCombatContext(campaignName);
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     const { damageType, attackBonus, originalTotal, originalD20Roll } = resolveOriginalAttackRoll(attackInfo, lastAttack, maneuver);
@@ -169,7 +169,11 @@ async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, 
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: maneuver.name,
-        description: `${maneuver.name}: ${dieDescription} Expend 1 Superiority Die.`,
+        // No spend claim at open (owner ruling 2026-12-20 B4-4 — the #866
+        // Commander's Strike precedent): the row flushes while the picker is
+        // open and the die is NOT yet spent; the confirm leg's outcome rows
+        // (executeSweepingAttack) record what actually landed.
+        description: `${maneuver.name}: ${dieDescription}`,
     };
     return {
         type: 'modal',
@@ -177,7 +181,14 @@ async function resolveSweepingAttack({ maneuver, auto, targetName, playerStats, 
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-20 B4-4):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face. The
+            // pendingSweepingAttack stash carries the roll data for
+            // executeSweepingAttack's fresh confirm-time re-read.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             damageType,
             primaryTarget: targetName,
@@ -246,7 +257,23 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     if (sizeRefusal) return sizeRefusal;
 
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
-    await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5 /
+    // #821 remainder item 7 shape extended to the residual picker siblings,
+    // then to the host-opened ally picker by B4-4b): Sweeping Attack
+    // (secondary_damage) opens the sweepingAttackTarget picker, and Maneuvering
+    // Attack (ally_movement) opens the host's ally picker
+    // (openManeuveringAllyModal) — BOTH open legs roll (the face is displayed)
+    // but spend NOTHING; the spend intent transports via expendedDie (the modal
+    // payload for Sweeping; the result for the host-opened ally picker) and the
+    // picker's confirm leg (spendSuperiorityDieOnConfirm — shared with the
+    // executeManeuver.js runSweepingAttack producer and the
+    // useAttackDamageResolution ally-picker confirm) is the ONE spend leg, so a
+    // cancelled pick wastes nothing. Every other effect in this executor
+    // applies immediately (no picker, no cancel face) and keeps the handle-time
+    // spend.
+    if (maneuver.effect !== 'secondary_damage' && maneuver.effect !== 'ally_movement') {
+        await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    }
 
     let description = dieDescription;
 
@@ -267,7 +294,7 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     }
 
     if (maneuver.effect === 'secondary_damage') {
-        return resolveSweepingAttack({ maneuver, auto, targetName, playerStats, campaignName, attackInfo, dieValue, dieDescription });
+        return resolveSweepingAttack({ maneuver, auto, targetName, playerStats, campaignName, attackInfo, dieValue, expendedDie, dieDescription });
     }
 
     if (maneuver.damageBonus) {
@@ -279,6 +306,14 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     return {
         type: 'popup',
         dieValue,
+        // W10(a) spend-on-confirm transport (owner ruling 2026-12-20 B4-4b —
+        // the B4-4 shape extended to the host-opened ally picker): ONLY the
+        // ally_movement lane defers its spend to the picker's confirm leg —
+        // the spend intent rides the result into openManeuveringAllyModal
+        // (result.expendedDie → spendSuperiorityDieOnConfirm). Every other
+        // popup lane here spends at handle-time; a stamped expendedDie on
+        // those lanes would misreport an already-spent roll as confirm-owed.
+        ...(maneuver.effect === 'ally_movement' ? { expendedDie } : {}),
         payload: {
             type: 'automation_info',
             name: maneuver.name,

@@ -6,7 +6,9 @@ import { getStoneSkinDamageTypes } from '../../../services/automation/handlers/b
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js'
 import { hasSeeInvisibleBuff, hasTrueSeeingBuff } from '../../../services/combat/buffs/sightBuffs.js'
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
+import { resolveBarkskinAcFloor } from '../../../hooks/combat/targetAcComputation.js'
 import { elfishLineageSpeedBonus } from '../../../services/automation/handlers/class-other/elfishLineageHandler.js'
+import { isRageActive } from '../../../services/shared/isRageActive.js'
 
 // CLA-099 family: these carry their OWN flySpeed number and must not be
 // stomped by the generic walk-speed fly seam. wind_walk joins it (WW1): the
@@ -155,7 +157,7 @@ function collectElementalAdeptTypes(playerStats, campaignName) {
 }
 
 function collectRageConditionalImmunities(playerStats, activeBuffs) {
-    if (!Array.isArray(activeBuffs) || !activeBuffs.some(b => b.name === 'Rage')) return []
+    if (!Array.isArray(activeBuffs) || !isRageActive(activeBuffs)) return []
     return (playerStats.automationConditionalImmunities || [])
         .filter(ci => ci.requiresActive === 'Rage')
         .flatMap(ci => ci.immunities || [])
@@ -387,6 +389,22 @@ function computeCoverBadges(playerStats, characters, campaignName) {
     return cover
 }
 
+// B5-7 follow-on #2: the summary badge's concentration/duration copy follows
+// the SAME caster signal as the AC floor (buff.sourceCharacter → the roster →
+// its rules) — the two barkskin disk rows diverge on BOTH fields: 5e
+// spells.json {concentration:true, duration 'Up to 1 hour'} vs 2024
+// {concentration:false, duration '1 hour'}, so the edition-blind
+// 'Concentration, up to 1 hour' claim is FALSE for 2024 casters. Rules-absent
+// resolves to the 5e arm exactly like barkskinAcFloor's else
+// (targetAcComputation.js:19, rulesFactory.js:27 `rules || '5e'`). The copy
+// rides the same predicate + array as barkskinActive/barkskinAcFloor, so the
+// three badge faces can never disagree.
+function resolveBarkskinBadgeCopy(barkskinBuff, characters) {
+    if (!barkskinBuff) return null
+    const casterRules = (characters || []).find(c => c.name === barkskinBuff.sourceCharacter)?.rules
+    return casterRules === '2024' ? 'Lasts 1 hour.' : 'Concentration, up to 1 hour.'
+}
+
 export function computeCharSummaryContext({ playerStats, campaignName, characters, conditionEffects, auraComboEffects, exhaustionLevel }) {
     const storedBuffs = getActiveBuffs(playerStats.name, campaignName);
     const runtimeBuffs = getRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
@@ -412,11 +430,19 @@ export function computeCharSummaryContext({ playerStats, campaignName, character
     const smiteOfProtectionCoverActive = checkSmiteOfProtectionCover(characters, campaignName)
     const cover = computeCoverBadges(playerStats, characters, campaignName)
 
+    // B5-7: the barkskin AC floor follows the CASTER's rules field (the buff's
+    // sourceCharacter → the roster) — 5e 16 / 2024 17, never a hardcoded 17.
+    // Same predicate + same array as movement's barkskinActive flag, so the
+    // AC value and the badge can never disagree.
+    const barkskinBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b && b.effect === 'barkskin') : null
+
     const effectiveInitiative = playerStats.initiative - (2 * exhaustionLevel)
 
     return {
         ...flyInfo,
         circleFormsACOverride,
+        barkskinAcFloor: barkskinBuff ? resolveBarkskinAcFloor(barkskinBuff, characters) : null,
+        barkskinBadgeCopy: resolveBarkskinBadgeCopy(barkskinBuff, characters),
         buffSpeedBonus, auraSpeedBonus, auraSpeedSource,
         ...resistances,
         ...movement,

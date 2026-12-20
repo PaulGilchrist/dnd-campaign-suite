@@ -160,8 +160,8 @@ function logManualHpOverride({ campaignName, creature, oldHp, newHp }) {
  * pc-target-cross-player-write: no arm may be audit-silent). One row per real
  * value change; the friendly-fire lane keeps its own dedicated friendlyFire-
  * flagged row (applyTargetSelection's armAudited flag suppresses this generic
- * one there) and overlay (AoE) arms ride their per-save careful-spell flow —
- * mirroring isFriendlyFireTarget's overlay exclusion.
+ * one there) and overlay (AoE) arms ride their per-save careful-spell flow
+ * (logTargetArmTransition's own overlay exclusion keeps them audit-quiet).
  */
 function buildTargetArmAuditText(creatureName, targetName, previousTarget) {
     if (targetName) return `${creatureName} armed ${targetName} as a target.`
@@ -552,11 +552,15 @@ export function createCreatureHandlers({
     }
 
     // Friendly-fire gate predicate (Phase 3.2 betrayal): an armed target that
-    // is on the attacker's OWN ally list needs confirmation. Overlay (AoE)
-    // arming rides its own per-save careful-spell flow, and self-targets are
-    // exempt — every other face arms silently (byte-unchanged).
+    // is on the attacker's OWN ally list needs confirmation. Self-targets are
+    // exempt — every other face arms silently (byte-unchanged). Ally lists
+    // hold creature names only (the ally picker offers board creatures), so
+    // overlay (AoE) ids never match here — they ride their own per-save
+    // careful-spell flow. (B7-A #46, 2026-12-20: the redundant
+    // !startsWith('overlay-') exclusion was DELETED — the ally-list
+    // membership check subsumes it for every reachable input.)
     const isFriendlyFireTarget = function isFriendlyFireTarget(creatureName, targetName) {
-        return !!(targetName && !targetName.startsWith('overlay-') && targetName !== creatureName
+        return !!(targetName && targetName !== creatureName
             && getAllyList(creatureName).includes(targetName))
     }
 

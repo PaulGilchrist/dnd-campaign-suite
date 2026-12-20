@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import { getRuntimeValue, useRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
+import { isRageActive } from '../../../services/shared/isRageActive.js';
 import { getOverchannelNecroticDamage } from '../../../services/automation/handlers/class-wizard/overchannelHandler.js';
 import { isPsionicSpell, hasPsionicSorcery } from '../../../services/rules/spells/metamagicRules.js';
 import { isFreeCastAuthorized, isWizardRitualAdeptSpell, spentPerSpellFreeCastFeature, perSpellFreeCastLatchKey } from '../../../services/rules/spells/spellPreparationService.js';
@@ -598,7 +599,7 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
     onCast({ ...spell, isUpcast, upcastLevel, freeCastAuthorized, usePsionicPayment, usePsychicDamage, overchannel: useOverchannel, quickRitual: quickRitualActive, ritualCast: ritualAdept.ritualCastActive }, metaCtx);
   };
 
-  const isRaging = getActiveBuffs(playerStats.name, campaignName).some(b => b.name === 'Rage');
+  const isRaging = isRageActive(getActiveBuffs(playerStats.name, campaignName));
   const canCast = computeCanCast({ isRaging, isCantrip, quickRitualActive, ritualCastActive: ritualAdept.ritualCastActive, isUpcastable, hasAnySlots, freeCastAuthorized, spell, playerStats, isWarlock, warlockSlotLevel, psionicSorceryAvailable: _psionicSorceryAvailable });
 
   const showUpcastSelector = isUpcastable && upcastLevels.length > 1;

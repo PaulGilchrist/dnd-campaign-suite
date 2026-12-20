@@ -26,6 +26,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../dice/diceRoller.js', () => ({
   rollExpression: vi.fn(),
+  rollExpressionDoubled: vi.fn(),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -36,7 +37,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 
 import { huntersMarkDamage } from './huntersMarkDamage.js';
 
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 // ── Helpers ───────────────────────────────────────────────────────
@@ -231,6 +232,24 @@ describe('huntersMarkDamage', () => {
       expect(rollExpression).toHaveBeenCalledWith(die);
       expect(result).toEqual({
         data: { formula: `1d8+3 + ${die} [force]`, total: 17, rolls: [8, 3, 6] },
+      });
+    });
+
+    // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the mark die joins the crit
+    // doubling — the #833 template shape (rollExpressionDoubled on the crit face +
+    // `*2` marker + single-set rolls; dice-only doubling). The application tests
+    // above pin the non-crit face.
+    it('crit doubles the mark die — rollExpressionDoubled + 1d6*2 marker, single-set rolls', async () => {
+      armMark();
+      // #833 hand-derived stub: 1d6 → 4; doubled total = 2×4 = 8, rolls single-set [4].
+      rollExpressionDoubled.mockReturnValue({ total: 8, rolls: [4], doubledRolls: [4, 4], modifier: 0, formula: '1d6' });
+
+      const result = await huntersMarkDamage.handler(makeCtx({ isCrit: true }), makePrev());
+
+      expect(rollExpressionDoubled).toHaveBeenCalledWith('1d6');
+      expect(rollExpression).not.toHaveBeenCalled(); // the dispatcher gate is ctx.isCrit
+      expect(result).toEqual({
+        data: { formula: '1d8+3 + 1d6*2 [force]', total: 19, rolls: [8, 3, 4] },
       });
     });
 

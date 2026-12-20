@@ -10,6 +10,7 @@ import { addEntry } from '../../services/ui/logService.js'
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
 import { markBoonOfCombatProwessUsed } from '../../services/rules/features/boonOfCombatProwess.js'
 import { clearInitiativeArrival } from '../../services/combat/creaturePresence.js'
+import { computeFinalRoll } from './DiceRollResult.computed.js'
 
 export function handleReroll(playerStats, campaignName, conditionEffects, rerollInfo) {
     if (!playerStats) return;
@@ -142,6 +143,35 @@ export function persistConvertedAttackHit(playerName, campaignName, popupHtml, c
 // legitimately differ; check/save conversions never append it.
 const MISS_TO_HIT_CONVERSION = 'Miss converted to Hit.'
 
+// B6-7 (#827 template applied per-site — the rolls[0]+||0 log-arithmetic
+// family): the log face reads the MODE-SELECTED d20 — the face the popup
+// displays and recomputes (computeFinalRoll: advantage → higher,
+// disadvantage → lower, normal → first), not rolls[0]: the producer stamps
+// BOTH raw dice under advantage/disadvantage (buildPopupData — rolls: [r1, r2])
+// and rolls[0] can be the discarded one. The #33b no-fabrication gate keys on
+// the raw die(s) the mode reads plus the bonus — computeFinalRoll's `|| 0`
+// would launder a missing die into a fabricated 0 — and a dice-less popup
+// returns null: the honest-omission signal (the site's action still happens,
+// the log drops the arithmetic clause; never a fabricated "(0 + 0)"). The
+// Lucky-reroll shape stamps a single die, which IS the selected face in any
+// mode (the #827 template law) — normalized to 'normal' so the rerolled face
+// is never laundered through a two-die min/max (under disadvantage
+// computeFinalRoll's `|| 0` would fabricate a 0 for the absent second die).
+// The strict RAW finiteness gate is load-bearing: computeFinalRoll passes raw
+// values through, so a numeric-string die would concatenate ('10' + 9 =
+// '109') instead of summing — the gate refuses rather than launders.
+function resolvePopupLogFace(popupHtml) {
+    const safeRolls = Array.isArray(popupHtml?.rolls) ? popupHtml.rolls : [];
+    const mode = popupHtml?.luckyRerolled ? 'normal' : (popupHtml?.forcedMode || 'normal');
+    const twoDieMode = mode === 'advantage' || mode === 'disadvantage';
+    const readDice = twoDieMode ? [safeRolls[0], safeRolls[1]] : [safeRolls[0]];
+    if (!(readDice.every(Number.isFinite) && Number.isFinite(popupHtml?.bonus))) {
+        console.error(`[CharSheet] resolvePopupLogFace: popup carries no numeric d20/bonus (rolls: ${JSON.stringify(popupHtml?.rolls)}, bonus: ${JSON.stringify(popupHtml?.bonus)}) — log arithmetic omitted (no fabricated zeros)`);
+        return null;
+    }
+    return { d20: computeFinalRoll(mode, safeRolls), bonus: popupHtml.bonus };
+}
+
 // FT-007 Boon of Combat Prowess: convert a missed attack roll into a hit,
 // stamp the once-per-turn round latch (re-arms at the holder's next turn /
 // round-wrap clears), rewrite the persisted last-attack records so hit-riders
@@ -149,16 +179,22 @@ const MISS_TO_HIT_CONVERSION = 'Miss converted to Hit.'
 // every automation resolution logs).
 async function handleBoonOfCombatProwess(playerStats, campaignName, popupHtml) {
     const playerName = playerStats.name;
-    const d20 = Number(popupHtml?.rolls?.[0]) || 0;
-    const bonus = Number(popupHtml?.bonus) || 0;
-    const total = d20 + bonus;
+    // B6-7 (#827 template): the log's d20 is the MODE-SELECTED die (the
+    // discarded-die read is gone); a dice-less popup keeps the AUTHORITATIVE
+    // conversion (latch + record rewrite — the miss really was converted) but
+    // the log drops the arithmetic clause instead of fabricating "(0 + 11)".
+    const face = resolvePopupLogFace(popupHtml);
+    const subject = popupHtml?.name || 'an attack roll';
+    const targetNote = popupHtml?.targetName ? ` vs ${popupHtml.targetName}` : '';
     await markBoonOfCombatProwessUsed(playerName, campaignName);
     persistConvertedAttackHit(playerName, campaignName, popupHtml, 'Boon of Combat Prowess');
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: 'Boon of Combat Prowess',
-        description: `${playerName} used Boon of Combat Prowess on ${popupHtml?.name || 'an attack roll'}: d20 ${d20} + ${bonus} = ${total}${popupHtml?.targetName ? ` vs ${popupHtml.targetName}` : ''} — ${MISS_TO_HIT_CONVERSION}`,
+        description: face
+            ? `${playerName} used Boon of Combat Prowess on ${subject}: d20 ${face.d20} + ${face.bonus} = ${face.d20 + face.bonus}${targetNote} — ${MISS_TO_HIT_CONVERSION}`
+            : `${playerName} used Boon of Combat Prowess on ${subject}${targetNote} — ${MISS_TO_HIT_CONVERSION}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[CharSheet] Error logging Boon of Combat Prowess:', e); });
 }
@@ -178,22 +214,25 @@ export async function handleStrokeOfLuck(playerStats, campaignName, popupHtml, f
         return handleBoonOfCombatProwess(playerStats, campaignName, popupHtml);
     }
     setRuntimeValue(playerStats.name, 'strokeOfLuckUsed', true, campaignName);
-    const d20 = Number(popupHtml?.rolls?.[0]) || 0;
-    const bonus = Number(popupHtml?.bonus) || 0;
+    // B6-7 (#827 template): the log's d20 is the MODE-SELECTED die; a dice-less
+    // popup keeps the conversion (write + record rewrite above stand) and the
+    // log drops the arithmetic clause instead of fabricating "d20 0 → 20".
+    const face = resolvePopupLogFace(popupHtml);
     const modifier = Number(popupHtml?.modifier) || 0;
-    const originalTotal = d20 + bonus + modifier;
-    const newTotal = 20 + bonus + modifier;
     // Attack-roll face converts a MISS into a hit — flip the persisted records
     // too (guard inside the helper skips check/save conversions). On a 2024
     // host the converted face IS a natural 20 → crit side lands in both records
     // (the Done dispatch doubles the damage pool on the same channel).
     persistConvertedAttackHit(playerStats.name, campaignName, popupHtml, 'Stroke of Luck',
         isStrokeConvertedNat20(playerStats, popupHtml));
+    const hitNote = popupHtml?.hit === false ? ` ${MISS_TO_HIT_CONVERSION}` : '';
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: 'Stroke of Luck',
-        description: `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}: d20 ${d20} → 20 (total ${originalTotal} → ${newTotal}).${popupHtml?.hit === false ? ` ${MISS_TO_HIT_CONVERSION}` : ''}`,
+        description: face
+            ? `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}: d20 ${face.d20} → 20 (total ${face.d20 + face.bonus + modifier} → ${20 + face.bonus + modifier}).${hitNote}`
+            : `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}.${hitNote}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[CharSheet] Error logging Stroke of Luck:', e); });
 }
@@ -206,20 +245,38 @@ export async function handleBardicInspiration(playerStats, campaignName, popupHt
         console.error('[CharSheet] handleBardicInspiration: popup passed no rolled BI die value — aborting spend:', { dieValue, dieSize });
         return;
     }
-    const biDieSize = Number(dieSize) || Number(getRuntimeValue(playerName, 'bardicInspirationDie', campaignName)) || 6;
+    // B5-13 no-fallback law (the CharSheet.handlers sibling of the DRL :93
+    // guard — the `|| 6` is GONE): a d6 default is not rule-defined, it is a
+    // fabrication. Validate the resolved die (call arg, then the stored grant):
+    // a valid die is used as-is; a corrupt/missing/non-positive die is a loud
+    // refusal — no log, no grant-clear writes, no die math (zero writes).
+    const biDieSize = Number(dieSize) || Number(getRuntimeValue(playerName, 'bardicInspirationDie', campaignName));
+    if (!Number.isFinite(biDieSize) || biDieSize <= 0) {
+        console.error('[CharSheet] handleBardicInspiration: no valid BI die size (call arg or stored grant) — refusing to fabricate a die:', { dieSize, biDieSize });
+        return;
+    }
     const dieSizeLabel = `d${biDieSize}`;
     const grantedBy = getRuntimeValue(playerName, 'bardicInspirationGrantedBy', campaignName) || 'unknown';
     const ph = popupHtml || {};
     const checkName = ph.name || 'Ability Check';
-    const d20 = Number(ph.rolls?.[0]) || 0;
-    const modTotal = (Number(ph.bonus) || 0) + (Number(ph.modifier) || 0);
-    const originalTotal = d20 + modTotal;
-    const modifiedTotal = originalTotal + biDie;
+    // B6-7 (#827 template): the log's d20 is the MODE-SELECTED die; a dice-less
+    // popup still spends + clears the grant (the action happened) and logs the
+    // honest die fact WITHOUT the check-total arithmetic.
+    const face = resolvePopupLogFace(ph);
+    let description;
+    if (face) {
+        const modTotal = ph.bonus + (Number(ph.modifier) || 0);
+        const originalTotal = face.d20 + modTotal;
+        const modifiedTotal = originalTotal + biDie;
+        description = `${playerName} used Bardic Inspiration (1${dieSizeLabel}): +${modifiedTotal} to ${checkName} (d20 ${face.d20} + ${modTotal} = ${originalTotal} → ${modifiedTotal}). Inspiration granted by ${grantedBy}.`;
+    } else {
+        description = `${playerName} used Bardic Inspiration (1${dieSizeLabel}, rolled ${biDie}) on ${checkName}. Inspiration granted by ${grantedBy}.`;
+    }
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: 'Bardic Inspiration',
-        description: `${playerName} used Bardic Inspiration (1${dieSizeLabel}): +${modifiedTotal} to ${checkName} (d20 ${d20} + ${modTotal} = ${originalTotal} → ${modifiedTotal}). Inspiration granted by ${grantedBy}.`,
+        description,
         dieValue: biDie,
         dieSize: dieSizeLabel,
         timestamp: Date.now(),
@@ -469,18 +526,21 @@ export async function handleSavageAttackerChoice({ playerStats, campaignName, ch
 function extractTacticalMindRoll(popupHtml) {
     return {
         checkName: popupHtml?.name || 'Ability Check',
-        d20: popupHtml?.rolls?.[0] || 0,
-        bonus: popupHtml?.bonus || 0,
-        dieValue: popupHtml?.tacticalMindDie || 0,
+        // B6-7 (#827 template): the check's d20 + bonus read is the shared
+        // MODE-SELECTED face (null = the dice-less honest-omission signal —
+        // never a fabricated 0); the d10 boost rides RAW (the `|| 0`
+        // fabrication is gone) and is finiteness-gated at the use site.
+        face: resolvePopupLogFace(popupHtml),
+        dieValue: popupHtml?.tacticalMindDie,
     };
 }
 
 export async function handleTacticalMind(playerStats, campaignName, popupHtml, setPopupHtml) {
     if (!playerStats) return;
     const playerName = playerStats.name;
-    const { checkName, d20, bonus, dieValue } = extractTacticalMindRoll(popupHtml);
-    const originalTotal = d20 + bonus;
-    const modifiedTotal = originalTotal + dieValue;
+    const { checkName, face, dieValue } = extractTacticalMindRoll(popupHtml);
+    const boostDie = Number(dieValue);
+    const boostHonest = Number.isFinite(boostDie) && boostDie > 0;
 
     // W13=A conversion (owner ruling 2026-12-19 BATCH 2, fixpass#804 fleet idiom):
     // the hand-rolled 'attempted … — refused:' ability_use rows are GONE — each
@@ -499,7 +559,10 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
         }
     };
 
-    if (popupHtml?.success === true || d20 === 20) {
+    // B6-7: the natural-20 leg keys on the MODE-SELECTED face — a dice-less
+    // popup can claim neither way (no fabricated 20, no fabricated non-20), so
+    // there the declared-success leg alone gates.
+    if (popupHtml?.success === true || (face !== null && face.d20 === 20)) {
         // The check already succeeded (or came up a natural 20) — Tactical Mind
         // only applies to a FAILED check. 'check_already_succeeded' is the honest
         // merged token: natural_20_no_bonus does NOT cover the success===true leg
@@ -522,11 +585,19 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
     if (succeeded) {
         await setRuntimeValue(playerName, 'secondWindUses', currentUses - 1, campaignName);
     }
+    // B6-7 honest-omission face: the (d20 ... → ...) parenthetical needs BOTH
+    // the honest mode-selected face and the honest d10 boost; the +N clause
+    // needs the boost alone. Each cluster drops independently when its operand
+    // is not honest — the spend + outcome facts always stand (the GM declared).
+    const boostClause = boostHonest ? `+${boostDie} to ${checkName}` : checkName;
+    const arithmeticClause = (face !== null && boostHonest)
+        ? ` (d20 ${face.d20} + ${face.bonus} = ${face.d20 + face.bonus} → ${face.d20 + face.bonus + boostDie})`
+        : '';
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: 'Tactical Mind',
-        description: `${playerName} used Tactical Mind: +${dieValue} to ${checkName} (d20 ${d20} + ${bonus} = ${originalTotal} → ${modifiedTotal}). ${succeeded ? 'Check succeeded — Second Wind use expended.' : 'Check still failed — Second Wind use not expended.'}`,
+        description: `${playerName} used Tactical Mind: ${boostClause}${arithmeticClause}. ${succeeded ? 'Check succeeded — Second Wind use expended.' : 'Check still failed — Second Wind use not expended.'}`,
         d10Roll: dieValue,
         timestamp: Date.now(),
     });
@@ -535,9 +606,13 @@ export async function handleTacticalMind(playerStats, campaignName, popupHtml, s
 function darkOnesLuckRollInfo(popupHtml) {
     return {
         rollName: popupHtml?.name || 'Ability Check',
-        d20: popupHtml?.rolls?.[0] || 0,
-        bonus: popupHtml?.bonus || 0,
-        luckValue: popupHtml?.darkOnesLuckValue || 0,
+        // B6-7 (#827 template): the check's d20 + bonus read is the shared
+        // MODE-SELECTED face (null = the dice-less honest-omission signal —
+        // never a fabricated 0); the wrapper-supplied d10 rides RAW (the
+        // `|| 0` fabrications are gone) and is finiteness-gated at the use
+        // site. One content-locate fixes the whole :538-540 read family.
+        face: resolvePopupLogFace(popupHtml),
+        luckValue: popupHtml?.darkOnesLuckValue,
     };
 }
 
@@ -588,14 +663,22 @@ export async function handleDarkOnesLuck(playerStats, campaignName, popupHtml) {
         return infoPopup("Dark One's Own Luck", `Dark One's Own Luck has no uses remaining. Recharges on ${restName}.`);
     }
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
-    const { rollName, d20, bonus, luckValue } = darkOnesLuckRollInfo(popupHtml);
-    const originalTotal = d20 + bonus;
-    const modifiedTotal = originalTotal + luckValue;
+    const { rollName, face, luckValue } = darkOnesLuckRollInfo(popupHtml);
+    const luckDie = Number(luckValue);
+    const luckHonest = Number.isFinite(luckDie) && luckDie > 0;
+    // B6-7 honest-omission face: the (d20 ... → ...) parenthetical needs BOTH
+    // the honest mode-selected face and the honest wrapper-supplied d10; the
+    // +1d10(N) clause needs the d10 alone. Each cluster drops independently —
+    // the spend + uses-remaining facts always stand (the use happened).
+    const boostClause = luckHonest ? `+1d10(${luckDie}) to ${rollName}` : rollName;
+    const arithmeticClause = (face !== null && luckHonest)
+        ? ` (d20 ${face.d20} + ${face.bonus} = ${face.d20 + face.bonus} → ${face.d20 + face.bonus + luckDie})`
+        : '';
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: playerName,
         abilityName: "Dark One's Own Luck",
-        description: `${playerName} used Dark One's Own Luck: +1d10(${luckValue}) to ${rollName} (d20 ${d20} + ${bonus} = ${originalTotal} → ${modifiedTotal}). Uses remaining: ${currentUses - 1}/${maxUses}.`,
+        description: `${playerName} used Dark One's Own Luck: ${boostClause}${arithmeticClause}. Uses remaining: ${currentUses - 1}/${maxUses}.`,
         timestamp: Date.now(),
     });
 }
@@ -646,6 +729,20 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
         const maneuver = allManeuvers.find(m => m.name === maneuverName);
         if (!maneuver) return null;
 
+        // B6-7 (#827 template — the adjudication's "Precision Attack CHECK
+        // face" cite, content-located): the adjusted-total base reads the
+        // MODE-SELECTED die via the shared face helper, never rolls[0] (the
+        // discarded-die read) and never the `+ (ph.bonus || 0)` NaN face. The
+        // gate sits BEFORE the spend (the PP102 die-state-gate idiom + the
+        // #33b unreachable-from-producers loud refusal): a dice-less popup is
+        // a corrupt face — refusing here rolls nothing (rollManeuverDie's
+        // CLA-286 Relentless latch stays untouched), spends nothing, logs
+        // nothing, and the null return is the lane's established refusal
+        // signal (DiceRollResult.handlers.js: "nothing expended, the maneuver
+        // stays offered").
+        const face = resolvePopupLogFace(popupHtml);
+        if (face == null) return null;
+
         const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie, buildNoDiceRemainingPopup } =
             await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
 
@@ -662,7 +759,7 @@ export async function handleSuperiorityManeuver({ playerStats, campaignName, set
 
         const ph = popupHtml || {};
         const skillName = ph.name || 'Ability Check';
-        const oldTotal = ph.rolls?.[0] + (ph.bonus || 0);
+        const oldTotal = face.d20 + face.bonus;
         const newTotal = oldTotal + dieValue;
 
         // Update initiative tracker if this was an initiative roll
@@ -730,6 +827,19 @@ async function expendPsiEnergyOnSuccess(campaignName, name, success) {
     return false;
 }
 
+// The Knack base-total read — the check's logged-total base (mode-selected
+// d20 + bonus). Shared by the B6-8 roll leg + the declare leg so BOTH land
+// from ONE arithmetic site (the #360/#361 complexity-ratchet extraction idiom
+// — the stage-1 branch pushed handlePsiBolsteredKnack past complexity:15; the
+// baseline is NEVER raised). B6-7 (#827 template) landed the rolls[0]+||0
+// replacement here — the ONE content-locate the B6-8 handoff sequenced: the
+// base is the MODE-SELECTED face via resolvePopupLogFace; null = the dice-less
+// honest-omission signal (never a fabricated 0 base).
+function psiKnackBaseTotal(popupHtml) {
+    const face = resolvePopupLogFace(popupHtml);
+    return face ? face.d20 + face.bonus : null;
+}
+
 export async function handlePsiBolsteredKnack({ playerStats, campaignName, popupHtml, dieValue, dieSize, success, setPopupHtml }) {
     if (!playerStats) return;
     const name = playerStats.name;
@@ -742,10 +852,38 @@ export async function handlePsiBolsteredKnack({ playerStats, campaignName, popup
         return;
     }
 
-    const oldRoll = popupHtml?.rolls?.[0] || 0;
-    const bonus = popupHtml?.bonus || 0;
-    const oldTotal = oldRoll + bonus;
-    const newTotal = oldTotal + dieValue;
+    // B6-8 (owner ruling 2026-12-20 — the #791/Q12 template): the ROLL leg.
+    // The popup lane dispatches with NO die value — nothing rolls client-side
+    // anymore — and the executor rolls the Psionic Energy die through the
+    // canonical lane (evaluateAutoExpression('psionic_energy_die') — the idiom
+    // every automated psionic handler rides: psionicStrikeHandler /
+    // psychicTeleportationHandler / protectiveFieldHandler) and RETURNS the
+    // honest roll so the popup's result row lands from ONE arithmetic source
+    // (the retroactive popup total IS the logged total). No expend, no log
+    // here — the outcome is undetermined until the GM declares (the sheet
+    // check carries no DC; the energy spends only if the boosted total
+    // succeeds). The DECLARE leg below carries the rolled dieValue and runs
+    // the spend + log. Dynamic import per the #788 graph-drag precedent (the
+    // same one handleSuperiorityManeuver's canonical utils ride).
+    if (dieValue === undefined) {
+        // B6-7: the base gate sits BEFORE the canonical roll — a dice-less
+        // popup refuses (the helper already console.error'd) with Math.random
+        // never called, nothing imported, nothing written; the falsy return is
+        // the lane's refusal contract (B6-8: "falsy result = refusal — no row,
+        // nothing expended, offer stays").
+        const baseTotal = psiKnackBaseTotal(popupHtml);
+        if (baseTotal == null) return undefined;
+        const { evaluateAutoExpression } = await import('../../services/combat/automation/automationExpressions.js');
+        const psionicDieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
+        const rolledDie = Math.floor(Math.random() * psionicDieSize) + 1;
+        return { dieValue: rolledDie, dieSize: psionicDieSize, newTotal: baseTotal + rolledDie };
+    }
+
+    // DECLARE leg: the GM declared the outcome — spend (only on success) +
+    // log the executor's own rolled values. The base-total read is the shared
+    // psiKnackBaseTotal helper (ONE arithmetic site for both legs).
+    const oldTotal = psiKnackBaseTotal(popupHtml);
+    const newTotal = oldTotal == null ? null : oldTotal + dieValue;
 
     const energyExpended = await expendPsiEnergyOnSuccess(campaignName, name, success);
 
@@ -755,7 +893,13 @@ export async function handlePsiBolsteredKnack({ playerStats, campaignName, popup
     const outcome = success
         ? (energyExpended ? ' — Succeeded, energy expended' : ' — Succeeded, no Psionic Energy remaining to expend')
         : ' — Still failed, energy not expended';
-    const desc = `<b>Psi-Bolstered Knack</b><br/>Rolled d${dieSize} for ${dieValue}.<br/>${popupName}: ${oldTotal} → <b>${newTotal}</b> (+${dieValue})${outcome}`;
+    // B6-7 honest-omission face: the total clause needs the honest base; the
+    // rolled-die + outcome facts always stand (the GM declared; the spend
+    // follows the declaration). A dice-less popup here is unreachable in
+    // production (the stage-1 roll leg refuses first — no rolled die reaches
+    // the declare dispatch), but the face never fabricates a 0 base either way.
+    const totalClause = oldTotal == null ? popupName : `${popupName}: ${oldTotal} → <b>${newTotal}</b> (+${dieValue})`;
+    const desc = `<b>Psi-Bolstered Knack</b><br/>Rolled d${dieSize} for ${dieValue}.<br/>${totalClause}${outcome}`;
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: name,

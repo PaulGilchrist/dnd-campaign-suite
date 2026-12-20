@@ -60,3 +60,30 @@ export function getMagicItems(allMagicItems, playerSummary, playerStats) {
 
     return processedItems;
 }
+
+// B1-7 (test-maintain-adjudications.md): catalog rows declare
+// bonuses.saving_throw_bonus (Cloak/Ring of Protection +1 each, six sibling
+// rows), but the field had ZERO consumers — the saving-throw half of the
+// grant was silently dropped for both rulesets. This is the save-side twin of
+// the shared AC lane (applyProtectionItems, rules-armorClass.js — W2(a) owner
+// ruling 2026-12-18 ungated it): ONE SHARED consumer, no ruleset gate, reading
+// the same resolved playerStats.inventory.magicItems list the AC lane reads.
+// ability.save is the canonical save base every roll/display lane consumes
+// (abilityLookup.getAbilitySaveModifier, CharAbilities roll + display), so the
+// fold lands in the sheet, the manual roll, and the save prompts at once.
+// Called from the getPlayerStats trunk AFTER abilities are computed (rules.js).
+export function applyMagicItemSaveBonuses(playerStats) {
+    const magicItems = playerStats.inventory.magicItems;
+    if (!magicItems) return; // 5e getMagicItems returns null for an empty inventory — the canonical no-items shape
+    for (const item of magicItems) {
+        const bonus = item.bonuses?.saving_throw_bonus;
+        if (bonus === undefined) continue; // item declares no saving-throw bonus — the normal catalog shape
+        if (typeof bonus !== 'number') {
+            console.error('rules: magic item declares a non-numeric saving_throw_bonus —', item.name, bonus);
+            continue;
+        }
+        for (const ability of playerStats.abilities) {
+            ability.save += bonus;
+        }
+    }
+}

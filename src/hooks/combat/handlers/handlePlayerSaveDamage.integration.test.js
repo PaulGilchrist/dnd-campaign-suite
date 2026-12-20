@@ -198,7 +198,6 @@ describe('handlePlayerSaveDamage - composite save prompt flows', () => {
             })
         );
         expect(deps.pendingSaves['test-guid-1234']).toMatchObject({
-            saveAdvantage: true,
             metamagicHeighten: true,
             attackerName: 'Goblin',
         });

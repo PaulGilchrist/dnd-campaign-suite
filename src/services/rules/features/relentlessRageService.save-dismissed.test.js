@@ -245,6 +245,7 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: 88, // B3-11 success-leg maxHp seed (never written by the service)
       activeConditions: ['unconscious'],
     });
     const creature = makeCreature();
@@ -255,22 +256,27 @@ describe('relentlessRageService - save-dismissed opt-in', () => {
     dispatch('save-result', SUCCESS_DETAIL(promptId));
     await flush();
 
-    // Byte-identical resolution pair — no extra dismiss row anywhere.
+    // Byte-identical resolution pair — no extra dismiss row anywhere. The
+    // success row is the B3-11 hp_change resurrection family (exact #831
+    // sibling shape) + the save-gate bytes; the trigger row stays ability_use.
     expect(logSaveDismissed).not.toHaveBeenCalled();
     expect(logService.addEntry.mock.calls).toEqual([
       [CAMPAIGN, TRIGGER_LOG(promptId, 10)],
       [CAMPAIGN, {
-        type: 'ability_use',
-        characterName: NAME,
-        abilityName: 'Relentless Rage',
-        description: `${NAME} succeeded on CON save. Relentless Rage sets Hit Points to 22.`,
+        type: 'hp_change',
+        targetName: NAME,
+        delta: 22,
+        currentHp: 22,
+        maxHp: 88,
+        isHealing: true,
+        isUnconscious: false,
+        sourceName: 'Relentless Rage',
+        resurrection: true,
         saveRoll: 19,
         saveBonus: 3,
         saveTotal: 22,
         saveDc: 10,
         saveResult: 'success',
-        hpGained: 22,
-        source: 'Relentless Rage',
       }],
     ]);
     expect(store.writes.map(([, key]) => key)).toEqual([

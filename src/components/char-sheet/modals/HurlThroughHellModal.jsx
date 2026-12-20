@@ -455,7 +455,7 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                             <>
                                 <p className="sp-note sp-note-danger">
                                     {pactMagicRecharge
-                                        ? 'No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.'
+                                        ? `No uses remaining. Recharges on a Long Rest, or expend a Pact Magic spell slot to use ${featureName}. No Pact Magic slots available.`
                                         : 'No uses remaining. Recharges on a Long Rest.'}
                                 </p>
                                 <div className="sp-actions">

@@ -3,9 +3,11 @@ import { setTempHp } from '../../services/automation/handlers/buffs/tempHpServic
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../services/ui/logService.js'
 import { executeSweepingAttack, executeBaitAndSwitchChoice, executeCommanderStrikeChoice, executeRallyChoice } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js'
-// W10(a) spend-on-confirm gate (owner ruling 2026-12-19 BATCH 5): the
-// rallyChoice/commanderStrikeChoice confirm legs are the ONE spend leg — the
-// open legs roll the die (the modal displays the face) and spend nothing.
+// W10(a) spend-on-confirm gate (owner ruling 2026-12-19 BATCH 5, extended to
+// the bait/sweeping picker faces by owner ruling 2026-12-20 B4-4): the
+// rallyChoice/commanderStrikeChoice/baitAndSwitchChoice/sweepingAttackTarget
+// confirm legs are the ONE spend leg — the open legs roll the die (the modal
+// displays the face) and spend nothing.
 // Direct import (not the barrel): the gate is a new export of the executor
 // file; the barrel re-export layer stays untouched.
 import { spendSuperiorityDieOnConfirm } from '../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js'
@@ -57,6 +59,24 @@ export default function useCharActionsModalHandlers({
 }) {
     async function handleSweepingAttackConfirm(targetName, modalData) {
         if (!targetName || !modalData) return;
+        // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5
+        // shape extended to the residual picker siblings): the open leg rolled
+        // the die (the modal displays the face) but spent NOTHING; this confirm
+        // is the ONE spend leg. The rolled face transports via modalData.dieValue
+        // (the pendingSweepingAttack stash carries it to executeSweepingAttack's
+        // fresh confirm-time re-read — no re-roll, the displayed face IS the
+        // consumed face); the spend intent via modalData.expendedDie. The gate
+        // re-reads the pool fresh — a picker-dwell drain refuses honestly with
+        // ZERO spend and the sweep does NOT apply. Cancel (onSkip) is a pure
+        // unmount: the rolled die is discarded with zero spend.
+        const spend = await spendSuperiorityDieOnConfirm(
+            modalData.playerStats, modalData.campaignName, modalData.expendedDie, modalData.maneuverName || 'Sweeping Attack'
+        );
+        if (!spend.ok) {
+            setPopupHtml(spend.popup.payload);
+            setModalState({ sweepingAttackTargetModal: null });
+            return;
+        }
         const result = await executeSweepingAttack(
             {
                 automation: { secondaryTargetName: targetName },
@@ -74,6 +94,23 @@ export default function useCharActionsModalHandlers({
 
     async function handleBaitAndSwitchChoiceConfirm(targetName, modalData) {
         if (!targetName || !modalData) return;
+        // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5
+        // shape extended to the residual picker siblings): the open leg rolled
+        // the die (the modal displays the face) but spent NOTHING; this confirm
+        // is the ONE spend leg. The rolled face transports via modalData.dieValue
+        // (forwarded to the service below — no re-roll, the displayed face IS
+        // the consumed face); the spend intent via modalData.expendedDie. The
+        // gate re-reads the pool fresh — a picker-dwell drain refuses honestly
+        // with ZERO spend and the AC bonus does NOT apply. Cancel (onSkip) is a
+        // pure unmount: the rolled die is discarded with zero spend.
+        const spend = await spendSuperiorityDieOnConfirm(
+            modalData.playerStats, modalData.campaignName, modalData.expendedDie, modalData.maneuverName || 'Bait and Switch'
+        );
+        if (!spend.ok) {
+            setPopupHtml(spend.popup.payload);
+            setModalState({ baitAndSwitchChoiceModal: null });
+            return;
+        }
         const result = await executeBaitAndSwitchChoice(
             {
                 dieValue: modalData.dieValue,

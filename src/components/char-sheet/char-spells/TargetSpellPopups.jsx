@@ -292,7 +292,7 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             targets={p.pendingBarkskin.creatureTargets.map(name => ({ name, type: 'creature' }))}
             onTargetSelected={(targetName) => p.handleBarkskinConfirm([targetName])}
             onSkip={p.handleBarkskinSkip}
-            description="Choose a willing creature within range. Target's AC becomes 17."
+            description={`Choose a willing creature within range. Target's AC becomes ${p.playerStats?.rules === '2024' ? 17 : 16}.`}
             confirmLabel="Cast Barkskin"
             confirmIcon="fa-tree"
         />

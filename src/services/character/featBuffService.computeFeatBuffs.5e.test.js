@@ -43,8 +43,10 @@
 // FIXTURES: verbatim rows from public/data/feats.json (mandatory disk check done
 // 2026-10-16), cloneDeep per pick so no pin mutates the imported module. Disk quirks
 // pinned honestly: disk ASIs are amount 1 with ', to a maximum of 20.' suffix; Heavily
-// Armored carries a stray-space-before-comma quirk; disk has NO HP-increase text and NO
-// digit-language row (Linguist's 'three languages' WORD-numeral MISSES the \d+ LANGUAGE
+// Armored carries a stray-space-before-comma quirk; disk carried NO HP-increase text
+// until the B1-5 seven-feats fix (Tough now carries it — the HP-per-level leg's ONLY
+// disk carrier, pinned in the surfacing block below) and still has NO digit-language
+// row (Linguist's 'three languages' WORD-numeral MISSES the \d+ LANGUAGE
 // leg → Passive Benefit fallback). The L98 choose-leg and L106 HP-flat leg never fire on
 // disk and are probed SYNTHETICALLY only; L101 never fires in any lane (no disk text).
 //
@@ -291,7 +293,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC order probe (no HP text on disk at all): HP_PER_LEVEL (L105) wins over HP_FLAT (L106) and first-match-return kills the flat leg', () => {
+    it('SYNTHETIC order probe (dual-leg string; the disk HP-text carrier is now Tough — pinned in the surfacing block below): HP_PER_LEVEL (L105) wins over HP_FLAT (L106) and first-match-return kills the flat leg', () => {
       const result = computeFeatBuffs(
         { benefits: ['your hit point maximum increases by an additional 2 hit points; your hit point maximum increases by 10'] },
         '5e'
@@ -438,6 +440,105 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
         ...feat.benefits.map(text => ({ name: 'Passive Benefit', description: text, type: 'passive' })),
         { name, description: feat.description, type: autoType, automation: feat.automation },
       ]);
+    });
+  });
+
+  describe('surfacing markers on the seven-feat rows (owner ruling B1-5 2026-12-20 — the #779 fix extended; cold-disk)', () => {
+    // The SAME benefits-less defect the block above fixed for Charger / Defensive
+    // Duelist / Inspiring Leader affected SEVEN more 5e rows: the L546 entry gate
+    // returned the empty envelope for all seven. elemental-adept · lucky ·
+    // savage-attacker · tough carried feat-level automations that NEVER reached
+    // the L570-580 attach, and magic-initiate · ritual-caster · skilled (no
+    // automation at all) stayed gate-blocked in the CharSummary popup Benefits
+    // lane (CharSummary.jsx:489 `feat.benefits && feat.benefits.length > 0`) and
+    // the benefits-iterating validators. The ruling: add the verbatim book
+    // benefits text — benefits = the row's OWN description bytes (2014 PHB text,
+    // per-row rules-verified 2026-12-20), ZERO authored words, ONE canonical
+    // shape (5e string benefits).
+    //
+    // Per-row parse facts under BENEFIT_TEXT_RULES_5E (first-match-wins):
+    //   • Tough — the FIRST disk carrier of HP text: its second sentence hits
+    //     HP_PER_LEVEL ("...increases by an additional 2 hit points") → Hit Point
+    //     Bonus (the synthetic dual-leg probe above remains the order proof).
+    //   • Skilled — PROFICIENCY_CHOICE claims the string → {name:'Three Skills
+    //     Or Tools', isChoice:true}; isChoice entries are inert on the rules.js
+    //     applyProficiencyFeatBuffs trunk (non-choice only) and the 5e skill/tool
+    //     lanes count Skilled by NAME (countSkilledUses).
+    //   • Elemental Adept — "ignore resistance to" never matches the have|gain
+    //     RESISTANCE prefix (the LATENT-finding note at the top of this file) →
+    //     Passive Benefit fallback like the #779 trio.
+    //   • Lucky / Savage Attacker — every string misses the table → Passive
+    //     Benefit; the automation attaches last.
+    //   • Magic Initiate / Ritual Caster — no automation on the row → no
+    //     L570-580 attach; the text-only envelope IS the ungate.
+
+    const SEVEN_FEAT_NAMES = [
+      'Elemental Adept', 'Lucky', 'Savage Attacker', 'Tough',
+      'Magic Initiate', 'Ritual Caster', 'Skilled',
+    ];
+
+    it.each(SEVEN_FEAT_NAMES)('%s: benefits are the row description verbatim (markers-only authoring, #779 shape)', (name) => {
+      const feat = pickFeat(name);
+      expect(feat.benefits).toEqual(feat.description);
+    });
+
+    it.each([
+      ['Elemental Adept', 'passive_rule'],
+      ['Lucky', 'lucky_point'],
+      ['Savage Attacker', 'passive_rule'],
+    ])('%s: every benefit string falls through the table to Passive Benefit and the feat-level automation attaches (surfacing restored)', (name, autoType) => {
+      const feat = pickFeat(name);
+
+      const result = computeFeatBuffs(feat, '5e');
+
+      expect(result.abilityScoreIncreases).toEqual([]);
+      expect(result.proficiencies).toEqual([]);
+      expect(result.resistances).toEqual([]);
+      expect(result.features).toEqual([
+        ...feat.benefits.map(text => ({ name: 'Passive Benefit', description: text, type: 'passive' })),
+        { name, description: feat.description, type: autoType, automation: feat.automation },
+      ]);
+    });
+
+    it('Tough: the first disk HP-text carrier — HP_PER_LEVEL claims the string (Hit Point Bonus, value 2) and the passive_buff automation attaches last', () => {
+      const feat = pickFeat('Tough');
+
+      const result = computeFeatBuffs(feat, '5e');
+
+      expect(result.abilityScoreIncreases).toEqual([]);
+      expect(result.proficiencies).toEqual([]);
+      expect(result.resistances).toEqual([]);
+      expect(result.features).toEqual([
+        { name: 'Hit Point Bonus', description: feat.benefits[0], type: 'hp_per_level', value: 2 },
+        { name: 'Tough', description: feat.description, type: 'passive_buff', automation: feat.automation },
+      ]);
+    });
+
+    it.each(['Magic Initiate', 'Ritual Caster'])('%s: no automation on the row — three Passive Benefits and NO attach (the text-only envelope is the ungate)', (name) => {
+      const feat = pickFeat(name);
+      expect(feat.automation).toBeUndefined();
+
+      const result = computeFeatBuffs(feat, '5e');
+
+      expect(result.abilityScoreIncreases).toEqual([]);
+      expect(result.proficiencies).toEqual([]);
+      expect(result.resistances).toEqual([]);
+      expect(result.features).toEqual(
+        feat.benefits.map(text => ({ name: 'Passive Benefit', description: text, type: 'passive' }))
+      );
+    });
+
+    it('Skilled: PROFICIENCY_CHOICE claims the single book string — choice proficiency, empty features (isChoice stays inert on the rules trunk)', () => {
+      const feat = pickFeat('Skilled');
+
+      expect(computeFeatBuffs(feat, '5e')).toEqual({
+        abilityScoreIncreases: [],
+        proficiencies: [
+          { name: 'Three Skills Or Tools', type: 'proficiency', isChoice: true },
+        ],
+        resistances: [],
+        features: [],
+      });
     });
   });
 });

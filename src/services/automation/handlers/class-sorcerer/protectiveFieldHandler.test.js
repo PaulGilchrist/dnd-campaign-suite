@@ -136,6 +136,42 @@ describe('protectiveFieldHandler', () => {
         });
     });
 
+    // No-fallback law (B5-13 family / charter Class A — B6-8 follow-on #3):
+    // the resolver refuses a corrupt/missing energy_die_type with a
+    // non-numeric face (the token survives verbatim — getPsionicEnergyDieSize
+    // returns null, no pair emitted). The pre-fix lane rolled the face as-is
+    // → NaN reduction + spend, or (via the resolver's old `|| 6`) a fabricated
+    // d6. Validate-first: loud refusal, no roll, no spend, no log row, zero
+    // writes. B5-13 test shape (DiceRollResult.handlers.test.js it.each).
+    describe('corrupt psionic die', () => {
+        it.each([
+            ['the surviving token face', 'psionic_energy_die'],
+            ['a legacy non-numeric die string', 'd8'],
+            ['an undefined die', undefined],
+            ['a zero die', 0],
+        ])('refuses on %s — loud refusal, no roll, no spend, no log row', async (_label, dieFace) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            automationService.evaluateAutoExpression.mockReturnValue(dieFace);
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[protectiveFieldHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                playerName,
+                dieFace,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('Psionic Energy die is invalid');
+            expect(result.payload.description).toContain('Nothing was spent');
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+    });
+
     describe('activation', () => {
         it('rolls 1d<die size> against the authored die token and spends one use', async () => {
             const playerStats = makePlayerStats();
@@ -176,14 +212,34 @@ describe('protectiveFieldHandler', () => {
     });
 
     describe('reduction calculation', () => {
-        it('falls back to the die size when the roll is null', async () => {
+        // No-fallback law (B5-13 family / charter Class A — A8 roll-tail
+        // wave): this pin previously asserted the fabrication tail — a null
+        // roll result made `dieRoll?.total || psionicDieSize` use the die
+        // size as the roll value. The tail is gone: a null/invalid roll
+        // result refuses loudly BEFORE the spend, the healing, and every log
+        // row (the roll itself is a pure RNG call — zero writes), no W13=A
+        // row (a corrupt roll is not an exhaustion face). The roll IS
+        // attempted (the die is valid) — its RESULT is what gets refused.
+        it('refuses when the die roll returns no result — loud refusal, no spend, no log row, no healing', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             diceRoller.rollExpression.mockReturnValue(null);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            // dieValue falls back to 6 (the die size), intMod 3 => reduction 9
-            expect(result.payload.description).toContain('<strong>9</strong>');
-            expect(result.payload.description).toContain('Rolled 6 for 6');
+            expect(errSpy).toHaveBeenCalledWith(
+                '[protectiveFieldHandler] psionic die roll returned no valid result — refusing to fabricate a roll value:',
+                6,
+                null,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('die roll could not be resolved');
+            expect(result.payload.description).toContain('Nothing was spent');
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            errSpy.mockRestore();
         });
 
         it('treats a missing Intelligence ability as 0', async () => {
@@ -238,9 +294,12 @@ describe('protectiveFieldHandler', () => {
         });
 
         it('skips healing when the reduction is zero', async () => {
-            diceRoller.rollExpression.mockReturnValue({ total: 0 });
-            automationService.evaluateAutoExpression.mockReturnValue(0);
-            const playerStats = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: 0 }] });
+            // The die stays VALID (6, the default mock) — zero reduction comes
+            // from the roll + INT legs, not a corrupt die (a zero/corrupt die
+            // is a loud refusal now, not a skip-healing face — see the
+            // 'corrupt psionic die' suite).
+            diceRoller.rollExpression.mockReturnValue({ total: 4 });
+            const playerStats = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -4 }] });
 
             await handle(makeAction(), playerStats, campaignName);
 

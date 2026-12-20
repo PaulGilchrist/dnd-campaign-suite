@@ -319,3 +319,92 @@ describe('harmonized miss→hit conversion copy', () => {
     expect(entry.description.endsWith('(total 9 → 25).')).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// B6-7 (#827 template) — the mode-selected log face for the conversion lanes:
+// the log's d20 is the MODE-SELECTED die (advantage → higher, disadvantage →
+// lower), never rolls[0] (the producer stamps BOTH raw dice and rolls[0] can
+// be the discarded one); a dice-less popup keeps the authoritative conversion
+// but omits the arithmetic — never a fabricated "(0 + 11)" / "d20 0 → 20".
+// ---------------------------------------------------------------------------
+
+describe('B6-7 — mode-selected log face (Boon + Stroke)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockStore.clear();
+  });
+
+  it.each([
+    {
+      label: "advantage logs the HIGHER die when rolls[0] is the discarded lower die (Boon)",
+      featureKey: 'boonOfCombatProwess',
+      popup: missAttackPopup({ rolls: [3, 15], forcedMode: 'advantage' }),
+      expectArithmetic: 'd20 15 + 11 = 26',
+      rejectArithmetic: 'd20 3 + 11',
+    },
+    {
+      label: "disadvantage logs the LOWER die when rolls[0] is the discarded higher die (Boon)",
+      featureKey: 'boonOfCombatProwess',
+      popup: missAttackPopup({ rolls: [15, 3], forcedMode: 'disadvantage' }),
+      expectArithmetic: 'd20 3 + 11 = 14',
+      rejectArithmetic: 'd20 15 + 11',
+    },
+    {
+      label: "advantage logs the HIGHER die when rolls[0] is the discarded lower die (Stroke)",
+      featureKey: 'strokeOfLuck',
+      popup: missAttackPopup({ rolls: [3, 15], forcedMode: 'advantage' }),
+      expectArithmetic: 'd20 15 → 20 (total 26 → 31)',
+      rejectArithmetic: 'd20 3 → 20',
+    },
+    {
+      label: "disadvantage logs the LOWER die when rolls[0] is the discarded higher die (Stroke)",
+      featureKey: 'strokeOfLuck',
+      popup: missAttackPopup({ rolls: [15, 3], forcedMode: 'disadvantage' }),
+      expectArithmetic: 'd20 3 → 20 (total 14 → 31)',
+      rejectArithmetic: 'd20 15 → 20',
+    },
+  ])('$label', async ({ featureKey, popup, expectArithmetic, rejectArithmetic }) => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+
+    await handleStrokeOfLuck(createPlayerStats(), campaignName, popup, featureKey);
+
+    const entry = addEntry.mock.calls.at(-1)[1];
+    expect(entry.description).toContain(expectArithmetic);
+    expect(entry.description).not.toContain(rejectArithmetic);
+  });
+
+  it('a dice-less Boon popup keeps the authoritative conversion but omits the arithmetic — never a fabricated "(0 + 11)"', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockStore.set('campaign:lastAttack', missLastAttack());
+
+      await handleStrokeOfLuck(createPlayerStats(), campaignName, missAttackPopup({ rolls: [] }), 'boonOfCombatProwess');
+
+      // The conversion itself still happened — the record rewrite + latch ride.
+      expect(mockStore.get('campaign:lastAttack').hit).toBe(true);
+      expect(mockStore.get('campaign:lastAttack').convertedBy).toBe('Boon of Combat Prowess');
+      const entry = addEntry.mock.calls.at(-1)[1];
+      expect(entry.description).toContain('Miss converted to Hit');
+      expect(entry.description).not.toContain('d20');
+      expect(entry.description).not.toContain('(0');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('a dice-less Stroke popup omits the arithmetic clause (no fabricated "d20 0 → 20")', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await handleStrokeOfLuck(createPlayerStats(), campaignName, { name: 'Persuasion', rolls: [], bonus: 5 }, 'strokeOfLuck');
+
+      const entry = addEntry.mock.calls.at(-1)[1];
+      expect(entry.description).toBe('Disciplined_Monk used Stroke of Luck on Persuasion.');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});

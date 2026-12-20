@@ -813,6 +813,88 @@ describe('handleTacticalMind', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Tests — handleTacticalMind B6-7 (#827 template): the mode-selected face
+// ---------------------------------------------------------------------------
+
+describe('handleTacticalMind — B6-7 mode-selected face', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    {
+      label: "advantage takes the HIGHER die for the arithmetic",
+      popup: { name: 'Athletics Check', rolls: [4, 16], bonus: 3, tacticalMindDie: 7, tacticalSuccess: true, forcedMode: 'advantage' },
+      expectArithmetic: 'd20 16 + 3 = 19 → 26',
+      rejectArithmetic: 'd20 4 + 3',
+    },
+    {
+      label: "disadvantage takes the LOWER die for the arithmetic",
+      popup: { name: 'Athletics Check', rolls: [16, 4], bonus: 3, tacticalMindDie: 7, tacticalSuccess: false, forcedMode: 'disadvantage' },
+      expectArithmetic: 'd20 4 + 3 = 7 → 14',
+      rejectArithmetic: 'd20 16 + 3',
+    },
+  ])('logs the mode-selected d20 — $label', async ({ popup, expectArithmetic, rejectArithmetic }) => {
+    const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(2);
+
+    await handleTacticalMind(mockPlayerStats, mockCampaignName, popup, vi.fn());
+
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const description = addEntry.mock.calls[0][1].description;
+    expect(description).toContain(expectArithmetic);
+    expect(description).not.toContain(rejectArithmetic);
+  });
+
+  it('the natural-20 fail-gate keys on the MODE-SELECTED face — disadvantage [20, 5] proceeds, advantage [20, 5] refuses', async () => {
+    const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(2);
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // Disadvantage: the selected face is 5 — the check did NOT come up a
+      // natural 20, the boost proceeds (the discarded 20 never gates).
+      await handleTacticalMind(mockPlayerStats, mockCampaignName, { name: 'Athletics Check', rolls: [20, 5], bonus: 3, tacticalMindDie: 7, tacticalSuccess: false, forcedMode: 'disadvantage' }, vi.fn());
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry.mock.calls[0][1].abilityName).toBe('Tactical Mind');
+
+      // Advantage: the selected face IS 20 — the check already succeeded,
+      // the fail-gate refuses (the fleet refusal row, not an ability_use row).
+      await handleTacticalMind(mockPlayerStats, mockCampaignName, { name: 'Athletics Check', rolls: [20, 5], bonus: 3, tacticalMindDie: 7, forcedMode: 'advantage' }, vi.fn());
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry.mock.calls[1][1].automationType).toBe('tactical_mind_refused');
+      expect(addEntry.mock.calls[1][1].reason).toBe('check_already_succeeded');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('a dice-less popup omits the arithmetic (the spend still follows the GM declaration) — never a fabricated "(d20 0 + 3)"', async () => {
+    const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getRuntimeValue.mockReturnValue(2);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await handleTacticalMind(mockPlayerStats, mockCampaignName, { name: 'Athletics Check', tacticalMindDie: 7, tacticalSuccess: true }, vi.fn());
+
+      // The declared-success spend stands independent of the popup dice.
+      expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'secondWindUses', 1, mockCampaignName);
+      const { addEntry } = await import('../../services/ui/logService.js');
+      expect(addEntry).toHaveBeenCalledWith(mockCampaignName, {
+        type: 'ability_use',
+        characterName: 'Test Character',
+        abilityName: 'Tactical Mind',
+        description: 'Test Character used Tactical Mind: +7 to Athletics Check. Check succeeded — Second Wind use expended.',
+        d10Roll: 7,
+        timestamp: expect.any(Number),
+      });
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Tests — handleDarkOnesLuck (positive spend lane lives in featureRiders)
 // ---------------------------------------------------------------------------
 
@@ -970,6 +1052,85 @@ describe('handleSuperiorityManeuver', () => {
       name: 'Pushing Attack',
       description: '<b>Pushing Attack</b><br/>Rolled d8 for 8.<br/>Athletics Check: 18 → <b>26</b> (+8)',
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests — handleSuperiorityManeuver B6-7 (#827 template): the mode-selected
+// adjusted-total base (the adjudication's "Precision Attack CHECK face" cite,
+// content-located to the rolls[0] base read)
+// ---------------------------------------------------------------------------
+
+describe('handleSuperiorityManeuver — B6-7 mode-selected base', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    {
+      label: "advantage adjusts on the HIGHER die — 15 + 3 = 18 → 26, never the discarded 3 → 6 → 14",
+      popupHtml: { name: 'Athletics Check', rolls: [3, 15], bonus: 3, forcedMode: 'advantage' },
+      expectTotal: '18 → 26',
+      rejectTotal: '6 → 14',
+      expectedNewTotal: 26,
+    },
+    {
+      label: "disadvantage adjusts on the LOWER die — 3 + 3 = 6 → 14, never the discarded 15 → 18 → 26",
+      popupHtml: { name: 'Athletics Check', rolls: [15, 3], bonus: 3, forcedMode: 'disadvantage' },
+      expectTotal: '6 → 14',
+      rejectTotal: '18 → 26',
+      expectedNewTotal: 14,
+    },
+  ])('the adjusted total reads the mode-selected die — $label', async ({ popupHtml, expectTotal, rejectTotal, expectedNewTotal }) => {
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
+    getManeuversForRules.mockResolvedValue([{ name: 'Pushing Attack' }]);
+    checkSuperiorityDice.mockReturnValue({ superiorityDice: 3, hasDiceRemaining: true });
+    rollManeuverDie.mockReturnValue({ dieValue: 8, dieDescription: 'Rolled d8 for 8.', expendedDie: true, superiorityDieSize: 8 });
+
+    const result = await handleSuperiorityManeuver({
+      playerStats: mockPlayerStats,
+      campaignName: mockCampaignName,
+      setPopupHtml: vi.fn(),
+      popupHtml,
+      maneuverName: 'Pushing Attack',
+    });
+
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const description = addEntry.mock.calls[0][1].description;
+    expect(description).toContain(expectTotal);
+    expect(description).not.toContain(rejectTotal);
+    expect(result.newTotal).toBe(expectedNewTotal);
+  });
+
+  it('refuses with zero writes on a dice-less popup — no roll (Relentless latch untouched), no spend, no log, null result', async () => {
+    const { getManeuversForRules } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js');
+    const { checkSuperiorityDice, rollManeuverDie, expendSuperiorityDie } = await import('../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js');
+    const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+    getManeuversForRules.mockResolvedValue([{ name: 'Pushing Attack' }]);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handleSuperiorityManeuver({
+        playerStats: mockPlayerStats,
+        campaignName: mockCampaignName,
+        setPopupHtml: vi.fn(),
+        popupHtml: { name: 'Athletics Check' },
+        maneuverName: 'Pushing Attack',
+      });
+
+      // The PP102/#33b refusal ending: null IS the lane's refusal signal —
+      // nothing fabricated reaches the popup, the ledger, or the spend.
+      expect(result).toBeNull();
+      expect(checkSuperiorityDice).not.toHaveBeenCalled();
+      expect(rollManeuverDie).not.toHaveBeenCalled();
+      expect(expendSuperiorityDie).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      const { addEntry } = await import('../../services/ui/logService.js');
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
@@ -1140,5 +1301,135 @@ describe('handlePsiBolsteredKnack', () => {
     expect(addEntry.mock.calls[0][1].description).toBe(
       'Test Character attempted Psi-Bolstered Knack on Athletics — refused: Psi-Bolstered Knack only applies when you fail a proficient skill or tool check.'
     );
+  });
+
+  // B6-8 (#791/Q12 template): the ROLL leg — the popup dispatches with no die
+  // value and the executor rolls the canonical psionic_energy_die, returning
+  // the honest roll (zero spend, zero log — the outcome is undetermined until
+  // the GM declares). The shared soulknifeStats fixture carries `class_levels:
+  // {}` (a resolver-hostile quirk the declare-leg tests never touch — they
+  // pass dieValue and never reach the resolver), so the roll leg gives it a
+  // real class-level entry and the canonical resolver runs for real; Math.random
+  // is pinned (d10 × 0.5 → 6).
+  it('stage 1 (no die value) rolls the canonical psionic energy die and returns the honest roll — zero spend, zero log', async () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      const result = await handlePsiBolsteredKnack({
+        playerStats: {
+          ...soulknifeStats,
+          class: { ...soulknifeStats.class, class_levels: [{ level: 14, energy: { energy_die_type: 10 } }] },
+        },
+        campaignName: mockCampaignName,
+        popupHtml: failedSkillPopup,
+      });
+
+      // d10 × 0.5 → 6; Athletics 5 + 3 = 8 base → 8 + 6 = 14.
+      expect(result).toEqual({ dieValue: 6, dieSize: 10, newTotal: 14 });
+      const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      const { addEntry } = await import('../../services/ui/logService.js');
+      expect(addEntry).not.toHaveBeenCalled();
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('stage 1 refuses an ineligible check BEFORE rolling — refusal logged, nothing returned', async () => {
+    const setPopupHtml = vi.fn();
+    const result = await handlePsiBolsteredKnack({
+      playerStats: soulknifeStats,
+      campaignName: mockCampaignName,
+      popupHtml: { name: 'Arcana', rollType: 'skill', rolls: [3], bonus: 0 },
+      setPopupHtml,
+    });
+
+    expect(result).toBeUndefined();
+    expect(setPopupHtml).toHaveBeenCalledWith({
+      type: 'automation_info',
+      name: 'Psi-Bolstered Knack',
+      description: ineligiblePopupDescription,
+    });
+    const { addEntry } = await import('../../services/ui/logService.js');
+    expect(addEntry.mock.calls[0][1].description).toBe(
+      'Test Character attempted Psi-Bolstered Knack on Arcana — refused: Psi-Bolstered Knack only applies when you fail a proficient skill or tool check.'
+    );
+  });
+
+  // B6-7 (#827 template): the base-total read (psiKnackBaseTotal — the ONE
+  // shared helper covering both legs) is the MODE-SELECTED face; a dice-less
+  // popup never fabricates a 0 base.
+  describe('B6-7 mode-selected base', () => {
+    it('the declare leg reads the MODE-SELECTED base — advantage [3, 15] logs 18 → 23, never the discarded 3 → 6 → 11', async () => {
+      const { getRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+      getRuntimeValue.mockReturnValue(3);
+
+      await handlePsiBolsteredKnack({
+        playerStats: soulknifeStats,
+        campaignName: mockCampaignName,
+        popupHtml: { name: 'Athletics', rollType: 'skill', rolls: [3, 15], bonus: 3, forcedMode: 'advantage' },
+        dieValue: 5,
+        dieSize: 8,
+        success: true,
+      });
+
+      const { addEntry } = await import('../../services/ui/logService.js');
+      const description = addEntry.mock.calls[0][1].description;
+      expect(description).toContain('Athletics: 18 → <b>23</b> (+5)');
+      expect(description).not.toContain('6 → <b>11</b>');
+    });
+
+    it('stage 1 refuses on a dice-less popup BEFORE rolling — Math.random never called, nothing returned, nothing spent', async () => {
+      const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handlePsiBolsteredKnack({
+          playerStats: {
+            ...soulknifeStats,
+            class: { ...soulknifeStats.class, class_levels: [{ level: 14, energy: { energy_die_type: 10 } }] },
+          },
+          campaignName: mockCampaignName,
+          popupHtml: { name: 'Athletics', rollType: 'skill', rolls: [] },
+        });
+
+        // The falsy return is the lane's refusal contract (B6-8): no row,
+        // nothing expended, offer stays — and the canonical roll never ran.
+        expect(result).toBeUndefined();
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        const { addEntry } = await import('../../services/ui/logService.js');
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+      } finally {
+        randomSpy.mockRestore();
+        consoleError.mockRestore();
+      }
+    });
+
+    it('the declare leg omits the total clause on a dice-less popup (unreachable in production — stage 1 refuses first) — the rolled die + outcome stand', async () => {
+      const { getRuntimeValue, setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
+      getRuntimeValue.mockReturnValue(3);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await handlePsiBolsteredKnack({
+          playerStats: soulknifeStats,
+          campaignName: mockCampaignName,
+          popupHtml: { name: 'Athletics', rollType: 'skill', rolls: [] },
+          dieValue: 5,
+          dieSize: 8,
+          success: true,
+        });
+
+        // The GM-declared spend stands independent of the popup dice.
+        expect(setRuntimeValue).toHaveBeenCalledWith('Test Character', 'psionicEnergy', 2, mockCampaignName);
+        const { addEntry } = await import('../../services/ui/logService.js');
+        expect(addEntry.mock.calls[0][1].description).toBe(
+          '<b>Psi-Bolstered Knack</b><br/>Rolled d8 for 5.<br/>Athletics — Succeeded, energy expended'
+        );
+        expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
   });
 });

@@ -438,7 +438,7 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         cs.activeCreatureName = 'Someone Else';
         const dispatch = vi.fn();
 
-        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
 
         expect(dispatched).toBe(false);
         expect(dispatch).not.toHaveBeenCalled();
@@ -458,7 +458,7 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         cs.activeCreatureName = T1;
         const dispatch = vi.fn();
 
-        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
 
         expect(dispatched).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
@@ -471,7 +471,7 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         store[T1] = { _bdRepeatSave_blinded_usedRound: { round: currentRound, activeCreature: T1 } };
         const dispatch = vi.fn();
 
-        const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
         expect(refused).toBe(false);
         expect(dispatch).not.toHaveBeenCalled();
         expect(logs).toEqual([
@@ -485,10 +485,65 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         ]);
 
         currentRound = 4;
-        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+        const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
         expect(dispatched).toBe(true);
         expect(dispatch).toHaveBeenCalledTimes(1);
         expect(writes.at(-1)).toEqual({ owner: T1, key: '_bdRepeatSave_blinded_usedRound', value: { round: 4, activeCreature: T1 } });
+    });
+
+    // AUTO-WAVE C10 (refusal-row honesty — B6-4 follow-on #1): the refusal
+    // row names the feature the CALLER says was refused — the callers derive
+    // featureName from the marker that gated the click (B/D 'repeatSave' or
+    // Hold 'holdRepeatSave', both { source, featureName }). Pre-fix the row
+    // hardcoded 'Blindness/Deafness', so a Hold retry refusal named the
+    // WRONG spell. This pin IS the regression — do not flip back/re-add.
+    it('names the caller-supplied feature in the refusal row (a Hold retry refusal names Hold Monster)', () => {
+        cs.activeCreatureName = T1;
+        store[T1] = { _bdRepeatSave_blinded_usedRound: { round: currentRound, activeCreature: T1 } };
+        const dispatch = vi.fn();
+
+        const refused = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Hold Monster', dispatch });
+
+        expect(refused).toBe(false);
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(writes).toHaveLength(0);
+        expect(logs).toEqual([
+            {
+                type: 'automation',
+                automationType: 'repeat_save_click_refused',
+                characterName: T1,
+                description: `Hold Monster repeat-save click refused — ${T1} already repeated this save this turn (round ${currentRound}) — RAW grants one repeat at the end of each of its turns.`,
+                timestamp: expect.any(Number),
+            },
+        ]);
+    });
+
+    // The validate-first face (no-fallbacks law, charter Class A): an
+    // incomplete marker (no featureName) is a producer data hole — the row
+    // cannot honestly name a feature, so the click is refused LOUDLY: zero
+    // writes, no row, no dispatch, never a fabricated name.
+    it.each([
+        ['missing', undefined],
+        ['blank', '   '],
+    ])('refuses the click LOUDLY with a %s feature name — no honest row is possible, zero writes', (_label, featureName) => {
+        cs.activeCreatureName = T1;
+        const dispatch = vi.fn();
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName, dispatch });
+
+            expect(dispatched).toBe(false);
+            expect(dispatch).not.toHaveBeenCalled();
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[blindnessDeafnessService] Refusing repeat-save click — no feature name supplied to name the refusal row (incomplete marker?):',
+                T1, 'blinded',
+            );
+            expect(writes).toHaveLength(0);
+            expect(logs).toHaveLength(0);
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // fixpass#849 census F4 — ROUND-LATCH FAMILY FIX WAVE BATCH C: the click
@@ -507,7 +562,7 @@ describe('Blindness/Deafness turn-END repeat-save ladder (owner ruling 2026-12-1
         const dispatch = vi.fn();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, dispatch });
+            const dispatched = dispatchGatedRepeatSaveClick({ creatureName: T1, conditionKey: 'blinded', campaignName, featureName: 'Blindness/Deafness', dispatch });
 
             expect(dispatched).toBe(false);
             expect(dispatch).not.toHaveBeenCalled();

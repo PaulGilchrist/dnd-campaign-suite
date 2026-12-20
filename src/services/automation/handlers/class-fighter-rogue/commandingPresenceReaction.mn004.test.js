@@ -4,7 +4,9 @@
 // `activeConditions 'disadvantage'` channel no consumer folded into attacks,
 // there was no forced WIS save vs the maneuver DC, and there was no once-per-
 // round reaction latch. Pinned here: free reaction economy (zero die spend),
-// real WIS save (DC = 8 + CHA + PB at prompt time, MN-020), te channel grant
+// real WIS save (DC = 8 + STR/DEX + PB at prompt time, MN-020 — B2-7 flipped
+// the DC ability from the retired CHA hardcode to the 2024 class data's
+// STR/DEX set, owner ruling 2026-12-20), te channel grant
 // only on save fail + one expiration clock, round latch with refusal tokens.
 // Canonical lane for the chooser-modal pins (no-target modal + modal skip
 // decline) — combatSuperiorityActionManeuvers deliberately does not duplicate
@@ -72,13 +74,22 @@ vi.mock('../../../ui/logService.js', () => ({
 
 let resolveSave;
 let saveListenerCalls = [];
-vi.mock('../../../automation/common/savePrompt.js', () => ({
-    buildSaveDc: vi.fn((auto, playerStats) => 8 + playerStats.abilities.find(a => a.name === 'Charisma').bonus + playerStats.proficiency),
-    createSaveListener: vi.fn((campaignName, config) => {
-        saveListenerCalls.push(config);
-        return { promptId: 'p1', promise: new Promise(r => { resolveSave = r; }) };
-    }),
-}));
+vi.mock('../../../automation/common/savePrompt.js', async () => {
+    // B2-7 (owner ruling 2026-12-20): the mock mirrors the REAL buildSaveDc
+    // 'ability' branch (savePrompt.js:41-46) — the row's saveAbility token (the
+    // builder's resolved STR/DEX pick) folds against the character's abilities
+    // via the same getAbilityModifier: 8 + mod + PB. The retired Charisma read
+    // contradicted the 2024 class data (classes.json Combat Superiority:
+    // saveAbility ["STR", "DEX"]).
+    const { getAbilityModifier } = await import('../../../../services/shared/abilityLookup.js');
+    return {
+        buildSaveDc: vi.fn((auto, playerStats) => 8 + getAbilityModifier(playerStats.abilities, auto.saveAbility) + playerStats.proficiency),
+        createSaveListener: vi.fn((campaignName, config) => {
+            saveListenerCalls.push(config);
+            return { promptId: 'p1', promise: new Promise(r => { resolveSave = r; }) };
+        }),
+    };
+});
 
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
@@ -93,7 +104,13 @@ const CAMPAIGN = 'test-campaign';
 
 const store = {};
 
-const STATS = { name: PLAYER, level: 18, proficiency: 6, abilities: [{ name: 'Charisma', bonus: 5 }], rules: '2024' };
+// B2-7 (owner ruling 2026-12-20): the maneuver save DC ability is STR/DEX per
+// the 2024 class data (classes.json Combat Superiority), not CHA — the fixture
+// carries Strength +3 for the DC: 8 + 3 (STR) + 6 (PB, level 18) = 17.
+// Charisma +5 STAYS: it is the maneuver's skill-check ability
+// (public/data/2024/maneuvers.json "ability": "Charisma") — a different role
+// from the save-DC ability.
+const STATS = { name: PLAYER, level: 18, proficiency: 6, abilities: [{ name: 'Charisma', bonus: 5 }, { name: 'Strength', bonus: 3 }], rules: '2024' };
 const AUTO = {
     type: 'combat_superiority_commanding_presence_reaction',
     name: 'Commanding Presence (Reaction)',
@@ -104,7 +121,9 @@ const AUTO = {
     reactionDuration: 'until_end_of_next_turn',
     reactionRange: '30_ft',
     saveDc: 'ability',
-    saveAbility: 'CHA',
+    // B2-7: the builder's resolved STR/DEX pick (higher modifier) — the executor
+    // consumes the builder info row, so the token rides the resolved ability.
+    saveAbility: 'STR',
     hasAutomation: true,
 };
 const ACTION = { automation: { ...AUTO } };
@@ -140,20 +159,20 @@ async function confirm(saveOk) {
 }
 
 describe('MN-004 executeCommandingPresenceReaction', () => {
-    it('no target opens the 30-ft target modal with the CHA-based DC', async () => {
+    it('no target opens the 30-ft target modal with the STR/DEX maneuver DC', async () => {
         const result = await executeCommandingPresenceReaction(ACTION, STATS, CAMPAIGN, 'Commanding Presence');
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('commandingPresenceReaction');
         expect(result.payload.targets.map(t => t.name)).toEqual(['Bandit']);
-        expect(result.payload.featureDescription).toContain('DC 19');
+        expect(result.payload.featureDescription).toContain('DC 17');
         expect(result.payload.featureDescription).toContain('WIS');
     });
 
-    it('confirm offers a forced WIS save at DC 19 and stamps the round latch before the save resolves', async () => {
+    it('confirm offers a forced WIS save at DC 17 and stamps the round latch before the save resolves', async () => {
         const promise = executeCommandingPresenceReaction(
             { automation: { ...AUTO, targetName: 'Bandit' } }, STATS, CAMPAIGN, 'Commanding Presence');
         await armed();
-        expect(saveListenerCalls[0]).toMatchObject({ targetName: 'Bandit', saveType: 'WIS', saveDc: 19 });
+        expect(saveListenerCalls[0]).toMatchObject({ targetName: 'Bandit', saveType: 'WIS', saveDc: 17 });
         expect(store[`${PLAYER}.${LATCH_KEY}`]).toEqual({ round: 1, activeCreature: PLAYER });
         resolveSave({ success: true, promptId: 'p1' });
         await promise;
@@ -297,7 +316,7 @@ describe('MN-004 executeCommandingPresenceReaction', () => {
         await confirm(false);
         const use = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use');
         expect(use).toBeDefined();
-        expect(use.description).toContain('DC 19');
+        expect(use.description).toContain('DC 17');
         expect(use.description).toContain('WIS');
     });
 

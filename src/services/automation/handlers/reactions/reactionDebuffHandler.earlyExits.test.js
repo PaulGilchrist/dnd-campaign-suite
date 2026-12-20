@@ -19,6 +19,11 @@
 //      (pinned NOWHERE else in the family). The bardicUsesMax budget channel
 //      of the same guard is owned by .cuttingWords.test.js; the stampPatch
 //      decrement channels by .uses.test.js,
+//   2b. corrupt-stored-bucket validate-first face (B3-2, the #361 NaN-GATE
+//      idiom): `NaN <= 0` is FALSE, so a non-finite bucket would PASS the
+//      exhaustion check and write NaN−1 through BOTH spend channels — the
+//      guard refuses loudly BEFORE it (zero log rows: a corrupt store is NOT
+//      a uses-exhausted row),
 //   3. no-combat-context gate (:768-770) — CANONICAL family-wide: siblings
 //      deliberately do not restate it,
 //   4. no-target-resolved gate on the DEFAULT_EFFECT_ROUTE (handleBardicRoll
@@ -339,6 +344,49 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
       // Exactly one budget READ on the feature-derived key (uses_expression
       // shadows the tracked bardic budget) — ordered exact 2-arg census.
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'cuttingWordsUses']]);
+    });
+  });
+
+  // B3-2 (#361 NaN-GATE face — validate-first guard, #690 mantleUsesGate
+  // precedent): the exhaustion check coerces the stored bucket through
+  // Number(); `NaN <= 0` is FALSE, so a corrupt bucket would PASS the check
+  // and BOTH spend channels (buildBardicStampPatch + spendUse) would write
+  // NaN−1. The guard refuses loudly BEFORE the check. The ?? default leg is
+  // provably finite (fixture max 4 > 0, W1(a)-floored), so non-finite can
+  // ONLY be the stored bucket — incl. the {current,max} grant-token object
+  // shape bardicInspirationHandler writes onto a granted target's key.
+  describe('early exit 2b: corrupt stored uses bucket (validate-first, fails closed)', () => {
+    it.each([
+      ['a non-numeric string', 'abc'],
+      ['a grant-token object', { current: 1, max: 1 }],
+      ['a literal NaN', NaN],
+      ['an infinite number', Infinity],
+    ])('refuses loudly when the stored bucket is %s: exact defect popup + console.error, zero commits, ZERO log rows, combat fetch unreferenced', async (_label, stored) => {
+      const ps = makePlayerStats({});
+      const action = makeAction({});
+      useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, mapName);
+
+        expect(result).toEqual(refusalPopup('Cutting Words could not be used — its stored uses bucket is invalid. Nothing was spent.', action));
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[reactionDebuffHandler] Refusing Cutting Words — stored uses bucket is not a finite number:',
+          PLAYER,
+          'bardicInspirationUses',
+        );
+        expectZeroCommit();
+        // A corrupt store is NOT a uses-exhausted row — the developer guard
+        // stays console-only (refusalLog header law).
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        // Guard order: the refusal precedes the combat-context fetch.
+        expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+        expectRouteSeamsUntouched();
+        // The single budget read on the tracked bardic key (fixture max 4).
+        expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'bardicInspirationUses']]);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

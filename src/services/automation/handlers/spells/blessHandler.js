@@ -1,6 +1,38 @@
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { getCombatSummary } from '../../../encounters/combatData.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
+import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
+
+// PP169/#398 Wave 19 (a) + B4-6 (owner ruling 2026-12-20 — "extend the stamp
+// to those lanes"): the cast-event source extended to the FEATURE-ACTION
+// 'bless:' dispatch lane. The central PC cast seam (executeSpellCast) stamps
+// the campaign-level lastSpellCast record for every cast that reaches it
+// (#789), but this handler is ALSO dispatched straight through the automation
+// registry (HANDLER_MAP 'bless:' via executeHandler) WITHOUT passing through
+// executeSpellCast — the feature-action lane stamped NOTHING, so the
+// creature_within_5ft_casts_spell trigger gate (reactionDamageHandler.js
+// gateNearbySpellCast — the Mage Slayer face) stayed blind to it. Same record
+// shape as the central seam; round from the SYNC cached board
+// (getCombatSummary — the #789 template: no per-cast fetch, the stamp never
+// depends on the async combat-context fetcher; a cold cache degrades to round
+// 1, the documented round-1 aliasing residual). The literal is MIRRORED here
+// rather than imported from execution/index.js per the monsterSpellReflection
+// .js MONSTER_REACTION_USES_KEY circular-import precedent: this module is
+// imported BY the automation barrel that execution/index.js itself imports, so
+// a back-import would be circular. The key is registered in CAMPAIGN_KEYS
+// (campaignKeys.js) so the SSE echo adopts campaign-level on every mounted
+// tab (the casting PC's tab is not the holder's).
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampFeatureActionSpellCast(spellName, playerStats, campaignName) {
+    setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+        casterName: playerStats.name,
+        spellName,
+        round: getCombatSummary(campaignName)?.round ?? 1,
+        timestamp: Date.now(),
+    }, campaignName);
+}
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
@@ -26,6 +58,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const creatureTargets = combatSummary.creatures.map(c => c.name);
+
+    // B4-6: the cast-event stamp fires on the PROCEEDING face only — the
+    // no-combat-context refusal above is a cast that cannot proceed (the #789
+    // principle: a blocked cast is not a cast), so it stamps nothing.
+    stampFeatureActionSpellCast(action.name, playerStats, campaignName);
 
     return {
         type: 'popup',

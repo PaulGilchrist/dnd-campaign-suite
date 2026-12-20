@@ -107,7 +107,23 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const damageExpression = auto.damageExpression || '8d10';
     const damageType = auto.damageType || 'Psychic';
     const dieRoll = rollExpression(damageExpression);
-    const damageTotal = dieRoll?.total || 0;
+    // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave, the
+    // A8 rollProtectiveFieldDie / rollPsionicDamage guards as template):
+    // validate-first on the roll RESULT. The damage expression is authored data
+    // ('8d10' canonically); a corrupt/unparseable expression makes rollExpression
+    // return null, and the old `|| 0` tail FABRICATED a 0 damage total into the
+    // modal payload — the confirm leg would then run the save + uses decrement
+    // over a fabricated zero. A null/invalid roll is refused LOUDLY here (the
+    // error names the expression + the roll face) with the defect-naming popup
+    // idiom — before the uses gate, the modal, and every write (developer
+    // guard: a corrupt roll is not a feature face, so no refusal-log row).
+    // Nothing was spent (the decrement lives in HurlThroughHellModal — it never
+    // opens).
+    const damageTotal = dieRoll?.total;
+    if (!Number.isFinite(damageTotal)) {
+        console.error('[hurlThroughHell] damage roll returned no valid result — refusing to fabricate a roll value:', damageExpression, dieRoll);
+        return hurlPopup(featureName, auto, `${featureName} could not be used — its damage roll could not be resolved. Nothing was spent.`);
+    }
 
     // Check uses remaining
     const storedUses = getRuntimeValue(playerName, USES_KEY, campaignName);

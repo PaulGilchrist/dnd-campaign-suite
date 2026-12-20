@@ -174,17 +174,29 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
 
     // Buff-driven faces: guards stay falsy so the badges can only arrive via
     // the component's BUFF_EFFECT_HANDLERS mapping of activeBuffs.
+    // B5-7: the barkskin tooltip speaks the CASTER's floor — 5e 16 / 2024 17
+    // (the buff's sourceCharacter → the characters roster); the 2024 face is
+    // pinned by the dedicated test below.
     it('maps haste and barkskin activeBuffs to their badges through applyActiveBuffs', () => {
         renderBadges({
             buffs: [
                 { name: 'Haste', effect: 'haste' },
-                { name: 'Barkskin', effect: 'barkskin' },
+                { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster5e' },
             ],
+            characters: [{ name: 'Caster5e', rules: '5e' }],
         });
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(2);
         expect(screen.getByText('Hasted')).toBeInTheDocument();
         expect(screen.getByText('Barkskin')).toBeInTheDocument();
         expect(screen.getByTitle('Haste: Speed doubled, +2 AC, Advantage on DEX saves, Extra action (Attack, Dash, Disengage, Hide, Use Object)')).toBeInTheDocument();
+        expect(screen.getByTitle('Barkskin: AC set to 16')).toBeInTheDocument();
+    });
+
+    it('the barkskin badge tooltip speaks the 2024 floor for a 2024 caster', () => {
+        renderBadges({
+            buffs: [{ name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster2024' }],
+            characters: [{ name: 'Caster2024', rules: '2024' }],
+        });
         expect(screen.getByTitle('Barkskin: AC set to 17')).toBeInTheDocument();
     });
 });

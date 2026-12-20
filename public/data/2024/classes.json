@@ -1236,14 +1236,14 @@
         "features": [
           {
             "name": "Bardic Inspiration",
-            "description": "You can inspire others through stirring words or music. Up to three times per day, you can add one of your Bardic Inspiration dice to one ability check made by one other creature of your choice. You can do so when any creature (including yourself) makes an ability check after you say the words or perform the musical piece. You must be able to see the creature, and the creature must be able to hear you. Your Bardic Inspiration die is a d6.",
+            "description": "You can inspire others through stirring words or music. You can confer a Bardic Inspiration die a number of times equal to your Charisma modifier (minimum of once), and you regain all expended uses when you finish a Long Rest; when you inspire a creature, you can add one of your Bardic Inspiration dice to one ability check made by one other creature of your choice. You can do so when any creature (including yourself) makes an ability check after you say the words or perform the musical piece. You must be able to see the creature, and the creature must be able to hear you. Your Bardic Inspiration die is a d6.",
             "level": 1,
             "type": "class_feature",
             "automation": {
               "type": "bardic_inspiration",
               "range": "60_ft",
               "action": "bonus_action",
-              "uses_expression": "CHA modifier",
+              "uses_expression": "CHA modifier_min_1",
               "recharge": "long_rest",
               "casting_time": "1 bonus action"
             }
@@ -6808,7 +6808,8 @@
               "damage": "3d[martial_arts_die]",
               "damageType": "",
               "saveType": "DEX",
-              "saveDc": "spell_save_dc",
+              "saveDc": "ability",
+              "saveAbility": "DEX",
               "shape": "sphere",
               "range": "120 ft",
               "dcSuccess": 0.5,

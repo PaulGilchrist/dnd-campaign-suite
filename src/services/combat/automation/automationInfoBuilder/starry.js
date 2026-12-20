@@ -5,6 +5,20 @@ const CONSTELLATION_OPTIONS = ['Archer', 'Chalice', 'Dragon'];
 export const starryHandlers = {
     'starry_form': (feature, _playerStats) => {
         const auto = feature.automation
+        // B3-7 (owner ruling 2026-12-20): the dead `auto.resourceKey ||
+        // 'starryFormUses'` fallback is RETIRED — dead in production (the sole
+        // starry_form disk row, 2024/classes.json Circle of the Stars, always
+        // declares resourceKey 'wildShapeUses' per the fixpass#711 ruling) AND
+        // its default was the WRONG key: no lane reads the fabricated
+        // 'starryFormUses' — the consuming starryFormHandler hardcodes the
+        // canonical 'wildShapeUses' spend key and never reads this byte.
+        // A row declaring no resourceKey is a DATA DEFECT: loud console.error
+        // (this family's own refusal precedent — starryFormHandler's
+        // unparseable-duration arm) + the honest declared absence passes
+        // through. Never a fabricated key (no-fallbacks law).
+        if (!auto.resourceKey) {
+            console.error(`[starryForm] Builder: starry_form feature "${feature.name}" declares no automation.resourceKey — passing the honest absence through, refusing to fabricate a uses-latch key`);
+        }
         return {
             type: 'starry_form',
             name: feature.name,
@@ -18,7 +32,7 @@ export const starryHandlers = {
             // loud refusal.
             duration: auto.duration || '10_minutes',
             options: auto.options || CONSTELLATION_OPTIONS,
-            resourceKey: auto.resourceKey || 'starryFormUses',
+            resourceKey: auto.resourceKey,
             uses: auto.uses || 0,
             hasAutomation: true
         }

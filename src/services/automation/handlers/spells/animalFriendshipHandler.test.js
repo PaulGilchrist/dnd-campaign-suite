@@ -175,13 +175,14 @@ describe('animalFriendshipHandler', () => {
       expect(rollSaveForCreature).toHaveBeenCalledWith({ name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } }, 'WIS', 15, false, false);
       // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
       // after-auto-resolve): a save this handler rolls itself never arms a
-      // prompt — no arrival key, no books, no result booking.
+      // prompt — no arrival key, no books, no result booking. (B7-A #25:
+      // the dead metaCtx.metamagicHeighten disadvantage threading was
+      // deleted, so the config carries no disadvantage key.)
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Wolf',
         saveType: 'WIS',
         saveDc: 15,
         dcSuccess: 'none',
-        disadvantage: undefined,
         condition: 'charmed',
       }, { roll: 15, total: 17, bonus: 2, success: true, rawRolls: [15] });
       expect(createSaveListener).not.toHaveBeenCalled();

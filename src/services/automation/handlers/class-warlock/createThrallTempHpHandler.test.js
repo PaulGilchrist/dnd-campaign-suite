@@ -216,6 +216,38 @@ describe('createThrallTempHpHandler', () => {
                 'Create Thrall: Aberrant Spirit gains 7 Temporary Hit Points.'
             );
         });
+
+        // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave,
+        // the A8 protectiveFieldHandler/psionicStrikeHandler roll-tail guards as
+        // template): the lane previously fabricated a 0 temp-HP value out of a
+        // defect (the `|| 0` roll tail) — a silent no-op that hid the corrupt
+        // expression. The tail is gone: a null roll refuses LOUDLY (console.error
+        // names the expression + the roll face) and the handler grants nothing.
+        // The roll IS attempted — its RESULT is what gets refused.
+        it('should refuse when the expression is neither evaluable arithmetic nor rollable', async () => {
+            diceRoller.rollExpression.mockReturnValue(null);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ tempHpExpression: 'this is not valid JS' }),
+                    makePlayerStats(),
+                    campaignName
+                );
+
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[createThrallTempHp] temp HP expression is neither evaluable arithmetic nor rollable — refusing to fabricate a value:',
+                    'this is not valid JS', null,
+                );
+                expect(diceRoller.rollExpression).toHaveBeenCalledWith('this is not valid JS');
+                expect(result).toBeNull();
+                // The refusal lands before combat-context resolution — zero writes.
+                expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
     });
 
     describe('combat context resolution', () => {

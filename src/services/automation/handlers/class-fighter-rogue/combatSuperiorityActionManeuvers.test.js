@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15
 // combatSuperiorityHandler.js barrel — executeActionManeuvers.js executor contracts.
-// This suite is the ONLY executor lane for the bonus-action die-size fallback
-// (rollExpression null → die size pays) and both executeSkillCheckManeuver
+// This suite is the ONLY executor lane for the bonus-action null die-roll refusal
+// (rollExpression null → loud throw, zero writes — the A13 roll-tail flip of the
+// retired die-size fallback) and both executeSkillCheckManeuver
 // description branches (Tactical Assessment, Ambush). Riposte / Parry / Rally /
 // Evasive-Footwork happy path / Grant Attack / Movement / Commanding Presence
 // executors are pinned in their dedicated suites (executeActionManeuvers.riposte,
@@ -130,33 +131,44 @@ describe('combatSuperiorityHandler barrel', () => {
     });
 });
 
-// ── executeBonusActionManeuver — die-size fallback ─────────────────────
+// ── executeBonusActionManeuver — null die-roll refusal ──────────────────
 
-describe('executeBonusActionManeuver — die-size fallback', () => {
+describe('executeBonusActionManeuver — null die-roll refusal', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockRuntime();
     });
 
-    it('falls back to the die size when rollExpression returns null — value pays the state writes, not just the text', async () => {
+    // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave, the
+    // A8 protectiveFieldHandler/psionicStrikeHandler roll-tail guards as
+    // template): this pin previously asserted the fabrication tail — a null roll
+    // made `dieRoll?.total || superiorityDieSize` substitute the die size (8) as
+    // the roll value, and the fabricated value paid the state writes. The tail
+    // is gone: rollManeuverDie refuses a null/invalid roll LOUDLY (console.error
+    // + throw — the lane family's data-defect idiom) BEFORE any caller spend
+    // leg, so the maneuver refuses with zero writes. The roll IS attempted (the
+    // die is valid) — its RESULT is what gets refused.
+    it('refuses when the die roll returns no result — loud throw, roll attempted, zero writes', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         // dieExpression 'superiority_die' evaluates to d8 (evaluateAutoExpression);
-        // a null roll must fall back to 8 for dieValue AND every runtime write.
+        // the null roll result refuses — the die size never pays.
         rollExpression.mockReturnValueOnce(null);
 
-        const result = await executeBonusActionManeuver(
+        await expect(executeBonusActionManeuver(
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
             'test-campaign',
             'Evasive Footwork'
-        );
+        )).rejects.toThrow('combatSuperiorityUtils: superiority die roll returned no valid result');
 
-        expect(result.type).toBe('popup');
+        expect(errSpy).toHaveBeenCalledWith(
+            '[combatSuperiorityUtils] superiority die roll returned no valid result — refusing to fabricate a roll value:',
+            8,
+            null,
+        );
         expect(rollExpression).toHaveBeenCalledWith('1d8');
-        expect(result.payload.description).toBe('<b>Evasive Footwork</b> (Bonus Action)<br/>Rolled d8 for 8. You take the Disengage action and gain +8 AC until the start of your next turn.');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchBonus', 8, 'test-campaign');
-        expect(result.logEntries).toHaveLength(1);
-        expect(result.logEntries[0].description).toBe('Used Evasive Footwork as a bonus action. Rolled d8 for 8. Take the Disengage action and gain a bonus to AC.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 });
 

@@ -80,10 +80,20 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => mockCombatSummary),
 }));
 
-vi.mock('../../../services/automation/handlers/buffs/auraOfPurityHandler.js', () => ({
-  isAuraOfPurityActive: vi.fn(() => false),
-  getAuraOfPuritySaveAdvantageConditions: vi.fn(() => []),
-}));
+// importOriginal merge (fixpass B6-4): CharConditions now also imports
+// HOLD_REPEAT_SAVE_MARKER from holdMonsterHandler.js, whose graph reaches the
+// automation registry (automation/index.js evaluates the aura_of_purity
+// handler's `handle` export at load) — the mock must keep the REAL module's
+// other exports alive while stubbing the two aura queries the component's
+// advantage logic reads.
+vi.mock('../../../services/automation/handlers/buffs/auraOfPurityHandler.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isAuraOfPurityActive: vi.fn(() => false),
+    getAuraOfPuritySaveAdvantageConditions: vi.fn(() => []),
+  };
+});
 
 import { rollD20 } from '../../../services/dice/diceRoller.js';
 import { getAbilityLabel, getAbilitySaveBonus } from '../../../services/combat/conditions/conditionUtils.js';

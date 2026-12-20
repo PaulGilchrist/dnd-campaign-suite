@@ -15,7 +15,10 @@
 // lanes (stored 0 -> CHA max, restored:true) and the skipAutoRecovery gate
 // boundary are owned by the restRules-shortRest.test.js crown it.each — this
 // file keeps only the honest-label boundaries (at max / unset key), the
-// non-holder bait, and the disk canon.
+// non-holder bait, the disk canon, and the W1(a) minimum-1 floor face (owner
+// ruling SESSION 20: a CHA≤10 holder re-seeds the FLOORED 1, never the raw
+// 0/-1 — the same un-floored read the B3-2 seed floor and the disk rows'
+// "CHA modifier_min_1" migration fix; both landed together).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -150,6 +153,33 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     // Batch still lands (absence of the key is meaningful, not a missing write).
     const updates = getBatchUpdates()
     expect(updates.currentHitPoints).toBe(163)
+    expect(updates.bardicInspirationUses).toBeUndefined()
+    expect(result.fontOfInspirationRestored).toBe(false)
+  })
+
+  // W1(a) minimum-1 floor (owner ruling SESSION 20 — the B3-2 family): BI's
+  // max is "Charisma modifier (minimum of once)" (both rulesets). A CHA≤10
+  // holder with the passive re-seeds the FLOORED 1 — the pre-floor raw max
+  // (0 / -1) left the spent pool stuck (0 < -1 is false → no write) and,
+  // post-B3-2, the grant lane refused exhausted after the rest instead of
+  // RAW's "minimum of once". The honest label rides the floored write.
+  it.each([
+    ['CHA 10 (bonus 0)', 0],
+    ['CHA 8 (bonus -1)', -1],
+  ])('%s + Font of Inspiration: the short rest re-seeds the floored 1-use budget (restored:true)', async (_desc, chaBonus) => {
+    stubRuntime({ bardicInspirationUses: 0 })
+    const result = await applyShortRest(makeBard({ abilities: [{ name: 'Charisma', bonus: chaBonus }] }), CAMPAIGN, { skipAutoRecovery: true })
+
+    const updates = getBatchUpdates()
+    expect(updates.bardicInspirationUses).toBe(1)
+    expect(result.fontOfInspirationRestored).toBe(true)
+  })
+
+  it('CHA 8 (bonus -1) at the floored max (1) writes nothing — the at-max boundary holds with the floor', async () => {
+    stubRuntime({ bardicInspirationUses: 1 })
+    const result = await applyShortRest(makeBard({ abilities: [{ name: 'Charisma', bonus: -1 }] }), CAMPAIGN, { skipAutoRecovery: true })
+
+    const updates = getBatchUpdates()
     expect(updates.bardicInspirationUses).toBeUndefined()
     expect(result.fontOfInspirationRestored).toBe(false)
   })

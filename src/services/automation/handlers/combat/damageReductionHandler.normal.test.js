@@ -367,12 +367,23 @@ describe('damageReductionHandler - normal damage reduction', () => {
       { name: 'lightning vs elemental trigger', damageTypes: ['Lightning'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
       { name: 'thunder vs elemental trigger', damageTypes: ['Thunder'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: true },
       { name: 'slashing (no match) vs elemental trigger', damageTypes: ['Slashing'], trigger: 'acid_cold_fire_lightning_thunder_damage', expectMatch: false },
+      // B2-2 (owner ruling 2026-12-20 BATCH 2): the three case-less triggers
+      // that used to fall through to the `return true` fail-open now have
+      // their own cases — each pin proves the fail-open closed on the
+      // verifiable half (the nonmagical / chosen-type halves are owned by the
+      // lanes that hold the data; see the matchesTrigger comments).
+      { name: 'bludgeoning vs nonmagical B/P/S trigger', damageTypes: ['Bludgeoning'], trigger: 'nonmagical_bludgeoning_piercing_slashing', expectMatch: true },
+      { name: 'fire (no match) vs nonmagical B/P/S trigger', damageTypes: ['Fire'], trigger: 'nonmagical_bludgeoning_piercing_slashing', expectMatch: false },
+      { name: 'damage taken vs chosen-resistance trigger', damageTypes: ['Fire'], totalDamage: 10, trigger: 'damage_taken_of_chosen_resistance_type', expectMatch: true },
+      { name: 'zero damage vs chosen-resistance trigger', damageTypes: [], totalDamage: 0, trigger: 'damage_taken_of_chosen_resistance_type', expectMatch: false },
+      { name: 'attack roll vs ally-hit trigger', damageTypes: ['Slashing'], trigger: 'creature_hits_ally_within_5ft', rollType: 'attack', expectMatch: true },
+      { name: 'save record (no match) vs ally-hit trigger', damageTypes: ['Slashing'], trigger: 'creature_hits_ally_within_5ft', expectMatch: false },
     ];
 
     for (const tt of triggerTests) {
       it(`matches ${tt.name}`, async () => {
         damageRollback.findLastAttack.mockResolvedValue({
-          attackEvent: { targetName: 'TestHero', ...(tt.weaponType ? { weaponType: tt.weaponType } : {}) },
+          attackEvent: { targetName: 'TestHero', ...(tt.weaponType ? { weaponType: tt.weaponType } : {}), ...(tt.rollType ? { rollType: tt.rollType } : {}) },
           targetName: 'TestHero',
           totalDamage: tt.totalDamage ?? 10,
           damageTypes: tt.damageTypes,

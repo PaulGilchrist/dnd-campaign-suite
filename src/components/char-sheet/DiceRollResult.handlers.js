@@ -43,10 +43,22 @@ export function createDiceRollHandlers(props, state) {
         setTacticalUsed(true);
     };
 
+    // B6-6 (owner ruling 2026-12-20 — the #828 DRL template): the executor
+    // (CharSheet.handlers.handleTacticalMind, the CLA-352 contract) owns the
+    // uses axis — at zero Second Wind uses it REFUSES loudly ('No Second Wind
+    // uses remaining.', refusal logged, zero spends). Consume that honesty on
+    // the declare lane: the pre-fix shape set the declared face BEFORE the
+    // await and dropped the return value, so a refused declare still DISPLAYED
+    // 'use expended' though nothing was spent. Dispatch first, land the
+    // declared face only when the executor did not refuse (it returns nothing
+    // on the accept path). The offer itself is gated on remaining uses in
+    // DiceRollResult.jsx (FeatureTriggerButtons) — the loud refusal stays the
+    // backstop for stale popups.
     const handleTacticalDeclare = async (success) => {
         if (!tacticalResult || tacticalDeclared !== null) return;
+        const refusal = onTacticalMind ? await onTacticalMind({ dieValue: tacticalResult.bonus, success: success === true }) : undefined;
+        if (refusal) return;
         setTacticalDeclared(success === true);
-        if (onTacticalMind) await onTacticalMind({ dieValue: tacticalResult.bonus, success: success === true });
     };
 
     // :1124 DRL roll-popup follow-on (owner ruling 2026-12-19): the executor
@@ -69,8 +81,21 @@ export function createDiceRollHandlers(props, state) {
         setDarkOnesLuckUsed(true);
     };
 
+    // No-fallback law (B5-13, owner ruling): the live stamp is a numeric
+    // die-size string ('6'/'8'/'10'/'12' via bardicInspirationHandler's
+    // String(dieSize) — #815 proved the fallback unreachable in-app), but a
+    // silent `|| 6` would fabricate a d6 for a d12 bard on a corrupt stamp,
+    // and removing it to nothing would roll NaN. A d6 default is not
+    // rule-defined. Validate first: a valid die is used as-is; a
+    // corrupt/missing/non-positive die is a loud refusal — no roll, no
+    // writes, no dispatch (the lane's refusal idiom, mirror: the BI Defense
+    // targetAc guard below).
     const handleBardicInspiration = async () => {
-        const dieSize = parseInt(bardicInspirationDie, 10) || 6;
+        const dieSize = Number(bardicInspirationDie);
+        if (!Number.isFinite(dieSize) || dieSize <= 0) {
+            console.error('[BI] bardicInspirationDie is missing or corrupt — refusing to fabricate a die:', bardicInspirationDie);
+            return;
+        }
         const dieValue = Math.floor(Math.random() * dieSize) + 1;
         const newTotal = finalRoll + bonus + modifier + dieValue;
         setBardicInspirationResult({ d20Roll: finalRoll, dieValue, dieSize, total: newTotal });
@@ -88,7 +113,15 @@ export function createDiceRollHandlers(props, state) {
             console.error('[BI Defense] targetAc is nullish — refusing to fabricate a base AC of 0.');
             return;
         }
-        const dieSize = bardicInspirationDefenseDieSize || 6;
+        // No-fallback law (B5-13 family): a silent `|| 6` would fabricate a d6
+        // for a d10/d12 channel. Validate first (same idiom as the BI lane
+        // above): a valid die is used as-is; a corrupt/missing/non-positive
+        // die is a loud refusal — no roll, no writes, no dispatch.
+        const dieSize = Number(bardicInspirationDefenseDieSize);
+        if (!Number.isFinite(dieSize) || dieSize <= 0) {
+            console.error('[BI Defense] bardicInspirationDefenseDieSize is missing or corrupt — refusing to fabricate a die:', bardicInspirationDefenseDieSize);
+            return;
+        }
         const dieValue = Math.floor(Math.random() * dieSize) + 1;
         const newAc = props.targetAc + dieValue;
         const attackTotal = state.finalTotal;
@@ -103,7 +136,22 @@ export function createDiceRollHandlers(props, state) {
     };
 
     const handleBardicInspirationOffense = async () => {
-        const dieSize = bardicInspirationOffenseDieSize || autoDamage?.bardicInspirationOffenseDieSize || 6;
+        // No-fallback law (B5-13 family): the die resolves from a CHAIN — the
+        // direct prop first, then the autoDamage stamp; take the FIRST finite
+        // positive die in the chain. A silent `|| 6` tail would fabricate a d6
+        // for a d10/d12 channel (fabricated damage); removing it to nothing
+        // would roll NaN. Validate: an empty chain is a loud refusal — no
+        // roll, no writes, no dispatch.
+        const dieSize = [bardicInspirationOffenseDieSize, autoDamage?.bardicInspirationOffenseDieSize]
+            .map(Number)
+            .find((n) => Number.isFinite(n) && n > 0);
+        if (dieSize === undefined) {
+            console.error('[BI Offense] bardicInspirationOffenseDieSize chain is missing or corrupt — refusing to fabricate a die:', {
+                bardicInspirationOffenseDieSize,
+                autoDamageDieSize: autoDamage?.bardicInspirationOffenseDieSize,
+            });
+            return;
+        }
         const dieValue = Math.floor(Math.random() * dieSize) + 1;
         const newTotal = total + dieValue;
         setBardicInspirationOffenseResult({ dieValue, dieSize, bonusTotal: newTotal });
@@ -146,7 +194,25 @@ export function createDiceRollHandlers(props, state) {
                 }
             }
         }
-        const dieSize = diceSizes[lowestIndex] || diceSizes[0] || 6;
+        // No-fallback law (B5-13 family): the die resolves from a CHAIN — the
+        // lowest-roll's die term first, then the formula's first die term;
+        // take the FIRST finite positive die in the chain (mirror: the BI
+        // Offense chain guard above). A silent `|| 6` tail would fabricate a
+        // d6 for a Piercer's d8/d10/d12 weapon whenever the formula yields no
+        // usable dice term at all (empty/missing/corrupt formula — fabricated
+        // damage). Validate: an empty chain is a loud refusal — no roll, no
+        // writes, no dispatch.
+        const dieSize = [diceSizes[lowestIndex], diceSizes[0]]
+            .find((n) => Number.isFinite(n) && n > 0);
+        if (dieSize === undefined) {
+            console.error('[Puncture] formula carries no usable dice term — refusing to fabricate a d6:', {
+                formula,
+                rolls,
+                lowestIndex,
+                diceSizes,
+            });
+            return;
+        }
         const newRoll = Math.floor(Math.random() * dieSize) + 1;
         const newRolls = [...rolls];
         newRolls[lowestIndex] = newRoll;

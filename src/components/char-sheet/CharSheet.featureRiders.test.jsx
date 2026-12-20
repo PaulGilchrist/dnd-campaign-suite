@@ -205,14 +205,6 @@ describe('handleBardicInspiration', () => {
       expectedDescription: 'Test Character used Bardic Inspiration (1d12): +21 to Insight (d20 10 + 9 = 19 → 21). Inspiration granted by Bard.',
     },
     {
-      // String args from the popup must still sum numerically — never concatenate ('1912').
-      label: 'string popup args',
-      popupHtml: { name: 'Insight', rolls: ['10'], bonus: '9', modifier: '0' },
-      dieValue: '2',
-      dieSize: '12',
-      expectedDescription: 'Test Character used Bardic Inspiration (1d12): +21 to Insight (d20 10 + 9 = 19 → 21). Inspiration granted by Bard.',
-    },
-    {
       label: 'missing popupHtml.name defaults to "Ability Check"',
       popupHtml: { rolls: [10], bonus: 9, modifier: 0 },
       dieValue: 2,
@@ -246,6 +238,106 @@ describe('handleBardicInspiration', () => {
 
     expect(addEntry).not.toHaveBeenCalled();
     expect(mockStore.get('Test Character:bardicInspirationDie')).toBe('12');
+  });
+
+  // B6-7 honest-pin FLIP (strongest form): the string-die popup used to sum
+  // numerically ('10' + '9' = 19, the anti-'1912' fix). Under the #827
+  // template the strict RAW finiteness gate REFUSES string dice instead —
+  // computeFinalRoll passes raw values through, so a laundered '10' would
+  // concatenate ('10' + 9 = '109'). The never-concatenate guarantee is now
+  // structural (refusal, not laundering): the dice-less honest-omission face
+  // logs the validated die fact without the check-total arithmetic.
+  it('a string-die popup omits the arithmetic — the strict raw gate refuses to launder (never concatenate)', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockStore.set('Test Character:bardicInspirationDie', '12');
+    mockStore.set('Test Character:bardicInspirationGrantedBy', 'Bard');
+    try {
+      await handleBardicInspiration(createPlayerStats(), campaignName, { name: 'Insight', rolls: ['10'], bonus: '9', modifier: '0' }, '2', '12');
+
+      const entry = addEntry.mock.calls[0][1];
+      expect(entry.description).toBe('Test Character used Bardic Inspiration (1d12, rolled 2) on Insight. Inspiration granted by Bard.');
+      expect(entry.description).not.toContain('d20');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+      // The action stands — the grant clears exactly as on the honest face.
+      expect(mockStore.get('Test Character:bardicInspirationDie')).toBe(null);
+      expect(mockStore.get('Test Character:bardicInspirationGrantedBy')).toBe(null);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  // B6-7 (#827 template): the log's d20 is the MODE-SELECTED die — under
+  // advantage/disadvantage the producer stamps BOTH raw dice and rolls[0] can
+  // be the discarded one.
+  it.each([
+    {
+      label: "advantage logs the HIGHER die when rolls[0] is the discarded lower die",
+      popupHtml: { name: 'Insight', rolls: [4, 16], bonus: 9, modifier: 0, forcedMode: 'advantage' },
+      expectedDescription: 'Test Character used Bardic Inspiration (1d12): +27 to Insight (d20 16 + 9 = 25 → 27). Inspiration granted by Bard.',
+    },
+    {
+      label: "disadvantage logs the LOWER die when rolls[0] is the discarded higher die",
+      popupHtml: { name: 'Insight', rolls: [16, 4], bonus: 9, modifier: 0, forcedMode: 'disadvantage' },
+      expectedDescription: 'Test Character used Bardic Inspiration (1d12): +15 to Insight (d20 4 + 9 = 13 → 15). Inspiration granted by Bard.',
+    },
+  ])('B6-7 mode-selected check die — $label', async ({ popupHtml, expectedDescription }) => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    mockStore.set('Test Character:bardicInspirationDie', '12');
+    mockStore.set('Test Character:bardicInspirationGrantedBy', 'Bard');
+
+    await handleBardicInspiration(createPlayerStats(), campaignName, popupHtml, 2, 12);
+
+    const entry = addEntry.mock.calls[0][1];
+    expect(entry.description).toBe(expectedDescription);
+  });
+
+  it('B6-7: a dice-less popup omits the check arithmetic (never a fabricated "(0 + 9 = 9)") — the grant still clears', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockStore.set('Test Character:bardicInspirationDie', '12');
+    mockStore.set('Test Character:bardicInspirationGrantedBy', 'Bard');
+    try {
+      await handleBardicInspiration(createPlayerStats(), campaignName, { name: 'Insight', rolls: [], bonus: 9 }, 2, 12);
+
+      const entry = addEntry.mock.calls[0][1];
+      expect(entry.description).toBe('Test Character used Bardic Inspiration (1d12, rolled 2) on Insight. Inspiration granted by Bard.');
+      expect(entry.description).not.toContain('(0');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+      expect(mockStore.get('Test Character:bardicInspirationDie')).toBe(null);
+      expect(mockStore.get('Test Character:bardicInspirationGrantedBy')).toBe(null);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  // B5-13 no-fallback law (the CharSheet.handlers sibling of the DRL :93
+  // guard): the `|| 6` die-fabrication is GONE — a d6 default is not
+  // rule-defined. Validate-first: loud refusal, zero writes, grant stays armed.
+  // Exact two-argument pin (the fleet idiom — the DOL NaN-gate pin at
+  // handlers4 asserts the same way): the message names the defect, the detail
+  // object names both operands as resolved.
+  it.each([
+    { label: 'missing everywhere', dieSize: undefined, stored: null, expectedBiDieSize: 0 },
+    { label: 'corrupt (non-numeric string)', dieSize: 'd8', stored: 'abc', expectedBiDieSize: NaN },
+    { label: 'zero', dieSize: 0, stored: 0, expectedBiDieSize: 0 },
+  ])('B5-13: refuses loudly with zero writes when the BI die size is $label — the || 6 fabrication is gone', async ({ dieSize, stored, expectedBiDieSize }) => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockStore.set('Test Character:bardicInspirationDie', stored);
+    try {
+      await handleBardicInspiration(createPlayerStats(), campaignName, { name: 'Insight', rolls: [10], bonus: 9, modifier: 0 }, 2, dieSize);
+
+      expect(consoleError).toHaveBeenCalledWith(
+        '[CharSheet] handleBardicInspiration: no valid BI die size (call arg or stored grant) — refusing to fabricate a die:',
+        { dieSize, biDieSize: expectedBiDieSize },
+      );
+      expect(addEntry).not.toHaveBeenCalled();
+      // Zero writes — the grant stays armed (nothing cleared, nothing spent).
+      expect(mockStore.get('Test Character:bardicInspirationDie')).toBe(stored);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });
 
@@ -536,5 +628,50 @@ describe('handleDarkOnesLuck', () => {
     expect(mockStore.get('Test Character:darkOnesLuckUses')).toBe(0);
     const entry = addEntry.mock.calls[0][1];
     expect(entry.description).toContain('Uses remaining: 0/1');
+  });
+
+  // B6-7 (#827 template): the log's d20 is the MODE-SELECTED die — under
+  // advantage/disadvantage the producer stamps BOTH raw dice and rolls[0] can
+  // be the discarded one.
+  it.each([
+    {
+      label: "advantage logs the HIGHER die when rolls[0] is the discarded lower die",
+      popup: { name: 'Persuasion Check', rolls: [4, 16], bonus: 3, darkOnesLuckValue: 7, forcedMode: 'advantage' },
+      expectArithmetic: 'd20 16 + 3 = 19 → 26',
+      rejectArithmetic: 'd20 4 + 3',
+    },
+    {
+      label: "disadvantage logs the LOWER die when rolls[0] is the discarded higher die",
+      popup: { name: 'Persuasion Check', rolls: [16, 4], bonus: 3, darkOnesLuckValue: 7, forcedMode: 'disadvantage' },
+      expectArithmetic: 'd20 4 + 3 = 7 → 14',
+      rejectArithmetic: 'd20 16 + 3',
+    },
+  ])('B6-7 mode-selected check die — $label', async ({ popup, expectArithmetic, rejectArithmetic }) => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    mockStore.set('Test Character:darkOnesLuckUses', 3);
+
+    await handleDarkOnesLuck(createPlayerStats({ rules: '2024', abilities: [{ name: 'Charisma', bonus: 3 }] }), campaignName, popup);
+
+    const entry = addEntry.mock.calls[0][1];
+    expect(entry.description).toContain(expectArithmetic);
+    expect(entry.description).not.toContain(rejectArithmetic);
+  });
+
+  it('B6-7: a dice-less popup omits the check arithmetic (the wrapper-null shape) — the +1d10(N) clause and uses stand', async () => {
+    const { addEntry } = await import('../../services/ui/logService.js');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockStore.set('Test Character:darkOnesLuckUses', 3);
+    try {
+      await handleDarkOnesLuck(createPlayerStats({ rules: '2024', abilities: [{ name: 'Charisma', bonus: 3 }] }), campaignName, { darkOnesLuckValue: 7 });
+
+      const entry = addEntry.mock.calls[0][1];
+      expect(entry.description).toBe("Test Character used Dark One's Own Luck: +1d10(7) to Ability Check. Uses remaining: 2/3.");
+      expect(entry.description).not.toContain('(d20');
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+      // The spend still landed — the use happened.
+      expect(mockStore.get('Test Character:darkOnesLuckUses')).toBe(2);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

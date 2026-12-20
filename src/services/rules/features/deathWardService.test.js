@@ -98,13 +98,16 @@ describe('deathWardService.checkDeathWard', () => {
         // hp_change row verbatim — resurrection:true is the W11(a) audit-family
         // stamp (owner ruling 2026-12-19 BATCH 3): the full death-bucket clear
         // above makes this rescue a death→life crossing, stamped like the
-        // Undying Sentinel/Last Stand/Relentless Endurance siblings.
+        // Undying Sentinel/Last Stand/Relentless Endurance siblings. isHealing
+        // is the sign stamp (healingRoll.js law, extended to the intercept-
+        // rescue rows by owner ruling 2026-12-20 B3-5): mirrors the delta sign.
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
             type: 'hp_change',
             targetName: 'Fighter1',
             delta: 1,
             currentHp: 1,
             maxHp: 20,
+            isHealing: true,
             isUnconscious: false,
             sourceName: 'Death Ward',
             resurrection: true,
@@ -142,6 +145,7 @@ describe('deathWardService.checkDeathWard', () => {
             delta: 1,
             currentHp: 1,
             maxHp: 20,
+            isHealing: true,
             isUnconscious: false,
             sourceName: 'Death Ward',
             resurrection: true,

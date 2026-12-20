@@ -2,7 +2,9 @@
 // CLA-320 hitResolution seam (hitResolution.js runHomingStrikes/attemptHomingStrike):
 // Soulknife lv9 Soul Blades "Homing Strikes" — on a Psychic Blade miss, roll the
 // psionic die and add it; hit vs EFFECTIVE AC spends 1 Psionic Energy; natural 1
-// never converts; still-miss and zero-energy spend nothing. Data gate: 2024
+// never converts; still-miss and zero-energy spend nothing; the corrupt psionic
+// die refuses the attempt outright (A3b die-guard wave — validate-first on the
+// resolver's die face). Data gate: 2024
 // classes.json Rogue→Soul Blades level 9, lv17 energy_die_type 12 (d12 — validated
 // here through the REAL automationExpressions.getPsionicEnergyDieSize, unmocked).
 // Producer/UI seams covered elsewhere: autoRerollHandler.soul-blades.test.js,
@@ -215,6 +217,49 @@ describe('resolveHit — Homing Strikes (CLA-320 Soul Blades)', () => {
                 characterName, corrupt,
             );
             expect(logText()).not.toContain('turn a miss into a hit');
+        } finally {
+            guard.mockRestore();
+        }
+    });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim — driven here through the REAL
+    // getPsionicEnergyDieSize, unmocked, per this file's contract). The
+    // pre-fix inline `Number(…) || 6` fabricated a d6 for a falsy face, and a
+    // TRUTHY non-numeric face rode straight into Math.floor(Math.random() *
+    // face) → NaN bonus. Validate-first: loud refusal, no roll, no spend, no
+    // hit-mark, no log rows, zero writes — the miss stands and the result
+    // keeps its 'nothing attempted' defaults (developer guard: corrupt data
+    // is not a feature face, so no refusal row).
+    it('corrupt psionic die refuses the homing attempt — zero writes, stays a miss, nothing attempted', async () => {
+        randomSpy.mockReturnValue(0.99); // a valid d12 would convert — the die must never roll
+        const corruptPlayerStats = {
+            name: characterName,
+            level: 17,
+            class: {
+                name: 'Rogue',
+                major: { name: 'Soulknife' },
+                class_levels: [{ level: 17, energy: { energy_die_type: 'd12' } }],
+            },
+            _trackedResources: { psionicEnergy: { max: 12 } },
+        };
+        const guard = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await callResolveHit(8, { playerStats: corruptPlayerStats });
+
+            expect(guard).toHaveBeenCalledWith(
+                '[hitResolution] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                characterName,
+                'psionic_energy_die',
+            );
+            expect(result.hit).toBe(false);
+            expect(result.homingStrikesAttempted).toBe(false);
+            expect(result.homingStrikesUsed).toBe(false);
+            expect(energyWrites()).toHaveLength(0);
+            expect(randomSpy).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
         } finally {
             guard.mockRestore();
         }

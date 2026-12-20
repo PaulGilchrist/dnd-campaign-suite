@@ -82,10 +82,31 @@ async function spendSuperiorityOrRelentless({ auto, playerStats, campaignName, u
     if (relentlessAvailable && currentUses <= 0) {
         const superiorityDieSize = evaluateAutoExpression(auto.dieExpression || 'superiority_die', playerStats);
         const relentlessRoll = rollExpression(`1d${superiorityDieSize}`);
-        const dieValue = relentlessRoll?.total || superiorityDieSize;
+        // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
+        // wave, the A13 combatSuperiorityUtils rollManeuverDie guard (the IDENTICAL
+        // `1d<face>` + `|| dieSize` shape) + the A8 rollProtectiveFieldDie guard
+        // as template): validate-first on the roll RESULT. The die face is
+        // DATA-derived — the 'superiority_die' token resolves a level-table
+        // integer, but an authored `auto.dieExpression` can ride a dice-notation
+        // string ('2d8' passes evaluateAutoExpression verbatim), a non-integer
+        // face, or garbage (returned verbatim after its warn) — and any face
+        // that makes `1d<face>` unparseable (the parse contract's integer-sides
+        // requirement refuses it) returns null. The old `|| superiorityDieSize`
+        // tail FABRICATED the die face as the roll value into the popup and the
+        // campaign log ("Rolled dX for X" claiming a roll that never happened).
+        // A null/invalid roll is refused LOUDLY here (the error names the face +
+        // the roll face) and returns null BEFORE the latch write — the caller's
+        // refusal popup is the terminal surface: zero writes, no log row
+        // (developer guard: a corrupt roll is not a feature face). The roll IS
+        // attempted — its RESULT is what gets refused.
+        const rolledTotal = relentlessRoll?.total;
+        if (!Number.isFinite(rolledTotal)) {
+            console.error('[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:', superiorityDieSize, relentlessRoll);
+            return null;
+        }
         // W11(a): canonical { round, activeCreature } record shape.
         await setRuntimeValue(playerStats.name, 'relentlessUsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
-        return { dieValue, usedRelentless: true };
+        return { dieValue: rolledTotal, usedRelentless: true };
     }
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
     return { dieValue: 0, usedRelentless: false };

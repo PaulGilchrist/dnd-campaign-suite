@@ -116,6 +116,17 @@ function targetSpellPopupsArmed(pendingLesserRestoration, pendingHex) {
     return !!pendingLesserRestoration || !!pendingHex;
 }
 
+// B5-7: the barkskin copy floor follows the CASTER's rules field (the sheet
+// owner is the caster here) — 5e 16 / 2024 17; rules-absent defaults to 5e
+// (rulesFactory.js:27). Lane-local ternary per the #695 handler shape — the
+// shared floor helper in targetAcComputation.js pulls coverService's
+// module-load side effect, which this lane's test harness (partial
+// rangeValidation mock) cannot load. Also keeps the `?.` out of the modal
+// host's complexity budget.
+function barkskinCastDescription(playerStats) {
+    return `Choose a willing creature within range. Target's AC becomes ${playerStats?.rules === '2024' ? 17 : 16}.`;
+}
+
 function BonusActionTargetModals({ hordeBreakerTargets, setHordeBreakerTargets, hordeBreakerReady, hordeBreakerAttackItem, handleHordeBreakerTargetSelected, pendingHexSpell, handleHexAbilitySelected, handleHexCancel, pendingAid, handleAidConfirm, handleAidSkip, pendingBarkskin, handleBarkskinConfirm, handleBarkskinSkip, pendingHealingWord, handleHealingWordConfirm, handleHealingWordSkip, pendingSanctuary, handleSanctuaryConfirm, handleSanctuarySkip, pendingLesserRestoration, handleLesserRestorationConfirm, handleLesserRestorationSkip, pendingLesserRestorationTarget, setPendingLesserRestorationTarget, pendingHex, handleHexConfirm, handleHexSkip, campaignName, modalState, setModalState, warBondBondModal, setWarBondBondModal, warBondMax, playerStats }) {
     return (
         <>
@@ -144,7 +155,7 @@ function BonusActionTargetModals({ hordeBreakerTargets, setHordeBreakerTargets, 
                     targets={pendingBarkskin.creatureTargets.map(name => ({ name, type: 'creature' }))}
                     onTargetSelected={(targetName) => handleBarkskinConfirm([targetName])}
                     onSkip={handleBarkskinSkip}
-                    description="Choose a willing creature within range. Target's AC becomes 17."
+                    description={barkskinCastDescription(playerStats)}
                     confirmLabel="Cast Barkskin"
                     confirmIcon="fa-tree"
                 />
@@ -504,13 +515,13 @@ function showApplyPoisonRow(playerStats, poisonDoses, cannotAct) {
     return hasApplyPoison && Number(poisonDoses ?? 0) > 0 && !cannotAct;
 }
 
-function computeShowHordeBreakerRow({ playerStats, huntersPreyChoice, hordeBreakerReady, hordeBreakerUsedRound, cannotAct, hordeBreakerWeapon }) {
+function computeShowHordeBreakerRow({ playerStats, huntersPreyChoice, hordeBreakerReady, hordeBreakerUsedRound, cannotAct, hordeBreakerWeapon, campaignName }) {
     const hordeBreakerMarker = (playerStats.attacks || []).find(a => a.isHordeBreaker);
     const showHordeBreakerRow = !!hordeBreakerMarker
         && huntersPreyChoice === 'Horde Breaker'
         && !!hordeBreakerReady
-        && hordeBreakerReady.round === getCurrentCombatRound()
-        && hordeBreakerUsedRound?.round !== getCurrentCombatRound()
+        && hordeBreakerReady.round === getCurrentCombatRound(campaignName)
+        && hordeBreakerUsedRound?.round !== getCurrentCombatRound(campaignName)
         && !cannotAct;
     if (showHordeBreakerRow && !hordeBreakerWeapon) {
         console.error('Horde Breaker: no attack entry found for weapon', hordeBreakerReady.attackName);
@@ -1092,7 +1103,7 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         if (!hordeBreakerReady || !hordeBreakerReady.attackName) return null;
         return (playerStats.attacks || []).find(a => !a.isHordeBreaker && a.name === hordeBreakerReady.attackName) || null;
     }, [hordeBreakerReady, playerStats.attacks]);
-    const showHordeBreakerRow = computeShowHordeBreakerRow({ playerStats, huntersPreyChoice, hordeBreakerReady, hordeBreakerUsedRound, cannotAct, hordeBreakerWeapon });
+    const showHordeBreakerRow = computeShowHordeBreakerRow({ playerStats, huntersPreyChoice, hordeBreakerReady, hordeBreakerUsedRound, cannotAct, hordeBreakerWeapon, campaignName });
     const hordeBreakerAttackItem = React.useMemo(() => buildHordeBreakerAttackItem(hordeBreakerMarker, hordeBreakerWeapon), [hordeBreakerMarker, hordeBreakerWeapon]);
     const visibleHordeBreakerItem = showHordeBreakerRow ? hordeBreakerAttackItem : null;
     const displayedBonusAttacks = visibleHordeBreakerItem ? [...bonusActionAttacks, visibleHordeBreakerItem] : bonusActionAttacks;

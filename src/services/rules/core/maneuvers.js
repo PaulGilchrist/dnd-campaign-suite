@@ -174,13 +174,21 @@ export async function processManeuvers(playerStats, playerSummary, allFeatures, 
                             reactionDuration: m.reactionDuration || 'until_end_of_next_turn',
                             reactionRange: m.reactionRange || '30_ft',
                             saveDc: 'ability',
-                            // BATCH 4 STAY+REPORT (ambiguous clause): lane constant,
-                            // NOT rules-defined — the 2024 class data (classes.json,
-                            // Master of Maneuvers) defines the maneuver save DC as
-                            // 8 + STR/DEX + PB. MN-004 pins the Charisma-based DC;
-                            // converting would change player-facing behavior, so it
-                            // stays and is flagged for a separate owner ruling.
-                            saveAbility: 'CHA',
+                            // B2-7 CONVERT (owner ruling 2026-12-20): the maneuver
+                            // save DC ability follows the app's own 2024 class data —
+                            // classes.json (Battle Master → Combat Superiority)
+                            // authors saveAbility ["STR", "DEX"] + saveDc "ability"
+                            // ("Saving Throw DC = 8 + Strength/Dexterity modifier +
+                            // Proficiency Bonus"); the book agrees (2024 PHB:
+                            // "Maneuver save DC = 8 + your proficiency bonus + your
+                            // Strength or Dexterity modifier (your choice)"). The
+                            // retired 'CHA' lane constant contradicted both. The
+                            // builder mirror (automationInfoBuilder/combatSuperiority.js)
+                            // resolves the array to the higher modifier via the
+                            // canonical combat_superiority path (resolveSaveAbility +
+                            // pickBestSaveAbility); the numeric DC still folds at
+                            // prompt time via buildSaveDc (MN-020).
+                            saveAbility: ['STR', 'DEX'],
                             hasAutomation: true,
                         },
                         hasAutomation: true,

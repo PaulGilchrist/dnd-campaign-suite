@@ -344,12 +344,11 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
     });
 
     describe('Death Ward grants advantage on saves', () => {
-        it('sets saveAdvantage on the pending prompt and advantage on the save prompt', async () => {
+        it('sets advantage on the save prompt', async () => {
             isDeathWardActive.mockReturnValue(true);
 
             await runSave();
 
-            expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('saveAdvantage', true);
             expect(sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 promptId: 'test-guid-1234',
                 advantage: true,

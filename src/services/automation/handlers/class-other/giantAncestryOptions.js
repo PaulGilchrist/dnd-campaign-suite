@@ -49,7 +49,3 @@ export const GIANT_OPTIONS = [
         icon: 'fa-bolt',
     },
 ];
-
-export function getOptionByName(name) {
-    return GIANT_OPTIONS.find(o => o.name === name);
-}

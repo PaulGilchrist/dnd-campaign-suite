@@ -885,12 +885,9 @@ const advanceOneHex = useCallback(() => {
       setLastMessage(FM_MAX_EXHAUSTION_MESSAGE);
       return false;
     }
-    // resolveInitialTravelState parks the lazy getter in the synced value
-    // until a bake lands — resolve it like buildPublishSnapshot does before
-    // doing penalty arithmetic on the day's budget.
-    const dayBudget = typeof dailyBudget === 'function' ? dailyBudget() : dailyBudget;
-    const penalizedBudget = applyExhaustionSpeedPenaltyToBudget(dayBudget, 1);
-    if (penalizedBudget === dayBudget) {
+    // B7-A #47 (2026-12-20): no lazy-getter defense here — the SYNCED dailyBudget is provably numeric at every press (useSyncedState's useState unwraps the parked function default at mount; the raw init-object copy is what buildPublishSnapshot and the adoption effect resolve).
+    const penalizedBudget = applyExhaustionSpeedPenaltyToBudget(dailyBudget, 1);
+    if (penalizedBudget === dailyBudget) {
       setLastMessage(FM_ZERO_BUDGET_MESSAGE);
       return false;
     }
@@ -903,7 +900,7 @@ const advanceOneHex = useCallback(() => {
     // hex numbers the press writes — never a (5/6)^hours percent that could
     // disagree with the stored travel-dailyBudget the panel rows read.
     // Pluralization follows the app-wide inline `=== 1` ternary idiom.
-    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced from ${dayBudget} to ${penalizedBudget} hex${penalizedBudget === 1 ? '' : 'es'}.`);
+    setLastMessage(`Forced march — 1 exhaustion added to all party members. Daily budget reduced from ${dailyBudget} to ${penalizedBudget} hex${penalizedBudget === 1 ? '' : 'es'}.`);
     return true;
   }, [partyHasMaxExhaustion, addExhaustionToAll, dailyBudget, forcedMarchHours]); // eslint-disable-line react-hooks/exhaustive-deps
 

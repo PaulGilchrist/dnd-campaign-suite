@@ -103,6 +103,61 @@ function matchesTrigger(lastAttack, trigger) {
         return lastAttack.trigger === 'falling' || lastAttack.attackEvent?.trigger === 'falling';
     }
 
+    // B2-2 (owner ruling 2026-12-20 BATCH 2 — interception-feat-routing): the
+    // three supplemental trigger cases live in matchesSupplementalTrigger below
+    // — extracted as a file-local helper to keep matchesTrigger under the
+    // complexity ratchet (#295 law — the fleet idiom: this file's
+    // redirectDeclinesWithoutSaveModel / interceptionHandler's
+    // recordGateRefusal). The fail-open default for any OTHER trigger moves
+    // there unchanged (the ruling's scope: close the three named triggers, no
+    // global fail-open removal).
+    return matchesSupplementalTrigger(lastAttack, trigger);
+}
+
+// B2-2 (owner ruling 2026-12-20 BATCH 2 — interception-feat-routing): three
+// authored triggers had NO case in matchesTrigger and fell through to its bare
+// `return true` fail-open (the CLA-315/#709 family law: every typed trigger
+// gets its own case, never the fail-open default). Each case gates on the half
+// its inputs (the lastAttack record) can honestly verify; the unverifiable half
+// is named in the comment and owned by the lane that holds the data.
+function matchesSupplementalTrigger(lastAttack, trigger) {
+    if (trigger === 'nonmagical_bludgeoning_piercing_slashing') {
+        // 5e Heavy Armor Master (public/data/feats.json) — the B/P/S half is
+        // the verifiable gate, the same shape as the bludgeoning/piercing/
+        // slashing sibling in matchesTrigger. The nonmagical half is
+        // GM-adjudicated: CLA-023 forbids guessing magic from damage type (the
+        // GM's attacker-keyed magicalWeaponAttacks flag is the signal source),
+        // and the record-only inputs cannot gate that half here.
+        const types = lastAttack.damageTypes || [];
+        return types.some(t =>
+            t.toLowerCase() === 'bludgeoning' ||
+            t.toLowerCase() === 'piercing' ||
+            t.toLowerCase() === 'slashing'
+        );
+    }
+
+    if (trigger === 'damage_taken_of_chosen_resistance_type') {
+        // Resistance cantrip (public/data/spells.json + 2024/spells.json) — the
+        // chosen-type byte match is the PASSIVE lane's gate (automationPassives
+        // chosenResistanceGateAllows, runtime resistanceChosenDamageType) and
+        // Energy Redirection's handler home (reactionDamageHandler). This case
+        // closes the fail-open on the verifiable "damage taken" half: a
+        // zero-damage stamp no longer satisfies the trigger.
+        const types = lastAttack.damageTypes || [];
+        return types.length > 0 || lastAttack.totalDamage > 0;
+    }
+
+    if (trigger === 'creature_hits_ally_within_5ft') {
+        // Interception family — B2-2 routes the feat row (and the fighting-style
+        // synthesis) to type 'interception' (interceptionHandler), so this case
+        // is defense-in-depth for any damage_reduction-lane consumer: the
+        // canonical attack-roll stamp (#803 law — interceptionHandler's own
+        // record gate) is required; a save/check/missing-rollType record fails
+        // CLOSED. The ally/within-5-ft/hit halves are the handler lane's gates —
+        // it owns the record, range, and holder-exclusion checks.
+        return lastAttack.attackEvent?.rollType === 'attack';
+    }
+
     return true;
 }
 

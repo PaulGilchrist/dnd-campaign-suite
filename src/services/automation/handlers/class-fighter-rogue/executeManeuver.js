@@ -29,6 +29,15 @@ function resolveManeuverTargetName(targetInfo) {
     return (target && target.name) || null;
 }
 
+// W10(a) spend-on-confirm effect set (owner ruling 2026-12-20 B4-4 — the
+// BATCH 5 / #821 remainder item 7 shape extended to the residual picker
+// siblings): the effects whose RUNNER step opens a picker (rallyChoice /
+// baitAndSwitchChoice / sweepingAttackTarget) — their die spend defers to the
+// picker's confirm leg (spendSuperiorityDieOnConfirm); the modal payload
+// carries expendedDie beside dieValue. Every other effect applies immediately
+// (no picker, no cancel face) and keeps the handle-time spend.
+const PICKER_EFFECTS = new Set(['temp_hp', 'ac_bonus_and_swap', 'secondary_damage']);
+
 // MN-015: size gate runs BEFORE the die roll so a refusal never expends a die.
 async function checkManeuverSizeGate(maneuver, targetName, playerStats, campaignName, auto) {
     if (!targetName || !maneuver.sizeLimit) return null;
@@ -82,16 +91,14 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
 
     const { dieValue, dieDescription, expendedDie, superiorityDieSize } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
     // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
-    // item 7): Rally (temp_hp) opens the rallyChoice picker — the open leg
+    // item 7; extended to the bait/sweeping picker faces by owner ruling
+    // 2026-12-20 B4-4): every PICKER_EFFECTS row opens a picker — the open leg
     // rolls (the modal displays the face) but spends NOTHING; the spend intent
     // transports via the step ctx's expendedDie into the modal payload and the
     // picker's confirm leg (spendSuperiorityDieOnConfirm) is the ONE spend
     // leg, so a cancelled pick wastes nothing. Every other effect applies
     // immediately (no picker, no cancel face) and keeps the handle-time spend.
-    // (The baitAndSwitchChoice/sweepingAttackTarget picker faces keep their
-    // handle-time spend — their confirm legs ride a follow-on dispatch,
-    // outside the BATCH 5 fence.)
-    if (maneuver.effect !== 'temp_hp') {
+    if (!PICKER_EFFECTS.has(maneuver.effect)) {
         await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
     }
 
@@ -156,6 +163,7 @@ const RUNNER_STEPS = [
     maneuver: m,
     description: d + ` You or an ally gains +${ctx.dieValue} AC until the start of your next turn.`,
     dieValue: ctx.dieValue,
+    expendedDie: ctx.expendedDie,
     playerStats: ctx.playerStats,
     campaignName: ctx.campaignName,
 }),
@@ -211,7 +219,7 @@ const RUNNER_STEPS = [
     },
     {
         test: m => m.effect === 'secondary_damage',
-        run: (m, d, ctx) => runSweepingAttack({ maneuver: m, auto: ctx.auto, dieDescription: ctx.dieDescription, dieValue: ctx.dieValue, targetName: ctx.targetName, playerStats: ctx.playerStats, campaignName: ctx.campaignName }),
+        run: (m, d, ctx) => runSweepingAttack({ maneuver: m, auto: ctx.auto, dieDescription: ctx.dieDescription, dieValue: ctx.dieValue, expendedDie: ctx.expendedDie, targetName: ctx.targetName, playerStats: ctx.playerStats, campaignName: ctx.campaignName }),
     },
     {
         test: m => m.effect === 'attack_roll_bonus',
@@ -324,7 +332,7 @@ async function runManeuverSave(maneuver, auto, targetName, playerStats, campaign
     return description;
 }
 
-async function buildBaitAndSwitchModal({ maneuver, description, dieValue, playerStats, campaignName }) {
+async function buildBaitAndSwitchModal({ maneuver, description, dieValue, expendedDie, playerStats, campaignName }) {
     const cs = await getCombatContext(campaignName);
     const allies = cs?.creatures?.filter(c =>
         c.name !== playerStats.name
@@ -345,7 +353,12 @@ async function buildBaitAndSwitchModal({ maneuver, description, dieValue, player
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-20 B4-4):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             options,
             description,
@@ -498,10 +511,14 @@ async function runRiposte({ maneuver, auto, description, targetName, dieValue, s
 
 // MN-018: Sweeping Attack must offer a real chooser for a creature within
 // 5 feet of the ORIGINAL target and re-use the ORIGINAL attack roll vs that
-// creature's AC. The die is already expended above. Stash the pending
+// creature's AC. The die is rolled above but NOT spent (W10(a) spend-on-
+// confirm — owner ruling 2026-12-20 B4-4: the spend intent rides the payload
+// to the picker's confirm leg, spendSuperiorityDieOnConfirm). Stash the pending
 // payload (RAW combatants — CLA-326 crash lesson) so executeSweepingAttack
-// can run the AC test + apply damage on confirm. No phantom damage claim.
-async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, targetName, playerStats, campaignName }) {
+// can run the AC test + apply damage on confirm — it re-reads the stash
+// FRESH at confirm (the ruling's confirm-re-read leg; the stash dieValue is
+// the displayed, consumed face). No phantom damage claim.
+async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, expendedDie, targetName, playerStats, campaignName }) {
     const cs = await getCombatContext(campaignName);
     const lastAttack = (await getRuntimeValue('campaign', 'lastAttack', campaignName)) || {};
     const damageType = lastAttack.damageType || maneuver.damageType || (console.error('[MN-018] Sweeping Attack: no original attack damageType in lastAttack'), 'Slashing');
@@ -547,7 +564,14 @@ async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, tar
         payload: {
             playerStats,
             campaignName,
+            // W10(a) die-value transport (owner ruling 2026-12-20 B4-4):
+            // the rolled face + the spend intent ride the picker payload to
+            // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+            // confirm; the displayed face IS the consumed face. The
+            // pendingSweepingAttack stash carries the roll data for
+            // executeSweepingAttack's fresh confirm-time re-read.
             dieValue,
+            expendedDie,
             maneuverName: maneuver.name,
             damageType,
             primaryTarget: targetName,
@@ -559,7 +583,11 @@ async function runSweepingAttack({ maneuver, auto, dieDescription, dieValue, tar
             type: 'ability_use',
             characterName: playerStats.name,
             abilityName: maneuver.name,
-            description: `${maneuver.name}: ${dieDescription} Expend 1 Superiority Die.`,
+            // No spend claim at open (owner ruling 2026-12-20 B4-4 — the #866
+            // Commander's Strike precedent): the row flushes while the picker
+            // is open and the die is NOT yet spent; the confirm leg's outcome
+            // rows (executeSweepingAttack) record what actually landed.
+            description: `${maneuver.name}: ${dieDescription}`,
         }],
     };
 }

@@ -2456,12 +2456,12 @@
         "casting_time": "Action",
         "level": 4,
         "upcast_at_slot_level": {
-            "4": "10 ft. redius",
-            "5": "15 ft. redius",
-            "6": "20 ft. redius",
-            "7": "25 ft. redius",
-            "8": "30 ft. redius",
-            "9": "35 ft. redius"
+            "4": "10 ft. radius",
+            "5": "15 ft. radius",
+            "6": "20 ft. radius",
+            "7": "25 ft. radius",
+            "8": "30 ft. radius",
+            "9": "35 ft. radius"
         },
         "attack_type": null,
         "damage": null,
@@ -7526,6 +7526,7 @@
         "automation": {
             "type": "hypnotic_pattern",
             "saveType": "WIS",
+            "saveDc": "spell_save_dc",
             "range": "120 feet",
             "duration": "Concentration, up to 1 minute"
         }
@@ -8836,7 +8837,6 @@
         ],
         "automation": {
             "type": "maze",
-            "saveType": "WIS",
             "range": "60 feet"
         }
     },
@@ -13291,6 +13291,7 @@
         "automation": {
             "type": "hypnotic_pattern",
             "saveType": "WIS",
+            "saveDc": "spell_save_dc",
             "range": "120 feet",
             "duration": "Concentration, up to 1 minute"
         }

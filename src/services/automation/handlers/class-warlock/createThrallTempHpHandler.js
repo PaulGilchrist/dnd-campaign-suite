@@ -41,7 +41,23 @@ function evaluateThrallTempHp(expr) {
     } catch (_e) {
         // If expression evaluation fails, try rolling
         const dieRoll = rollExpression(expr);
-        return dieRoll?.total || 0;
+        // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave,
+        // the A8 rollProtectiveFieldDie / rollPsionicDamage guards as template):
+        // validate-first on the roll RESULT. The expression reached here because
+        // it is NOT evaluable arithmetic (new Function threw); a face that is
+        // ALSO unparseable as dice (garbage/junk text) makes rollExpression
+        // return null, and the old `|| 0` tail FABRICATED a 0 temp-HP value out
+        // of the defect — a silent no-op that hid the corrupt expression. A
+        // null/invalid roll is refused LOUDLY here (the error names the
+        // expression + the roll face) and returns null — the caller's refusal
+        // grants nothing (developer guard: corrupt data is not a feature face,
+        // zero writes, no log row).
+        const rolledTotal = dieRoll?.total;
+        if (!Number.isFinite(rolledTotal)) {
+            console.error('[createThrallTempHp] temp HP expression is neither evaluable arithmetic nor rollable — refusing to fabricate a value:', expr, dieRoll);
+            return null;
+        }
+        return rolledTotal;
     }
 }
 
@@ -79,6 +95,13 @@ export async function handle(action, playerStats, campaignName) {
         .replace(/charisma modifier/gi, chaMod);
 
     const tempHp = evaluateThrallTempHp(expr);
+
+    // null = corrupt-expression refusal (evaluateThrallTempHp logged the defect
+    // loudly) — the turn-start re-arm grants nothing, zero writes. Explicit
+    // face: null is a refusal, never a coercible 0.
+    if (tempHp == null) {
+        return null;
+    }
 
     if (tempHp <= 0) {
         return null;

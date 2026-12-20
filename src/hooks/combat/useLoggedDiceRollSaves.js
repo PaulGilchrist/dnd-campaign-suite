@@ -16,6 +16,7 @@ import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/
 import { abilitySaveDisadvantageActive } from '../../services/combat/conditions/targetEffectDefinitions.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
+import { computeSaveAdvantage } from '../../services/shared/saveRollAdvantage.js';
 
 function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType) {
     let disadvantage = pending.metamagicHeighten || false;
@@ -74,38 +75,6 @@ function rollBlessSaveBonus(targetEffects, pending) {
     return r ? r.total : 0;
 }
 
-// CLA-324: against_spell advantage only on saves against spells — spell-origin is
-// identifiable from the pending prompt flag or a spell-save-owned lastAttack stamp.
-function hasSpellOriginSaveAdvantage(targetSaveModifiers, pending, campaignName) {
-    const hasAgainstSpellAdvantage = targetSaveModifiers.some(mod => mod.target === 'saving_throw' && mod.effect === 'advantage' && mod.condition === 'against_spell');
-    if (!hasAgainstSpellAdvantage) return false;
-    const lastAttackOrigin = getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
-    const spellOrigin = pending.isSpellDamage === true ||
-      (lastAttackOrigin.rollType === 'spell-save' && (!pending.attackerName || lastAttackOrigin.attackerName === pending.attackerName));
-    return spellOrigin;
-}
-
-// BA-001: 2014-only clause — 2024 Dodge grants attack-roll disadvantage
-// against the dodger, NOT advantage on Dexterity saving throws.
-function hasDodgeDexSaveAdvantage(targetActiveBuffs, saveType, targetChar) {
-    const isDodging = Array.isArray(targetActiveBuffs) && targetActiveBuffs.some(b => b.effect === 'dodge');
-    return isDodging && saveType.toUpperCase() === 'DEX' && (targetChar?.rules || '5e') !== '2024';
-}
-
-function computeSaveAdvantage(pending, saveType, targetEffects, targetChar, campaignName) {
-    const targetSaveModifiers = targetChar?.saveModifiers || targetChar?.computedStats?.saveModifiers || [];
-    const advantage = hasSpellOriginSaveAdvantage(targetSaveModifiers, pending, campaignName);
-    const targetActiveBuffs = getRuntimeValue(pending.targetName, 'activeBuffs', campaignName) || [];
-    const dodgeAdvantage = hasDodgeDexSaveAdvantage(targetActiveBuffs, saveType, targetChar);
-    const beaconWisAdvantage = targetEffects.some(te => te.effect === 'beacon_of_hope') && saveType.toUpperCase() === 'WIS';
-    const circleOfPowerAdvantage = isCircleOfPowerActive(pending.targetName, campaignName);
-    return {
-        saveAdvantage: advantage || dodgeAdvantage || beaconWisAdvantage || circleOfPowerAdvantage,
-        circleOfPowerAdvantage,
-        targetActiveBuffs,
-    };
-}
-
 // CLA-211: the Leading Evasion chooser is authoritative — ONLY the
 // GM-ticked allies fold; Skip (evasionDeclined) grants nobody, and an
 // unselected quick-roll target pays full on a failed save.
@@ -114,6 +83,33 @@ function resolveSharedEvasionFlags({ pending, evasionOptions, isIncapacitated, h
     const { selectedAllies, evasionDeclined } = evasionOptions || {};
     if (hasOwnEvasion || evasionDeclined) return { hasSelectedEvasion: false, hasSharedEvasion: false };
     return { hasSelectedEvasion: !isIncapacitated && (selectedAllies?.has?.(pending.targetName) || false), hasSharedEvasion: false };
+}
+
+// B5-6 (single-shape law): the lane's FOURTH computeSaveAdvantage copy
+// converged onto the shared canonical census (services/shared/
+// saveRollAdvantage.js — W15(a) "REROLLS READ ALL ADVANTAGE SOURCES"):
+// quick-roll reads the FULL advantage census through the SAME shape the
+// modal + reroll lanes use. The lane's pending prompt record is the census
+// 'current' (the lane's saveType parameter authoritative); the lane's
+// disadvantage census (consumeSaveDisadvantage) rides hasDisadvantage so the
+// canonical census-order law holds — rollSaveForCreature already kept the
+// LOWER die when both flags were set, so the roll outcome is unchanged. The
+// tuple's other two faces are caller-side reads now (the canonical shape
+// returns the boolean census): the evasion-ledger label consults Circle of
+// Power directly; the shield check reads the target's activeBuffs.
+// Hoisted sibling to keep quickRollPlayerSave under the §45 complexity
+// ceiling (same idiom as resolveSharedEvasionFlags).
+function resolveQuickRollSaveAdvantage({ pending, saveType, disadvantage, targetChar, allCharacters, campaignName }) {
+    const saveAdvantage = computeSaveAdvantage({
+        current: { ...pending, saveType },
+        campaignName,
+        hasDisadvantage: disadvantage,
+        saveModifiers: targetChar?.saveModifiers || targetChar?.computedStats?.saveModifiers || [],
+        characters: allCharacters,
+    });
+    const circleOfPowerAdvantage = isCircleOfPowerActive(pending.targetName, campaignName);
+    const targetActiveBuffs = getRuntimeValue(pending.targetName, 'activeBuffs', campaignName) || [];
+    return { saveAdvantage, circleOfPowerAdvantage, targetActiveBuffs };
 }
 
 function resolveEvasionFlags({ pending, targetChar, normalizedSaveType, evasionOptions, campaignName }) {
@@ -367,8 +363,9 @@ export function createSaves(deps) {
         const baneAttacker = rollBaneAttackerBonus(targetEffects, pending);
         const blessSaveBonus = rollBlessSaveBonus(targetEffects, pending);
 
-        const targetChar = (charactersRef.current || []).find(c => c.name === pending.targetName);
-        const { saveAdvantage, circleOfPowerAdvantage, targetActiveBuffs } = computeSaveAdvantage(pending, saveType, targetEffects, targetChar, campaignName);
+        const allCharacters = charactersRef.current || [];
+        const targetChar = allCharacters.find(c => c.name === pending.targetName);
+        const { saveAdvantage, circleOfPowerAdvantage, targetActiveBuffs } = resolveQuickRollSaveAdvantage({ pending, saveType, disadvantage, targetChar, allCharacters, campaignName });
         // Restore Balance (CLA-295, Q2): the armed flag is consumed here too —
         // saves are d20 rolls, so the reaction answers them like attack rolls.
         const saveMode = await maybeCancelSaveForcedMode({ disadvantage, saveAdvantage, pending, combatSummary, campaignName });
@@ -392,7 +389,6 @@ export function createSaves(deps) {
 
         finalDamage = await adjustQuickRollCantripDamage(finalDamage, pending, saveResult, campaignName, characterName);
         const ignoreResistance = (pending.playerStats && hasIgnoreResistance(pending.playerStats, pending.damageType)) || false;
-        const allCharacters = charactersRef.current || [];
         const applyResult = await applyDamageToTarget(combatSummary, pending.targetName, finalDamage, [pending.damageType], { campaignName, characters: allCharacters, ignoreResistance: ignoreResistance, attackerName: pending.attackerName || characterName });
 
         storage.set('combatSummary', combatSummary, campaignName);

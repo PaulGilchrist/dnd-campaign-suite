@@ -26,7 +26,9 @@
 // spellPreparationService.shadowTouched) · class.expertise-before-expertSkills
 // order (T5) · retired top-level fightingStyles no-lift pin (T6 — the factory
 // sibling stubs the trunk, so only this file pins the REAL trunk) · legacy "N
-// from: X" placeholder filter (T7).
+// from: X" placeholder filter (T7) · B1-7 magic-item saving_throw_bonus fold
+// (T8 — the save-side twin of the ungated AC lane; disk-read magic-items.json
+// rows; the fold semantics' pure twin lives in rules-magicItems.js).
 //
 // MOCK GRAPH DISCIPLINE: each vi.mock factory enumerates the COMPLETE export set
 // of its live-graph importer (a missing export turns a future thunk-invoke into
@@ -36,6 +38,7 @@
 // zero timers/Date.now.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import rules from './rules.js'
+import MAGIC_ITEMS from '../../../public/data/magic-items.json'
 
 const { runtimeStore } = vi.hoisted(() => ({ runtimeStore: new Map() }))
 
@@ -269,10 +272,10 @@ const makeSummary = (overrides = {}) => ({
   ...overrides,
 })
 
-const getStats = (playerSummary) => rules.getPlayerStats({
+const getStats = (playerSummary, { allMagicItems = [] } = {}) => rules.getPlayerStats({
   allClasses: [],
   allEquipment: [],
-  allMagicItems: [],
+  allMagicItems,
   allRaces: [],
   allSpells: [],
   playerSummary,
@@ -579,5 +582,83 @@ describe('rules.getPlayerStats trunk orchestration', () => {
     expect(result.skillProficiencies).toStrictEqual(['Athletics'])
 
     getProficiencies.mockImplementation((_playerStats, skill) => (skill ? [2, ['Athletics']] : [4, ['Bagpipes']]))
+  })
+
+  // T8 — B1-7 (test-maintain-adjudications.md): the magic-item
+  // saving_throw_bonus fold (rules-magicItems.js applyMagicItemSaveBonuses,
+  // trunk call right after abilities). The save-side twin of the ungated AC
+  // lane (applyProtectionItems, W2(a) ruling 2026-12-18): the catalog field
+  // had ZERO consumers before this lane, silently dropping the Cloak/Ring +1
+  // saving throw for both rulesets. These pins kill the deleted trunk call, a
+  // pre-abilities placement (the fold mutates getAbilities' output rows), and
+  // any ruleset gate (both directions pinned). Catalog rows are DISK-READ
+  // (public/data/magic-items.json bonuses.saving_throw_bonus), never
+  // transcribed. The abilityCalc lane stubs model the real twins' save
+  // contract (rows carry save — the real getAbilities always sets it) via
+  // mockImplementationOnce, consumed by the single trunk call per test, so
+  // the shared default rows never leak into the T1/T2 goldens.
+  describe('magic-item saving_throw_bonus fold (B1-7)', () => {
+    const cloak = MAGIC_ITEMS.find((item) => item.name === 'Cloak of Protection')
+    const ring = MAGIC_ITEMS.find((item) => item.name === 'Ring of Protection')
+    const iounStone = MAGIC_ITEMS.find((item) => item.name === 'Ioun Stone of Protection')
+
+    it('5e: Cloak + Ring fold +2 into every ability save (disk rows declare saving_throw_bonus: 1 each)', async () => {
+      const { getAbilities } = await import('./core/abilityCalc.js')
+      getAbilities.mockImplementationOnce(() => [
+        { name: 'Strength', bonus: 2, totalScore: 14, save: 5 },
+        { name: 'Dexterity', bonus: 3, totalScore: 16, save: 6 },
+        { name: 'Constitution', bonus: 2, totalScore: 14, save: 5 },
+        { name: 'Intelligence', bonus: 1, totalScore: 12, save: 4 },
+        { name: 'Wisdom', bonus: 0, totalScore: 10, save: 3 },
+        { name: 'Charisma', bonus: 0, totalScore: 10, save: 3 },
+      ])
+
+      const result = await getStats(makeSummary({
+        inventory: { magicItems: [{ name: 'Cloak of Protection' }, { name: 'Ring of Protection' }], equipped: [] },
+      }), { allMagicItems: [cloak, ring] })
+
+      expect(result.abilities.map((ability) => ability.save)).toEqual([7, 8, 7, 6, 5, 5])
+    })
+
+    it('2024: Cloak alone folds +1 (shared catalog — magicItems2024 aliases the same rows)', async () => {
+      const { getAbilities: getAbilities2024 } = await import('./core/abilityCalc2024.js')
+      getAbilities2024.mockImplementationOnce(() => [
+        { name: 'Strength', bonus: 1, totalScore: 12, save: 4 },
+        { name: 'Dexterity', bonus: 4, totalScore: 18, save: 7 },
+        { name: 'Constitution', bonus: 3, totalScore: 16, save: 6 },
+        { name: 'Intelligence', bonus: 0, totalScore: 10, save: 3 },
+        { name: 'Wisdom', bonus: 2, totalScore: 14, save: 5 },
+        { name: 'Charisma', bonus: 0, totalScore: 10, save: 3 },
+      ])
+
+      const result = await getStats(makeSummary({
+        rules: '2024',
+        level: 9,
+        class: { name: 'Monk', major: { name: 'Warrior of Mercy' } },
+        inventory: { magicItems: [{ name: 'Cloak of Protection' }], equipped: [] },
+      }), { allMagicItems: [cloak] })
+
+      expect(result.abilities.map((ability) => ability.save)).toEqual([5, 8, 7, 4, 6, 4])
+    })
+
+    it('control: a catalog row WITHOUT saving_throw_bonus leaves every save untouched', async () => {
+      const { getAbilities } = await import('./core/abilityCalc.js')
+      getAbilities.mockImplementationOnce(() => [
+        { name: 'Strength', bonus: 2, totalScore: 14, save: 5 },
+        { name: 'Dexterity', bonus: 3, totalScore: 16, save: 6 },
+        { name: 'Constitution', bonus: 2, totalScore: 14, save: 5 },
+        { name: 'Intelligence', bonus: 1, totalScore: 12, save: 4 },
+        { name: 'Wisdom', bonus: 0, totalScore: 10, save: 3 },
+        { name: 'Charisma', bonus: 0, totalScore: 10, save: 3 },
+      ])
+
+      // Ioun Stone of Protection declares bonuses.ac_bonus only (disk-read) —
+      // the fold must skip it exactly like a non-declaring item.
+      const result = await getStats(makeSummary({
+        inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
+      }), { allMagicItems: [iounStone] })
+
+      expect(result.abilities.map((ability) => ability.save)).toEqual([5, 6, 5, 4, 3, 3])
+    })
   })
 })

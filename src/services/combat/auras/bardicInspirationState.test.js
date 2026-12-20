@@ -47,6 +47,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 
 import classes5e from '../../../../public/data/classes.json';
 import classes2024 from '../../../../public/data/2024/classes.json';
+import { computeTrackedResources } from '../../rules/trackedResources.js';
 
 // Runtime store stand-in: mutable per-key map, read by exact key.
 let runtime;
@@ -222,6 +223,36 @@ describe('hasBardicInspirationOffense', () => {
     const stats = bard();
     expect(hasBardicInspirationOffense(stats, 'Campaign')).toBe(true);
     expect(hasBardicInspirationOffense(stats.name, 'Campaign')).toBe(false);
+  });
+});
+
+// W1(a) minimum-1 floor wiring (owner ruling SESSION 20): the seed floor in
+// trackedResources.js addChannelAndInspiration (sibling maxGD/maxWP floors)
+// seeds a fresh CHA≤10 bard {1,1} instead of the raw {0,0}/{-1,-1}. These
+// gates' _trackedResources fallback branch is the FRESH-bard read (no runtime
+// uses key yet) — pre-floor the {0,0} seed made a fresh CHA≤10 bard read 0
+// available here (never offered BI); the seed floor resolves the face, so no
+// gate-side floor exists (a gate floor would ALSO mask a genuinely-spent
+// pool of 0 — the spent face must stay 0). Real seed module → real gates:
+// the two W1(a) faces pinned end-to-end in one wiring test.
+describe('W1(a) floored seed wiring — fresh CHA≤10 bard', () => {
+  it.each([
+    ['CHA 10 (bonus 0)', 0],
+    ['CHA 8 (bonus -2)', -2],
+  ])('%s: computeTrackedResources seeds {1,1} → both availability gates read 1 with no runtime uses key', (_label, chaBonus) => {
+    const stats = {
+      name: 'BardPlayer',
+      class: { name: 'Bard' },
+      level: 3,
+      abilities: [{ name: 'Charisma', bonus: chaBonus }],
+    };
+    stats._trackedResources = computeTrackedResources(stats);
+    expect(stats._trackedResources.bardicInspirationUses).toEqual({ current: 1, max: 1 });
+
+    // Fresh bard: no runtime uses key — both gates take the _trackedResources
+    // fallback branch onto the floored seed.
+    expect(hasBardicInspirationDefense('BardPlayer', 'Campaign', stats)).toBe(true);
+    expect(hasBardicInspirationOffense(stats, 'Campaign')).toBe(true);
   });
 });
 

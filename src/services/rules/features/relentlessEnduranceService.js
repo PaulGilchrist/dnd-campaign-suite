@@ -58,12 +58,16 @@ export function checkRelentlessEndurance(creature, playerComputed, campaignName)
     // audit/display-only flag (HpChangeEntry dove/badge face; no logic branch
     // reads it). Literal true is honest: the crossing always lands
     // (newHp ≥ 1, isDead:0 written above).
+    // Sign stamp (owner ruling 2026-12-20 B3-5, adjudicated sign law from
+    // healingRoll.js: isHealing mirrors the delta sign, never claimed beside
+    // a non-heal) — mirrors the #831 siblings (undyingSentinel/boonOfRecovery).
     addEntry(campaignName, {
         type: 'hp_change',
         targetName: creature.name,
         delta: newHp,
         currentHp: newHp,
         maxHp: maxHp,
+        isHealing: newHp > 0,
         isUnconscious: false,
         sourceName: 'Relentless Endurance',
         resurrection: true,

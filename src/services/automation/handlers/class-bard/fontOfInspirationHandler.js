@@ -3,7 +3,15 @@ import { addEntry } from '../../../ui/logService.js';
 
 function getBardicInspirationMax(playerStats) {
     const charisma = playerStats.abilities?.find(a => a.name === 'Charisma');
-    return charisma?.bonus || 0;
+    // W1(a) minimum-1 floor (owner ruling SESSION 20; the sibling maxGD/maxWP
+    // seed floors in trackedResources.js and C5's short-rest re-seed floor in
+    // restRules-shortRest.js addFontOfInspirationUpdates — same
+    // Math.max(bonus || 0, 1) shape): BI's max is "Charisma modifier (minimum
+    // of once)" (both rulesets' Bardic Inspiration text). Un-floored, a CHA≤10
+    // bard read "already at maximum (0/0)" and could NEVER spend a Font of
+    // Inspiration slot — fail-closed (honest direction), but not RAW's
+    // "minimum of once". Read-time only: the floor never writes state.
+    return Math.max(charisma?.bonus || 0, 1);
 }
 
 function findLowestAvailableSpellSlot(playerStats) {
@@ -37,8 +45,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // spend and the BI regain commit together, found in the full trace of the
     // cited :59-61 site; an Infinity biStored is already refused by `>= biMax`,
     // so this arm catches the NaN face.) The default leg is provably finite
-    // (charisma bonus || 0, coerced), so non-finite can ONLY be a corrupt stored
-    // bucket. Refuse loudly, ZERO writes. Finiteness, not typeof.
+    // (W1(a)-floored charisma bonus, coerced), so non-finite can ONLY be a
+    // corrupt stored bucket. Refuse loudly, ZERO writes. Finiteness, not typeof.
     if (!Number.isFinite(biStored)) {
         console.error('[fontOfInspirationHandler] Refusing regain — stored bardicInspirationUses is not a finite number:', playerName);
         return {

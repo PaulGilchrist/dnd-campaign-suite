@@ -1,4 +1,5 @@
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../critFormulaStamp.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 // Ruling [8] 2026-12-19 (strict 2014 RAW): the 2014 Hunter's Mark text lands the
@@ -18,6 +19,16 @@ function isSpellAttackContext(ctx) {
     || ctx.attack?.attackType === 'spell'
     || !!ctx.attack?.school
     || ctx.attack?.isWeaponAttack === false;
+}
+
+// B2-1 crit dispatcher (complexity ratchet — the handler sits AT 15, so the
+// ternaries live here instead of inline). Owner ruling 2026-12-20
+// [B2-1 fleet-rider-crit]: the mark die is part of THIS attack's damage dice,
+// so a crit rolls it through the canonical doubled dispatcher (#833 template —
+// dice-only doubling) and the appended group carries the sheet-lane `*2` marker.
+function rollMarkDie(die, wasCrit) {
+  const r = wasCrit ? rollExpressionDoubled(die) : rollExpression(die);
+  return { r, display: wasCrit ? markCritDoubledGroups(die) : die };
 }
 
 export const huntersMarkDamage = {
@@ -44,11 +55,13 @@ export const huntersMarkDamage = {
     const isFoeSlayer = ctx.playerStats.class?.name === 'Ranger' && ctx.playerStats.level >= 20;
     const die = isFoeSlayer ? '1d10' : '1d6';
 
-    const r = rollExpression(die);
+    // The B2-1 crit-aware doubled roll + `*2` display fragment live in the
+    // file-local dispatcher (complexity ratchet) — see rollMarkDie above.
+    const { r, display } = rollMarkDie(die, !!ctx.isCrit);
     if (!r) return { data: prevData };
 
     const data = {
-      formula: `${prevData.formula} + ${die} [force]`,
+      formula: `${prevData.formula} + ${display} [force]`,
       total: prevData.total + r.total,
       rolls: [...(prevData.rolls || []), ...r.rolls],
     };

@@ -207,6 +207,10 @@ describe('executeAttackRiderManeuver', () => {
         expect(result.payload.description).toContain('Added 4 to the damage roll');
         expect(result.dieValue).toBe(4);
         expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+        // W10(a) shape honesty (B4-4b): a non-picker lane keeps its handle-time
+        // spend and carries NO transport field — an expendedDie stamp here
+        // would misreport an already-spent roll as confirm-owed.
+        expect(result.expendedDie).toBeUndefined();
     });
 
     it('handles save failure with prone effect', async () => {
@@ -317,6 +321,16 @@ describe('executeAttackRiderManeuver', () => {
 
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('sweepingAttackTarget');
+        // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
+        // rolls + displays the face but spends NOTHING — the spend intent rides
+        // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm,
+        // shared with the executeManeuver.js runSweepingAttack producer); a
+        // cancelled pick wastes nothing. The open log row makes NO spend claim
+        // (it flushes while the picker is open and the die is not yet spent —
+        // the #866 Commander's Strike precedent).
+        expect(result.payload.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
     // fixpass#327: the rider chooser payload must carry the maneuver's OWN name
@@ -375,6 +389,30 @@ describe('executeAttackRiderManeuver', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('Reaction to move');
+    });
+
+    // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4b — the B4-4 shape
+    // extended to the host-opened ally picker): the ally_movement open leg
+    // rolls + displays the face but spends NOTHING — the spend intent rides
+    // the result (expendedDie) to openManeuveringAllyModal's confirm leg
+    // (spendSuperiorityDieOnConfirm); a cancelled pick wastes nothing. The
+    // open log row makes NO spend claim (it flushes while the picker is open
+    // and the die is not yet spent — the #866 Commander's Strike precedent).
+    it('defers the ally_movement die spend to the picker confirm — no handle-time spend, transported spend intent', async () => {
+        getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Maneuvering Attack',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.expendedDie).toBe(true);
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
+        expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
     });
 
     it('logs console error but still resolves when getCombatContext returns null', async () => {

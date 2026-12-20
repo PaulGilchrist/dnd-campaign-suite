@@ -36,8 +36,9 @@
 // and rolls no dice: dispatchEvent runs synchronously up to the first
 // await, so a fixed 20-tick microtask drain (flush) is the complete
 // bounded flush. The strict argument-keyed store fake THROWS on unknown
-// owner/key/campaign/arity — the retired 'hitPoints' key and any 5th
-// skipSync argument are structurally impossible here.
+// owner/key/campaign/arity — 'hitPoints' is READ on the success leg only
+// (B3-11: the hp_change row's maxHp, the #831 sibling mirror) but never
+// written, and any 5th skipSync argument is structurally impossible here.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -96,6 +97,11 @@ const lastPromptId = () => createSaveListener.mock.results.at(-1).value.promptId
 const SUCCESS_DETAIL = (promptId) => ({ promptId, success: true, roll: 17, saveBonus: 8, total: 25 });
 const FAIL_DETAIL = (promptId) => ({ promptId, success: false, roll: 6, saveBonus: 8, total: 14 });
 
+// maxHp seed for every success-leg store — the hp_change row's maxHp reads the
+// runtime 'hitPoints' bucket (B3-11, the #831 sibling mirror). 88 is
+// lane-distinguishable from every heal/clamp/DC/roll byte below.
+const MAX_HP = 88;
+
 const TRIGGER_LOG = (promptId, dc) => ({
   type: 'ability_use',
   characterName: NAME,
@@ -104,18 +110,30 @@ const TRIGGER_LOG = (promptId, dc) => ({
   source: 'Relentless Rage',
   promptId,
 });
+// B3-11 conversion: the success row IS a death-prevention HP change (0→heal,
+// full death-bucket clear) — the hp_change resurrection family, exact #831
+// sibling shape (targetName/delta/currentHp/maxHp/isHealing/isUnconscious/
+// sourceName/resurrection). The save-gate bytes (saveRoll/saveBonus/
+// saveTotal/saveDc/saveResult) ride along — this is the one interceptor whose
+// crossing is save-gated, not automatic (the trigger + failure rows stay
+// ability_use). hpGained/description/characterName/abilityName/source are
+// retired with the family (delta carries the HP truth; HpChangeEntry renders
+// targetName/sourceName, never the ability_use chrome).
 const SUCCESS_LOG = (heal, dc) => ({
-  type: 'ability_use',
-  characterName: NAME,
-  abilityName: 'Relentless Rage',
-  description: `${NAME} succeeded on CON save. Relentless Rage sets Hit Points to ${heal}.`,
+  type: 'hp_change',
+  targetName: NAME,
+  delta: heal,
+  currentHp: heal,
+  maxHp: MAX_HP,
+  isHealing: heal > 0,
+  isUnconscious: false,
+  sourceName: 'Relentless Rage',
+  resurrection: true,
   saveRoll: 17,
   saveBonus: 8,
   saveTotal: 25,
   saveDc: dc,
   saveResult: 'success',
-  hpGained: heal,
-  source: 'Relentless Rage',
 });
 const FAIL_LOG = (dc) => ({
   type: 'ability_use',
@@ -159,16 +177,17 @@ function makeComputed(barbarianLevel = 13, healExpression = '2 * barbarian_level
 }
 
 // ── Strict argument-keyed store fake ─────────────────────────────
-// Throws on unknown owner/key/campaign/arity: the retired 'hitPoints' key
-// (the service only ever touches 'currentHitPoints') and a 5-arg skipSync
-// write both die here. deathSaves/deathFailures are READ-forbidden on this
-// lane — only the slot machine reads them and this lane never feeds it an
-// event (the ds listener spawned by the failure row stays unconsumed; the
-// monotonic guid keeps it permanently inert).
+// Throws on unknown owner/key/campaign/arity: 'hitPoints' is READ on the
+// success leg only (B3-11 maxHp — the #831 sibling mirror) but never written,
+// and a 5-arg skipSync write dies here. deathSaves/deathFailures are
+// READ-forbidden on this lane — only the slot machine reads them and this
+// lane never feeds it an event (the ds listener spawned by the failure row
+// stays unconsumed; the monotonic guid keeps it permanently inert).
 const READ_SPEC = {
   activeBuffs: 3,
   relentlessRageUses: 2, // arity-2 quirk: the latch reader omits the campaign arg
-  currentHitPoints: 3, // failure-branch HP gate only — success never reads HP
+  currentHitPoints: 3, // failure-branch HP gate only — success never READS this key
+  hitPoints: 3, // success-leg maxHp for the hp_change row (B3-11) — never written
   activeConditions: 3, // success-branch condition filter only
 };
 const WRITE_KEYS = new Set([
@@ -229,6 +248,7 @@ describe('relentlessRageService - save result handling', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: MAX_HP,
       activeConditions: ['Unconscious', 'blinded'], // case bait — the lowercased filter removes ONLY unconscious
     });
     const creature = makeCreature();
@@ -256,7 +276,10 @@ describe('relentlessRageService - save result handling', () => {
       ['activeConditions', ['blinded']],
       ['relentlessRageUses', 1],
     ]);
-    expect(store.reads).toEqual(['activeBuffs', 'relentlessRageUses', 'activeConditions']);
+    // Success-leg read order: the two trigger reads, then the B3-11 maxHp read
+    // (BEFORE the HP write — the corrupt-bucket refusal sits pre-write), then
+    // the condition filter read.
+    expect(store.reads).toEqual(['activeBuffs', 'relentlessRageUses', 'hitPoints', 'activeConditions']);
     expect(store.state.currentHitPoints).toBe(26);
     expect(creature.currentHp).toBe(26); // mutates the caller's creature by design
     // Exact log census — trigger + success entries, byte-identical; the
@@ -284,6 +307,7 @@ describe('relentlessRageService - save result handling', () => {
     const zeroStore = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: MAX_HP,
       activeConditions: ['stunned'], // filter targets ONLY unconscious — survivor unchanged
     });
     const zeroCreature = makeCreature();
@@ -312,6 +336,7 @@ describe('relentlessRageService - save result handling', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: MAX_HP,
       activeConditions: [],
     });
     const computed = makeComputed();
@@ -394,6 +419,7 @@ describe('relentlessRageService - save result handling', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: MAX_HP,
       activeConditions: [],
     });
 

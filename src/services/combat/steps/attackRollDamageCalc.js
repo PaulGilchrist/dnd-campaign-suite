@@ -229,11 +229,18 @@ export function buildTargetEffectsStep() {
       let total = ctx.total;
       let rolls = [...(ctx.rolls || [])];
 
+      // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the GM manual damage_bonus
+      // die joins the attack's damage, so a crit rolls it through the canonical
+      // doubled dispatcher (#833 template — dice-only doubling, flat modifiers never
+      // doubled) and the appended group carries the sheet-lane `*2` marker. A
+      // flat/unrollable expression returns null from BOTH dispatchers, so the
+      // existing `if (r)` skip is unchanged on every face.
+      const wasCrit = !!ctx.isCrit;
       for (const te of riders) {
-        const r = rollExpression(te.damageExpression);
+        const r = wasCrit ? rollExpressionDoubled(te.damageExpression) : rollExpression(te.damageExpression);
         if (r) {
           const dt = te.label || (te.damageType || ctx.attack?.damageType || 'same_as_weapon').toLowerCase();
-          formula += ` + ${te.damageExpression} [${dt}]`;
+          formula += ` + ${wasCrit ? markCritDoubledGroups(te.damageExpression) : te.damageExpression} [${dt}]`;
           total += r.total;
           rolls = [...rolls, ...r.rolls];
         }

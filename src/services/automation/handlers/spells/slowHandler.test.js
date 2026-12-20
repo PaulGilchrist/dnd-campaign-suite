@@ -45,9 +45,9 @@
 //     'single_attack_limit', 'somatic_failure_chance' (AGENTS.md registry
 //     rule); mechanics ride the condition, tes are markers. Consolidation
 //     candidate for the conditions lane.
-//   • heightenTarget save-disadvantage branch is prod-unreachable: neither
-//     producer ever stamps metaCtx.heightenTarget. The disadvantage:false
-//     pin documents the prod-reachable shape.
+//   (B7-A #30, 2026-12-20: the former 'heightenTarget save-disadvantage
+//   branch is prod-unreachable' flag is RESOLVED — the dead branch was
+//   deleted; neither producer ever stamped metaCtx.heightenTarget.)
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -217,14 +217,14 @@ describe('slowHandler.handle', () => {
       buildSaveDc.mockReturnValue(saveDc);
       resolveSave(true, 'prompt-config');
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-      // disadvantage:false is the prod shape — metaCtx.heightenTarget is never
-      // stamped for slow by either producer (see seam map; prod-unreachable branch).
+      // (B7-A #30, 2026-12-20: the dead metaCtx.heightenTarget disadvantage
+      // read was deleted — neither producer stamps it — so the config
+      // carries no disadvantage key; buildPromptPayload normalizes it.)
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName,
         saveType: 'WIS',
         saveDc,
         dcSuccess: 'none',
-        disadvantage: false,
       });
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,

@@ -39,7 +39,6 @@ export function cleanUpToppleConditions(activeName, campaignName) {
     }
     const cleanedTopple = allTargetEffectsTopple.filter(te => {
         if (te.effect !== 'topple') return true;
-        if (!te.appliedRound) return true;
         if (toppleTargets.has(te.target) && currentRound >= te.appliedRound + 1) {
             return false;
         }

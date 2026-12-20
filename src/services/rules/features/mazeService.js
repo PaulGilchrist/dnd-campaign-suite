@@ -14,7 +14,12 @@ export async function triggerMaze(spell, metaCtx, playerStats, campaignName, map
         automation: {
             type: 'maze',
             saveDc: spellSaveDc,
-            saveType: 'WIS',
+            // B2-3 (owner ruling): NO saveType — Maze grants no saving throw
+            // (SRD-verified; neither data row declares one; escape is a DC 20
+            // Intelligence (Investigation) check on the target's turn). The
+            // former synthesized saveType:'WIS' was a dead write — the sole
+            // consumer (mazeHandler.handle via executeHandler) reads only
+            // auto.saveDc. Removed; do not re-add.
         },
         spell,
         spellSlotLevel: slotLevel,

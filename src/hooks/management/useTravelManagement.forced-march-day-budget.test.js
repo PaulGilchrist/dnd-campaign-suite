@@ -181,8 +181,10 @@ describe('useTravelManagement forced-march day-budget penalty (dedupe-collision 
 
   it('FM with no baked budget yet (lazy default) penalizes the resolved base, not the getter function', () => {
     // No initialTravelState.dailyBudget → resolveInitialTravelState parks the
-    // lazy getter in the synced value; arithmetic must resolve it first
-    // (buildPublishSnapshot idiom) or NaN would poison the key.
+    // lazy getter on the INIT object; the synced value is numeric at mount
+    // (React's useState unwraps the function default) and the adoption effect
+    // resolves the init copy — so the FM arithmetic reads a number (B7-A #47
+    // trace removed the former function-defense here).
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
       campaignName: 'test-campaign-fm-day-budget-lazy',

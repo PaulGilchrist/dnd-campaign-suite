@@ -481,15 +481,39 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(buildSaveDc).toHaveBeenCalledWith(action.automation, playerStats);
         });
 
-        it('tolerates rollExpression returning null (unparseable expression)', async () => {
+        // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave,
+        // the A8 protectiveFieldHandler/psionicStrikeHandler roll-tail guards as
+        // template): this pin previously asserted the fabrication tail — a null
+        // roll (unparseable expression) still opened the modal with a fabricated
+        // damageTotal of 0, and the confirm leg would run the save + uses
+        // decrement over it. The tail is gone: the null roll refuses LOUDLY
+        // before the modal — defect-naming popup, zero writes, NO refusal-log
+        // row (a corrupt roll is not a feature face). The roll IS attempted (the
+        // expression is rolled as authored) — its RESULT is what gets refused.
+        it('refuses a null roll (unparseable expression) — defect-naming popup, no modal, no writes, no refusal row', async () => {
             mockRuntime({ uses: 0 });
             rollExpression.mockReturnValue(null);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const action = makeAction();
+                const result = await handle(action, makePlayerStats(), CAMPAIGN, MAP);
 
-            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, MAP);
-
-            expect(result.type).toBe('modal');
-            expect(result.payload.damageTotal).toBe(0);
-            expect(result.payload.dieRoll).toBeNull();
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.description).toBe(
+                    'Hurl Through Hell could not be used — its damage roll could not be resolved. Nothing was spent.'
+                );
+                expect(result.payload.automation).toEqual(action.automation);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[hurlThroughHell] damage roll returned no valid result — refusing to fabricate a roll value:',
+                    '8d10', null,
+                );
+                expect(rollExpression).toHaveBeenCalledWith('8d10');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });

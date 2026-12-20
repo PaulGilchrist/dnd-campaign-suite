@@ -232,6 +232,66 @@ describe('psychicTeleportationHandler', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
+    // fixpass#583 / A3 template (protectiveFieldHandler max:0 pin): `?.max
+    // || 6` resurrected an explicit max:0 pool. `??` honors the genuine 0: a
+    // re-armed (null) pool against a zeroed max resolves to 0 and refuses at
+    // the zero gate — not resurrected to 6. Mutant-discriminating: revert
+    // `??` to `||` → RED.
+    it('honors an explicit max:0 pool — a re-armed zero-max pool refuses, not resurrects to 6', async () => {
+        runtimeState.getRuntimeValue.mockReturnValue(null);
+
+        const result = await handle(makeAction(), makePlayerStats({ _trackedResources: { psionicEnergy: { max: 0 } } }), campaignName, null);
+
+        expect(result.payload.description).toContain('No Psionic Energy remaining');
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+        expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            reason: 'no_psionic_energy',
+        }));
+    });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim — getPsionicEnergyDieSize returns null, no pair
+    // emitted). Pre-fix the lane rolled the face as-is → NaN distance (or, via
+    // the resolver's old `|| 6`, a fabricated d6). Validate-first: loud
+    // refusal before the roll, no spend, no teleport, no log row, zero writes
+    // (developer guard: corrupt data is not a feature face — no W13=A row).
+    // B5-13 test shape (it.each corrupt faces).
+    it.each([
+        ['the surviving token face', 'psionic_energy_die'],
+        ['a legacy non-numeric die string', 'd8'],
+        ['an undefined die', undefined],
+        ['a zero die', 0],
+    ])('corrupt psionic die (%s): refuses loudly with zero writes, no roll, no teleport, no log row', async (_label, dieFace) => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        automationService.evaluateAutoExpression.mockReturnValue(dieFace);
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Soul Blades',
+                description: 'Soul Blades could not be used — its Psionic Energy die is invalid. Nothing was spent.',
+                automation: makeAction().automation,
+            },
+        });
+        expect(consoleError).toHaveBeenCalledWith(
+            '[psychicTeleportationHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+            playerName,
+            dieFace,
+        );
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        consoleError.mockRestore();
+    });
+
     it('tokenMoving OFF (degrade leg): seam called with full args and null anchor, prose carries no coordinates', async () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName, 'battle-arena');
 

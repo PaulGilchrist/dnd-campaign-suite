@@ -29,6 +29,16 @@
 // maxUses=1 gate was removed with the dead-dcScaling fix). No heal helper is
 // mocked because none exists.
 //
+// B3-11 ROW CONVERSION (owner ruling 2026-12-20 BATCH 3, reaction-lane twin):
+// the success row IS a save-gated death-prevention HP change (0→heal, manual
+// use at 0 HP) — it rides the hp_change resurrection family in the exact
+// sibling shape, with the save-gate bytes (saveRoll/saveBonus/saveTotal/
+// saveDc/saveResult) riding along and maxHp read from the runtime 'hitPoints'
+// bucket behind a pre-write refusal. The trigger + failure rows stay
+// ability_use. The handler's pre-existing quirks (no #1403 clamp, no
+// death-bucket clear) are NOT part of that conversion — owner-queue candidates,
+// untouched here.
+//
 // HEAL-EXPRESSION LAW (fixpass#422 flipped the old silent-0 quirk pin): the
 // generic '<n> * <field>' regex accepts ANY word, so an unresolvable field
 // console.error-louds and takes the SAME player-level fallback a genuinely
@@ -192,6 +202,10 @@ describe('reactionSaveHealHandler', () => {
       if (key in overrides) return overrides[key];
       if (key === 'activeBuffs') return [{ name: 'Rage', effect: 'stance' }];
       if (key === 'currentHitPoints') return 0;
+      // B3-11 maxHp seed for the hp_change row's authority read — lane-
+      // distinguishable from every heal/DC/roll byte in this file (the
+      // B3-11 saveResults lane's 88, mirrored).
+      if (key === 'hitPoints') return 88;
       if (key === 'relentlessRageUses') return 0;
       if (key === 'deathSaves') return [false, false, false];
       if (key === 'deathFailures') return [false, false, false];
@@ -498,18 +512,31 @@ describe('reactionSaveHealHandler', () => {
     ]);
     expect(logService.addEntry.mock.calls).toEqual([
       [campaignName, triggerLog(action)],
+      // B3-11 conversion (reaction-lane twin): the success row IS a save-gated
+      // death-prevention HP change (0→heal) — the hp_change resurrection
+      // family, exact sibling shape (targetName/delta/currentHp/maxHp/
+      // isHealing/isUnconscious/sourceName/resurrection). The save-gate bytes
+      // ride along — this is the manual-use lane whose crossing is save-gated,
+      // not automatic (the trigger + failure rows stay ability_use).
+      // hpGained/description/characterName/abilityName/source are retired
+      // with the family (delta carries the HP truth; HpChangeEntry renders
+      // targetName/sourceName, never the ability_use chrome). maxHp 88 is the
+      // harness's runtime 'hitPoints' bucket (the row's authority read).
       [campaignName, {
-        type: 'ability_use',
-        characterName: P,
-        abilityName: 'Relentless Rage',
-        description: `${P} succeeded on CON save. Relentless Rage sets Hit Points to 10.`,
+        type: 'hp_change',
+        targetName: P,
+        delta: 10,
+        currentHp: 10,
+        maxHp: 88,
+        isHealing: true,
+        isUnconscious: false,
+        sourceName: 'Relentless Rage',
+        resurrection: true,
         saveRoll: 15,
         saveBonus: 7,
         saveTotal: 22,
         saveDc: 12,
         saveResult: 'success',
-        hpGained: 10,
-        source: 'Relentless Rage',
       }],
     ]);
     expect(dispatched).toHaveBeenCalledTimes(1);
@@ -520,6 +547,39 @@ describe('reactionSaveHealHandler', () => {
     expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2);
     expect(logService.addEntry.mock.calls).toHaveLength(2);
     expect(dispatched).toHaveBeenCalledTimes(1);
+  });
+
+  // ── B3-11 maxHp refusal (the hp_change row's authority read) ──
+
+  it('refuses the resurrection commit when the hitPoints bucket is absent — loud, zero writes, no success row, no uses bump', async () => {
+    // The corrupt-store face: hitPoints ABSENT (undefined). The guard sits
+    // BEFORE the HP write (B3-11 template order), so the commit refuses
+    // whole — this file's guard idiom (named console.error, zero writes);
+    // the no-fallback law forbids fabricating a maxHp for the row.
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'activeBuffs') return [{ name: 'Rage', effect: 'stance' }];
+      if (key === 'currentHitPoints') return 0;
+      if (key === 'relentlessRageUses') return 0;
+      return undefined; // hitPoints ABSENT
+    });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const action = makeAction();
+      await handle(action, makePlayerStats(), campaignName, null);
+      triggerSaveResult(true);
+      // Bounded flush — no timers exist, so the microtask drain is complete.
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+
+      expect(errSpy).toHaveBeenCalledWith(
+        '[reactionSaveHeal] Refusing resurrection commit — hitPoints not found for TestBarbarian in test-campaign'
+      );
+      // No HP write, no uses bump — the commit refused before its first await.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // Trigger row only — no success row, no combat-summary dispatch.
+      expect(logService.addEntry.mock.calls).toEqual([[campaignName, triggerLog(action)]]);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   it('failed save commits exactly: full failure log, death prompt spawn, uses spend on failure too — zero HP write, zero dispatch', async () => {
@@ -689,8 +749,10 @@ describe('reactionSaveHealHandler', () => {
 
   // fixpass#422 strongest form: the unknown-field leg is LOUD (console.error
   // naming the field) and the commit carries the honest fallback amount in BOTH
-  // the HP write and the success log — a silent 0 would write hpGained 0 and
-  // log "sets Hit Points to 0" at 0 HP while still spending the use.
+  // the HP write and the success row — a silent 0 would write currentHitPoints
+  // 0 at 0 HP while still spending the use. (B3-11: the row's HP truth now
+  // rides delta/currentHp — the retired hpGained/description pins flip with
+  // the family.)
   it('an unknown heal-expression field console.error-louds and commits the level fallback end-to-end', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const action = makeAction({ healExpression: '3 * monk_level' });
@@ -705,8 +767,10 @@ describe('reactionSaveHealHandler', () => {
       [P, 'relentlessRageUses', 1, campaignName],
     ]);
     const successLog = logService.addEntry.mock.calls[1][1];
-    expect(successLog.hpGained).toBe(5);
-    expect(successLog.description).toContain('sets Hit Points to 5');
+    expect(successLog.type).toBe('hp_change');
+    expect(successLog.delta).toBe(5);
+    expect(successLog.currentHp).toBe(5);
+    expect(successLog.isHealing).toBe(true);
   });
 
   // ── addEntry-rejection resilience (.catch + console.error on every log site) ──

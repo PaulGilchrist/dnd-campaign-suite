@@ -124,7 +124,7 @@ describe('executeMovementManeuver', () => {
 
     // ── ac_bonus_and_swap → baitAndSwitchChoice modal (picker deferred to choices lane)
 
-    it('builds baitAndSwitchChoice modal with self + ally options, spends exactly one die and applies nothing', async () => {
+    it('builds baitAndSwitchChoice modal with self + ally options — ZERO spend at open (W10(a): the face + spend intent transport to confirm)', async () => {
         const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
         damageUtils.getCombatContext.mockResolvedValue({
             creatures: [{ name: 'TestFighter' }, { name: 'Ally1' }],
@@ -151,10 +151,14 @@ describe('executeMovementManeuver', () => {
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].abilityName).toBe('Bait and Switch');
         expect(result.logEntries[0].description).toBe('Used Bait and Switch. Rolled d8 for 4. You or the ally gains +4 AC until the start of your next turn.');
-        // Expend exactly one die and write NOTHING else — AC application / swap
-        // belongs to executeBaitAndSwitchChoice (choices lane), not this builder.
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
+        // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
+        // rolls + displays the face but spends NOTHING — a cancelled pick
+        // (onSkip is a pure unmount) wastes nothing. The spend intent rides the
+        // payload; the picker's confirm leg (spendSuperiorityDieOnConfirm) is
+        // the ONE spend leg. AC application / swap belongs to
+        // executeBaitAndSwitchChoice (choices lane), not this builder.
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.payload.expendedDie).toBe(true);
     });
 
     it('builds baitAndSwitchChoice with self-only options when no allies are in combat', async () => {

@@ -51,7 +51,7 @@ function markHordeBreakerReady(ctx) {
   const lastAttack = getRuntimeValue('campaign', 'lastAttack', ctx.campaignName);
   if (hbChoice === 'Horde Breaker' && lastAttack?.hit && lastAttack.attackerName === ctx.playerStats.name && lastAttack.weaponType === 'melee') {
     setRuntimeValue(ctx.playerStats.name, '_Hunters_Prey_HordeBreaker_Ready', {
-      round: getCurrentCombatRound(),
+      round: getCurrentCombatRound(ctx.campaignName),
       targetName: lastAttack.targetName,
       attackName: lastAttack.attackName,
     }, ctx.campaignName);
@@ -62,7 +62,7 @@ function applyHuntersPreyHousekeeping(ctx, isBonus) {
   if (ctx.attack?.name === 'Horde Breaker' && isBonus) {
     const choice = getRuntimeValue(ctx.playerStats.name, "_Hunter's_Prey_choice", ctx.campaignName);
     if (choice === 'Horde Breaker') {
-      setRuntimeValue(ctx.playerStats.name, '_Hunters_Prey_HordeBreaker_UsedRound', { round: getCurrentCombatRound(), activeCreature: ctx.playerStats.name }, ctx.campaignName);
+      setRuntimeValue(ctx.playerStats.name, '_Hunters_Prey_HordeBreaker_UsedRound', { round: getCurrentCombatRound(ctx.campaignName), activeCreature: ctx.playerStats.name }, ctx.campaignName);
     }
     return;
   }

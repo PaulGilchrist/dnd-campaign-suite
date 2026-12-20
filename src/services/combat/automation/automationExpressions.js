@@ -76,7 +76,22 @@ function getPsionicEnergyDieSize(playerStats) {
     // a real playerStats; null now falls through to the d6 tier default.
     const classLevel = (playerStats?.class?.class_levels || []).find(cl => cl.level === playerStats?.level)
     if (classLevel?.energy) {
-        return classLevel.energy.energy_die_type || 6
+        // No-fallback law (B5-13 / charter Class A — B6-8 follow-on #3): the
+        // raw energy_die_type is validated before it can ride the psionic token
+        // into a roll. The pre-fix `|| 6` silently fabricated a d6 for a falsy
+        // face (0/''/missing), and a truthy non-numeric ('d8') passed straight
+        // through into Math.floor(Math.random() * dieSize) → NaN in every
+        // automated psionic handler. Validate-first: a valid die is used as-is
+        // (numeric strings included — Number() normalization, finite-and-
+        // positive, the family idiom); a corrupt/missing/non-positive face is
+        // refused LOUDLY here — the ONE site that can see the raw value — and
+        // returns null. buildDiceTokenPairs then emits NO pair (the
+        // healerKit/spellLevel idiom below): the token survives verbatim and
+        // the consumer's loud refusal fires. Never a fabricated value.
+        const dieSize = Number(classLevel.energy.energy_die_type)
+        if (Number.isFinite(dieSize) && dieSize > 0) return dieSize
+        console.error('[automationExpressions] class energy_die_type is missing or corrupt — refusing to fabricate a die:', playerStats?.name, classLevel.energy.energy_die_type)
+        return null
     }
     if (level >= 17) return 12
     if (level >= 13) return 10
@@ -166,7 +181,10 @@ function buildDiceTokenPairs(v) {
         [/cleric level/gi, v.level],
         [/druid_level/gi, v.level],
         [/superiority_die/g, v.superiorityDie],
-        [/psionic_energy_die/g, v.psionicEnergyDie],
+        // No-fallback law (B5-13 family): a REFUSED (null) psionic die emits
+        // NO pair — the token survives verbatim and the consumer's loud
+        // refusal fires (healerKit/spellLevel idiom); never a fabricated value.
+        ...(Number.isFinite(v.psionicEnergyDie) && v.psionicEnergyDie > 0 ? [[/psionic_energy_die/g, v.psionicEnergyDie]] : []),
         [/martial_arts_die/g, v.martialArtsDie],
         [/favored_enemy/gi, v.favoredEnemy],
         [/ally_hit_die/g, v.allyHitDie],

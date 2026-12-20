@@ -160,12 +160,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     );
 
     for (const targetName of targets) {
+        // B7-A #25 (2026-12-20): the metaCtx.metamagicHeighten disadvantage threading was DELETED as dead — the sole producer (animalFriendshipService) never stamps action.metaCtx; re-thread Heightened Spell when a producer lands.
         const saveConfig = {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.metamagicHeighten,
             condition: 'charmed',
         };
 

@@ -1048,15 +1048,25 @@ describe('warMagicSpellHandler', () => {
             consoleSpy.mockRestore()
         })
 
-        it('loud-skips a heal spell whose expression resolves to nothing — slot already spent, refusal row says so, weapon still fires', async () => {
+        // B3-1 (owner ruling 2026-12-20, fixpass#394 follow-on 1): the corrupt
+        // face (unresolvable heal expression = developer/data issue) is
+        // console-only per family law (the #810/PP143 guard idiom) — the
+        // retired 'war_magic_refused'/'unresolved_heal_expression' row
+        // surfaced the data hole to the player. The genuine confirm-time
+        // refusal gates (popup + census row, refusalRow above) stay untouched.
+        it('loud-skips a heal spell whose expression resolves to nothing — corrupt face console-only: slot stays spent, ZERO refusal rows, weapon still fires', async () => {
             const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
             setupConfirm({ spells: [{ ...cureWounds, name: 'Broken Heal', heal_at_slot_level: {} }] })
 
             const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Broken Heal')
 
-            // Slot stays spent (paid before resolution) — the row names the hole.
+            // Slot stays spent (paid before resolution); the loud console.error
+            // names the hole — the corrupt face's ONLY surface.
             expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
             expect(spy).toHaveBeenCalledWith(expect.stringContaining('Broken Heal'))
+            // Zero player-facing refusal rows: a corrupt store is NOT a
+            // war_magic_refused face (PP143 family law).
+            expect(logEntries().filter(e => e.automationType === 'war_magic_refused')).toEqual([])
             // Zero heal writes: the chokepoint never runs, no heal formula rolls.
             expect(applyHealingToTarget.mock.calls).toEqual([])
             expect(rollExpression.mock.calls).toEqual([['1d6+2']])
@@ -1064,17 +1074,8 @@ describe('warMagicSpellHandler', () => {
             expect(applyDamageToTarget.mock.calls).toEqual([
                 [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
             ])
-            expect(logEntries().find(e => e.automationType === 'war_magic_refused')).toEqual({
-                type: 'automation',
-                automationType: 'war_magic_refused',
-                reason: 'unresolved_heal_expression',
-                characterName: 'TestFighter',
-                abilityName: 'War Magic',
-                spellName: 'Broken Heal',
-                targetName: 'Wight 1',
-                description: 'War Magic refused: Broken Heal resolved no heal expression at level 1 — spell slot expended. No healing.',
-                timestamp: expect.any(Number),
-            })
+            // The cast popup is the honest execution report (slot paid, nothing
+            // healed, weapon fired) — not a refusal surface, so it stays.
             expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Broken Heal</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell healed no hit points.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
             spy.mockRestore()
         })

@@ -86,9 +86,11 @@ describe('triggerMaze', () => {
 
         const [action, gotStats, gotCampaign, gotMap] = executeHandler.mock.calls[0];
         expect(executeHandler).toHaveBeenCalledTimes(1);
+        // B2-3: no saveType — Maze grants no saving throw (SRD-verified); the
+        // service no longer synthesizes one into the action.
         expect(action).toEqual({
             name: spell.name,
-            automation: { type: 'maze', saveDc, saveType: 'WIS' },
+            automation: { type: 'maze', saveDc },
             spell,
             spellSlotLevel: slot,
         });

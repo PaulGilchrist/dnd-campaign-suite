@@ -382,4 +382,29 @@ describe('MN-014 — Precision miss die math', () => {
             superiorityDieAdded: 5, originalTotal: 20, originalD20: 17,
         });
     });
+
+    // #827 template law (B6-7): the Lucky-reroll single stamp IS the selected
+    // face in any mode — under disadvantage the conversion must read the
+    // rerolled die, never min(reroll, 0) = 0 (the halfling roll_equals_1
+    // auto-reroll fires while forcedMode stays 'disadvantage').
+    it('reads the Lucky-rerolled die under disadvantage — never a fabricated 0 base', async () => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 5, logEntries: [] });
+        // buildPopupData stamps the single rerolled die; the raw 'disadvantage'
+        // mode would fabricate min(14, 0) = 0 → "(0 + 3 + 5 = 8)" and keep a
+        // legitimate converted hit (14 + 3 + 5 = 22 >= 20) a miss.
+        const missPopup = { rolls: [14], bonus: 3, forcedMode: 'disadvantage', luckyRerolled: true, luckyRerollValue: 14, targetAc: 20, isCrit: false, hit: false };
+        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: missPopup });
+
+        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, missPopup, CURRENT);
+
+        expect(result).toEqual({
+            formula: '1d8+3', total: 8, rolls: [5, 3],
+            isMissResult: true, hit: true,
+            description: 'Precision Attack: Added 5 to the attack roll (14 + 3 + 5 = 22). The attack now hits!',
+        });
+        expect(setPopupHtml).toHaveBeenCalledWith({
+            ...missPopup, hit: true, total: 22, isNatural20: false,
+            superiorityDieAdded: 5, originalTotal: 17, originalD20: 14,
+        });
+    });
 });

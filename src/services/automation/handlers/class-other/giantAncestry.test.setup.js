@@ -1,8 +1,8 @@
 // @maintained-by-ai
 // giantAncestry.test.setup — shared FIXTURE sidecar (not a suite): intentionally
 // excluded from vitest collection via vitest.config.js exclude '**/*.test.setup.js'.
-// Consumed by 8 sibling giantAncestry suites; exports ONLY the two fixture
-// factories they import.
+// Consumed by the sibling giantAncestry suites; exports ONLY the fixture
+// factory they import.
 //
 // Why there are no vi.mock blocks here (they used to be): every consumer
 // file declares its own hoisted vi.mock block and imports the handler chain
@@ -27,24 +27,7 @@
 // Old → new:
 // - 8 vi.mock factories + beforeEach(clearAllMocks) → removed (inert; each
 //   consumer owns identical-or-stricter self-mocks + resetAllMocks).
-// - makeAction / makePlayerStats → unchanged shape; consumers spread overrides.
-
-// Resource-pool action mirroring the authored "Giant Ancestry" entry shape;
-// zero consumers — the retired dispatch-lane pins were its only users (filed
-// dead-code candidate, fixpass#838 follow-on).
-export function makeAction(overrides = {}) {
-    return {
-        name: 'Giant Ancestry',
-        description: 'Choose a giant ancestry benefit.',
-        automation: {
-            type: 'resource_pool',
-            options: [],
-            recharge: 'short_rest',
-            casting_time: '1 action',
-        },
-        ...overrides,
-    };
-}
+// - makePlayerStats → unchanged shape; consumers spread overrides.
 
 // Minimal PlayerStats shape the ancestry handlers read (name, proficiency for
 // uses-max defaults, abilities for CON-based checks).

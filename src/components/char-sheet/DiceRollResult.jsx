@@ -63,10 +63,20 @@ function PsiBolsteredKnackPanel({ psiBolsteredKnack, psiBolsteredKnackDieSize, s
     }
 
     if (!psiKnackClicked && success !== true) {
+        // A4 (B6-8 follow-on #5 — no-fallback law B5-13): validate-first die
+        // claim — the stamped size rides from the canonical resolver (the
+        // CharAbilities stamp lane makes the executor's own
+        // evaluateAutoExpression('psionic_energy_die') call). A missing/corrupt
+        // stamp earns NO die claim (honest absence, the B6-7 idiom), never a
+        // fabricated d6. The executor rolls the canonical die regardless —
+        // the label never claims a face it cannot verify.
+        const psiDieClaim = Number.isInteger(psiBolsteredKnackDieSize) && psiBolsteredKnackDieSize > 0
+            ? ` (d${psiBolsteredKnackDieSize})`
+            : '';
         return (
             <div className="dice-roll-reroll">
                 <button className="dice-roll-reroll-btn" onClick={onKnackClick} type="button">
-                    <i className="fa-solid fa-brain"></i> Psi-Bolstered Knack (d{psiBolsteredKnackDieSize || 6}) — failed proficient check?
+                    <i className="fa-solid fa-brain"></i> Psi-Bolstered Knack{psiDieClaim} — failed proficient check?
                 </button>
             </div>
         );
@@ -635,7 +645,14 @@ const TRIGGER_BUTTON_SPECS = [
     },
     {
         key: 'tacticalMind',
-        show: (p, s) => p.tacticalMind && !s.tacticalUsed && s.isD20 && (p.rollType === 'check' || p.rollType === 'skill') && s.d20TestFailed && s.displayRoll !== 20,
+        // B6-6 offer gate (owner ruling 2026-12-20 — the #828 template):
+        // s.secondWindRemaining is the FeatureTriggerButtons store read below —
+        // the SAME truth the engine gate consumes (CharSheet.handlers.
+        // handleTacticalMind reads the secondWindUses runtime bucket; an
+        // unseeded bucket IS zero uses to it). At zero uses the row is never
+        // offered (the engine's loud refusal stays the backstop for stale
+        // popups).
+        show: (p, s) => p.tacticalMind && !s.tacticalUsed && s.secondWindRemaining > 0 && s.isD20 && (p.rollType === 'check' || p.rollType === 'skill') && s.d20TestFailed && s.displayRoll !== 20,
         icon: 'fa-hand',
         handler: 'handleTacticalMind',
         label: (p) => `Tactical Mind${p.tacticalMindBonus ? ` (+${p.tacticalMindBonus})` : ''}`,
@@ -666,7 +683,19 @@ function FeatureTriggerButtons({ props, state, handlers }) {
     // anywhere flips the offer without a re-mount.
     const darkOnesLuckStoredUses = useRuntimeValue(playerStats?.name, 'darkOnesLuckUses');
     const darkOnesLuckRemaining = Number(darkOnesLuckStoredUses ?? playerStats?._trackedResources?.darkOnesLuckUses?.max ?? 0);
-    const gatedState = { ...state, darkOnesLuckRemaining };
+    // B6-6 DRL offer gate (owner ruling 2026-12-20 — the #828 template): the
+    // Tactical Mind row is offered only while the fighter HAS Second Wind uses
+    // left — reading the SAME truth the engine gate
+    // (CharSheet.handlers.handleTacticalMind) gates on: the secondWindUses
+    // runtime bucket. NO trackedResources fallback here: the engine's selector
+    // for this bucket is `?? 0` (an unseeded bucket IS zero uses to the
+    // engine — unlike darkOnesLuckUses, which ITS engine treats as rearmed),
+    // and the gate must never offer what the engine would refuse. Live
+    // subscription: a spend or rest re-arm anywhere flips the offer without a
+    // re-mount.
+    const secondWindStoredUses = useRuntimeValue(playerStats?.name, 'secondWindUses');
+    const secondWindRemaining = Number(secondWindStoredUses ?? 0);
+    const gatedState = { ...state, darkOnesLuckRemaining, secondWindRemaining };
     return (
         <>
             {TRIGGER_BUTTON_SPECS.map((spec) => {
@@ -1175,11 +1204,11 @@ function DiceRollResult(props) {
     const handlers = createDiceRollHandlers(props, state);
     const {
         setMode,
-        strokeResult, setStrokeResult, setStrokeUsed,
+        setStrokeResult, setStrokeUsed,
         setBoonUsed,
         psiKnackClicked, psiKnackResult, psiKnackConsumed, setPsiKnackResult, setPsiKnackClicked, setPsiKnackConsumed,
         effectiveAc,
-        finalTotal, displayTotal, homingStrikesApplied, precisionDieAdded, rerollResult,
+        finalTotal, displayTotal, homingStrikesApplied, precisionDieAdded,
     } = state;
 
     // PP103: the hit/miss line totals the converted face at the FOLDED total
@@ -1189,12 +1218,26 @@ function DiceRollResult(props) {
     const acBuffLabels = buildAcBuffLabels({ shieldAcBonus, shieldOfFaithAcBonus, wardingBondAcBonus, parryAcBonus, guardianProtectionAcBonus, slowAcPenalty });
     const acDisplay = `${effectiveAc ?? targetAc ?? '—'}${acBuffLabels.length ? ` (${acBuffLabels.join(', ')})` : ''}`;
 
-    const handlePsiKnackClick = () => {
-        const dieSize = psiBolsteredKnackDieSize || 6;
-        const dieValue = Math.floor(Math.random() * dieSize) + 1;
-        const currentTotal = strokeResult !== null ? 20 + bonus + modifier : (rerollResult !== null ? rerollResult.total : (state.finalRoll + bonus + modifier));
-        setPsiKnackResult({ dieValue, dieSize, newTotal: currentTotal + dieValue });
-        setPsiKnackClicked(true);
+    // B6-8 (owner ruling 2026-12-20 — the #791/Q12 template): NO client-side
+    // die face — the canonical executor (CharSheet.handlers.
+    // handlePsiBolsteredKnack) rolls the Psionic Energy die through the
+    // canonical psionic_energy_die lane and RETURNS the honest roll (die size
+    // + face + total); the result row lands from it (one arithmetic source:
+    // the retroactive popup total IS the logged total). A falsy result is the
+    // executor's refusal (its popup carries the fact): nothing expended, the
+    // offer stays. Never reintroduce a Math.random face here. Stage 2
+    // (Succeeded / Still Failed) carries the executor's own values back for
+    // the spend + log.
+    const handlePsiKnackClick = async () => {
+        if (!onPsiBolsteredKnack) return;
+        try {
+            const result = await onPsiBolsteredKnack({});
+            if (!result) return;
+            setPsiKnackResult({ dieValue: result.dieValue, dieSize: result.dieSize, newTotal: result.newTotal });
+            setPsiKnackClicked(true);
+        } catch (e) {
+            console.error('[DiceRollResult] Psi-Bolstered Knack failed:', e);
+        }
     };
 
     const handlePsiKnackSucceeded = () => {

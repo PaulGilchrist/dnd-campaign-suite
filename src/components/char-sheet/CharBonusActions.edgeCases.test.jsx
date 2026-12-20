@@ -188,6 +188,7 @@ vi.mock('../../services/ui/formatUtils.js', () => ({
 }));
 
 import { getRuntimeValue, useRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { isWithinRange } from '../../services/rules/combat/rangeCheck.js';
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
@@ -366,12 +367,17 @@ describe('CharBonusActions - Edge Cases', () => {
 
     it.each([
       { label: 'no melee weapon hit has readied it', ready: null, visible: [], hidden: ['Horde Breaker', '1d4'] },
-      { label: 'it was already used this round', usedRound: { round: 1, activeCreature: 'TestCharacter' }, visible: [], hidden: ['Horde Breaker'] },
+      { label: 'it was already used this round', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, usedRound: { round: 4, activeCreature: 'TestCharacter' }, visible: [], hidden: ['Horde Breaker'] },
       { label: 'the ready state is from a previous round', ready: { round: 99, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: [], hidden: ['Horde Breaker'] },
-      { label: 'the Hunter\'s Prey choice is Colossus Slayer', choice: 'Colossus Slayer', visible: [], hidden: ['Horde Breaker'] },
-      { label: 'a melee weapon hit this round readied it', visible: ['Horde Breaker', '1d6-1'], hidden: ['1d4'] },
+      { label: 'the Hunter\'s Prey choice is Colossus Slayer', choice: 'Colossus Slayer', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: [], hidden: ['Horde Breaker'] },
+      { label: 'a melee weapon hit this round readied it', ready: { round: 4, targetName: 'Zombie 1', attackName: 'Shortsword' }, visible: ['Horde Breaker', '1d6-1'], hidden: ['1d4'] },
     ])('hides/shows the row when $label', ({ choice, ready, usedRound, visible, hidden }) => {
       mockHbRuntime({ choice, ready, usedRound });
+      // B5-11 flip: the row gate compares against the CAMPAIGN-threaded round —
+      // the mock returns 4 only when campaignName is threaded; an unthreaded read
+      // gets the falsy-campaign default (1), the round-4 ready states would not
+      // match, and this lane would fail honestly.
+      vi.mocked(getCurrentCombatRound).mockImplementation((campaignName) => (campaignName ? 4 : 1));
       renderBonusActions();
       visible.forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
       hidden.forEach((text) => expect(screen.queryByText(text)).not.toBeInTheDocument());

@@ -207,9 +207,66 @@ describe('getPsionicEnergyDieSize', () => {
     expect(getPsionicEnergyDieSize(stale)).toBe(6)
   })
 
-  it('falls back to d6 when the matching entry has energy but no energy_die_type', () => {
-    const stats = { level: 5, class: { class_levels: [{ level: 5, energy: {} }] } }
-    expect(getPsionicEnergyDieSize(stats)).toBe(6)
+  // No-fallback law (B5-13 / charter Class A — B6-8 follow-on #3): the old
+  // `|| 6` d6-fabrication pin FLIPS — a missing/corrupt energy_die_type is a
+  // loud refusal (null + console.error naming holder and raw face), never a
+  // fabricated die. The token then survives verbatim (no pair emitted) and
+  // the consumer's refusal fires.
+  it('refuses a missing energy_die_type — null + loud refusal, never a fabricated d6', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stats = { name: 'PsiHero', level: 5, class: { class_levels: [{ level: 5, energy: {} }] } }
+    expect(getPsionicEnergyDieSize(stats)).toBeNull()
+    expect(errSpy).toHaveBeenCalledWith(
+      '[automationExpressions] class energy_die_type is missing or corrupt — refusing to fabricate a die:',
+      'PsiHero',
+      undefined,
+    )
+    errSpy.mockRestore()
+  })
+
+  it.each([
+    ['a non-numeric die string (the B6-8 NaN-exposure face)', 'd8'],
+    ['a zero die', 0],
+    ['an empty-string die', ''],
+    ['a null die', null],
+  ])('refuses %s — null + loud refusal, the die never rides into a roll', (_label, corruptDie) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stats = {
+      name: 'PsiHero',
+      level: 14,
+      class: { name: 'Rogue', class_levels: [{ level: 14, energy: { energy_die_type: corruptDie } }] },
+    }
+    expect(getPsionicEnergyDieSize(stats)).toBeNull()
+    expect(errSpy).toHaveBeenCalledWith(
+      '[automationExpressions] class energy_die_type is missing or corrupt — refusing to fabricate a die:',
+      'PsiHero',
+      corruptDie,
+    )
+    errSpy.mockRestore()
+  })
+
+  it('uses a numeric-string die as-is — finiteness, not typeof (no over-refusal)', () => {
+    const stats = { level: 14, class: { class_levels: [{ level: 14, energy: { energy_die_type: '10' } }] } }
+    expect(getPsionicEnergyDieSize(stats)).toBe(10)
+  })
+
+  // The refused face at the evaluateAutoExpression contract: the token
+  // survives verbatim (no pair), so the expression comes back a NON-NUMERIC
+  // string the consumer's Number() guard refuses — never a fabricated number
+  // and never a die-shaped string that would roll NaN.
+  it('a refused die leaves the psionic token verbatim in the resolved expression', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stats = {
+      name: 'PsiHero',
+      level: 14,
+      class: { name: 'Rogue', class_levels: [{ level: 14, energy: { energy_die_type: 'd8' } }] },
+      abilities: [{ name: 'Intelligence', bonus: 3 }],
+    }
+    expect(evaluateAutoExpression('psionic_energy_die', stats)).toBe('psionic_energy_die')
+    expect(evaluateAutoExpression('psionic_energy_die + INT modifier', stats)).toBe('psionic_energy_die + 3')
+    errSpy.mockRestore()
+    warnSpy.mockRestore()
   })
 
   it('uses the level tier table when no class energy entry applies', () => {

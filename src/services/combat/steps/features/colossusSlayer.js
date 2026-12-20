@@ -1,4 +1,5 @@
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../critFormulaStamp.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
@@ -35,12 +36,17 @@ export const colossusSlayer = {
     }
     if (latchRound === getCurrentCombatRound(ctx.campaignName)) return { data: prevData };
 
-    const r = rollExpression('1d8');
+    // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the +1d8 is part of THIS
+    // attack's damage dice (same target as the attack), so a crit rolls it
+    // through the canonical doubled dispatcher (#833 template — dice-only
+    // doubling) and the appended group carries the sheet-lane `*2` marker.
+    const wasCrit = !!ctx.isCrit;
+    const r = wasCrit ? rollExpressionDoubled('1d8') : rollExpression('1d8');
     if (!r) return { data: prevData };
 
     return {
       data: {
-        formula: `${prevData.formula} + 1d8 [extra]`,
+        formula: `${prevData.formula} + ${wasCrit ? markCritDoubledGroups('1d8') : '1d8'} [extra]`,
         total: prevData.total + r.total,
         rolls: [...prevData.rolls, ...r.rolls],
       },

@@ -46,13 +46,22 @@ async function removeConditionsOnTarget(targetName, campaignName, spell, reason)
     }
 }
 
+// Charter Class A (A5, 2026-12-20): the resolver defaulted every unresolvable
+// heal-data face — missing heal_at_slot_level map, an empty gap ladder, a 'max'
+// or otherwise unparsable expression — to a FABRICATED 700 pool. 700 is merely
+// Mass Heal's AUTHORED base value (disk heal_at_slot_level "9": "700"), so a
+// corrupt row silently opened the distribution modal on a fabricated pool.
+// Validate-first + loud refusal, B3-1 template (massHealUtils.js:128-131):
+// unresolvable → null and handle()'s guard refuses the cast. The map-driven
+// faces (exact slot key, and the highest-key gap fallback reading an AUTHORED
+// value) are unchanged; 'max' folds into the parseInt face (NaN → refusal).
 function resolveTotalHealPool(action, slotLevel) {
     const healAtSlotLevel = action.spell?.heal_at_slot_level;
-    if (!healAtSlotLevel) return 700;
+    if (!healAtSlotLevel) return null;
     const expression = healAtSlotLevel[slotLevel] || healAtSlotLevel[Object.keys(healAtSlotLevel).map(Number).sort((a, b) => a - b).pop()];
-    if (!expression || expression === 'max') return 700;
+    if (!expression) return null;
     const parsed = parseInt(expression, 10);
-    return Number.isNaN(parsed) ? 700 : parsed;
+    return Number.isNaN(parsed) ? null : parsed;
 }
 
 // W15(a) → Q13 item (4) full-RAW convergence (owner, 2026-12-19): the shared
@@ -95,10 +104,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const { maxTargets, rangeFt, slotLevel } = resolveMassHealConfig(action, auto);
 
+    // Charter Class A (A5, 2026-12-20): validate-first BEFORE any cast leg —
+    // an unresolvable heal pool is a corrupt-data defect (developer/data
+    // issue), refused console-only per family law: loud console.error naming
+    // the defect, null result (no modal, no popup), zero combat reads, zero
+    // writes, zero log rows — the B3-1 massHealUtils refusal shape, replacing
+    // the retired fabricated-700 pool default.
+    const totalPool = resolveTotalHealPool(action, slotLevel);
+    if (totalPool == null) {
+        console.error(`[massHeal] ${MASS_HEAL_NAME}: refusing cast — no heal pool resolves at slot level ${slotLevel}; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no write.`);
+        return null;
+    }
+
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) return null;
-
-    const totalPool = resolveTotalHealPool(action, slotLevel);
 
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
 

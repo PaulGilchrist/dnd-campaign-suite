@@ -1,6 +1,8 @@
 // @maintained-by-ai 2026-12-19
 // Psionic Strike rider-lane suite. Owned HERE: the CLA-273 trigger-gate matrix
 // (every refusal face + its logged `reason` token), the energy gate, the
+// corrupt psionic die refusal (A3b die-guard wave — validate-first on the
+// resolver's die face, the protectiveFieldHandler suite template), the
 // round-keyed once-per-turn latch (psionicStrikeUsedThisTurn) incl. the
 // FENCE-S ADDENDUM corrupt-latch pins (both latches), the comprehensive
 // happy path (damage math/spend/latch stamp/popup shape/copy/both log rows), INT
@@ -71,6 +73,15 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
     isWithinRange: vi.fn(async () => true),
 }));
 
+// A3b die-guard wave: the die face is mocked so the corrupt-face suite can
+// pin the handler's validate-first refusal against the resolver's raw-face
+// outputs (the surviving token, a legacy 'd8', undefined, 0). The resolver
+// itself stays owned by automationExpressions.test.js — not re-probed here.
+vi.mock('../../../combat/automation/automationService.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return { ...actual, evaluateAutoExpression: vi.fn() };
+});
+
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -78,6 +89,7 @@ import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { addCondition } from '../../../../services/combat/conditions/conditionSaveService.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
+import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 
 const { getRuntimeValue, setRuntimeValue } = runtimeState;
 const { addEntry } = logService;
@@ -173,6 +185,10 @@ describe('psionicStrikeHandler', () => {
         // clearAllMocks does not drop implementations, so re-pin addEntry after
         // the log-failure test below (ordering independence).
         addEntry.mockResolvedValue(undefined);
+        // A3b die-guard wave: the die face defaults to the d8 the real
+        // resolver produced for the level-12 fixture (tier: level >= 9) — the
+        // corrupt-face suite below overrides it per-case.
+        evaluateAutoExpression.mockReturnValue(8);
         getCombatContext.mockResolvedValue({ creatures: [] });
         getTargetFromAttacker.mockReturnValue({ name: 'Target Goblin' });
         loadCombatSummary.mockResolvedValue({ creatures: [] });
@@ -401,6 +417,106 @@ describe('psionicStrikeHandler', () => {
 
             expect(setRuntimeValue).toHaveBeenCalledWith('Test Fighter', 'psionicEnergy', 5, 'test-campaign');
             expect(result.payload.description).toContain('Psionic Energy: 5/6');
+        });
+
+        // fixpass#583 / A3 template (protectiveFieldHandler max:0 pin): `?.max
+        // || 6` resurrected an explicit max:0 pool. `??` honors the genuine 0:
+        // a re-armed (null) pool against a zeroed max resolves to 0 and
+        // refuses at the zero gate — not resurrected to 6. Mutant-discriminating:
+        // revert `??` to `||` → RED.
+        it('honors an explicit max:0 pool — a re-armed zero-max pool refuses, not resurrects to 6', async () => {
+            mockSuccessfulRuntimeValues({ psionicEnergy: null });
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({ _trackedResources: { psionicEnergy: { max: 0 } } }),
+                'test-campaign'
+            );
+
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                reason: 'no_psionic_energy',
+            }));
+        });
+    });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim — getPsionicEnergyDieSize returns null, no pair
+    // emitted). Pre-fix the lane rolled the face as-is → NaN damage (or, via
+    // the resolver's old `|| 6`, a fabricated d6). Validate-first: loud
+    // refusal before the roll, no damage, no spend, no latch stamp, no Thrust
+    // chain, no log rows, zero writes (developer guard: corrupt data is not a
+    // feature face — no W13=A row). B5-13 test shape (it.each corrupt faces).
+    describe('corrupt psionic die', () => {
+        it.each([
+            ['the surviving token face', 'psionic_energy_die'],
+            ['a legacy non-numeric die string', 'd8'],
+            ['an undefined die', undefined],
+            ['a zero die', 0],
+        ])('refuses on %s — loud refusal, no roll, no damage, no spend, no log rows', async (_label, dieFace) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockSuccessfulRuntimeValues();
+            evaluateAutoExpression.mockReturnValue(dieFace);
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[psionicStrikeHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                'Test Fighter',
+                dieFace,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('Psionic Energy die is invalid');
+            expect(result.payload.description).toContain('Nothing was spent');
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            errSpy.mockRestore();
+        });
+    });
+
+    // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave,
+    // the corrupt-psionic-die suite above as the shape template): the die
+    // face passed the A3b finite+positive gate, but a corrupt face that
+    // makes `1d<face>` unparseable (a non-integer die — rollExpression's
+    // parse contract refuses it) returns null, and the pre-fix
+    // `dieRoll?.total || psionicDieSize` tail FABRICATED the die size as
+    // the roll value into the strike damage. Validate-first on the roll
+    // RESULT: loud refusal before the damage, the spend, the latch stamp,
+    // the Thrust chain, and every log row, zero writes (developer guard: a
+    // corrupt roll is not a feature face — no W13=A row). The roll IS
+    // attempted (the die is valid) — its RESULT is what gets refused.
+    describe('null psionic die roll', () => {
+        it('refuses when the die roll returns no result — loud refusal, no damage, no spend, no log rows', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockSuccessfulRuntimeValues();
+            rollExpression.mockReturnValue(null);
+
+            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
+
+            expect(errSpy).toHaveBeenCalledWith(
+                '[psionicStrikeHandler] psionic die roll returned no valid result — refusing to fabricate a roll value:',
+                8,
+                null,
+            );
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('die roll could not be resolved');
+            expect(result.payload.description).toContain('Nothing was spent');
+            expect(rollExpression).toHaveBeenCalledWith('1d8');
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            errSpy.mockRestore();
         });
     });
 

@@ -12,6 +12,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../services/encounters/combatData.js', () => ({
     loadCombatSummary: vi.fn(),
     getCombatContext: vi.fn(),
+    // B5-6: the converged lane reads the FULL canonical census — the Holy
+    // Nimbus face reads the combat summary through getCombatSummary (undefined
+    // ⇒ no attacker creature ⇒ the face grants nothing; deterministic).
+    getCombatSummary: vi.fn(),
 }));
 
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
@@ -223,6 +227,58 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
                 targetCurrentHp: 5,
                 targetMaxHp: 13,
             }));
+        });
+    });
+
+    // B5-6 (single-shape law): the lane's FOURTH computeSaveAdvantage copy
+    // converged onto the shared canonical census (services/shared/
+    // saveRollAdvantage.js — W15(a) "REROLLS READ ALL ADVANTAGE SOURCES").
+    // These faces pin the lane ASSERTS THROUGH THE CANONICAL CONTRACT: the
+    // census-widening sources the fourth shape never read, and the SP-014
+    // beacon target-match the fourth shape over-granted. A re-fork of a
+    // narrower census into this lane fails these pins RED.
+    describe('quickRollPlayerSave - converged canonical census (B5-6)', () => {
+        it('Zealous Presence grants advantage (census widening — the fourth shape never read the buff)', async () => {
+            mockRuntime({ 'Goblin|activeBuffs': [{ effect: 'advantage_attacks_and_saves' }] });
+            deps.pendingSaves['prompt-1'] = makePending();
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
+            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'DEX', 15, false, true);
+        });
+
+        it('condition-matched saveModifiers grant on the save\'s own condition (CLA-034 via the canonical census)', async () => {
+            deps.pendingSaves['prompt-1'] = makePending({ saveType: 'CON', saveConditions: ['poison'] });
+            deps.charactersRef.current = [{
+                name: 'Goblin',
+                saveModifiers: [{ target: 'saving_throw', effect: 'advantage', condition: 'poison' }],
+            }];
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'CON', 15);
+            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'CON', 15, false, true);
+        });
+
+        it('the target\'s own beacon_of_hope grants on WIS saves (continuity with the fourth shape)', async () => {
+            mockRuntime({ 'campaign|targetEffects': [{ target: 'Goblin', effect: 'beacon_of_hope' }] });
+            deps.pendingSaves['prompt-1'] = makePending();
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'WIS', 15);
+            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', 15, false, true);
+        });
+
+        it('a cross-target beacon_of_hope never grants (SP-014 target match — the fourth shape over-granted)', async () => {
+            mockRuntime({ 'campaign|targetEffects': [{ target: 'Someone Else', effect: 'beacon_of_hope' }] });
+            deps.pendingSaves['prompt-1'] = makePending();
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'WIS', 15);
+            expect(rollSaveForCreature).toHaveBeenCalledWith(expect.any(Object), 'WIS', 15, false, false);
         });
     });
 

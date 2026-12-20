@@ -94,6 +94,7 @@ const savePromptId = () => `save-prompt-${++saveSeq}`;
 const READ_SPEC = {
   activeBuffs: 3,
   relentlessRageUses: 2, // arity-2 quirk — the getRuntimeUsesKey output byte
+  hitPoints: 3, // success-leg maxHp for the hp_change row (B3-11) — never written
   activeConditions: 3, // success leg only
 };
 const WRITE_KEYS = new Set([
@@ -161,7 +162,9 @@ function computed(healExpression, { level, classLevels } = {}) {
 // Returns the hp the surface actually committed (evaluator + #1403 clamp).
 // The purity census (#1395) rides every drive: snapshot BEFORE the check call.
 async function healCommitted(comp) {
-  const store = makeStore({ activeBuffs: [{ name: 'Rage', effect: 'stance' }] });
+  // hitPoints: the B3-11 success-leg maxHp read (hp_change row) — the lane
+  // pins the committed HP write, not the row, so any finite seed serves.
+  const store = makeStore({ activeBuffs: [{ name: 'Rage', effect: 'stance' }], hitPoints: 88 });
   const creature = { name: NAME, type: 'player', currentHp: 0 };
   createSaveListener.mockImplementation(() => ({ promptId: savePromptId() }));
   logService.addEntry.mockResolvedValue({});

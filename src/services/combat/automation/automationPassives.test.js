@@ -100,6 +100,10 @@ import { getChosenRuntimeValue } from '../../automation/common/choiceStorage.js'
 import { evaluateAutoExpression } from './automationExpressions.js'
 import { applyGreatWeaponFighting } from '../../rules/core/greatWeaponFighting.js'
 
+// Disk anchor: the REAL 5e feats.json rows (B3 Class B lane — the
+// getDamageReduction disk-pin below reads heavy-armor-master verbatim).
+import feats5e from '../../../../public/data/feats.json' with { type: 'json' }
+
 // ── Shared fixtures / defaults ─────────────────────────────────────
 
 const ps = (passives) => ({ automation: { passives } })
@@ -558,6 +562,30 @@ describe('getDamageReduction', () => {
     expect(getDamageReduction(ham, 'Piercing', true)).toBe(5)
     expect(getDamageReduction(ham, 'Slashing', false)).toBeNull()
     expect(getDamageReduction(ham, 'Fire', true)).toBeNull()
+  })
+
+  // B3 Class B (owner-approved triage 2026-12-20, B2-2 follow-on #1): the 5e
+  // DISK row (public/data/feats.json heavy-armor-master) must CARRY the markers
+  // this lane gates on. Pre-fix the row authored neither damageTypes nor
+  // condition, so both gates above were no-ops and the flat 3 applied to ANY
+  // damage type with no armor check. The trigger string stays on the row for
+  // the reaction lane (matchesSupplementalTrigger); its nonmagical half is
+  // GM-adjudicated (CLA-023/B2-2) and is never read here — the damageTypes
+  // marker carries the verifiable B/P/S half. Disk-anchored behavioral pin:
+  // matching types reduce by the row's authored 3; a non-matching type and
+  // the bare-armor holder do NOT reduce.
+  it('5e disk Heavy Armor Master row reduces B/P/S by 3 only while wearing heavy armor', () => {
+    evaluateAutoExpression.mockImplementation((expr) => (expr === '3' ? 3 : 0))
+    const row = feats5e.find(f => f.index === 'heavy-armor-master')
+    expect(row, 'public/data/feats.json no longer contains heavy-armor-master — re-anchor this lane').toBeTruthy()
+    // Production routing: casting_time '1 action' → routeCtPassiveOrReaction →
+    // reactions bucket (automationRouter.js); the lane reads all three buckets.
+    const ham = { automation: { reactions: [row.automation] } }
+    expect(getDamageReduction(ham, 'Slashing', true)).toBe(3)
+    expect(getDamageReduction(ham, 'Bludgeoning', true)).toBe(3)
+    expect(getDamageReduction(ham, 'Piercing', true)).toBe(3)
+    expect(getDamageReduction(ham, 'Fire', true)).toBeNull()
+    expect(getDamageReduction(ham, 'Slashing', false)).toBeNull()
   })
 
   it('gates damage_taken_of_chosen_resistance_type on chosen byte match and used-flag', () => {

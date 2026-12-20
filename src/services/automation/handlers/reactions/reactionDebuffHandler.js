@@ -430,9 +430,22 @@ function resolveUsesBudget(auto, playerStats, featureName) {
             : evaluateAutoExpression(auto.uses_expression, playerStats))
         : 0;
 
-    const bardicUsesMax = !auto.uses_expression
-        ? (playerStats?._trackedResources?.bardicInspirationUses?.max
-            ?? 0)
+    // W1(a) minimum-1 floor (B3-2; owner ruling SESSION 20 — the #690
+    // mantleUsesGate precedent: "at CHA≤0 the check was silently skipped and
+    // [the feature] had unlimited uses"). The tracked bardic row is the
+    // OWNERSHIP signal — owned-only seed (trackedResources.js
+    // addChannelAndInspiration: class Bard ONLY, max = the RAW CHA modifier
+    // `charisma?.bonus || 0`, no floor) — so a CHA≤10 bard seeds {0,0}
+    // ({-1,-1} below 10) and the former raw max made effectiveUsesMax ≤ 0:
+    // BOTH the exhaustion check and the spend skipped → unlimited Cutting
+    // Words. The class's own text (classes.json Bardic Inspiration): "a
+    // number of times equal to your Charisma modifier (a minimum of once)"
+    // — the budget floors at 1. Row ABSENT stays 0 = free/unlimited,
+    // unchanged (the non-bard holders of uses-less reaction_debuff features —
+    // Branches of the Tree, Protection — carry no uses in their text).
+    const bardicSeed = playerStats?._trackedResources?.bardicInspirationUses;
+    const bardicUsesMax = !auto.uses_expression && bardicSeed != null
+        ? Math.max(1, bardicSeed.max ?? 0)
         : 0;
 
     const effectiveUsesMax = usesMax || bardicUsesMax;
@@ -929,11 +942,34 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const budget = resolveUsesBudget(auto, playerStats, featureName);
 
-    if (budget.effectiveUsesMax > 0 && currentUsesFor(playerName, budget) <= 0) {
-        // W13=G12c promotion (G11-b list): press-path zero-uses refusal was
-        // popup-only; log before the popup (nothing spent).
-        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${rechargeLabel(auto)}).` });
-        return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a ${rechargeLabel(auto)}.`, auto);
+    if (budget.effectiveUsesMax > 0) {
+        // Validate-first guard (fixpass⚠#361 NaN-GATE family PART 2(3) idiom,
+        // #690 mantleUsesGate precedent — B3-2): currentUsesFor coerces the
+        // stored bucket through Number() — a non-numeric string, a grant-token
+        // OBJECT (the {current,max} shape bardicInspirationHandler writes onto
+        // a granted target's key), or an infinite value → NaN/Infinity — and
+        // `NaN <= 0` is FALSE, so the exhaustion check below would PASS and
+        // BOTH spend channels (buildBardicStampPatch + spendUse) would write
+        // NaN−1 into the bucket. The ?? default leg is provably finite (the
+        // W1(a)-floored bardic max or the expression max), so non-finite can
+        // ONLY be a corrupt stored bucket. FAIL CLOSED: loud console.error +
+        // this lane's popup refusal face with defect-naming copy (the
+        // in-file latch-guard canon — handleWardingFlare /
+        // gateBardicReaction corrupt faces), ZERO writes, NO
+        // no_uses_remaining refusal-log row (a corrupt store is NOT a
+        // uses-exhausted row — the refusalLog header's developer-guard law).
+        // Finiteness, not typeof.
+        const currentUses = currentUsesFor(playerName, budget);
+        if (!Number.isFinite(currentUses)) {
+            console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — stored uses bucket is not a finite number:', playerName, budget.effectiveUsesKey);
+            return infoPopup(featureName, `${featureName} could not be used — its stored uses bucket is invalid. Nothing was spent.`, auto);
+        }
+        if (currentUses <= 0) {
+            // W13=G12c promotion (G11-b list): press-path zero-uses refusal was
+            // popup-only; log before the popup (nothing spent).
+            logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_uses_remaining', why: `no uses remaining (recharges on a ${rechargeLabel(auto)}).` });
+            return infoPopup(featureName, `${featureName} has no uses remaining. Recharges on a ${rechargeLabel(auto)}.`, auto);
+        }
     }
 
     const combatSummary = await getCombatContext(campaignName);

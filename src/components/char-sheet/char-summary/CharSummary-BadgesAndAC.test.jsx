@@ -107,7 +107,7 @@ vi.mock('../../../services/combat/auras/unbreakableMajesty.js', () => ({
 // renderSummary re-pins getActiveBuffs on every call (default: no buffs).
 // mockPlayerStats: armorClass 18, Dex +2.
 // ---------------------------------------------------------------------------
-const renderSummary = ({ buffs = [], conditionEffects } = {}) => {
+const renderSummary = ({ buffs = [], conditionEffects, characters } = {}) => {
     getActiveBuffs.mockReturnValue(buffs);
     render(
         <CharSummary
@@ -115,6 +115,7 @@ const renderSummary = ({ buffs = [], conditionEffects } = {}) => {
             campaignName={mockCampaignName}
             exhaustionLevel={0}
             conditionEffects={conditionEffects}
+            characters={characters}
         />
     );
 };
@@ -200,11 +201,13 @@ describe('CharSummary - Armor Class Total Calculation', () => {
         // Also proves the replace (not add-on) semantics: an additive or
         // ignored Mage Armor lands on 23/38, never 20.
         { name: 'Mage Armor replaces base AC (13 + Dex 2) and stacks with Shield', buffs: [{ effect: 'mage_armor', baseAc: 13 }, { effect: 'shield' }], expectedAC: 20 },
-        // 17 ≠ base-18+warding-1 (19): a dead barkskin branch or an
-        // additive (rather than pinning) one both fail here.
-        { name: "Barkskin pins AC to 17, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 17 },
-    ])('computes AC $expectedAC for $name', ({ buffs, conditionEffects, expectedAC }) => {
-        renderSummary({ buffs, conditionEffects });
+        // B5-7: the barkskin pin follows the CASTER's ruleset — 16 ≠ base-18 +
+        // warding-1 (19) either way: a dead barkskin branch or an additive
+        // (rather than pinning) one both fail here.
+        { name: "Barkskin from a 5e caster pins AC to 16, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster5e' }], characters: [{ name: 'Caster5e', rules: '5e' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 16 },
+        { name: "Barkskin from a 2024 caster pins AC to 17, outranking the base value and Warding Bond's fold-in", buffs: [{ effect: 'barkskin', sourceCharacter: 'Caster2024' }], characters: [{ name: 'Caster2024', rules: '2024' }], conditionEffects: { wardingBondAcBonus: 1 }, expectedAC: 17 },
+    ])('computes AC $expectedAC for $name', ({ buffs, conditionEffects, characters, expectedAC }) => {
+        renderSummary({ buffs, conditionEffects, characters });
         expect(armorClassLine()).toHaveTextContent(`Armor Class: ${expectedAC}`);
     });
 });

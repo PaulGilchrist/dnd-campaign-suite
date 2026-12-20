@@ -203,8 +203,10 @@ function ConcentrationPromptModal({ campaignName, characters, activeMapName }) {
     rollingPromptIdsRef.current.add(promptId);
 
     const aura = await computeAuraBonus({ targetName: current.targetName, characters, campaignName, activeMapName, allCreatures: getCombatSummary(campaignName)?.creatures });
+    // Restore Balance (CLA-295, B4-2): resolveConcentrationRoll is async — the
+    // armed-flag cancel seam lives at its roll resolution (concentrationPromptRoll.js).
     const { saveBonus, roll, rawRolls, total, success, bonusDetail, mode, advantageSources, disadvantageSource } =
-      resolveConcentrationRoll({ current, characters, campaignName, auraBonus: aura.bonus, auraSourceName: aura.sourceName });
+      await resolveConcentrationRoll({ current, characters, campaignName, auraBonus: aura.bonus, auraSourceName: aura.sourceName });
     const totalSaveBonus = saveBonus + aura.bonus;
 
     // Await the server's first-write-wins receipt BEFORE the local event lane

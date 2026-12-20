@@ -6,7 +6,7 @@
  *      invisible DENY), full activation telemetry, removeMazeEffect +
  *      isMazeBlocked truth tables.
  *   ✔ THIS FILE — the edge guards main does not:
- *      - addEntry rejection: the three cast-lane log calls carry .catch
+ *      - addEntry rejection: the two cast-lane log calls carry .catch
  *        guards — a failing log write must not break the banishment.
  *      - vision-gate ALLOW (truesight / blindsight) + the object-shaped
  *        invisible-condition parse ({ key: 'invisible' }).
@@ -26,17 +26,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './mazeHandler.js';
-import * as savePrompt from '../../common/savePrompt.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
-
-vi.mock('../../common/savePrompt.js', () => ({
-  buildSaveDc: vi.fn(),
-  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
-}));
 
 vi.mock('../../common/targetResolver.js', () => ({
   resolveTarget: vi.fn(),
@@ -111,7 +105,6 @@ function mockCastableGoblinTarget(goblinOverrides = {}, casterOverrides = {}) {
     players: [{ name: 'TestCaster' }],
   });
   targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-  savePrompt.buildSaveDc.mockReturnValue(17);
 }
 
 describe('mazeHandler.handle - addEntry rejection resilience', () => {
@@ -126,8 +119,9 @@ describe('mazeHandler.handle - addEntry rejection resilience', () => {
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    // The .catch guards on all three log calls absorb the rejection — the
-    // banishment itself still completes in the store.
+    // The .catch guards on both cast-lane log calls absorb the rejection —
+    // the banishment itself still completes in the store. (B2-3: two calls —
+    // the fabricated save_result row is retired; a no-save spell logs no save.)
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('banished to a labyrinthine demiplane');
     expect(store.targetEffects).toEqual([
@@ -187,7 +181,6 @@ describe('mazeHandler.handle - caster absent from combat context', () => {
       players: [{ name: 'TestCaster' }],
     });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    savePrompt.buildSaveDc.mockReturnValue(17);
     const store = setupStore();
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);

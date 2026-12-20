@@ -10,7 +10,8 @@ import { logConditionSave } from '../../../services/encounters/combatLoggingServ
 import { hasSaveAdvantage } from '../../../services/combat/conditions/conditionEffects.js'
 import { removeSlowEffectsForTarget } from '../../../services/combat/conditions/slowEffects.js'
 import { isAuraOfPurityActive, getAuraOfPuritySaveAdvantageConditions } from '../../../services/automation/handlers/buffs/auraOfPurityHandler.js'
-import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick } from '../../../services/rules/features/blindnessDeafnessService.js'
+import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../../services/rules/features/blindnessDeafnessService.js'
+import { HOLD_REPEAT_SAVE_MARKER } from '../../../services/automation/handlers/spells/holdMonsterHandler.js'
 import usePopup from '../../../hooks/combat/usePopup.js'
 import Popup from '../../common/popup.jsx'
 import DiceRollResult from '../DiceRollResult.jsx'
@@ -70,6 +71,32 @@ function rollConditionSaveDice(hasAdvantage) {
   }
   const roll1 = rollD20()
   return { roll1, roll2: 0, finalRoll: roll1, mode: 'normal' }
+}
+
+// fixpass B6-4 (owner ruling 2026-12-20 — extends the #756 B/D gate; the
+// #793 Hold RAW turn-end lane is the posture template): the Hold lane stamps
+// its OWN marker — activeConditionMeta.paralyzed.holdRepeatSave = { source,
+// featureName } (holdMonsterHandler owns the constant, single source) — so the
+// sheet-side manual-retry gate must recognize it beside the B/D 'repeatSave'
+// marker or the Hold badge-click retry stays an ungated convenience (any
+// time, repeatedly) where RAW grants one repeat at the turn end. SAME SHAPE
+// as hasRepeatSaveMarker (case-insensitive condition lookup, null-safe read);
+// the render + click posture is IDENTICAL for both markers.
+function hasHoldRepeatSaveMarker(conditionMeta, conditionKey) {
+  const meta = conditionMeta?.[String(conditionKey ?? '').toLowerCase()]
+  return !!(meta && typeof meta === 'object' && meta[HOLD_REPEAT_SAVE_MARKER])
+}
+
+// AUTO-WAVE C10 (refusal-row honesty — B6-4 follow-on #1): the refusal row
+// must name the feature ACTUALLY being refused, so the label is DERIVED from
+// the marker gating the badge — B/D 'repeatSave' first, then Hold
+// 'holdRepeatSave' (the gate's own evaluation order; both stamp
+// { source, featureName }). An incomplete marker ⇒ undefined ⇒ the service
+// refuses the click loudly — never a fabricated name. File-local helper
+// (same idiom as hasHoldRepeatSaveMarker above; the extraction also keeps
+// the conditions-map arrow under the complexity cap).
+function repeatSaveFeatureNameOf(meta) {
+  return meta?.[BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]?.featureName ?? meta?.[HOLD_REPEAT_SAVE_MARKER]?.featureName
 }
 
 function CharConditions({ playerStats, campaignName, activeMapName, characters, exhaustionLevel, onConditionsChange, conditionEffects }) {
@@ -272,20 +299,27 @@ function CharConditions({ playerStats, campaignName, activeMapName, characters, 
           const hasSave = !!(meta.dc && meta.ability)
           const displayText = meta.dc ? `${label} DC ${meta.dc}` : label
           const title = meta.dc ? CONDITION_DESCRIPTIONS[label] || label : (CONDITION_DESCRIPTIONS[label] || label)
-          // Owner ruling 2026-12-18 (Blindness/Deafness repeat-save lane): a
-          // repeatSave-marked condition is a RAW TURN-END adjudication — the
-          // badge is clickable only while the character is the ACTIVE combatant
-          // (its own turn; the inert-span face outside it). The once-per-turn
-          // cadence latch + the honest refusal row are adjudicated at click
-          // time by dispatchGatedRepeatSaveClick — the turn-end consumer skips
-          // a marker the manual lane already resolved this round. Unmarked
-          // conditions keep their ungated lane byte-identical.
-          const repeatSaveGated = hasRepeatSaveMarker(conditionMeta, key)
+          // Owner ruling 2026-12-18 (Blindness/Deafness repeat-save lane),
+          // extended by fixpass B6-4 (Hold holdRepeatSave marker — same RAW
+          // TURN-END shape): a repeatSave- OR holdRepeatSave-marked condition
+          // is gated — the badge is clickable only while the character is the
+          // ACTIVE combatant (its own turn; the inert-span face outside it).
+          // The once-per-turn cadence latch + the honest refusal row are
+          // adjudicated at click time by dispatchGatedRepeatSaveClick — the
+          // B/D turn-end consumer skips a marker the manual lane already
+          // resolved this round (the Hold turn-end lane carries no latch —
+          // its seam is structurally once-per-turn — so for Hold the latch
+          // self-limits the manual face alone). Unmarked conditions keep
+          // their ungated lane byte-identical.
+          const repeatSaveGated = hasRepeatSaveMarker(conditionMeta, key) || hasHoldRepeatSaveMarker(conditionMeta, key)
+          // AUTO-WAVE C10: the refusal-row label, derived from the gating
+          // marker (see repeatSaveFeatureNameOf docs above).
+          const repeatSaveFeatureName = repeatSaveFeatureNameOf(meta)
           const isOwnActiveTurn = combatSummary?.activeCreatureName === playerStats.name
           const clickable = hasSave && (!repeatSaveGated || isOwnActiveTurn)
           const onClick = clickable ? () => {
             if (repeatSaveGated) {
-              dispatchGatedRepeatSaveClick({ creatureName: playerStats.name, conditionKey: key, campaignName, dispatch: () => handleConditionSave(key) })
+              dispatchGatedRepeatSaveClick({ creatureName: playerStats.name, conditionKey: key, campaignName, featureName: repeatSaveFeatureName, dispatch: () => handleConditionSave(key) })
             } else {
               handleConditionSave(key)
             }

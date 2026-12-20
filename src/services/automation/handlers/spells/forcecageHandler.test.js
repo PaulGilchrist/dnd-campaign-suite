@@ -244,6 +244,103 @@ describe('forcecageHandler.handle', () => {
       ]);
     });
   });
+
+  // B5-13 no-fallback wave (charter Class A, A7 barkskin template 2026-12-20):
+  // the authored duration byte is VALIDATED, never fabricated. The forcecage
+  // rows are EDITION-DIVERGENT (owner ruling D3=B-then-A 2026-11-29): 5e
+  // '1 hour'/conc false vs 2024 'Concentration, up to 1 hour'/conc TRUE — the
+  // former `auto.duration || '1 hour'` fallback laundered the 5e claim text
+  // onto ANY corrupt row AND fabricated the {600,'rest'} clock downstream.
+  // A9 wave-2 item #1 — the ONE genuine (a) instance of the family.
+  describe('B5-13 no-fallback: authored duration is validated, never fabricated', () => {
+    const corruptFaces = [
+      ['missing', { duration: undefined }],
+      ['null', { duration: null }],
+      ['empty string', { duration: '' }],
+      ['whitespace-only', { duration: '   ' }],
+      ['non-string', { duration: 3600 }],
+    ];
+
+    it.each(corruptFaces)(
+      '2024 envelope with a %s duration: LOUD, the concentration claim survives its OWN byte (never laundered to no-concentration), NO clock, log never rides the 5e "1 hour" claim',
+      async (_label, durationOverride) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const action = setupCombat({ creatures: ['Goblin'] }, durationOverride);
+
+        const result = await handle(action, makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        // Exactly ONE loud error — the validator's; the unparseable branch stays quiet.
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[forcecage] Missing/invalid authored duration'));
+        // STRONGEST edition-divergence form: the concentration claim rides its
+        // OWN intact flag byte — a corrupt duration must NEVER erase it (the
+        // 5e no-concentration laundering face) nor fabricate one.
+        expect(concentrationService.addConcentration).toHaveBeenCalledWith(expect.anything(), 'TestCaster', 'Forcecage', 13);
+        expect(teStore).toEqual([
+          { target: 'Goblin', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: 'concentration', concentration: true },
+        ]);
+        // STRONGEST no-arm form: zero expiry entries — the fabricated label must
+        // not fabricate the {600,'rest'} clock, and the dead Infinity hold
+        // (addExpiration's rounds ?? Infinity default) is never written either.
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // Honest absence in the log copy: no fabricated 5e claim, no "null." garbage.
+        const condLog = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.type === 'condition' && e?.condition === 'Forcecaged');
+        expect(condLog.note).not.toContain('1 hour');
+        expect(condLog.note).not.toContain('null');
+        // The cage still stands — the spell fired (the slot was paid upstream).
+        expect(result.payload.description).toContain('Forcecage traps 1 creature(s): Goblin');
+        errSpy.mockRestore();
+      },
+    );
+
+    it.each(corruptFaces)(
+      '5e envelope with a %s duration: LOUD, te duration rides honest null (never the fabricated "1 hour"), ZERO concentration, NO clock',
+      async (_label, durationOverride) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const action = setupCombat({ creatures: ['Goblin'] }, { concentration: false, ruleset: '5e', ...durationOverride });
+
+        await handle(action, makePlayerStats({ rules: '5e' }), campaignName, null);
+
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[forcecage] Missing/invalid authored duration'));
+        // STRONGEST no-fabrication form: the te carries null — the 5e face never
+        // claims the fabricated '1 hour' label, and no concentration byte appears.
+        expect(teStore).toEqual([
+          { target: 'Goblin', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: null },
+        ]);
+        expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        const condLog = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.type === 'condition' && e?.condition === 'Forcecaged');
+        expect(condLog.note).not.toContain('1 hour');
+        expect(condLog.note).not.toContain('null');
+        expect(condLog.note).not.toContain('Concentration');
+        errSpy.mockRestore();
+      },
+    );
+
+    it('present-but-unparseable duration: LOUD, NO expiry entry (dead-hold ruling — no dead Infinity hold), the authored text still rides the copy', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const action = setupCombat({ creatures: ['Goblin'] }, { duration: 'Custom duration' });
+
+      await handle(action, makePlayerStats({ rules: '2024' }), campaignName, null);
+
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[forcecage] Unparseable authored duration "Custom duration"'));
+      // Dead-hold ruling (backlog :367 / barkskin A7 `if (expiry)` precedent):
+      // the former `rounds: clock?.rounds` undefined wrote addExpiration's DEAD
+      // never-maturing Infinity hold while the loud copy claimed "no clock
+      // armed". STRONGEST no-arm form: zero expiry entries — the copy is true.
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // The cage still stands; the authored (unparseable) text is the row's OWN
+      // byte — it rides the copy (never a fabrication; compare the missing face).
+      expect(teStore).toEqual([
+        { target: 'Goblin', effect: 'forcecage', source: 'TestCaster', dc: 17, saveAbility: 'CHA', duration: 'concentration', concentration: true },
+      ]);
+      const condLog = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.type === 'condition' && e?.condition === 'Forcecaged');
+      expect(condLog.note).toContain('Dispel Magic. Custom duration.');
+      errSpy.mockRestore();
+    });
+  });
 });
 
 describe('forcecageHandler.isForcecageBlocked', () => {

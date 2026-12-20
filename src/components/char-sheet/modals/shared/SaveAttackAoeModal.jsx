@@ -1926,7 +1926,11 @@ function SaveAttackAoeModal({
 
             const coronaDisadvantage = getCoronaSaveDisadvantageSync({ targetName, mapData: coronaMapData, damageType, campaignName }).disadvantage;
 
-            const isNpc = target.type === 'npc';
+            // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
+            // 'player' type takes the player-prompt branch — 'monster'-typed and
+            // type-less targets auto-roll on the monster branch (the former
+            // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
+            const isNpc = target.type !== 'player';
             const ctx = { action, targetName, target, combatSummary, characters, resolvedDamage, damageType, secondaryDamage, secondaryDamageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, heightenTarget, coronaDisadvantage, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant };
 
             if (isNpc) {

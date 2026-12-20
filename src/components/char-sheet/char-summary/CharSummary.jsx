@@ -55,7 +55,7 @@ function computeArmorClassValue(ctx, conditionEffects, playerStats) {
     const bonuses = AC_BONUS_KEYS.reduce((sum, key) => sum + ctx[key], 0);
     const wardingBondAcBonus = conditionEffects?.wardingBondAcBonus || 0;
     const acPenalty = conditionEffects?.acPenalty || 0;
-    if (barkskinActive) return 17;
+    if (barkskinActive) return ctx.barkskinAcFloor;
     if (mageArmorActive) return mageArmorAc + dexBonus + bonuses + wardingBondAcBonus - acPenalty;
     return playerStats.armorClass + bonuses + wardingBondAcBonus - acPenalty;
 }
@@ -89,7 +89,7 @@ const AC_BADGE_SPECS = [
     {
         key: 'barkskin',
         guard: (ctx) => ctx.barkskinActive,
-        render: () => <span className="aura-source" title="From Barkskin"> (AC 17 from Barkskin)</span>,
+        render: (ctx) => <span className="aura-source" title="From Barkskin"> (AC {ctx.barkskinAcFloor} from Barkskin)</span>,
     },
     {
         key: 'warding-bond',
@@ -246,7 +246,7 @@ const SUMMARY_BADGE_SPECS = [
         <CreatureBadge icon='fa-spinner' label={`${p.concentrationForBadges.spell} DC ${p.concentrationForBadges.dc}`} cls='effect-neutral' tooltip={`Concentration: ${p.concentrationForBadges.spell} (DC ${p.concentrationForBadges.dc} Constitution)`} />
     ) },
     { key: 'barkskin', render: (p) => p.barkskinActive && (
-        <CreatureBadge icon='fa-tree' label='Barkskin (AC 17)' cls='effect-buff' tooltip='Barkskin: AC set to 17. Concentration, up to 1 hour.' />
+        <CreatureBadge icon='fa-tree' label={`Barkskin (AC ${p.barkskinAcFloor})`} cls='effect-buff' tooltip={`Barkskin: AC set to ${p.barkskinAcFloor}. ${p.barkskinBadgeCopy}`} />
     ) },
     { key: 'huntersMark', render: (p) => p.huntersMarkOnCreature && p.markCreature && (
         <CreatureBadge icon='fa-crosshairs' label="Hunter's Mark" cls='effect-neutral' tooltip={`Marked by ${p.markCreature?.name}`} />
@@ -264,7 +264,7 @@ const SUMMARY_BADGE_SPECS = [
 
 function SummaryBadges({ playerStats, campaignName, activeMapName, characters, exhaustionLevel, conditionEffects, onConditionsChange, ctx, isLocalhost, conditionObjects, myTargetEffects, allCreaturesForBadges, concentrationForBadges, wildShapeActiveChar, isMajestyActiveChar, majestyDcChar, recklessAttackActiveChar, sanctuaryInfoChar, huntersMarkOnCreature, markCreature, innerRadianceActive }) {
     const { barkskinActive, wrathOfTheSeaActive, heroesFeastResistances, heroesFeastConditionImmunities } = ctx;
-    const badgeCtx = { playerStats, campaignName, barkskinActive, wrathOfTheSeaActive, heroesFeastResistances, heroesFeastConditionImmunities, concentrationForBadges, wildShapeActiveChar, isMajestyActiveChar, majestyDcChar, recklessAttackActiveChar, sanctuaryInfoChar, huntersMarkOnCreature, markCreature, innerRadianceActive };
+    const badgeCtx = { playerStats, campaignName, barkskinActive, barkskinAcFloor: ctx.barkskinAcFloor, barkskinBadgeCopy: ctx.barkskinBadgeCopy, wrathOfTheSeaActive, heroesFeastResistances, heroesFeastConditionImmunities, concentrationForBadges, wildShapeActiveChar, isMajestyActiveChar, majestyDcChar, recklessAttackActiveChar, sanctuaryInfoChar, huntersMarkOnCreature, markCreature, innerRadianceActive };
     return (
         <>
             <CharConditions playerStats={playerStats} campaignName={campaignName} activeMapName={activeMapName} characters={characters} exhaustionLevel={exhaustionLevel} onConditionsChange={onConditionsChange} conditionEffects={conditionEffects} />

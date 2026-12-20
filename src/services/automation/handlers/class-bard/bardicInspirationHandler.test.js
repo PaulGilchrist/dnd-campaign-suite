@@ -48,6 +48,12 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as executeHandlerModule from '../../index.js';
+// W1(a) floor regression (B3-2 family): the floor lives in the DATA (the disk
+// BI rows author "CHA modifier_min_1"), so the one lane that must exercise it
+// wires the REAL evaluator — everything else in this file stays mocked.
+import { evaluateAutoExpression as realEvaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -509,5 +515,116 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
       expect(result.payload.description).toContain('one ability check');
       expect(result.payload.automation).toEqual(action.automation);
     });
+  });
+});
+
+// ── W1(a) minimum-1 floor — CHA≤10 bard (data-side rows, B3-2 family) ──
+// Owner ruling SESSION 20 (W1(a)): "uses = max(1, CHA modifier)"; RAW (both
+// rulesets' Bardic Inspiration): "Charisma modifier (minimum of once)". The
+// disk BI rows author uses_expression "CHA modifier_min_1" (census below) —
+// the evaluator's EXISTING floor contract (automationExpressions.js _min_N →
+// Math.max(N, …), the same marker the 2024 WIS/CHA sibling rows and Steps of
+// the Fey carry). Pre-migration the rows carried the raw "CHA modifier",
+// which evaluates ≤ 0 for CHA≤10 → the handler's `usesMax > 0` gate skipped
+// BOTH the exhaustion check and the spend: UNLIMITED grants with no spend
+// (the #690/B3-2 fail-open face verbatim). The fix is DATA-side (the row's
+// own description already said "a minimum of once" — the expression
+// contradicted it), so the handler code is unchanged and this lane wires the
+// REAL evaluator to prove the floored budget end-to-end: gate arms at 1,
+// the grant SPENDS (unset pool 1→0), and 0 refuses exhausted. B3-2's
+// reactionDebuffHandler.uses.test.js owns the sibling reaction lane (floor
+// at the tracked-seed read); this file owns the grant lane (floor at the
+// row's expression).
+describe('bardicInspirationHandler — W1(a) minimum-1 floor (CHA≤10, data-side)', () => {
+  const FLOOR_EXPR = 'CHA modifier_min_1'; // verbatim disk-row expression
+
+  const floorStats = (chaBonus) => ({
+    ...makePlayerStats(),
+    abilities: [{ name: 'Charisma', bonus: chaBonus }],
+  });
+
+  const floorAction = () => ({
+    name: 'Bardic Inspiration',
+    automation: { range: '60_ft', uses_expression: FLOOR_EXPR },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    automationService.evaluateAutoExpression.mockImplementation(realEvaluateAutoExpression);
+    useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
+    addEntry.mockResolvedValue(undefined);
+    executeHandlerModule.executeHandler.mockResolvedValue(null);
+    getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+  });
+
+  it.each([
+    ['CHA 10 (bonus 0)', 0],
+    ['CHA 8 (bonus -1)', -1],
+  ])('%s: the floored expression evaluates to a 1-use budget — the grant SPENDS (unset pool 1→0); the unlimited-grant face is gone', async (_label, chaBonus) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(undefined);
+
+    const action = floorAction();
+    const result = await handle(action, floorStats(chaBonus), campaignName);
+    expect(result.type).toBe('modal');
+
+    await applyBardicInspiration({
+      action,
+      playerStats: floorStats(chaBonus),
+      campaignName,
+      targetName: 'Fighter',
+      dieSize: 8,
+      hasCombatOptions: false,
+    });
+
+    // The discriminator vs the pre-fix raw expression: the spend FIRES
+    // (raw "CHA modifier" → usesMax ≤ 0 → `usesMax > 0` gate skipped the
+    // spend entirely — zero pool writes, unlimited grants).
+    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+      playerName,
+      'bardicInspirationUses',
+      0,
+      campaignName,
+    );
+  });
+
+  it.each([
+    ['CHA 10 (bonus 0)', 0],
+    ['CHA 8 (bonus -1)', -1],
+  ])('%s: at the floored budget the exhausted pool (0) refuses — the check fires where the raw expression skipped it', async (_label, chaBonus) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(0);
+
+    const result = await handle(floorAction(), floorStats(chaBonus), campaignName);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.automationType).toBe('bardic_inspiration_refused');
+    // Guard order: the uses gate precedes the combat-context fetch; refusal
+    // writes nothing (the pre-fix raw expression fell THROUGH to the modal).
+    expect(getCombatContext).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('disk census: every bardic_inspiration row in both rulesets authors the floored expression — no raw "CHA modifier" survivor', () => {
+    const rowsFor = (classes) => classes.flatMap(cls => [
+      ...(cls.class_levels || []).flatMap(lv => lv.features || []),
+      ...(cls.subclasses || []).flatMap(sub => sub.features || []),
+      ...(cls.majors || []).flatMap(major => major.features || []),
+    ]).filter(f => f?.automation?.type === 'bardic_inspiration');
+
+    const classes5e = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/classes.json'), 'utf8'));
+    const classes2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/classes.json'), 'utf8'));
+
+    // 5e re-lists the feature at lv1/5/10/15 — one live row per level tier
+    // (addFeatures reverse-order + uniqBy first-wins in rules-actions.js
+    // keeps the HIGHEST-tier row for each band, so all four are dispatch-
+    // live); 2024 lists it once (bardic_die rides the level entries).
+    const rows5e = rowsFor(classes5e);
+    const rows2024 = rowsFor(classes2024);
+    expect(rows5e).toHaveLength(4);
+    expect(rows2024).toHaveLength(1);
+    for (const feature of [...rows5e, ...rows2024]) {
+      expect(feature.automation.uses_expression).toBe(FLOOR_EXPR);
+    }
   });
 });

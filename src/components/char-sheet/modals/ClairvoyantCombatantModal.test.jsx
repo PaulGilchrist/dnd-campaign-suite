@@ -218,7 +218,7 @@ describe('ClairvoyantCombatantModal - base (info-screen / mount contract)', () =
     {
       label: 'recharge on but no slots — sole home of the no-slots copy',
       props: { currentUses: 3, maxUses: 3, pactMagicRecharge: true, pactSlotLevel: 2, pactSlotsAvailable: false },
-      note: 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to restore a use. No Pact Magic slots available.',
+      note: 'No uses remaining. Recharges on a Short or Long Rest, or expend a Pact Magic spell slot to use Clairvoyant Combatant. No Pact Magic slots available.',
     },
   ])('shows the exact no-uses note and offers the Cancel escape when unusable ($label)', (t) => {
     const onClose = vi.fn();

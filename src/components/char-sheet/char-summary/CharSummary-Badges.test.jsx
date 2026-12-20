@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-11-26
 //
-// Coverage ownership: the two SUMMARY_BADGE_SPECS badges driven by runtime combat state
+// Coverage ownership: the three SUMMARY_BADGE_SPECS badges driven by runtime combat state
 // that no other CharSummary-* sibling asserts:
 //   - Starry Form constellation badge (starryFormBadge reads activeBuffs runtime value;
 //     this is the ONLY file asserting the `Starry Form - <constellation>` label and the
@@ -11,14 +11,20 @@
 //     asserting the plain 'Sanctuary' summary-badge label). Each negative below guards
 //     one distinct continue-clause of the loop: non-player caster, inactive sanctuary,
 //     player missing from the creatures list.
+//   - Barkskin summary badge (the CreatureBadge label + tooltip — B5-7 follow-on #2's
+//     edition-pair pins: the concentration/duration claim follows the CASTER's ruleset
+//     through the same roster signal as the AC floor, never an edition-blind
+//     'Concentration, up to 1 hour', which is FALSE for 2024 casters).
 //
 // NOT owned here (delegated to siblings — do not re-add):
 //   - AC badges / acPenalty paths → CharSummary-BadgesAndAC.test.jsx
-//   - Haste / Shield / Barkskin AC buff badges → CharSummary-BuffEffects.test.jsx
+//   - Haste / Shield / Barkskin AC-ROW attribution badges → CharSummary-BuffEffects.test.jsx
+//     (the Barkskin SUMMARY badge's own label+tooltip is owned HERE — different surface)
 //   - Starry Form *resistance row* (getActiveBuffs → Resistances line,
 //     a different code path) and Aura of Life / Heroes' Feast badges → CharSummary-BuffResistances.test.jsx
-//   - Cover badges incl. "+2 Cover: Nature's Sanctuary" (computed from `characters` prop,
-//     which this file never passes) → CharSummary-Cover.test.jsx
+//   - Cover badges incl. "+2 Cover: Nature's Sanctuary" (computed from the `characters`
+//     prop — now passed here for the barkskin caster roster; cover-badge assertions
+//     are not re-added here) → CharSummary-Cover.test.jsx
 //   - Wrath of the Sea + Stormborn badge gates → CharSummary-AdditionalCoverage.test.jsx
 //     (their default-off badge-ABSENCE cell also lives in CharSummary-FixtureContract.test.jsx)
 
@@ -125,8 +131,8 @@ function mockRuntime(lookups = {}) {
     vi.mocked(getRuntimeValue).mockImplementation((name, key) => lookups[`${name}.${key}`] ?? null);
 }
 
-function renderSummary() {
-    render(<CharSummary playerStats={mockPlayerStats} campaignName={mockCampaignName} exhaustionLevel={0} />);
+function renderSummary(characters) {
+    render(<CharSummary playerStats={mockPlayerStats} campaignName={mockCampaignName} exhaustionLevel={0} characters={characters} />);
 }
 
 // ---------------------------------------------------------------------------
@@ -213,5 +219,57 @@ describe('CharSummary — Nature\'s Sanctuary info badge', () => {
         renderSummary();
 
         expect(screen.queryByText('Sanctuary')).not.toBeInTheDocument();
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Barkskin summary badge (SUMMARY_BADGE_SPECS CreatureBadge) — B5-7
+// follow-on #2. The concentration/duration claim follows the CASTER's
+// ruleset through the same roster signal as the AC floor
+// (buff.sourceCharacter → characters → rules; charSummaryCalc.js
+// resolveBarkskinBadgeCopy). The two barkskin disk rows diverge: 5e
+// {concentration:true, 'Up to 1 hour'} vs 2024
+// {concentration:false, '1 hour'} — the edition-blind claim
+// 'Concentration, up to 1 hour' is FALSE for 2024 casters.
+// ---------------------------------------------------------------------------
+describe('CharSummary — Barkskin summary badge (edition-pair tooltip)', () => {
+    it.each([
+        {
+            name: "a 5e caster keeps the 'Concentration, up to 1 hour' claim (5e disk row: concentration:true, 'Up to 1 hour')",
+            buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster5e' },
+            characters: [{ name: 'Caster5e', rules: '5e' }],
+            expectedLabel: 'Barkskin (AC 16)',
+            expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
+            claimsNoConcentration: false,
+        },
+        {
+            name: "a 2024 caster claims NO concentration (2024 disk row: concentration:false, duration '1 hour')",
+            buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'Caster2024' },
+            characters: [{ name: 'Caster2024', rules: '2024' }],
+            expectedLabel: 'Barkskin (AC 17)',
+            expectedTooltip: 'Barkskin: AC set to 17. Lasts 1 hour.',
+            claimsNoConcentration: true,
+        },
+        {
+            name: 'a rules-absent caster resolves to the 5e arm (rulesFactory.js:27 canonical, mirroring barkskinAcFloor)',
+            buff: { name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'CasterNoRules' },
+            characters: [{ name: 'CasterNoRules' }],
+            expectedLabel: 'Barkskin (AC 16)',
+            expectedTooltip: 'Barkskin: AC set to 16. Concentration, up to 1 hour.',
+            claimsNoConcentration: false,
+        },
+    ])('$name', ({ buff, characters, expectedLabel, expectedTooltip, claimsNoConcentration }) => {
+        mockRuntime({ 'Thorin.activeBuffs': [buff] });
+
+        renderSummary(characters);
+
+        const badge = screen.getByText(expectedLabel);
+        expect(badge).toHaveClass('creature-badge', 'effect-buff');
+        // Exact title pin: the byte-exact tooltip IS the contract (a stray
+        // concentration claim or duration drift fails here, not by omission).
+        expect(badge).toHaveAttribute('title', expectedTooltip);
+        if (claimsNoConcentration) {
+            expect(badge).not.toHaveAttribute('title', /Concentration/);
+        }
     });
 });

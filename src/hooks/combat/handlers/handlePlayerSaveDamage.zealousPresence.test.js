@@ -2,7 +2,7 @@
 // CLA-394: Zealous Presence (2024 Barbarian, buffExpression advantage_attacks_and_saves
 // stored on the target's activeBuffs by buffToggle.toggleBuff) must grant advantage on
 // the player save-prompt path: handlePlayerSaveDamage computePlayerSaveAdvantage →
-// pendingSaves.saveAdvantage + sendSavePrompt(advantage). buffToggle.js stays unmocked
+// sendSavePrompt(advantage). buffToggle.js stays unmocked
 // so the seam exercised is the real hasBuffEffect lookup. Absent-buff control lives in
 // handlePlayerSaveDamage.advantage-disadvantage.test.js; NPC auto-save lane lives in
 // handleNpcSaveDamage.zealousPresence.test.js — neither is duplicated here.
@@ -172,7 +172,6 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
 
         // Pins the campaign arg through the unmocked buffToggle.hasBuffEffect lookup.
         expect(getRuntimeValue).toHaveBeenCalledWith('War_Cleric', 'activeBuffs', 'test-campaign');
-        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('saveAdvantage', true);
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
             expect.objectContaining({ advantage: true, targetName: 'War_Cleric' })
@@ -189,7 +188,6 @@ describe('handlePlayerSaveDamage — CLA-394 Zealous Presence save advantage', (
         const handler = createPlayerSaveDamageHandler(deps);
         await invokeHandler(handler);
 
-        expect(deps.pendingSaves['test-guid-1234']).toHaveProperty('saveAdvantage', false);
         expect(sendSavePrompt).toHaveBeenCalledWith(
             'test-campaign',
             expect.objectContaining({ advantage: false, targetName: 'War_Cleric' })

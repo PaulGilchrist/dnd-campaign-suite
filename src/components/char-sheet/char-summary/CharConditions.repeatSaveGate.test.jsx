@@ -81,10 +81,20 @@ vi.mock('../../../services/automation/common/savePrompt.js', () => ({
   createSaveListener: vi.fn(),
 }));
 
-vi.mock('../../../services/automation/handlers/buffs/auraOfPurityHandler.js', () => ({
-  isAuraOfPurityActive: vi.fn(() => false),
-  getAuraOfPuritySaveAdvantageConditions: vi.fn(() => []),
-}));
+// importOriginal merge (fixpass B6-4): CharConditions now also imports
+// HOLD_REPEAT_SAVE_MARKER from holdMonsterHandler.js, whose graph reaches the
+// automation registry (automation/index.js evaluates the aura_of_purity
+// handler's `handle` export at load) — the mock must keep the REAL module's
+// other exports alive while stubbing the two aura queries the component's
+// advantage logic reads.
+vi.mock('../../../services/automation/handlers/buffs/auraOfPurityHandler.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isAuraOfPurityActive: vi.fn(() => false),
+    getAuraOfPuritySaveAdvantageConditions: vi.fn(() => []),
+  };
+});
 
 import { rollD20 } from '../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../services/ui/logService.js';
@@ -164,6 +174,8 @@ describe('CharConditions - Blindness/Deafness repeat-save click gate', () => {
       type: 'automation',
       automationType: 'repeat_save_click_refused',
       characterName: 'Test Character',
+      // AUTO-WAVE C10: the B/D refusal row still names Blindness/Deafness.
+      description: expect.stringContaining('Blindness/Deafness repeat-save click refused'),
     }));
   });
 
@@ -190,5 +202,93 @@ describe('CharConditions - Blindness/Deafness repeat-save click gate', () => {
     expect(rollD20).toHaveBeenCalledTimes(1);
     expect(runtimeValues['Test Character::_bdRepeatSave_blinded_usedRound']).toBeUndefined();
     expect(addEntry).not.toHaveBeenCalled();
+  });
+});
+
+// fixpass B6-4 (owner ruling 2026-12-20): the Hold turn-end repeat-save lane
+// (#793) stamps its OWN holdRepeatSave marker (holdMonsterHandler owns the
+// constant) — the sheet-side manual-retry gate now recognizes it beside the
+// B/D 'repeatSave' marker, so the Hold badge-click retry carries the IDENTICAL
+// posture the RAW lane's template copy established: inert badge outside the
+// player's own turn, once-per-turn latch + honest refusal row at click time.
+describe('CharConditions - Hold repeat-save click gate (fixpass B6-4)', () => {
+  const HELD_META = {
+    paralyzed: {
+      dc: 15,
+      ability: 'wis',
+      holdRepeatSave: { source: 'Mage1', featureName: 'Hold Monster' },
+    },
+  };
+
+  const playerStats = {
+    name: 'Test Character',
+    abilities: [
+      { name: 'Wisdom', bonus: 1, save: 3 },
+    ],
+  };
+
+  const defaultProps = {
+    playerStats,
+    campaignName: 'test-campaign',
+    activeMapName: 'test-map',
+    characters: [],
+    exhaustionLevel: 0,
+    onConditionsChange: vi.fn(),
+    conditionEffects: {},
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    runtimeValues = {
+      'Test Character::activeConditions': ['paralyzed'],
+      'Test Character::activeConditionMeta': HELD_META,
+    };
+    mockCombatSummary = { activeCreatureName: null };
+    mockRound = 3;
+  });
+
+  it('renders a holdRepeatSave-marked badge as an INERT span outside the player\'s active turn — the click never dispatches', () => {
+    mockCombatSummary = { activeCreatureName: 'Someone Else' };
+    render(<CharConditions {...defaultProps} />);
+
+    const badge = screen.getByText('Paralyzed DC 15');
+    // The no-save inert idiom: no onClick ⇒ CreatureBadge renders a span.
+    expect(badge.tagName).toBe('SPAN');
+    fireEvent.click(badge);
+    expect(rollD20).not.toHaveBeenCalled();
+    expect(runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound']).toBeUndefined();
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('dispatches the gated Hold retry inside the player\'s active turn and CONSUMES the once-per-turn round latch', () => {
+    mockCombatSummary = { activeCreatureName: 'Test Character' };
+    render(<CharConditions {...defaultProps} />);
+
+    const badge = screen.getByText('Paralyzed DC 15');
+    expect(badge.tagName).toBe('BUTTON');
+    fireEvent.click(badge);
+
+    // The latch is consumed SYNCHRONOUSLY at dispatch (before the async roll).
+    expect(runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound']).toEqual({ round: 3, activeCreature: 'Test Character' });
+    expect(rollD20).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a SECOND Hold retry click the same round (latch consumed): no roll, one honest refusal row', () => {
+    mockCombatSummary = { activeCreatureName: 'Test Character' };
+    runtimeValues['Test Character::_bdRepeatSave_paralyzed_usedRound'] = { round: 3, activeCreature: 'Test Character' };
+    render(<CharConditions {...defaultProps} />);
+
+    fireEvent.click(screen.getByText('Paralyzed DC 15'));
+
+    expect(rollD20).not.toHaveBeenCalled();
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+      type: 'automation',
+      automationType: 'repeat_save_click_refused',
+      characterName: 'Test Character',
+      // AUTO-WAVE C10 regression: the Hold refusal names HOLD — the
+      // pre-fix hardcoded row said 'Blindness/Deafness' (wrong spell).
+      description: expect.stringContaining('Hold Monster repeat-save click refused'),
+    }));
   });
 });

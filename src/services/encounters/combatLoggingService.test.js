@@ -195,6 +195,56 @@ describe('entry production', () => {
     });
 });
 
+// B6-7: the mode-blind defect — the old shape derived the mode from the array
+// length and ALWAYS took Math.max, so a disadvantage stamp (two dice, the
+// LOWER die governing) logged the HIGHER die. An explicitly declared mode now
+// governs the selection (computeFinalRoll); the length-derived read survives
+// only as the two advantage-only callers' contract (neither stamps 2 dice
+// under disadvantage — see the service comment).
+describe('logConditionSave — B6-7 mode-aware die selection', () => {
+    it.each([
+        {
+            title: "an explicit 'disadvantage' takes the LOWER die (the length-blind Math.max logged the higher)",
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: false, mode: 'disadvantage' }),
+            expectedMode: 'disadvantage',
+            expectedTotal: 5,
+        },
+        {
+            title: "an explicit 'advantage' takes the HIGHER die",
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [5, 17], bonus: 3, conditionLabel: 'grappled', abilityLabel: 'Strength', dc: 13, success: true, mode: 'advantage' }),
+            expectedMode: 'advantage',
+            expectedTotal: 17,
+        },
+        {
+            title: "an explicit 'normal' takes the FIRST die even with two stamped",
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [17, 5], bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: true, mode: 'normal' }),
+            expectedMode: 'normal',
+            expectedTotal: 17,
+        },
+    ])('$title', ({ invoke, expectedMode, expectedTotal }) => {
+        invoke();
+        const [, entry] = postedCall();
+        expect(entry.mode).toBe(expectedMode);
+        expect(entry.total).toBe(expectedTotal);
+    });
+
+    it('omits the total (never a fabricated 0) and logs loudly when the roll carries no honest d20', () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            logConditionSave({ campaignName, creatureName: 'Gortha', roll: undefined, bonus: 3, conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: false });
+            const [, entry] = postedCall();
+            // The entry stands (the save happened) — the arithmetic is omitted,
+            // not invented: computeFinalRoll's `|| 0` would launder the missing
+            // die into a fabricated total of 0.
+            expect(entry.total).toBeUndefined();
+            expect(entry.mode).toBe('normal');
+            expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('no honest d20'));
+        } finally {
+            consoleError.mockRestore();
+        }
+    });
+});
+
 describe('rejection guards', () => {
     // All three remaining loggers share ONE contract: a rejected addEntry must never
     // surface to the caller (resolves undefined) and must be logged loudly. One test

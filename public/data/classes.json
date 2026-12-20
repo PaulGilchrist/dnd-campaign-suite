@@ -662,7 +662,7 @@
               "type": "bardic_inspiration",
               "range": "60_ft",
               "action": "bonus_action",
-              "uses_expression": "CHA modifier",
+              "uses_expression": "CHA modifier_min_1",
               "recharge": "long_rest",
               "casting_time": "1 bonus action"
             }
@@ -859,7 +859,7 @@
               "type": "bardic_inspiration",
               "range": "60_ft",
               "action": "bonus_action",
-              "uses_expression": "CHA modifier",
+              "uses_expression": "CHA modifier_min_1",
               "recharge": "long_rest",
               "casting_time": "1 bonus action"
             }
@@ -1040,7 +1040,7 @@
               "type": "bardic_inspiration",
               "range": "60_ft",
               "action": "bonus_action",
-              "uses_expression": "CHA modifier",
+              "uses_expression": "CHA modifier_min_1",
               "recharge": "long_rest",
               "casting_time": "1 bonus action"
             }
@@ -1257,7 +1257,7 @@
               "type": "bardic_inspiration",
               "range": "60_ft",
               "action": "bonus_action",
-              "uses_expression": "CHA modifier",
+              "uses_expression": "CHA modifier_min_1",
               "recharge": "long_rest",
               "casting_time": "1 bonus action"
             }

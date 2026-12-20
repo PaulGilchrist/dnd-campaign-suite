@@ -386,6 +386,10 @@ describe('saveHandlers', () => {
             const dc = (auto) => saveHandlers[type](makeFeature({ type, ...auto }), BASE_STATS).saveDc
             expect(dc({ saveDc: 'ability' }), `${type} ability`).toBe(abilityDc)
             expect(dc({ saveDc: 'ability', saveAbility: 'STR' }), `${type} STR`).toBe(15)
+            // Token passthrough (#629-era coverage gap — B2-6): a raw token string
+            // ('spell_save_dc') rides through UNRESOLVED to the resolution lane
+            // (buildSaveDc) — the builder never resolves or drops it.
+            expect(dc({ saveDc: 'spell_save_dc' }), `${type} token`).toBe('spell_save_dc')
             expect(dc({ saveDc: 0 }), `${type} zero`).toBe(0)
             expect(dc({ saveDc: '' }), `${type} empty`).toBeNull()
             expect(dc({ saveDc: 15 }), `${type} numeric`).toBe(15)

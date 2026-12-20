@@ -90,7 +90,11 @@ function HypnoticPatternModal({
             const target = combatSummary.creatures.find(c => c.name === targetName);
             if (!target) continue;
 
-            const isNpc = target.type === 'npc';
+            // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
+            // 'player' type takes the player-prompt branch — 'monster'-typed and
+            // type-less targets auto-roll on the monster branch (the former
+            // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
+            const isNpc = target.type !== 'player';
 
             if (isNpc) {
                 const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);

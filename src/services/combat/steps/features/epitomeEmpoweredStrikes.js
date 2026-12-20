@@ -1,4 +1,5 @@
-import { rollExpression } from '../../../dice/diceRoller.js';
+import { rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../critFormulaStamp.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -35,13 +36,19 @@ export const epitomeEmpoweredStrikes = {
 
         const classLevel = ctx.playerStats.class?.class_levels?.find(cl => cl.level === ctx.playerStats.level);
         const martialArtsDie = classLevel?.martial_arts_die || 4;
+        const die = `1d${martialArtsDie}`;
 
-        const r = rollExpression(`1d${martialArtsDie}`);
+        // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the Empowered Strikes
+        // die is part of THIS attack's damage dice, so a crit rolls it through
+        // the canonical doubled dispatcher (#833 template — dice-only doubling)
+        // and the appended group carries the sheet-lane `*2` marker.
+        const wasCrit = !!ctx.isCrit;
+        const r = wasCrit ? rollExpressionDoubled(die) : rollExpression(die);
         if (!r) return { data: prevData };
 
         return {
             data: {
-                formula: `${prevData.formula} + 1d${martialArtsDie} [Empowered Strikes]`,
+                formula: `${prevData.formula} + ${wasCrit ? markCritDoubledGroups(die) : die} [Empowered Strikes]`,
                 total: prevData.total + r.total,
                 rolls: [...prevData.rolls, ...r.rolls],
             },
@@ -52,7 +59,7 @@ export const epitomeEmpoweredStrikes = {
                     type: 'ability_use',
                     characterName: ctx.playerStats.name,
                     abilityName: 'Elemental Epitome - Empowered Strikes',
-                    description: `${ctx.playerStats.name}'s Unarmed Strike deals +1d${martialArtsDie} damage (Empowered Strikes) against ${ctx.targetName || 'target'}.`,
+                    description: `${ctx.playerStats.name}'s Unarmed Strike deals +${die} damage (Empowered Strikes) against ${ctx.targetName || 'target'}.`,
                     targetName: ctx.targetName,
                     timestamp: Date.now(),
                 }).catch((e) => { console.error("[epitomeEmpoweredStrikes:log-error]", e); });

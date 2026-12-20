@@ -1,5 +1,6 @@
 import { computeConditionEffects } from '../../services/combat/conditions/conditionEffects.js'
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
+import { resolveBarkskinAcFloor } from '../../hooks/combat/targetAcComputation.js'
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
 import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
@@ -395,7 +396,7 @@ const BADGE_SPECS = [
     },
     {
         guard: ctx => ctx.effects.barkskinActive,
-        build: () => ({ label: 'Barkskin', cls: 'effect-buff', icon: 'fa-tree', removable: true, removeAction: 'remove_barkskin', tooltip: 'Barkskin: AC set to 17' }),
+        build: ctx => ({ label: 'Barkskin', cls: 'effect-buff', icon: 'fa-tree', removable: true, removeAction: 'remove_barkskin', tooltip: `Barkskin: AC set to ${ctx.effects.barkskinAcFloor}` }),
     },
     {
         find: ctx => findDirect(ctx, 'silenced'),
@@ -515,14 +516,21 @@ const BUFF_EFFECT_HANDLERS = {
         effects.attackAdvantageReasons.push('Clairvoyant Combatant')
     },
     haste: (effects) => { effects.hasteActive = true },
-    barkskin: (effects) => { effects.barkskinActive = true },
+    // B5-7: the barkskin floor follows the CASTER's rules field (the buff's
+    // sourceCharacter → the roster) — 5e 16 / 2024 17, never a hardcoded 17.
+    // The `ruleset` arg is the TARGET's ruleset (Dodge's lane); barkskin needs
+    // the caster's, so it resolves through `characters` instead.
+    barkskin: (effects, buff, ruleset, characters) => {
+        effects.barkskinActive = true
+        effects.barkskinAcFloor = resolveBarkskinAcFloor(buff, characters)
+    },
 }
 
-function applyActiveBuffs(effects, activeBuffs, ruleset) {
+function applyActiveBuffs(effects, activeBuffs, ruleset, characters) {
     if (!Array.isArray(activeBuffs)) return
     for (const buff of activeBuffs) {
         const handler = BUFF_EFFECT_HANDLERS[buff.effect]
-        if (handler) handler(effects, buff, ruleset)
+        if (handler) handler(effects, buff, ruleset, characters)
     }
 }
 
@@ -736,7 +744,7 @@ function ConditionEffectBadges({ conditions, targetEffects = [], creatureName, c
     const condKeys = (conditions || []).map(c => c.key)
     const effects = computeConditionEffects({ conditions: condKeys, saveModifiers: [], targetEffects })
     const activeBuffs = creatureName && campaignName ? (getRuntimeValue(creatureName, 'activeBuffs', campaignName) || []) : []
-    applyActiveBuffs(effects, activeBuffs, resolveBadgeRuleset(playerStats, characters, creatureName))
+    applyActiveBuffs(effects, activeBuffs, resolveBadgeRuleset(playerStats, characters, creatureName), characters)
     // Check if any creature has Vow of Enmity against this creature
     applyVowOfEnmity(effects, allCreatures, creatureName, campaignName)
 

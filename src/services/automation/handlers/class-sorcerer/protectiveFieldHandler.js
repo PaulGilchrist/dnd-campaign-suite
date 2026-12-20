@@ -7,9 +7,40 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 
+// No-fallback law (B5-13 family / charter Class A — B6-8 follow-on #3):
+// validate-first gate on the resolver's die face. The resolver refuses a
+// corrupt/missing energy_die_type with a non-numeric face (the token
+// survives verbatim); a silent `|| 6` here would fabricate a d6, and
+// rolling the face as-is would roll NaN into the reduction. A valid die is
+// used as-is; a corrupt/missing/non-positive die is refused LOUDLY (the
+// helper names holder + raw face) and returns null — the caller's refusal
+// spends nothing. (Helper extraction is behavior-preserving — complexity
+// ratchet: the inline guard pushed handle over the ceiling and the baseline
+// is never raised, the confirmPsychicWhispers precedent.)
+function resolveValidatedPsionicDie(resolvedDie, playerName) {
+    const dieSize = Number(resolvedDie);
+    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        console.error('[protectiveFieldHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
+        return null;
+    }
+    return dieSize;
+}
+
 function rollProtectiveFieldDie(psionicDieSize, playerStats) {
     const dieRoll = rollExpression(`1d${psionicDieSize}`);
-    const dieValue = dieRoll?.total || psionicDieSize;
+    // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
+    // validate-first on the roll RESULT. The die face is already validated
+    // finite+positive (resolveValidatedPsionicDie), but a corrupt face that
+    // passes that gate yet makes `1d<face>` unparseable (a non-integer die —
+    // rollExpression's parse contract refuses it) returns null, and the old
+    // `|| psionicDieSize` tail FABRICATED the die size as the roll value. A
+    // null/invalid roll is refused loudly here (the error names the die +
+    // the roll face) and returns null — the caller's refusal spends nothing.
+    const dieValue = dieRoll?.total;
+    if (!Number.isFinite(dieValue)) {
+        console.error('[protectiveFieldHandler] psionic die roll returned no valid result — refusing to fabricate a roll value:', psionicDieSize, dieRoll);
+        return null;
+    }
     const intMod = playerStats.abilities?.find(a => a.name === 'Intelligence')?.bonus || 0;
     return { dieValue, intMod };
 }
@@ -22,6 +53,21 @@ function resolveUses(stored, maxUses) {
     if (stored == null) return maxUses;
     const numeric = Number(stored);
     return Number.isFinite(numeric) ? numeric : maxUses;
+}
+
+// Behavior-preserving leg extraction (complexity-ratchet law — the A8
+// roll-tail guard pushed handle over the ceiling and the baseline is never
+// raised; the knockThrustTargetProne / confirmPsychicWhispers precedents):
+// the defender-heal leg moved out VERBATIM — spend → heal → log rows. Both
+// validate-first guards (corrupt die, corrupt roll) refuse BEFORE this leg
+// runs, so a refused field never heals.
+async function healDefenderIfNeeded(campaignName, defenderName, reduction) {
+    if (defenderName && reduction > 0) {
+        const combatSummary = await getCombatContext(campaignName);
+        if (combatSummary) {
+            applyHealingToTarget(combatSummary, defenderName, reduction, campaignName);
+        }
+    }
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
@@ -66,18 +112,50 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const attackResult = await findLastAttack(campaignName);
     const defenderName = attackResult?.attackEvent?.targetName || null;
 
-    const psionicDieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
-    const { dieValue, intMod } = rollProtectiveFieldDie(psionicDieSize, playerStats);
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', playerStats);
+    // No-fallback law (B5-13 family / charter Class A — B6-8 follow-on #3):
+    // the resolver refuses a corrupt/missing energy_die_type with a
+    // non-numeric face (the token survives verbatim — see
+    // getPsionicEnergyDieSize). The validated die comes back null on a
+    // corrupt face (the helper logged the defect loudly); the refusal here
+    // rolls nothing, spends nothing, logs no row (developer guard: corrupt
+    // data is not an exhaustion face, so no W13=A row), zero writes.
+    const psionicDieSize = resolveValidatedPsionicDie(resolvedDie, playerName);
+    if (psionicDieSize == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its Psionic Energy die is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    const rolledDie = rollProtectiveFieldDie(psionicDieSize, playerStats);
+    // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
+    // a null/invalid roll result refuses HERE — before the spend, the
+    // healing, and every log row (the roll itself is a pure RNG call, zero
+    // writes; developer guard: a corrupt roll is not an exhaustion face, so
+    // no W13=A row). Mirrors the corrupt-die refusal above — same popup
+    // idiom, defect-naming copy.
+    if (rolledDie == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its Psionic Energy die roll could not be resolved. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
+    const { dieValue, intMod } = rolledDie;
     const reduction = dieValue + intMod;
 
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
 
-    if (defenderName && reduction > 0) {
-        const combatSummary = await getCombatContext(campaignName);
-        if (combatSummary) {
-            applyHealingToTarget(combatSummary, defenderName, reduction, campaignName);
-        }
-    }
+    await healDefenderIfNeeded(campaignName, defenderName, reduction);
 
     await addEntry(campaignName, {
         type: 'ability_use',

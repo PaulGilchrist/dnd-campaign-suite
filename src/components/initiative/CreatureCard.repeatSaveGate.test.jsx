@@ -182,6 +182,8 @@ describe('CreatureCard - Blindness/Deafness repeat-save click gate', () => {
             type: 'automation',
             automationType: 'repeat_save_click_refused',
             characterName: 'Alice',
+            // AUTO-WAVE C10: the B/D refusal row still names Blindness/Deafness.
+            description: expect.stringContaining('Blindness/Deafness repeat-save click refused'),
         }));
     });
 
@@ -210,5 +212,106 @@ describe('CreatureCard - Blindness/Deafness repeat-save click gate', () => {
         expect(props.onRollConditionSave).toHaveBeenCalledWith('Alice', playerCreature.conditions[0]);
         expect(latchStore['Alice::_bdRepeatSave_blinded_usedRound']).toBeUndefined();
         expect(addEntry).not.toHaveBeenCalled();
+    });
+});
+
+// fixpass B6-4 (owner ruling 2026-12-20): the Hold turn-end repeat-save lane
+// (#793) stamps its OWN holdRepeatSave marker (holdMonsterHandler owns the
+// constant) — the manual-retry gate now recognizes it beside the B/D
+// 'repeatSave' marker, so the Hold badge-click retry carries the IDENTICAL
+// posture the RAW lane's template copy established: inert badge outside the
+// holder's own turn, once-per-turn latch + honest refusal row at click time.
+describe('CreatureCard - Hold repeat-save click gate (fixpass B6-4)', () => {
+    const HELD_META = {
+        paralyzed: {
+            dc: 15,
+            ability: 'WIS',
+            holdRepeatSave: { source: 'Mage1', featureName: 'Hold Monster' },
+        },
+    };
+    const heldCreature = {
+        name: 'Alice',
+        type: 'player',
+        currentHp: 20,
+        maxHp: 20,
+        initiative: 14,
+        targetName: '',
+        conditions: [{ id: 'h1', key: 'paralyzed', label: 'Paralyzed', dc: 15, ability: 'WIS' }],
+        concentration: null,
+    };
+    let props;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        metaStore = HELD_META;
+        latchStore = {};
+        mockRound = 3;
+        mockCombatSummary = { activeCreatureName: null };
+        props = {
+            creature: heldCreature,
+            isActive: false,
+            isLocalhost: true,
+            campaignNpcs: [],
+            overlays: [],
+            allCreatures: [heldCreature],
+            campaignName: 'test-campaign',
+            onRemoveNpc: vi.fn(),
+            onNpcClick: vi.fn(),
+            onNameChange: vi.fn(),
+            onHpChange: vi.fn(),
+            onInitiativeChange: vi.fn(),
+            onTargetChange: vi.fn(),
+            onRollConditionSave: vi.fn(),
+            onBreakCondition: vi.fn(),
+            onOpenEffectAdder: vi.fn(),
+            onRollConcentrationSave: vi.fn(),
+            onBreakConcentration: vi.fn(),
+        };
+    });
+
+    it('renders a holdRepeatSave-marked badge as an INERT span outside the holder\'s active turn — the click never dispatches', () => {
+        mockCombatSummary = { activeCreatureName: 'Someone Else' };
+        render(<CreatureCard {...props} />);
+
+        const badge = screen.getByText('Paralyzed DC 15');
+        // The no-DC inert idiom: no onClick ⇒ CreatureBadge renders a span.
+        expect(badge.tagName).toBe('SPAN');
+        fireEvent.click(badge);
+        expect(props.onRollConditionSave).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(latchStore['Alice::_bdRepeatSave_paralyzed_usedRound']).toBeUndefined();
+    });
+
+    it('dispatches the gated Hold retry inside the holder\'s active turn and CONSUMES the once-per-turn round latch', () => {
+        mockCombatSummary = { activeCreatureName: 'Alice' };
+        render(<CreatureCard {...props} isActive />);
+
+        const badge = screen.getByText('Paralyzed DC 15');
+        expect(badge.tagName).toBe('BUTTON');
+        fireEvent.click(badge);
+
+        expect(props.onRollConditionSave).toHaveBeenCalledTimes(1);
+        expect(props.onRollConditionSave).toHaveBeenCalledWith('Alice', heldCreature.conditions[0]);
+        expect(latchStore['Alice::_bdRepeatSave_paralyzed_usedRound']).toEqual({ round: 3, activeCreature: 'Alice' });
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('refuses a SECOND Hold retry click the same round (latch consumed): no dispatch, one honest refusal row', () => {
+        mockCombatSummary = { activeCreatureName: 'Alice' };
+        latchStore = { 'Alice::_bdRepeatSave_paralyzed_usedRound': { round: 3, activeCreature: 'Alice' } };
+        render(<CreatureCard {...props} isActive />);
+
+        fireEvent.click(screen.getByText('Paralyzed DC 15'));
+
+        expect(props.onRollConditionSave).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'automation',
+            automationType: 'repeat_save_click_refused',
+            characterName: 'Alice',
+            // AUTO-WAVE C10 regression: the Hold refusal names HOLD — the
+            // pre-fix hardcoded row said 'Blindness/Deafness' (wrong spell).
+            description: expect.stringContaining('Hold Monster repeat-save click refused'),
+        }));
     });
 });

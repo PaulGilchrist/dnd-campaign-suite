@@ -6,13 +6,16 @@
 // commander-strike and rally forward every entry once, keyed by modalData.campaignName; sweeping
 // attack is the one route with NO flush branch and must stay silent even when the service returns
 // logEntries. Modal clears happen unconditionally after dispatch.
-// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 — #821 remainder item 7): the
-// rally/commander-strike legs gate the dispatch through spendSuperiorityDieOnConfirm (the REAL
-// gate — executeActionManeuvers.js, direct import): the open legs roll the die (the modal displays
-// the face) and spend NOTHING, so the Rally/CS fixtures carry the transported spend intent
-// (expendedDie) + a dice-bearing fighter (_trackedResources max — the getSuperiorityDice default
-// leg). Confirm-time pool drain refuses honestly: W13=A row + popup, ZERO spend, the service is
-// never called, and the modal still clears. The gate's own faces (spend-once / corrupt-bucket /
+// W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5 — #821 remainder
+// item 7, extended to the bait/sweeping picker faces by owner ruling
+// 2026-12-20 B4-4): ALL FOUR legs gate the dispatch through
+// spendSuperiorityDieOnConfirm (the REAL gate — executeActionManeuvers.js,
+// direct import): the open legs roll the die (the modal displays the face)
+// and spend NOTHING, so every fixture carries the transported spend intent
+// (expendedDie) + a dice-bearing fighter (_trackedResources max — the
+// getSuperiorityDice default leg). Confirm-time pool drain refuses honestly:
+// W13=A row + popup, ZERO spend, the service is never called, and the modal
+// still clears. The gate's own faces (spend-once / corrupt-bucket /
 // Relentless-free / default-max) live in executeActionManeuvers.confirmSpend.test.js.
 // Handler/service internals (real grant-entry wording) are owned by combatSuperiorityHandler.test.js,
 // combatSuperiorityChoices.test.js and combatSuperiorityUtils tests; modal UI wiring
@@ -104,7 +107,9 @@ const MANEUVERS = [
     // fixpass#327: the sweeping row mirrors the siblings — modalData.maneuverName
     // is forwarded on the synthetic action so executeSweepingAttack's PP95
     // `action.maneuverName` read carries custom names end-to-end.
-    data: () => ({ playerStats: stats(), campaignName: CAMPAIGN, maneuverName: 'Custom Sweep' }),
+    // W10(a) (owner ruling 2026-12-20 B4-4): the payload transports the spend
+    // intent (expendedDie) + the rolled face to the confirm-leg gate.
+    data: () => ({ playerStats: fighterWithDice(), campaignName: CAMPAIGN, maneuverName: 'Custom Sweep', expendedDie: true }),
     expectedCall: (data, target) => [
       { automation: { secondaryTargetName: target }, maneuverName: 'Custom Sweep' },
       data.playerStats,
@@ -121,7 +126,9 @@ const MANEUVERS = [
     target: 'Orc',
     invoke: (h, target, data) => h.handleBaitAndSwitchChoiceConfirm(target, data),
     service: executeBaitAndSwitchChoice,
-    data: () => ({ playerStats: stats(), campaignName: CAMPAIGN, dieValue: 15, maneuverName: 'Trip' }),
+    // W10(a) (owner ruling 2026-12-20 B4-4): the payload transports the spend
+    // intent (expendedDie) + the rolled face (dieValue) to the confirm-leg gate.
+    data: () => ({ playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 15, maneuverName: 'Trip', expendedDie: true }),
     expectedCall: (data, target) => [
       { dieValue: 15, maneuverName: 'Trip' },
       data.playerStats,
@@ -286,6 +293,35 @@ describe('useCharActionsModalHandlers - combat superiority confirm-time exhausti
       data: () => ({
         playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 12,
         maneuverName: 'Commander Strike', expendedDie: true,
+      }),
+    },
+    {
+      name: 'Bait and Switch',
+      invoke: (h, target, data) => h.handleBaitAndSwitchChoiceConfirm(target, data),
+      service: executeBaitAndSwitchChoice,
+      clearKey: 'baitAndSwitchChoiceModal',
+      // W10(a) extension (owner ruling 2026-12-20 B4-4): the bait picker's
+      // confirm leg is now a spend gate too — the drain refusal face is
+      // identical. featureSlug law: 'Bait and Switch' → multi-word slug.
+      refusalSlug: 'bait_and_switch_refused',
+      data: () => ({
+        playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 15,
+        maneuverName: 'Bait and Switch', expendedDie: true,
+      }),
+    },
+    {
+      name: 'Sweeping Attack',
+      invoke: (h, target, data) => h.handleSweepingAttackConfirm(target, data),
+      service: executeSweepingAttack,
+      clearKey: 'sweepingAttackTargetModal',
+      // W10(a) extension (owner ruling 2026-12-20 B4-4): the sweeping picker's
+      // confirm leg is now a spend gate too — the drain refusal face is
+      // identical, and the pendingSweepingAttack stash is NOT consumed (the
+      // service is never called; the next open overwrites it).
+      refusalSlug: 'sweeping_attack_refused',
+      data: () => ({
+        playerStats: fighterWithDice(), campaignName: CAMPAIGN, dieValue: 12,
+        maneuverName: 'Sweeping Attack', expendedDie: true,
       }),
     },
   ];

@@ -181,12 +181,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     for (const target of targets) {
         const targetName = target.name;
 
+        // B7-A #30 (2026-12-20): the metaCtx.heightenTarget disadvantage read was DELETED as dead — neither producer (slowService, runSlow) stamps it; re-thread Heightened Spell when a producer lands.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: action.metaCtx?.heightenTarget === targetName,
         });
 
         addEntry(campaignName, {

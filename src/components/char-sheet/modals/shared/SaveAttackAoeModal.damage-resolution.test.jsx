@@ -7,7 +7,9 @@
 // Here: the NPC auto-resolve round trip (which doubles as the MA-0563
 // single-pool isolation lock — picker copy, one apply leg, no secondary
 // fields on the log/rollback rows), the PC prompt half-on-save round trip,
-// CLA-109 disadvantage consume, and MA-0563 dual damage pools.
+// the B4-1 PLAYER-check routing regression ('monster'-typed AND type-less
+// targets auto-roll on the MONSTER branch), CLA-109 disadvantage consume,
+// and MA-0563 dual damage pools.
 //
 // Picker-lane tests use the REAL CreatureSelectionModal (proven inert in
 // creature-selection.test.jsx — no campaignName/attackerName passed, its
@@ -89,6 +91,12 @@ import * as damageRollback from '../../../../services/automation/common/damageRo
 import * as savePromptService from '../../../../services/combat/conditions/savePromptService.js';
 import * as logService from '../../../../services/ui/logService.js';
 import * as applyDamage from '../../../../services/rules/combat/applyDamage.js';
+import * as combatData from '../../../../services/encounters/combatData.js';
+
+// The routing regression below overrides the combatSummary factory per arm;
+// capture the factory default once (module scope — the hoisted vi.mock has
+// already installed it) so the afterEach can restore it.
+const defaultGetCombatSummary = combatData.getCombatSummary.getMockImplementation();
 
 // ── Fixtures ──
 
@@ -163,7 +171,12 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => randomSpy.mockRestore());
+afterEach(() => {
+  randomSpy.mockRestore();
+  // clearAllMocks does NOT reset implementations — undo any per-test
+  // combatSummary override (the B4-1 routing regression arms).
+  combatData.getCombatSummary.mockImplementation(defaultGetCombatSummary);
+});
 
 // ── Tests ──
 
@@ -242,6 +255,30 @@ describe('SaveAttackAoeModal - Damage resolution', () => {
     await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
     expect(screen.getByText('Player One').closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
     expect(screen.getByText('Player Two').closest('.abjure-result').textContent).toContain('Saved — takes 6 Fire damage');
+  });
+
+  // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+  // ONLY an exact 'player' type takes the player-prompt branch. The former
+  // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+  // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+  // arms pin the fixed routing: both auto-roll on the MONSTER branch (DC 999
+  // is the family unconditional-NPC-fail seam) and NO prompt is sent.
+  it.each([
+    { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 11, maxHp: 11, saveBonuses: { dex: 0 }, resistances: [], immunities: [] } },
+    { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 11, maxHp: 11, saveBonuses: { dex: 0 }, resistances: [], immunities: [] } },
+  ])('routing: $label auto-resolves on the MONSTER branch — never a player prompt', async ({ creature }) => {
+    combatData.getCombatSummary.mockImplementation(() => ({ creatures: [creature] }));
+    render(<SaveAttackAoeModal {...makeProps({ saveDc: 999 })} />);
+    await pick(creature.name);
+
+    // The monster branch fired: unconditional fail pays the FULL 12, the
+    // rollback row stamps, the results summary shows the resolved row — and
+    // NO player prompt was sent (the pre-B4-1 misroute would have queued one).
+    expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+    expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), creature.name, 12, ['Fire'], expect.anything());
+    expect(rollbackRow(creature.name)).toMatchObject({ saveResult: 'failure', roll: 19, total: 19, appliedDamage: 12 });
+    await waitFor(() => expect(screen.getByText(/Fireball — Results/)).toBeInTheDocument());
+    expect(screen.getByText(creature.name).closest('.abjure-result').textContent).toContain('Failed — takes 12 Fire damage');
   });
 
   it('CLA-109 disadvantage_on_next_save: NPC rolls two dice at min (would-pass roll becomes fail), pays full, effect consumed', async () => {

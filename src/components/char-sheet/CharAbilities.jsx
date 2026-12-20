@@ -4,6 +4,7 @@ import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js'
 import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js'
 import { buildAbilityDetailHtml } from '../../hooks/combat/useActionPopup.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { evaluateAutoExpression } from '../../services/combat/automation/automationExpressions.js';
 import { hasSaveAdvantage } from '../../services/combat/conditions/conditionEffects.js';
 import { loadEquipment } from '../../services/ui/dataLoader.js';
 import { isProficientSkillOrToolCheck } from '../../services/rules/psiBolsteredKnack.js'
@@ -79,10 +80,22 @@ function applyPsiBolsteredKnack(ctx, playerStats, cls, checkName) {
         && ((cls.major || {}).name || (cls.subclass || {}).name) === 'Soulknife';
     const level = playerStats?.level || 0;
     if (!isSoulknife || level < 3 || !isProficientSkillOrToolCheck(playerStats, checkName)) return;
-    const classLevel = (cls.class_levels || []).find(cl => cl.level === playerStats.level);
-    const energy = classLevel?.energy || {};
     ctx.psiBolsteredKnack = true;
-    ctx.psiBolsteredKnackDieSize = energy.energy_die_type || 6;
+    // A4 (B6-8 follow-on #5 — no-fallback law B5-13): the die size stamps from
+    // the SAME canonical call the executor rolls through —
+    // evaluateAutoExpression('psionic_energy_die', playerStats) in
+    // CharSheet.handlers' stage-1 leg (ONE arithmetic source: the offer label
+    // can never claim a die the executor would roll differently). Validate-first:
+    // a resolver face that is not a positive integer earns NO stamp — loud
+    // refusal, never a fabricated d6; the label then shows no die claim
+    // (honest absence). The retired `energy.energy_die_type || 6` read
+    // fabricated d6 whenever the stamp was missing/corrupt.
+    const dieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
+    if (Number.isInteger(dieSize) && dieSize > 0) {
+        ctx.psiBolsteredKnackDieSize = dieSize;
+    } else {
+        console.error('[CharAbilities] Psi-Bolstered Knack: canonical psionic energy die did not resolve to a positive integer — no die-size stamp (the offer label shows no die claim):', dieSize);
+    }
 }
 
 const BOOLEAN_CHECK_FEATURE_FLAGS = ['darkOnesLuck', 'strokeOfLuck', 'd20Floor10'];

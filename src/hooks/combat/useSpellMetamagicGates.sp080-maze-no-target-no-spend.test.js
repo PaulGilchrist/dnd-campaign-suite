@@ -79,9 +79,10 @@ function makeWizard() {
 }
 
 // Fixture mirrors public/data/2024/spells.json Maze (lv8, Action, 60 feet,
-// concentration, automation { type: 'maze', saveType: 'WIS', range: '60 feet' } —
-// no saveDc key in the data). The 5e row carries no automation block; the
-// name-side branch of isMazeSpell gates it identically.
+// concentration, automation { type: 'maze', range: '60 feet' } — NO save
+// markers in the data: B2-3 ruling 2026-12-20, Maze grants no saving throw,
+// so the row carries no saveType/saveDc). The 5e row carries no automation
+// block; the name-side branch of isMazeSpell gates it identically.
 function makeMaze(overrides = {}) {
   return {
     name: 'Maze',
@@ -89,7 +90,7 @@ function makeMaze(overrides = {}) {
     casting_time: 'Action',
     range: '60 feet',
     concentration: true,
-    automation: { type: 'maze', saveType: 'WIS', range: '60 feet' },
+    automation: { type: 'maze', range: '60 feet' },
     ...overrides,
   };
 }

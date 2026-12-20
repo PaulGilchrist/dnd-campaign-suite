@@ -50,7 +50,8 @@ vi.mock('../../dice/diceRoller.js', () => ({
     }
     return null;
   }),
-  // Only used by this lane's siblings' handlers (rollBaseDamage/sneak) — never run here.
+  // Used by this lane's siblings' handlers (rollBaseDamage/sneak) AND the
+  // targetEffects crit face (t5b — owner ruling 2026-12-20 [B2-1 fleet-rider-crit]).
   rollExpressionDoubled: vi.fn(),
   rollExpressionMaximized: vi.fn(),
 }));
@@ -127,6 +128,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
 const { hasTwoWeaponFighting } = await import('../../combat/automation/automationService.js');
 const { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } = await import('../../../hooks/runtime/useRuntimeState.js');
+const { rollExpression, rollExpressionDoubled } = await import('../../dice/diceRoller.js');
 
 // ── Helpers ───────────────────────────────────────────────────────
 
@@ -337,6 +339,28 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(result.data).toEqual({ formula: '1d8+3 + 1d6 [same_as_weapon]', total: 15, rolls: [8, 3, 4] });
     expect(setRuntimeValue.mock.calls).toEqual([]);
     expect(deleteRuntimeKey.mock.calls).toEqual([['campaign', 'targetEffects', 'test-campaign']]);
+  });
+
+  // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the GM manual damage_bonus die
+  // joins the crit doubling — the #833 template shape (rollExpressionDoubled on the
+  // crit face + `*2` marker on the appended group + single-set rolls; dice-only
+  // doubling). t5/t6 pin the non-crit face; this pins the crit face.
+  it('t5b: crit doubles the GM damage_bonus rider die — rollExpressionDoubled + 1d4*2 marker, single-set rolls', async () => {
+    seed('campaign', 'targetEffects', [{ effect: 'damage_bonus', damageExpression: '1d4', label: 'Radiant Hex' }]);
+    // #1026 stub discipline mirrors the rollExpression factory: 1d4 → 3; doubled
+    // total = 2×3 = 6, rolls stay single-set [3].
+    rollExpressionDoubled.mockReturnValue({ total: 6, rolls: [3], doubledRolls: [3, 3], modifier: 0 });
+
+    const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3], attack: { damageType: 'Slashing' }, isCrit: true });
+    const result = await targetEffects.handler(ctx);
+
+    expect(rollExpressionDoubled).toHaveBeenCalledWith('1d4');
+    expect(rollExpression).not.toHaveBeenCalled(); // the dispatcher gate is ctx.isCrit
+    expect(result.data).toEqual({
+      formula: '1d8+3 + 1d4*2 [Radiant Hex]',
+      total: 17, // 11 + 2×3
+      rolls: [8, 3, 3], // single set — the marker is display-only
+    });
   });
 
   // t7: one call consumes ALL pending die stores in pipeline order with

@@ -11,16 +11,17 @@
 //     useConfirmableFlow.skip-paid-gate.test.js — this lane adds the
 //     concentration-preserve face).
 //   * accept-replace: target-confirm breaks Hex, purges it, and lands the
-//     Animal Shapes stamp + lv8 slot pay BEFORE the family's applyAnimalShapes
-//     runs — the armed-face order that makes the fix#45 service guard
-//     idempotently skip (guard face pinned in animalShapesService.test.js;
-//     the replace ledger's exact-of-2 write census in
-//     spellPreparationService.test.js T2 — not re-pinned here).
+//     Animal Shapes stamp + lv8 slot pay — the replace order that arms the
+//     fix#45 service guard's idempotent skip (guard face pinned in
+//     animalShapesService.test.js; the replace ledger's exact-of-2 write
+//     census in spellPreparationService.test.js T2 — not re-pinned here).
 // Popup payload authority lives in useSpellMetamagicFlow/confirm-payloads
-// .test.js and the beast-map threading + popup teardown in
-// useSpellMetamagicFlow.multi-stage.test.js — not re-pinned here. Harness
-// idiom from the multi-stage suite; the disk 5e row is anchored BY-name with
-// a drift throw (spellPreparationService.test.js DISK idiom).
+// .test.js — not re-pinned here. The beast-confirm stage retired from this
+// lane with the flow-lane export itself (B5-3, owner ruling 2026-12-20 —
+// the dead twin; the production host lane's beast confirm is pinned by
+// CharSheet.actionHandlers.test.jsx). Harness idiom from the multi-stage
+// suite; the disk 5e row is anchored BY-name with a drift throw
+// (spellPreparationService.test.js DISK idiom).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -305,7 +306,7 @@ describe('ASLAN-3 — 5e Animal Shapes replace-before-arm witness (cast lane)', 
     expect(setPopupHtml).not.toHaveBeenCalled();
   });
 
-  it('accept-replace: target-confirm breaks Hex, purges it, lands the Animal Shapes stamp + slot pay BEFORE the family applies (guard-cooperation order)', async () => {
+  it('accept-replace: target-confirm breaks Hex, purges it, and lands the Animal Shapes stamp + lv8 slot pay (replace order)', async () => {
     const { result } = renderFlow();
 
     await gateAnimalShapes(result);
@@ -336,17 +337,5 @@ describe('ASLAN-3 — 5e Animal Shapes replace-before-arm witness (cast lane)', 
     // the base-lane twice-persist quirk — exact-of-2 census pinned by
     // spellPreparationService.test.js T2; here only "replace persists"):
     expect(storageModule.default.set).toHaveBeenCalledWith('combatSummary', csFixture, CAMPAIGN);
-
-    // Stage-3 beast confirm: applyAnimalShapes runs with the stamp ALREADY
-    // armed → the fix#45 service guard (casterCreature.concentration truthy)
-    // idempotently skips its own addConcentration. That armed-face lives in
-    // the service suite; this pins the ORDER that makes it skip, and that
-    // nothing in the family apply clobbers the stamp. (The beast-map threading
-    // and popup teardown are owned by multi-stage.test.js.)
-    await act(async () => {
-      await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
-    });
-    expect(applyAnimalShapes).toHaveBeenCalledTimes(1); // anti-vacuity: the family actually ran
-    expect(casterRow().concentration.spell).toBe('Animal Shapes');
   });
 });

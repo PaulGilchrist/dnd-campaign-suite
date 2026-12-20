@@ -61,7 +61,12 @@ const TOUCH_TARGET_MODAL_SPECS = [
     {
         pending: 'actionPendingBarkskin', onConfirm: 'actionHandleBarkskinConfirm', onSkip: 'actionHandleBarkskinSkip',
         title: 'Barkskin', confirmLabel: 'Cast Barkskin', confirmIcon: 'fa-tree', pick: 'array',
-        description: 'Choose a willing creature within range. Target\'s AC becomes 17.',
+        // B5-7: the floor follows the CASTER's rules field (the sheet owner is
+        // the caster here) — 5e 16 / 2024 17; rules-absent defaults to 5e
+        // (rulesFactory.js:27). Lane-local ternary per the #695 handler shape
+        // (the shared targetAcComputation helper pulls coverService's
+        // module-load side effect); function form per the Remove-Curse idiom.
+        description: (state, { playerStats }) => `Choose a willing creature within range. Target's AC becomes ${playerStats?.rules === '2024' ? 17 : 16}.`,
     },
     {
         // Heal lanes (2026-12-04 run AO vacancy-cue improve): fullHpCue arms the
@@ -317,7 +322,7 @@ export default function CharActionSpellPopups(props) {
             <SecondaryTargetModal
                 key={modalProps.title}
                 {...modalProps}
-                description={typeof modalProps.description === 'function' ? modalProps.description(state) : modalProps.description}
+                description={typeof modalProps.description === 'function' ? modalProps.description(state, { playerStats }) : modalProps.description}
                 // Heal lanes only (fullHpCue): re-anchor onto the live board so the
                 // vacancy cue reflects current HP, not a static name roster.
                 targets={modalProps.fullHpCue ? reanchorTargetsToLiveBoard(bareTargets, campaignName) : bareTargets}

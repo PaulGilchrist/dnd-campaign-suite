@@ -91,10 +91,26 @@ const EFFECT_DELEGATES = {
     sunlight_aura: handleCoronaOfLight,
 };
 
+// No-fallback law (charter Class A — A10 psionic pool-fallback wave, the
+// hitResolution PART 2(5) two-operand gate shape, fixpass⚠#371): the stored
+// bucket coerces through Number(); the default leg (|| 0) is provably finite,
+// so non-finite can ONLY be a corrupt stored bucket. NaN faces already fail
+// the caller's `> 0` spend gate CLOSED, but +Infinity is the FAIL-OPEN face
+// (Infinity > 0 → the spend would stamp Infinity − 1 = Infinity into the
+// store, permanently — the gate never refuses again). Refuse LOUDLY (holder
+// + raw face) and return null so the caller's psionic-pay branch refuses
+// without a false exhaustion row (a corrupt store is NOT a uses-exhausted
+// face — the psionicCorruptPoolRefusal sibling below carries the same law).
+// Finiteness, not typeof; finite and numeric-string faces pass through.
 function getPsionicEnergy(playerStats, campaignName) {
     const stored = getRuntimeValue(playerStats.name, 'psionicEnergy', campaignName);
     const defaultMax = playerStats._trackedResources?.psionicEnergy?.max || 0;
-    return Number(stored ?? defaultMax);
+    const current = Number(stored ?? defaultMax);
+    if (stored != null && !Number.isFinite(current)) {
+        console.error('[buffHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:', playerStats.name, stored);
+        return null;
+    }
+    return current;
 }
 
 // CLA-201: the standalone "Instinctive Pounce:" row rides the generic
@@ -584,23 +600,47 @@ async function gateBuffUses({ action, auto, playerStats, campaignName, usesMax, 
         return { popup: null, usesRemaining };
     }
 
-    if (auto.resourceCost === 'psionic_energy' && getPsionicEnergy(playerStats, campaignName) > 0) {
+    // Psionic-pay escape hatch (A10 wave): getPsionicEnergy refuses a corrupt
+    // stored bucket with null (it logged the defect loudly) — refuse the
+    // activation here with the leg's own popup, ZERO writes, and NO
+    // no_uses_remaining row (a corrupt store is NOT a uses-exhausted face —
+    // the sibling corrupt-usesRemaining guard above carries the same law).
+    // A finite pool keeps the pay-per-activation spend; a genuine 0 falls
+    // through to the exhaustion refusal below. Single read (the pre-A10 shape
+    // read the bucket twice).
+    if (auto.resourceCost === 'psionic_energy') {
         const psionicCurrent = getPsionicEnergy(playerStats, campaignName);
-        await setRuntimeValue(playerStats.name, 'psionicEnergy', psionicCurrent - 1, campaignName);
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerStats.name,
-            abilityName: action.name,
-            // The die PAYS for this activation: the gate returns the exhausted
-            // usesRemaining and consumeBuffUse's max(0, -1) clamp keeps 0, so
-            // no use is ever banked — the former "restore a use" claim
-            // described a restore that never happened. Copy follows the
-            // healingHandler "expended 1 X to use Y" spend idiom (existing
-            // twin); the data's "expend a die to restore" nets to pay-per-use.
-            description: `${playerStats.name} expended 1 Psionic Energy Die to use ${action.name}. Psionic Energy: ${psionicCurrent - 1}.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[buffHandler] Psionic spend log error:', e); });
-        return { popup: null, usesRemaining };
+        if (psionicCurrent == null) {
+            return {
+                popup: {
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: action.name,
+                        automationType: auto.type,
+                        description: `${action.name} could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.`,
+                        automation: auto,
+                    },
+                },
+            };
+        }
+        if (psionicCurrent > 0) {
+            await setRuntimeValue(playerStats.name, 'psionicEnergy', psionicCurrent - 1, campaignName);
+            addEntry(campaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                // The die PAYS for this activation: the gate returns the exhausted
+                // usesRemaining and consumeBuffUse's max(0, -1) clamp keeps 0, so
+                // no use is ever banked — the former "restore a use" claim
+                // described a restore that never happened. Copy follows the
+                // healingHandler "expended 1 X to use Y" spend idiom (existing
+                // twin); the data's "expend a die to restore" nets to pay-per-use.
+                description: `${playerStats.name} expended 1 Psionic Energy Die to use ${action.name}. Psionic Energy: ${psionicCurrent - 1}.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[buffHandler] Psionic spend log error:', e); });
+            return { popup: null, usesRemaining };
+        }
     }
 
     // Economy-exhausted refusals leave a campaign log row (every-automation-
@@ -965,9 +1005,32 @@ function resolvePsychicWhispersMaxTargets(auto, playerStats) {
     return 1;
 }
 
+// No-fallback law (B5-13 family / charter Class A — A3b die-guard wave, the
+// protectiveFieldHandler resolveValidatedPsionicDie template): validate-first
+// gate on the resolver's die face, shared by BOTH Psychic Whispers legs
+// below (the handle() picker open + confirmPsychicWhispers — the die rolls
+// the link duration on EVERY leg, free use included, so both validate). The
+// resolver refuses a corrupt/missing energy_die_type with a non-numeric face
+// (the token survives verbatim — getPsionicEnergyDieSize returns null, no
+// pair emitted); rolling the face as-is rolls NaN into the duration hours,
+// and the pre-fix inline `|| 6` fabricated a d6. A valid die is used as-is;
+// a corrupt/missing/non-positive die is refused LOUDLY (the helper names
+// holder + raw face) and returns null — the caller's refusal grants nothing
+// and spends nothing. (Behavior-preserving — the psionicCorruptPoolRefusal
+// extraction idiom just below.)
+function resolveValidatedPsionicDie(resolvedDie, playerName) {
+    const dieSize = Number(resolvedDie);
+    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        console.error('[buffHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
+        return null;
+    }
+    return dieSize;
+}
+
 async function handlePsychicWhispers(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
+    const featureName = action.name || 'Psychic Whispers';
     const maxTargets = resolvePsychicWhispersMaxTargets(auto, playerStats);
 
     const combatSummary = await loadCombatSummary(campaignName);
@@ -982,7 +1045,26 @@ async function handlePsychicWhispers(action, playerStats, campaignName, _mapName
             type: c.type,
         }));
 
-    const dieSize = evaluateAutoExpression('psionic_energy_die', playerStats) || 6;
+    // No-fallback law (A3b die-guard wave): validate-first on the resolver's
+    // die face BEFORE it rides into the picker payload — the modal copy embeds
+    // it (d<dieSize>) and confirmPsychicWhispers rolls it for the duration.
+    // The helper logged the defect loudly and returns null; the refusal opens
+    // no modal, grants nothing, spends nothing, and logs no row (developer
+    // guard: corrupt data is not a feature face, so no W13=A row), zero writes.
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', playerStats);
+    const dieSize = resolveValidatedPsionicDie(resolvedDie, playerName);
+    if (dieSize == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                automationType: auto.type,
+                description: `${featureName} could not be used — its Psionic Energy die is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     return {
         type: 'modal',
@@ -1135,7 +1217,29 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
         };
     }
 
-    const dieSize = evaluateAutoExpression('psionic_energy_die', playerStats) || 6;
+    // No-fallback law (A3b die-guard wave): validate-first on the resolver's
+    // die face BEFORE the roll — the die rolls the link duration on EVERY leg
+    // (free use included), and a corrupt face rolls NaN hours. The helper
+    // logged the defect loudly and returns null; the refusal rolls nothing,
+    // spends nothing (neither spend face), grants nothing (no relink, no
+    // stored-link write), and logs no row (developer guard: corrupt data is
+    // not a feature face, so no W13=A row), zero writes. Sits below the pool
+    // gates (their faces keep their ordering above) and above the FT-046
+    // slice-then-latch commit.
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', playerStats);
+    const dieSize = resolveValidatedPsionicDie(resolvedDie, playerName);
+    if (dieSize == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                automationType: auto.type,
+                description: `${featureName} could not be used — its Psionic Energy die is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
     const dieRoll = Math.floor(Math.random() * dieSize) + 1;
     const hours = dieRoll;
 

@@ -134,6 +134,7 @@ const READ_SPEC = {
   activeBuffs: 3,
   relentlessRageUses: 2,
   currentHitPoints: 3,
+  hitPoints: 3, // success-leg maxHp for the hp_change row (B3-11) — never written
   activeConditions: 3,
   deathSaves: 3,
   deathFailures: 3,
@@ -236,8 +237,12 @@ describe('relentlessRageService - error paths', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
+      hitPoints: 88, // B3-11 success-leg maxHp seed (never written by the service)
       activeConditions: null, // silent-null guard: a null seed commits []
     });
+    // B3-11: the success row is now the hp_change resurrection family, but it
+    // still carries the save-gate bytes — the predicate keys on saveResult and
+    // keeps matching (no re-keying needed).
     const rejected = rejectLogsWhen((e) => e.saveResult === 'success', 'success-log-down');
 
     checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);
@@ -245,10 +250,12 @@ describe('relentlessRageService - error paths', () => {
     await flush();
 
     // The chain ran to completion past the rejecting log: every commit landed
-    // (exact-order write-budget pins live in the saveResults lane).
+    // (exact-order write-budget pins live in the saveResults lane). hitPoints
+    // is the B3-11 seed — READ by the success leg, never written (stays 88).
     expect(store.state).toEqual({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 1,
+      hitPoints: 88,
       activeConditions: [],
       currentHitPoints: 22,
       deathSaves: [false, false, false],
@@ -369,7 +376,7 @@ describe('relentlessRageService - error paths', () => {
     // replay is inert (a stranded listener would record a second attempt).
     const HANG = () => new Promise(() => { });
     const stalled = makeStore(
-      { activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0, activeConditions: ['unconscious'] },
+      { activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0, hitPoints: 88, activeConditions: ['unconscious'] },
       { currentHitPoints: HANG },
     );
     checkRelentlessRage(makeCreature(), makePlayerComputed(), CAMPAIGN);
@@ -378,7 +385,9 @@ describe('relentlessRageService - error paths', () => {
     await flush();
     expect(stalled.writes).toEqual([['currentHitPoints', 22]]); // attempted, never landed
     expect(stalled.state.currentHitPoints).toBeUndefined();
-    expect(stalled.reads).toEqual(['activeBuffs', 'relentlessRageUses']); // gate/condition reads never reached
+    // hitPoints IS reached (the B3-11 maxHp read sits BEFORE the HP write);
+    // gate/condition reads never are — the stall truncates the chain at the write.
+    expect(stalled.reads).toEqual(['activeBuffs', 'relentlessRageUses', 'hitPoints']);
     expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, TRIGGER_LOG(stalledId)]]);
     expect(combatSpy).not.toHaveBeenCalled();
     expect(consoleError).not.toHaveBeenCalled();
@@ -391,7 +400,7 @@ describe('relentlessRageService - error paths', () => {
     // prefix, SAME Error); the latch is NOT phantom-bumped; replay stays inert.
     const err = new Error('heal-store-down');
     const rejectedStore = makeStore(
-      { activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0 },
+      { activeBuffs: [{ name: 'Rage', effect: 'stance' }], relentlessRageUses: 0, hitPoints: 88 },
       { currentHitPoints: () => Promise.reject(err) },
     );
     const logCallsBefore = logService.addEntry.mock.calls.length;

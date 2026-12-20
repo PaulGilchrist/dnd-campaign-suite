@@ -218,7 +218,13 @@ describe('animalShapesService', () => {
       });
     });
 
-    it('should skip targets not found in combat or missing beast, without writing', async () => {
+    // B3-3 (fixpass#830 follow-on; owner ruling "return an honest failure when
+    // nothing was attempted"): the pre-fix contract let skipped targets vanish
+    // from the ledger — an all-skipped cast left results EMPTY and
+    // [].every(...) vacuously returned true → {ok:true} over nothing attempted.
+    // Skips now land as honest per-target refusals; the host's refuse copy
+    // (CharSheet.jsx:312-319) already surfaces the aggregate.
+    it('B3-3: every target skipped → honest {ok:false} with one per-target refusal per cause (no_target / no_beast), nothing written', async () => {
       mockState({ creatures: [{ name: 'OtherTarget', type: 'player' }] });
       const result = await applyAnimalShapes({
         targetBeastMap: { [targetName]: beast, 'OtherTarget': null },
@@ -226,7 +232,35 @@ describe('animalShapesService', () => {
         spell,
         campaignName,
       });
-      expect(result.results).toHaveLength(0);
+      expect(result.ok).toBe(false);
+      expect(result.results).toEqual([
+        { ok: false, reason: 'no_target' }, // Rogue1 not in combat
+        { ok: false, reason: 'no_beast' },  // OtherTarget in combat, no beast selected
+      ]);
+      expect(setRuntimeObject).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(storage.set).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+    });
+
+    it('B3-3: partial skip — the found target still transforms, the skipped one lands as a refusal, the aggregate refuses {ok:false}', async () => {
+      const creature = makeCreature();
+      mockState({ creatures: [creature] });
+      const result = await applyAnimalShapes({
+        targetBeastMap: { [targetName]: beast, 'GhostAlly': beast },
+        casterName,
+        spell,
+        campaignName,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.results).toEqual([{ ok: true }, { ok: false, reason: 'no_target' }]);
+      expect(creature.beastName).toBe('Wolf');
+    });
+
+    it('B3-3: empty targetBeastMap → {ok:false, reason:"no_targets"} before any combat read, nothing written', async () => {
+      const result = await applyAnimalShapes({ targetBeastMap: {}, casterName, spell, campaignName });
+      expect(result).toEqual({ ok: false, reason: 'no_targets' });
+      expect(getCombatContext).not.toHaveBeenCalled();
       expect(setRuntimeObject).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();

@@ -34,18 +34,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, removeMazeEffect, isMazeBlocked } from './mazeHandler.js';
-import * as savePrompt from '../../common/savePrompt.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as logService from '../../../ui/logService.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
-
-vi.mock('../../common/savePrompt.js', () => ({
-  buildSaveDc: vi.fn(),
-  createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
-}));
 
 vi.mock('../../common/targetResolver.js', () => ({
   resolveTarget: vi.fn(),
@@ -207,7 +201,6 @@ describe('mazeHandler.handle - activation telemetry', () => {
 
   it('banishes the target: exact popup, strict effect table, condition/meta/mazeData writes, concentration and expiration registration, full-string cast logs', async () => {
     damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    savePrompt.buildSaveDc.mockReturnValue(17);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
     const store = setupActivationStore();
 
@@ -239,9 +232,26 @@ describe('mazeHandler.handle - activation telemetry', () => {
       campaignName,
     );
     expect(store.conditions['Goblin']).toEqual(['incapacitated']);
-    expect(store.conditionMeta['Goblin'].incapacitated).toEqual({ dc: 20, ability: 'wis' });
+    // D1 (charter auto-wave 2026-12-20): the escape badge meta rolls the INT
+    // bonus — the escape is a DC 20 Intelligence (Investigation) check (B2-3
+    // SRD trace; this lane's own success log says "INT (Investigation) check").
+    // Was 'wis': buildRuntimeConditions (displayCreatureUtils.js) reads
+    // meta.ability, so the Incapacitated badge rolled a WIS save bonus against
+    // an INT check. This pin IS the regression — do not flip it back.
+    expect(store.conditionMeta['Goblin'].incapacitated).toEqual({ dc: 20, ability: 'int' });
 
     // Live storeSpellLastAttack stamp (rollback tracking, main posture).
+    // B2-3: no saveType on a no-save spell — the stamp carries saveType: null
+    // (Counterspell's event recognition gates on rollType 'spell-save', not
+    // saveType, so the stamp stays recognizable).
+    // D1 (charter auto-wave 2026-12-20): no saveDc either — the caster's
+    // spell-save DC was a save-claim remnant on this no-save spell (Maze's only
+    // DC is the fixed 20 escape check). The caller asserts NO save claim (passes
+    // neither saveType nor saveDc); the stamp's saveType: null + saveDc: 0 are
+    // the shared stamper's pinned fallback shape for a missing DC (with a loud
+    // "saveDc is missing" warn — the same honest class as the saveType warn).
+    // Counterspell recognition is UNAFFECTED: the rollType 'spell-save' leg
+    // carries it. This pin IS the regression — do not re-add a DC here.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
       'lastAttack',
@@ -249,8 +259,8 @@ describe('mazeHandler.handle - activation telemetry', () => {
         attackerName: 'TestCaster',
         attackName: 'Maze',
         rollType: 'spell-save',
-        saveType: 'WIS',
-        saveDc: 17,
+        saveType: null,
+        saveDc: 0,
         attackScope: 'single',
       }),
       campaignName,
@@ -287,21 +297,20 @@ describe('mazeHandler.handle - activation telemetry', () => {
       reason: 'Maze',
       note: 'Goblin is Incapacitated by Maze (banished to a labyrinthine demiplane). On its turn, the target can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster\'s concentration ends or the 10-minute duration expires.',
     }));
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+    // B2-3: a no-save spell logs NO save — exactly the two cast-lane rows
+    // above (ability_use + condition), and ZERO save_result rows. The former
+    // fabricated row (rollType 'save-maze', saveType 'WIS', success: false on
+    // every cast) is retired; the escape lane logs its own INT (Investigation)
+    // outcome at the badge seam (save-maze-escape), pinned in
+    // createRollConditionSaveHandler.test.jsx.
+    expect(logService.addEntry).toHaveBeenCalledTimes(2);
+    expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'save_result',
-      characterName: 'TestCaster',
-      rollType: 'save-maze',
-      targetName: 'Goblin',
-      saveDc: 17,
-      saveType: 'WIS',
-      success: false,
-      description: 'Goblin is banished to a labyrinthine demiplane by Maze.',
     }));
   });
 
   it('replaces only this caster\'s maze on the target, preserving other casters\' mazes and unrelated effects', async () => {
     damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-    savePrompt.buildSaveDc.mockReturnValue(17);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
     const store = setupActivationStore([
       { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20, concentration: true },

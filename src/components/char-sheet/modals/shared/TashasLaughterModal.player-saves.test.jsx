@@ -186,6 +186,41 @@ describe('TashasLaughterModal - Player Saves', () => {
         expect(onClose).not.toHaveBeenCalled();
     });
 
+    // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+    // ONLY an exact 'player' type takes the player-prompt branch. The former
+    // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+    // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+    // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
+    // seeded nat 1 fails DC 14) and NO prompt is sent.
+    it.each([
+        { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 5, maxHp: 7, saveBonuses: { wis: 0 } } },
+        { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 5, maxHp: 7, saveBonuses: { wis: 0 } } },
+    ])('routing: $label auto-rolls on the MONSTER branch — laughter lands, no prompt', async ({ creature }) => {
+        getCombatSummary.mockReturnValue({ creatures: [creature] });
+        seedRolls([0.01]); // nat 1 + 0 = 1 < DC 14 → fails
+        try {
+            render(<TashasLaughterModal {...makeProps()} />);
+            await clickRow(creature.name);
+            await clickConfirm(1);
+
+            await waitFor(() => {
+                expect(saveResultsFor(creature.name)).toHaveLength(1);
+            });
+
+            // The monster branch fired: the failed save landed the laughter
+            // effects locally, and NO player prompt was sent.
+            expect(sendSavePrompt).not.toHaveBeenCalled();
+            expect(conditionWritesFor(creature.name)[0][2]).toEqual(['prone', 'incapacitated']);
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: creature.name }));
+            expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                targetName: creature.name,
+                saveResult: 'failure',
+            }));
+        } finally {
+            Math.random.mockRestore();
+        }
+    });
+
     it('flags disadvantage on the player save prompt when Heightened Spell targets the player', async () => {
         render(<TashasLaughterModal {...makeProps({ metamagicHeighten: true })} />);
         const row = targetRow('PlayerAlly');

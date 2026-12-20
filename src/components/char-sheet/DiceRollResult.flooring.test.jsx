@@ -130,7 +130,11 @@ describe('DiceRollResult — Trance of Order d20 floor', () => {
             bonus: 3,
             d20Floor10: true,
             bardicInspiration: true,
-            bardicInspirationDie: 'd6',
+            // Canonical live stamp shape: bardicInspirationHandler stamps
+            // String(dieSize) — a numeric string, never 'd6' (B5-13: the
+            // handler now REFUSES a corrupt 'd6' stamp instead of silently
+            // rolling a d6).
+            bardicInspirationDie: '6',
             onBardicInspiration,
         });
 

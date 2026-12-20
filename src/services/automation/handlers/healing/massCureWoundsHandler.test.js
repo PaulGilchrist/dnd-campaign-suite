@@ -234,13 +234,22 @@ describe('massCureWoundsHandler handle() opener', () => {
       expect(rollExpression).toHaveBeenCalledWith('3d8 + 3');
     });
 
-    it('returns popup error when no heal_at_slot_level exists', async () => {
+    // B3-1 (owner ruling 2026-12-20, fixpass#394 follow-on 2): an unresolvable
+    // heal expression is a CORRUPT-DATA face — console-only per family law (the
+    // #810/PP143 guard idiom). The retired player-facing popup refused the cast
+    // to the PLAYER for a data hole; now null (no UI) + one loud console.error.
+    it('corrupt face (no heal_at_slot_level): console-only refusal — null result, loud console.error, no roll, early exit', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = makeAction({ spell: { heal_at_slot_level: undefined } });
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toBe('Mass Cure Wounds: Could not resolve heal expression.');
+      expect(result).toBeNull();
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Mass Cure Wounds'));
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('slot level 5'));
+      // Early refusal: the cast never starts — no combat context read, no roll.
+      expect(getCombatContext).not.toHaveBeenCalled();
+      expect(rollExpression).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
     });
   });
 

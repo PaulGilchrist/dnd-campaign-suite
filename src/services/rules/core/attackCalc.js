@@ -351,7 +351,7 @@ function resolveOffHandActionType(offBaseName, playerStats) {
     const nickAvailable = collectWeaponMastery(offBaseName, playerStats);
     const hasNick = nickAvailable.baseMastery === 'Nick' || (nickAvailable.extraMasteries || []).includes('Nick');
     if (!hasNick) return 'Bonus Action';
-    const currentRound = getCurrentCombatRound();
+    const currentRound = getCurrentCombatRound(playerStats.campaignName);
     const nickUsedRound = getRuntimeValue(playerStats.name, '_Nick_UsedRound', playerStats.campaignName);
     return nickUsedRound?.round === currentRound ? 'Action' : 'Bonus Action';
 }

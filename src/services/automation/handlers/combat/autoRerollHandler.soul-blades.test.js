@@ -218,4 +218,39 @@ describe('autoRerollHandler — Soul Blades Homing Strikes manual row (CLA-320)'
         expect(logs).toContain('Psionic Energy die NOT expended');
         expect(logs).toContain('Psionic Energy: 9/12');
     });
+
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave,
+    // the protectiveFieldHandler corrupt-die suite template): the resolver
+    // refuses a corrupt/missing energy_die_type with a non-numeric face (the
+    // token survives verbatim). Pre-fix the homing leg rolled the face as-is
+    // → NaN boosted total (or, via the resolver's old `|| 6`, a fabricated
+    // d6). Validate-first: loud refusal, no roll, no spend, no lastAttack
+    // stamp, no log row, zero writes (developer guard — no W13=A row). The
+    // homingStrikeRefusal gates still run FIRST (their faces above). B5-13
+    // test shape (it.each corrupt faces).
+    it.each([
+        ['the surviving token face', 'psionic_energy_die'],
+        ['a legacy non-numeric die string', 'd8'],
+        ['an undefined die', undefined],
+        ['a zero die', 0],
+    ])('corrupt psionic die (%s) refuses the homing attempt — pool intact, no stamp, no log row', async (_label, dieFace) => {
+        seedRuntime(makeLastAttack());
+        evaluateAutoExpression.mockReturnValue(dieFace);
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(result.payload.description).toBe('Soul Blades could not be used — its Psionic Energy die is invalid. Nothing was spent.');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[autoRerollHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:',
+                playerName, dieFace,
+            );
+            expect(energyWrites()).toHaveLength(0);
+            expect(lastAttackStamps()).toHaveLength(0);
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
 });

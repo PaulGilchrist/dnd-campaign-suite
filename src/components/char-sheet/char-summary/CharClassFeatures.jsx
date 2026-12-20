@@ -9,6 +9,7 @@ import { loadFightingStyles } from '../../../services/ui/dataLoader.js';
 import { isUnbreakableMajestyActive, getUnbreakableMajestySaveDc, clearUnbreakableMajesty } from '../../../services/combat/auras/unbreakableMajesty.js';
 import { getAuraRangeFromStats } from '../../../services/combat/auras/auraOfProtection.js';
 import { computeSecondWindMax } from '../../../services/rules/trackedResources.js';
+import { isRageActive } from '../../../services/shared/isRageActive.js';
 import Popup from '../../common/popup.jsx';
 function barbarianRageScaling2024(classLevel) {
     return {
@@ -48,7 +49,7 @@ function getClassLevel(playerStats) {
 function barbarianBuffFlags(activeBuffs) {
     const buffs = Array.isArray(activeBuffs) ? activeBuffs : [];
     return {
-        rageActive: buffs.some(b => b.name === 'Rage'),
+        rageActive: isRageActive(buffs),
         recklessAttackActive: buffs.some(b => b.effect === 'advantage_attacks_advantage_against'),
         wildHeartOption: buffs.find(b => b.name === 'Rage of the Wilds')?.optionName || null,
     };

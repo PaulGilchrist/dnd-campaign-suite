@@ -16,6 +16,14 @@
 //   - Psi-Bolstered Knack panel/offer: DiceRollResult.toggles.test.jsx.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DiceRollResult from './DiceRollResult.jsx';
+import { seedTrackedResources } from '../../hooks/runtime/useRuntimeState.js';
+
+// B6-6 (the #828 DRL template): the Tactical Mind offer is gated on remaining
+// Second Wind uses (FeatureTriggerButtons store read) — the tactical rows in
+// this file seed the bucket so they pin their own gates (rollType/verdict/
+// declare flow), not the uses gate (which DiceRollResult.tacticalMind.test.jsx
+// owns).
+const TACTICAL_CHARACTER = 'DRL Tactical Interactive';
 
 // Deterministic dice: 0.5 → d20=11, d10=6, d8=5, d6=4. Restored in afterEach.
 let randomSpy;
@@ -75,8 +83,9 @@ describe('DiceRollResult — offer visibility', () => {
         ['known successful check (CLA-352)', { rollType: 'check', rolls: [19], success: true }, false],
         ['natural 20 check (CLA-352)', { rollType: 'check', rolls: [20] }, false],
     ])('tactical mind offer on %s', (_label, overrides, visible) => {
+        seedTrackedResources(TACTICAL_CHARACTER, { secondWindUses: 1 });
         render(
-            <DiceRollResult name="Athletics" type="d20" bonus={3} tacticalMind={true} {...overrides} />
+            <DiceRollResult name="Athletics" type="d20" bonus={3} tacticalMind={true} playerStats={{ name: TACTICAL_CHARACTER }} {...overrides} />
         );
         if (visible) {
             expect(screen.getByRole('button', { name: /Tactical Mind/ })).toBeInTheDocument();
@@ -151,8 +160,9 @@ describe('DiceRollResult — click dispatch and result rows', () => {
     it.each([
         ['Still Failed', /Still Failed/, false, /not expended/],
         ['Succeeded', /Succeeded/, true, /Second Wind use expended\./],
-    ])('CLA-352: %s click defers then reports the Second Wind spend', (_label, declareName, success, expectedNotice) => {
-        const onTacticalMind = vi.fn();
+    ])('CLA-352: %s click defers then reports the Second Wind spend', async (_label, declareName, success, expectedNotice) => {
+        const onTacticalMind = vi.fn().mockResolvedValue(undefined);
+        seedTrackedResources(TACTICAL_CHARACTER, { secondWindUses: 1 });
         const { container } = render(
             <DiceRollResult
                 name="Athletics"
@@ -161,6 +171,7 @@ describe('DiceRollResult — click dispatch and result rows', () => {
                 bonus={3}
                 rollType="check"
                 tacticalMind={true}
+                playerStats={{ name: TACTICAL_CHARACTER }}
                 onTacticalMind={onTacticalMind}
             />
         );
@@ -170,7 +181,11 @@ describe('DiceRollResult — click dispatch and result rows', () => {
         // Deterministic d10 = 6 → 5 + 3 + 6 = 14 (numeric — no NaN path).
         expect(container.querySelector('.dice-roll-reroll-result').textContent).toMatch(/Tactical Mind: \+6 → 14/);
 
-        fireEvent.click(screen.getByRole('button', { name: declareName }));
+        // B6-6 (the #828 template): the declared face lands AFTER the executor's
+        // verdict (refusal consumption) — the declare click is async now.
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: declareName }));
+        });
         expect(onTacticalMind).toHaveBeenCalledWith({ dieValue: 6, success });
         expect(screen.getByText(expectedNotice)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Still Failed/ })).not.toBeInTheDocument();

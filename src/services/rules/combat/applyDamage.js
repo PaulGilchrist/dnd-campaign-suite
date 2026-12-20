@@ -6,6 +6,7 @@ import { sendDeathSavePrompt, sendConcentrationPrompt } from '../../combat/condi
 import { getActiveTargetEffect } from '../../combat/conditions/targetEffectDefinitions.js';
 import { rollConcentrationSave } from '../../combat/concentration/concentrationRules.js'
 import { cleanupConcentrationEffects } from '../../combat/concentration/concentrationService.js';
+import { consumeArmedRestoreBalance } from '../../combat/restoreBalanceState.js';
 import { addEntry } from '../../ui/logService.js';
 import { getDamageReductionDetails, getDamageResistances } from '../../combat/automation/automationPassives.js';
 import { checkHeavyArmor } from '../core/speedUtils.js';
@@ -891,7 +892,7 @@ function attackerHasConcentrationBreaker(characters, attackerName) {
   ) ?? false;
 }
 
-function handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName) {
+async function handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName) {
   const saveBonus = creature?.saveBonuses?.['con'] ?? 0;
   const rawActiveBuffs = getRuntimeValue(creature.name, 'activeBuffs');
   const activeBuffs = Array.isArray(rawActiveBuffs) ? rawActiveBuffs : [];
@@ -916,7 +917,25 @@ function handleNpcConcentrationBreak(creature, characters, attackerName, combatS
       description: `${creature.name} rolls this Concentration save with Disadvantage (${teConcentrationDis.source}${teConcentrationDis.actionName ? ` — ${teConcentrationDis.actionName}` : ''}).`,
     }).catch((e) => { console.error("[applyDamage:concentration-disadvantage]", e); });
   }
-  const { success, roll, total, rawRolls } = rollConcentrationSave(saveBonus, creature.concentration.dc, dragonConstellationActive, hasConcentrationBreaker);
+  // Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2): this lane auto-rolls
+  // the NPC's CON save inline at damage time — the NPC counterpart of the GM
+  // concentration seam (#858's createConcentrationHandlers gate) — so an armed
+  // holder within 60 ft who can see the roller cancels the save's forced mode to
+  // a single normal d20. The roll's ONLY dice-forcing flag is the breaker
+  // disadvantage — no advantage source ever reaches this lane's dice — so the
+  // consult gates on the ONE flag the roll actually carries: a normal
+  // concentration save NEVER spends the reaction. All-or-nothing: the flag
+  // clears on consumption, and the roll + the log mode resolve from the EFFECTIVE
+  // flag (a consumed save never rolls/logs 'disadvantage'). The Dragon
+  // constellation floor is a minimum-roll mechanic, not adv/dis — never consumed.
+  // The consume owns the campaign-log row (restoreBalanceState.js addEntry); this
+  // lane stamps NO second row.
+  let effectiveDisadvantage = hasConcentrationBreaker;
+  if (hasConcentrationBreaker) {
+    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creature.name, 'Concentration', 'save');
+    if (cancelledBy) effectiveDisadvantage = false;
+  }
+  const { success, roll, total, rawRolls } = rollConcentrationSave(saveBonus, creature.concentration.dc, dragonConstellationActive, effectiveDisadvantage);
   if (!success) {
     const spellName = creature.concentration.spell;
     creature.concentration = null;
@@ -938,7 +957,7 @@ function handleNpcConcentrationBreak(creature, characters, attackerName, combatS
     name: 'Concentration Save',
     targetName: creature.concentration.spell,
     rolls: rawRolls || [roll],
-    mode: hasConcentrationBreaker ? 'disadvantage' : 'normal',
+    mode: effectiveDisadvantage ? 'disadvantage' : 'normal',
     total: total,
     bonus: total - roll,
     saveType: 'CON',
@@ -1163,12 +1182,15 @@ function handleSummonVanishAndConcentrationDc({ creature, combatSummary, isPlaye
 // Zero-HP/concentration outcomes, player vs NPC. A player interception is
 // returned verbatim by applyDamageToTarget; NPC concentration breaks fold
 // into combatSummaryChanged (both only ever feed the summary persist).
-function resolveTargetDamageOutcome({ creature, combatSummary, characters, isPlayer, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName }) {
+// ASYNC: the NPC concentration lane consults the armed Restore Balance flag
+// (B4-2) at its roll seam — the consume is async, so the await rides this
+// outcome resolver up to applyDamageToTarget.
+async function resolveTargetDamageOutcome({ creature, combatSummary, characters, isPlayer, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName }) {
   if (isPlayer) {
     return handlePlayerZeroHpAndConcentration({ creature, characters, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName });
   }
   if (concentrationDamagePending(options, creature, finalDamage)) {
-    handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName);
+    await handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName);
   }
   return { interception: null, combatSummaryChanged: true };
 }
@@ -1367,7 +1389,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
 
   await checkDarkOnesBlessing({ characters, creature, finalDamage, wasAlive, isNowUnconscious, campaignName, attackerName });
 
-  const outcome = resolveTargetDamageOutcome({ creature, combatSummary, characters, isPlayer, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName });
+  const outcome = await resolveTargetDamageOutcome({ creature, combatSummary, characters, isPlayer, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName });
   if (outcome.interception) {
     return outcome.interception;
   }

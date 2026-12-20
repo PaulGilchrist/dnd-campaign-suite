@@ -184,7 +184,11 @@ function SaveAttackHealModal({ combatSummary, attackerName, attackerPos, saveDc,
 
         for (const targetName of targets) {
             const target = combatSummary.creatures.find(c => c.name === targetName);
-            const isNpc = !target || target.type === 'npc';
+            // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
+            // 'player' type takes the player-prompt branch — 'monster'-typed and
+            // type-less targets auto-roll on the monster branch (the former
+            // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
+            const isNpc = !target || target.type !== 'player';
             const saveBonus = target?.saveBonuses?.[normalizeSaveType(saveType).toLowerCase()] ?? 0;
 
             if (isNpc) {

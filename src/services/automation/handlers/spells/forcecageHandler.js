@@ -45,11 +45,38 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
  *   clock is the fix#32-Hex BACKSTOP. The badge-CHA-save reroll seam
  *   (createRollConditionSaveHandler handleForcecageSuccess) was RETIRED
  *   2026-11-30 (owner ruling W17=A) — Forcecage grants no repeat save.
+ * - No-fallback face (B5-13, charter Class A, A7 barkskin template
+ *   2026-12-20): the duration byte is VALIDATED (getForcecageDuration) — a
+ *   corrupt/missing byte rides LOUD null: NO fabricated '1 hour' claim (the
+ *   5e label laundering onto the 2024 row), NO clock, NO dead Infinity hold;
+ *   the cage stands until the rest sweep or manual GM removal.
  */
 
 function getForcecageEffects() {
     const effects = getRuntimeValue('campaign', 'targetEffects') || [];
     return Array.isArray(effects) ? effects.filter(te => te.effect === 'forcecage') : [];
+}
+
+// No-fallback law (B5-13, charter Class A): never fabricate a duration. The
+// forcecage rows are EDITION-DIVERGENT (owner ruling D3=B-then-A 2026-11-29,
+// G2 FACET 3): 5e public/data/spells.json authors '1 hour' / concentration
+// false; 2024 public/data/2024/spells.json authors 'Concentration, up to 1
+// hour' / concentration TRUE. The former `auto.duration || '1 hour'` fallback
+// laundered the 5e claim text onto ANY corrupt row — edition-wrong for the
+// 2024 row, and it fabricated the {600,'rest'} clock downstream. LOUD +
+// honest null (barkskinHandler getBarkskinDuration template, A7 2026-12-20):
+// the cage stands with NO duration claim and NO clock — removal stays
+// rest-sweep/GM-manual owned. The D3 ruling derives the clock from the
+// AUTHORED hour; with no authored byte there is no clock to derive (MA-1215:
+// never invent a clock the rules don't author) and the dead Infinity hold
+// (addExpiration's `rounds ?? Infinity` default) is never written either
+// (dead-hold ruling, backlog :367).
+function getForcecageDuration(auto) {
+    if (typeof auto.duration !== 'string' || auto.duration.trim() === '') {
+        console.error(`[forcecage] Missing/invalid authored duration (action.automation.duration = ${JSON.stringify(auto.duration)}) — NO duration claim and NO clock armed (B5-13: never fabricate '1 hour'; the 5e row authors '1 hour'/non-concentration and the 2024 row authors 'Concentration, up to 1 hour' — a fabricated label launders one edition's claim onto the other; investigate the disk row)`);
+        return null;
+    }
+    return auto.duration;
 }
 
 // isCreatureTrappedInForcecage: DEAD EXPORT — REMOVED 2026-11-30 (owner
@@ -343,6 +370,10 @@ function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrat
         saveAbility: 'CHA',
         // FACET 3 (D3): 5e te reflects the authored '1 hour' NON-concentrating
         // duration (no concentration flag); 2024 keeps the concentration stamp.
+        // A corrupt duration byte (B5-13) rides as null — honest absence: no
+        // consumer reads the forcecage te duration byte (the badge face reads
+        // source/dc/concentration; the cage walls/gate/sweeps read
+        // target/source/effect/dc).
         duration: isConcentrating ? 'concentration' : durationLabel,
         ...(isConcentrating ? { concentration: true } : {}),
     };
@@ -360,9 +391,17 @@ function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrat
     // {rounds:600, until:'rest'} (canonical parser off the disk duration). 5e:
     // the clock is the ENDER (nothing else clears the cage); 2024: BACKSTOP under
     // concentration (clearPendingExpirations stays primary) — first seam wins.
-    addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'remove_target_effect', effectKey: 'forcecage', target: targetName, source: casterName },
-    ], campaignName, rounds: clock?.rounds, until: clock?.until });
+    // A missing/unparseable duration arms NO entry at all (dead-hold ruling,
+    // backlog :367 / barkskin A7 `if (expiry)` precedent): addExpiration's
+    // `rounds ?? Infinity` default would land a DEAD never-maturing hold (store
+    // pollution, and the loud "no clock armed" copy above would be a lie). The
+    // cage stands until the rest sweep (the unconditional involvesResting
+    // forcecage filter), the manual GM badge-×, or a teleport-escape success.
+    if (clock) {
+        addExpiration({ attackerName: casterName, targetName, effects: [
+            { type: 'remove_target_effect', effectKey: 'forcecage', target: targetName, source: casterName },
+        ], campaignName, rounds: clock.rounds, until: clock.until });
+    }
 
     addEntry(campaignName, {
         type: 'condition',
@@ -372,7 +411,9 @@ function imprisonTarget(targetName, casterName, dc, campaignName, { isConcentrat
         reason: 'Forcecage spell',
         // FACET 3: class-true duration copy — 5e drops the false 'Concentration'
         // word (authored '1 hour'); 2024 keeps 'Concentration, up to 1 hour'.
-        note: `${targetName} is trapped in a Forcecage cast by ${casterName}. Cannot leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. No repeat save — attempting teleportation or interplanar travel forces a CHA save (DC ${dc}): success exits the cage, failure wastes the magic. Cage extends into the Ethereal Plane. Can't be dispelled by Dispel Magic. ${durationLabel}.`,
+        // A missing duration (B5-13) drops the sentence entirely — the log never
+        // rides "null." and never claims a duration the row did not author.
+        note: `${targetName} is trapped in a Forcecage cast by ${casterName}. Cannot leave by nonmagical means. No attack, spell, or effect can pass between inside and outside the prison. No repeat save — attempting teleportation or interplanar travel forces a CHA save (DC ${dc}): success exits the cage, failure wastes the magic. Cage extends into the Ethereal Plane. Can't be dispelled by Dispel Magic.${durationLabel ? ` ${durationLabel}.` : ''}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[forcecage] Error:", e); });
 }
@@ -442,10 +483,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // rides action.automation from forcecageService.js. The clock is DERIVED off
     // the authored hour via the canonical parser — 5e '1 hour' and 2024
     // 'Concentration, up to 1 hour' both ⇒ {rounds:600, until:'rest'}.
-    const durationLabel = auto.duration || '1 hour';
+    // No-fallback law (B5-13, charter Class A): the duration byte is VALIDATED,
+    // never fabricated — getForcecageDuration (see its ruling citation).
+    const durationLabel = getForcecageDuration(auto);
     const isConcentrating = auto.concentration === true;
-    const clock = clauseDurationClock(durationLabel);
-    if (!clock) {
+    const clock = durationLabel !== null ? clauseDurationClock(durationLabel) : null;
+    if (durationLabel !== null && !clock) {
         console.error(`[forcecage] Unparseable authored duration "${durationLabel}" — no clock armed (manual GM removal only)`);
     }
 

@@ -19,6 +19,13 @@
  * the production 'rogue_level' constant expression (deterministic — rolls
  * zero dice, real rollExpression/automationExpressions act, no dice RNG).
  *
+ * Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the bonus joins the crit
+ * doubling — dice-ONLY (#833 template). Two crit-face pins added below: the
+ * flat production face stays flat (rollExpressionDoubled → null on constants →
+ * the numeric fallback; byte-identical to non-crit) and a dice-shaped face
+ * doubles, pinned STRUCTURALLY (doubled total = 2× single-set roll sum + `*2`
+ * marker) so the no-dice-RNG design holds — no RNG value is ever pinned.
+ *
  * Old→new: condition ×2→1; sneak-0 ×2→1; log + campaignName folded into
  * the lv20 exact-bytes test; lv9 removed (same token path as lv20);
  * added unlisted-token/default-type and zero-bonus latch-order tests;
@@ -158,6 +165,43 @@ describe('assassinate', () => {
         description: 'Assassinate: +20 [Sneak Attack] extra damage to Bandit 1 (first-round sneak attack hit)',
         targetName: 'Bandit 1',
       });
+    });
+
+    // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the Assassinate bonus joins
+    // the crit doubling — dice-ONLY (#833 template). The production 'rogue_level'
+    // expression resolves to a FLAT number: rollExpressionDoubled returns null for
+    // constants, so the resolveNumericExpression fallback keeps it flat —
+    // byte-identical to the non-crit face (flat modifiers never double). This pins
+    // the dice-only law on the production face.
+    it('crit keeps the flat rogue_level bonus flat — dice-only doubling (no doubling, no *2 marker)', async () => {
+      armed();
+      const result = await assassinate.handler(makeCtx({ isCrit: true }), makePrevData());
+      // Byte-identical to the non-crit application test above: +20 flat, once.
+      expect(result.data.formula).toBe('1d6+2 [piercing] + 10d6 [Sneak Attack] + 20 [Sneak Attack]');
+      expect(result.data.total).toBe(65); // 45 + 20 — flat never doubled
+      expect(result.data.rolls).toEqual([4, 3, 6]); // flat bonus contributes no dice
+    });
+
+    // The dice-shaped face (custom data — the disk rows author 'rogue_level'):
+    // the crit face DOUBLES the dice. Pinned structurally (RNG-independent): the
+    // real rollExpressionDoubled guarantees total = 2×(dice sum) + modifier and
+    // single-set rolls, so these assertions falsify a plain-roll regression
+    // (which would append the raw sum, not twice it) without pinning RNG values.
+    it('crit doubles a dice-shaped bonus — doubled total + 2d6*2 marker + single-set rolls', async () => {
+      armed();
+      const action = { ...ACTION, damageExpression: '2d6' };
+      const ctx = makeCtx({
+        isCrit: true,
+        playerStats: { name: 'AasimarTest', level: 20, abilities: [], automation: { actions: [action] } },
+      });
+      const prevData = makePrevData();
+      const result = await assassinate.handler(ctx, prevData);
+
+      expect(result.data.formula).toBe('1d6+2 [piercing] + 10d6 [Sneak Attack] + 2d6*2 [Sneak Attack]');
+      const riderRolls = result.data.rolls.slice(-2); // the doubled die's single set
+      expect(result.data.rolls).toHaveLength(prevData.rolls.length + 2);
+      expect(result.data.total).toBe(prevData.total + 2 * (riderRolls[0] + riderRolls[1]));
+      expect(addEntry).toHaveBeenCalledTimes(1);
     });
 
     it('latches once per round: second qualifying sneak hit same round gets no bonus', async () => {

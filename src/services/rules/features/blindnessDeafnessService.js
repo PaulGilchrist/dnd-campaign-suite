@@ -282,7 +282,20 @@ export async function applyBlindnessDeafnessTurnEnd(campaignName, targetName) {
 // cadence is enforced by the round latch the turn-end consumer also reads.
 // Refusals log one honest automation row (the initiative_rewind_refused
 // family) and write zero game state. Returns true when the dispatch ran.
-export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campaignName, dispatch }) {
+export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campaignName, featureName, dispatch }) {
+    // Validate-first guard (AUTO-WAVE C10 — refusal-row honesty, B6-4
+    // follow-on #1): the refusal row must name the feature ACTUALLY being
+    // refused — the caller DERIVES featureName from the marker that gated the
+    // click (B/D 'repeatSave' or Hold 'holdRepeatSave'; both stamp
+    // { source, featureName }). An incomplete marker (no featureName) is a
+    // producer data hole: the row cannot honestly name a feature, so refuse
+    // LOUDLY — zero writes, no row, no dispatch, never a fabricated name
+    // (no-fallbacks law, charter Class A), the same fail-closed face as the
+    // corrupt-latch guard below.
+    if (typeof featureName !== 'string' || !featureName.trim()) {
+        console.error('[blindnessDeafnessService] Refusing repeat-save click — no feature name supplied to name the refusal row (incomplete marker?):', creatureName, conditionKey);
+        return false;
+    }
     const isActive = getCombatSummary(campaignName)?.activeCreatureName === creatureName;
     const latchKey = repeatSaveLatchKey(conditionKey);
     const currentRound = getCurrentCombatRound(campaignName);
@@ -317,7 +330,7 @@ export function dispatchGatedRepeatSaveClick({ creatureName, conditionKey, campa
             type: 'automation',
             automationType: 'repeat_save_click_refused',
             characterName: creatureName,
-            description: `Blindness/Deafness repeat-save click refused — ${refusal}.`,
+            description: `${featureName} repeat-save click refused — ${refusal}.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[blindnessDeafnessService] Error logging click refusal:', e); });
         return false;

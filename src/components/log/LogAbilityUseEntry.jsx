@@ -22,9 +22,6 @@ export function AbilityUseEntry({ entry }) {
             <span className={`log-save-result ${entry.saveResult === 'success' ? 'log-condition-success' : 'log-condition-failure'}`}>
               {entry.saveResult === 'success' ? 'SUCCESS' : 'FAILURE'}
             </span>
-            {entry.hpGained != null && (
-              <span className="log-hp-gained">+{entry.hpGained} HP</span>
-            )}
           </div>
         )}
         {hasDeathSave && (

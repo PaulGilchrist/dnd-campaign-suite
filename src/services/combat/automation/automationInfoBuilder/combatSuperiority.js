@@ -149,7 +149,7 @@ export const combatSuperiorityHandlers = {
     // (collector `if (!info) continue` dropped the row, so it never rendered in
     // Reactions). maneuverName + reaction fields ride the info; executeCommandingPresenceReaction
     // consumes it. saveDc stays the 'ability' token (MN-020) — buildSaveDc resolves
-    // 8 + CHA + PB at prompt time, not at collect time. reactionEffect rides
+    // 8 + STR/DEX + PB at prompt time, not at collect time. reactionEffect rides
     // VERBATIM (no-fallback law, Q14 2026-12-19): a missing token stays undefined so
     // executeActionManeuvers.js's W16(a) guard refuses the row loudly instead of the
     // builder silently defaulting it to 'disadvantage_next_attack'.
@@ -157,10 +157,21 @@ export const combatSuperiorityHandlers = {
     // maneuverName now ALSO rides VERBATIM (the retired `|| feature.name` fallback
     // fabricated a non-row display name; the dispatcher refuses a missing name
     // before any pay). The sibling reaction fields keep their rules-defined
-    // constants and saveAbility keeps the lane CHA constant — the per-site
-    // comments below carry the verdicts.
-    'combat_superiority_commanding_presence_reaction': (feature, _playerStats) => {
+    // constants — the per-site comments below carry the verdicts.
+    'combat_superiority_commanding_presence_reaction': (feature, playerStats) => {
         const auto = feature.automation
+        // B2-7 CONVERT (owner ruling 2026-12-20): the maneuver save DC ability is
+        // NOT a CHA lane constant — the 2024 class data (classes.json, Battle
+        // Master → Combat Superiority) authors saveAbility ["STR", "DEX"]
+        // ("Saving Throw DC = 8 + Strength/Dexterity modifier + Proficiency
+        // Bonus"; the 2024 PHB agrees, "your choice"). Resolve the row's ability
+        // set through the SAME canonical helpers the combat_superiority handler
+        // above uses for the main maneuver DC — higher modifier wins. A row
+        // without the field rides the existing resolveSaveAbility default (the
+        // one canonical shape); the numeric DC still folds at prompt time via
+        // buildSaveDc (MN-020).
+        const saveAbilities = resolveSaveAbility(auto)
+        const saveAbility = pickBestSaveAbility(playerStats.abilities, saveAbilities)
         return {
             type: 'combat_superiority_commanding_presence_reaction',
             name: feature.name,
@@ -180,11 +191,11 @@ export const combatSuperiorityHandlers = {
             reactionDuration: auto.reactionDuration || 'until_end_of_next_turn',
             reactionRange: auto.reactionRange || '30_ft',
             saveDc: 'ability',
-            // BATCH 4 STAY+REPORT (ambiguous clause): mirrors the lane constant in
-            // maneuvers.js — NOT rules-defined (the 2024 class data defines the
-            // maneuver save DC as 8 + STR/DEX + PB). Flagged for owner ruling; do
-            // not convert without it (the MN-004 pins anchor the Charisma DC).
-            saveAbility: auto.saveAbility || 'CHA',
+            // B2-7 CONVERT (owner ruling 2026-12-20): mirrors the maneuvers.js
+            // data shape — the builder resolves the row's ["STR", "DEX"] ability
+            // set to the higher modifier (canonical combat_superiority path);
+            // the retired 'CHA' lane constant contradicted the 2024 class data.
+            saveAbility,
             hasAutomation: true
         }
     }

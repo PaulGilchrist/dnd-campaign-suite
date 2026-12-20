@@ -26,6 +26,28 @@ function infoPopup(name, description, auto) {
     };
 }
 
+// No-fallback law (B5-13 family / charter Class A — A3b die-guard wave, the
+// protectiveFieldHandler resolveValidatedPsionicDie template): validate-first
+// gate on the resolver's die face. The resolver refuses a corrupt/missing
+// energy_die_type with a non-numeric face (the token survives verbatim —
+// getPsionicEnergyDieSize returns null, no pair emitted); rolling the face
+// as-is rolls NaN into the strike damage, and a silent `|| 6` would
+// fabricate a d6. A valid die is used as-is; a corrupt/missing/non-positive
+// die is refused LOUDLY (the helper names holder + raw face) and returns
+// null — rollPsionicDamage returns null and handle() refuses before the
+// damage roll, the spend, and every log row. (Helper extraction is
+// behavior-preserving — complexity ratchet: the inline guard pushed the lane
+// over the ceiling and the baseline is never raised, the
+// protectiveFieldHandler precedent.)
+function resolveValidatedPsionicDie(resolvedDie, playerName) {
+    const dieSize = Number(resolvedDie);
+    if (!Number.isFinite(dieSize) || dieSize <= 0) {
+        console.error('[psionicStrikeHandler] psionic energy die is missing or corrupt — refusing to fabricate a die:', playerName, resolvedDie);
+        return null;
+    }
+    return dieSize;
+}
+
 // CLA-273 trigger gate: Psionic Strike may only fire immediately after the
 // attacker themselves hit a target with a weapon attack and dealt damage
 // (mirrors the verified lastAttack latch in reactionDebuffHandler).
@@ -301,54 +323,65 @@ function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentR
 }
 
 function rollPsionicDamage(playerStats) {
-    const psionicDieSize = evaluateAutoExpression('psionic_energy_die', playerStats);
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
+    // validate-first on the resolver's die face BEFORE the roll — a corrupt
+    // face rolls NaN into the strike damage (the helper logged the defect
+    // loudly); null = refuse, the caller's rejection spends nothing.
+    const resolvedDie = evaluateAutoExpression('psionic_energy_die', playerStats);
+    const psionicDieSize = resolveValidatedPsionicDie(resolvedDie, playerStats.name);
+    if (psionicDieSize == null) return null;
     const dieRoll = rollExpression(`1d${psionicDieSize}`);
-    const dieValue = dieRoll?.total || psionicDieSize;
+    // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
+    // validate-first on the roll RESULT. The die face passed the finite+
+    // positive gate above, but a corrupt face that makes `1d<face>`
+    // unparseable (a non-integer die — rollExpression's parse contract
+    // refuses it) returns null, and the old `|| psionicDieSize` tail
+    // FABRICATED the die size as the roll value into the strike damage. A
+    // null/invalid roll is refused loudly here (the error names the die +
+    // the roll face) and signals { invalidRoll: true } — a distinct channel
+    // from the corrupt-die null above, so the caller names the actual
+    // defect. The caller's refusal spends nothing.
+    const dieValue = dieRoll?.total;
+    if (!Number.isFinite(dieValue)) {
+        console.error('[psionicStrikeHandler] psionic die roll returned no valid result — refusing to fabricate a roll value:', psionicDieSize, dieRoll);
+        return { invalidRoll: true };
+    }
     const abilities = playerStats.abilities || [];
     const intAbility = abilities.find(a => a.name === 'Intelligence');
     const intMod = (intAbility && intAbility.bonus) || 0;
     return { psionicDieSize, dieValue, intMod };
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// Behavior-preserving extraction (complexity-ratchet law — the A3b die guard
+// pushed handle over the ceiling and the baseline is never raised; the
+// commitPsychicWhispersActivation / gateThrustChainUses precedents): the
+// strike commit tail (roll → damage → spend → latch → Thrust chain → log
+// rows → popup) moved out verbatim. The die guard heads the tail — a corrupt
+// face refuses FROM HERE, before any roll, spend, latch, chain, or log row.
+async function commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound }) {
     const auto = action.automation;
-    const playerName = playerStats.name;
-    const usesKey = auto.resource || 'psionicEnergy';
-    const defaultMax = playerStats._trackedResources?.[usesKey]?.max || 6;
-    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
-    const currentUses = Number(storedUses ?? defaultMax);
 
-    const currentRound = getCurrentCombatRound(campaignName);
-    // The FENCE S lane-4 corrupt-bucket guard lives inside gatePsionicStrikeUse
-    // (complexity-ceiling extraction — the guard idiom is unchanged): it runs
-    // between this read and the zero gate, above both gate legs.
-    const useRefusal = gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, usesKey, storedUses, currentUses });
-    if (useRefusal) return useRefusal;
-
-    const cs = await getCombatContext(campaignName);
-    const target = cs ? getTargetFromAttacker(cs, playerName) : null;
-    const targetName = target?.name || null;
-
-    if (!targetName) {
-        // W13=A (unlogged-refusal residue part iv-c): this no-target face was the
-        // lane's last popup-only gate — the resource/turn gates (:174-207) and the
-        // seven trigger gates below (:53-86) all log on this same press lane.
-        // Press lane (PP30 trace, re-verified): psionic_strike has NO auto-trigger
-        // lane; the sole production entry is the reaction-row press (CharReactions.
-        // handleReactionClick → handleAutomationReaction → executeHandler →
-        // setPopupHtml), and the spend is downstream (:251) — the popup DENIES the
-        // press with nothing spent = Face-D. Token 'no_armed_target' REUSED
-        // byte-exact: the registry twins (warMagicSpellHandler:473 /
-        // reactionDamageHandler:255) carry identical getTargetFromAttacker-null
-        // semantics; why mirrors the popup copy minus the feature-name prefix.
-        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_armed_target', why: 'no target available. Select a creature in combat and try again.' });
-        return infoPopup(action.name, `${action.name}: No target available. Select a creature in combat and try again.`, auto);
+    // No-fallback law (B5-13 family / charter Class A — A3b die-guard wave):
+    // the resolver refuses a corrupt/missing energy_die_type with a
+    // non-numeric face (the token survives verbatim — getPsionicEnergyDieSize
+    // returns null, no pair emitted); rollPsionicDamage's validate-first gate
+    // rolls nothing and returns null on a corrupt face (the helper logged the
+    // defect loudly). The refusal here rolls nothing, spends nothing, stamps
+    // no latch, runs no Thrust chain, and logs no row (developer guard:
+    // corrupt data is not a feature face, so no W13=A row), zero writes.
+    const rolledDamage = rollPsionicDamage(playerStats);
+    if (rolledDamage == null) {
+        return infoPopup(action.name, `${action.name} could not be used — its Psionic Energy die is invalid. Nothing was spent.`, auto);
     }
-
-    const gateRefusal = await checkTriggerGate(action, playerName, campaignName, targetName);
-    if (gateRefusal) return gateRefusal;
-
-    const { psionicDieSize, dieValue, intMod } = rollPsionicDamage(playerStats);
+    // No-fallback law (B5-13 family / charter Class A — A8 roll-tail wave):
+    // rollPsionicDamage's roll-result guard logged the defect loudly; this
+    // refusal names it — before the damage application, the spend, the latch
+    // stamp, the Thrust chain, and every log row (developer guard: a corrupt
+    // roll is not a feature face, so no W13=A row), zero writes.
+    if (rolledDamage.invalidRoll) {
+        return infoPopup(action.name, `${action.name} could not be used — its Psionic Energy die roll could not be resolved. Nothing was spent.`, auto);
+    }
+    const { psionicDieSize, dieValue, intMod } = rolledDamage;
     const totalDamage = dieValue + intMod;
 
     const combatSummary = await loadCombatSummary(campaignName);
@@ -399,4 +432,48 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             automation: auto,
         },
     };
+}
+
+export async function handle(action, playerStats, campaignName, _mapName) {
+    const auto = action.automation;
+    const playerName = playerStats.name;
+    const usesKey = auto.resource || 'psionicEnergy';
+    // Canonical resolver shape (A3 protectiveFieldHandler fixpass#583 /
+    // guardedMindHandler CLA-027 canon): max via ?? so an explicit max:0 is
+    // honored — `||` resurrected the 6 default over a genuine 0 pool.
+    const defaultMax = playerStats._trackedResources?.[usesKey]?.max ?? 6;
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = Number(storedUses ?? defaultMax);
+
+    const currentRound = getCurrentCombatRound(campaignName);
+    // The FENCE S lane-4 corrupt-bucket guard lives inside gatePsionicStrikeUse
+    // (complexity-ceiling extraction — the guard idiom is unchanged): it runs
+    // between this read and the zero gate, above both gate legs.
+    const useRefusal = gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, usesKey, storedUses, currentUses });
+    if (useRefusal) return useRefusal;
+
+    const cs = await getCombatContext(campaignName);
+    const target = cs ? getTargetFromAttacker(cs, playerName) : null;
+    const targetName = target?.name || null;
+
+    if (!targetName) {
+        // W13=A (unlogged-refusal residue part iv-c): this no-target face was the
+        // lane's last popup-only gate — the resource/turn gates (:174-207) and the
+        // seven trigger gates below (:53-86) all log on this same press lane.
+        // Press lane (PP30 trace, re-verified): psionic_strike has NO auto-trigger
+        // lane; the sole production entry is the reaction-row press (CharReactions.
+        // handleReactionClick → handleAutomationReaction → executeHandler →
+        // setPopupHtml), and the spend is downstream (:251) — the popup DENIES the
+        // press with nothing spent = Face-D. Token 'no_armed_target' REUSED
+        // byte-exact: the registry twins (warMagicSpellHandler:473 /
+        // reactionDamageHandler:255) carry identical getTargetFromAttacker-null
+        // semantics; why mirrors the popup copy minus the feature-name prefix.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_armed_target', why: 'no target available. Select a creature in combat and try again.' });
+        return infoPopup(action.name, `${action.name}: No target available. Select a creature in combat and try again.`, auto);
+    }
+
+    const gateRefusal = await checkTriggerGate(action, playerName, campaignName, targetName);
+    if (gateRefusal) return gateRefusal;
+
+    return commitPsionicStrike({ action, playerName, campaignName, targetName, playerStats, usesKey, currentUses, defaultMax, currentRound });
 }

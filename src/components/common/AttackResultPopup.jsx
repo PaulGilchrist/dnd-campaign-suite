@@ -24,11 +24,17 @@ function resolveInspirationUses(raw) {
 // launder a missing die into a fabricated 0) plus the bonus; a popup with no
 // honest die/bonus logs the defense WITHOUT an attack total — never a
 // fabricated "(0 + 0)" arithmetic. The Lucky-reroll shape stamps a single
-// die, which IS the selected face in any mode.
+// die, which IS the selected face in any mode — the #827 template law
+// (CharSheet.handlers.js resolvePopupLogFace): normalized to 'normal' so the
+// rerolled face never rides a two-die min/max (under disadvantage
+// computeFinalRoll's `|| 0` would fabricate a 0 for the absent second die —
+// reachable: the halfling roll_equals_1 auto-reroll fires while forcedMode
+// stays 'disadvantage'). The raw-finiteness gate below stays load-bearing:
+// it refuses, never launders.
 function resolveBiDefenseAttackTotal(popupHtml) {
   const safeRolls = Array.isArray(popupHtml.rolls) ? popupHtml.rolls : [];
-  const mode = popupHtml.forcedMode || 'normal';
-  const twoDieMode = (mode === 'advantage' || mode === 'disadvantage') && !popupHtml.luckyRerolled;
+  const mode = popupHtml.luckyRerolled ? 'normal' : (popupHtml.forcedMode || 'normal');
+  const twoDieMode = mode === 'advantage' || mode === 'disadvantage';
   const readDice = twoDieMode ? [safeRolls[0], safeRolls[1]] : [safeRolls[0]];
   if (!(readDice.every(Number.isFinite) && Number.isFinite(popupHtml.bonus))) {
     console.error(`[BI Defense] AttackResultPopup: popup carries no numeric d20/bonus (rolls: ${JSON.stringify(popupHtml.rolls)}, bonus: ${JSON.stringify(popupHtml.bonus)}) — attack total omitted from the log`);

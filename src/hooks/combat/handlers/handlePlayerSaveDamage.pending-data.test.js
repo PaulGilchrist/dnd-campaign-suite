@@ -130,7 +130,7 @@ const GOLDEN_PENDING_KEYS = [
     'infernalWound', 'isAutoCrit', 'isCantrip', 'isSpellDamage', 'metamagicHeighten',
     'modifier', 'name', 'overchannelActive', 'overchannelSpellLevel',
     'overchannelUseCount', 'playerStats', 'rawDamage', 'repeatSave', 'rolls',
-    'saveAdvantage', 'saveConditions', 'saveDc', 'saveType', 'setPopupHtml',
+    'saveConditions', 'saveDc', 'saveType', 'setPopupHtml',
     'soulTomeTrap', 'statusEffects', 'targetName', 'viciousMockeryMapName',
     'viciousMockerySpell',
 ].sort();
@@ -203,7 +203,6 @@ describe('handlePlayerSaveDamage - pending save data shape', () => {
             rolls: [6],
             campaignName: 'test-campaign',
             metamagicHeighten: false,
-            saveAdvantage: false,
             isCantrip: false,
             overchannelActive: false,
             overchannelUseCount: 0,

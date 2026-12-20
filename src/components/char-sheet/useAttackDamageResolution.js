@@ -2,6 +2,13 @@ import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntime
 import { addEntry } from '../../services/ui/logService.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../services/rules/spells/postCastRiderService.js';
 import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
+// W10(a) spend-on-confirm gate (owner ruling 2026-12-20 B4-4b — the B4-4
+// shape extended to the host-opened Maneuvering Attack ally picker): the
+// picker's confirm leg is the ONE spend leg — the open leg rolls the die and
+// spends nothing. Direct import (not the barrel): the gate is an export of
+// the executor file; the barrel re-export layer stays untouched (the
+// useCharActionsModalHandlers.js idiom).
+import { spendSuperiorityDieOnConfirm } from '../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js';
 import { getCombatContext } from '../../services/rules/combat/damageUtils.js';
 import { buildPipelineForAction } from '../../services/combat/steps/index.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
@@ -320,11 +327,17 @@ function precisionVerdictCopy(newHit) {
 // keys on the raw die(s) the mode reads — computeFinalRoll's `|| 0` would
 // otherwise launder a missing die into a finite fabricated 0 that passes the
 // finiteness check. The Lucky-reroll shape stamps a single die
-// (buildPopupData — luckyRerolled), which IS the selected face in any mode.
+// (buildPopupData — luckyRerolled), which IS the selected face in any mode
+// — the #827 template law (CharSheet.handlers.js resolvePopupLogFace):
+// normalized to 'normal' so the rerolled face never rides a two-die min/max
+// (under disadvantage computeFinalRoll's `|| 0` would fabricate a 0 for the
+// absent second die — reachable: the halfling roll_equals_1 auto-reroll
+// fires while forcedMode stays 'disadvantage'). The raw-finiteness gate
+// below stays load-bearing: it refuses, never launders.
 function resolvePopupDiceOrigins(popupHtml) {
     const safeRolls = Array.isArray(popupHtml.rolls) ? popupHtml.rolls : [];
-    const mode = popupHtml.forcedMode || 'normal';
-    const twoDieMode = (mode === 'advantage' || mode === 'disadvantage') && !popupHtml.luckyRerolled;
+    const mode = popupHtml.luckyRerolled ? 'normal' : (popupHtml.forcedMode || 'normal');
+    const twoDieMode = mode === 'advantage' || mode === 'disadvantage';
     const readDice = twoDieMode ? [safeRolls[0], safeRolls[1]] : [safeRolls[0]];
     const origBonus = popupHtml.bonus;
     if (!(readDice.every(Number.isFinite) && Number.isFinite(origBonus))) return null;
@@ -561,6 +574,23 @@ async function openManeuveringAllyModal({ result, popupHtmlData, attackInfo, pla
             description: `Choose a willing creature within 30 feet who can see or hear you. That creature can use its Reaction to move up to half its Speed without provoking Opportunity Attacks from ${grantTargetName || 'the target'}.`,
             onTargetSelected: async (allyName) => {
                 setModalState({ secondaryTargetModal: null });
+                // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4b — the
+                // B4-4 shape extended to this host-opened ally picker): the
+                // open leg rolled the die (the popup displays the face) but
+                // spent NOTHING; this confirm is the ONE spend leg. The spend
+                // intent rides the executor result's expendedDie (transported,
+                // never re-derived — the CLA-286 free-face law: the round may
+                // have wrapped while the picker was open, and a confirm-time
+                // latch re-read could reopen the free face for a die already
+                // paid). The gate re-reads the pool fresh — a picker-dwell
+                // drain refuses honestly with ZERO spend and the grant does
+                // NOT apply. Cancel (onSkip) is a pure unmount: the rolled die
+                // is discarded with zero spend.
+                const spend = await spendSuperiorityDieOnConfirm(playerStats, campaignName, result.expendedDie, result.payload.name);
+                if (!spend.ok) {
+                    setPopupHtml(spend.popup.payload);
+                    return;
+                }
                 const grant = await applyManeuveringAllyGrant(allyName, playerStats.name, grantTargetName, campaignName, result.payload.name);
                 // fixpass#329: the title carries the maneuver's own name — the description lane has honored it since PP97.
                 setPopupHtml({ type: 'automation_info', name: result.payload.name, description: grant.description });

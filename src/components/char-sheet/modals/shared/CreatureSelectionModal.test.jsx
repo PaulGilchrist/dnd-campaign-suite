@@ -501,6 +501,31 @@ describe('CreatureSelectionModal', () => {
       expect(screen.queryByTestId('picker-unpaid-refusal')).not.toBeInTheDocument();
     });
 
+    it('the shared refusal tail is resource-neutral — non-slot hosts (Breath Weapon / Channel Divinity) never see slot-flavored copy', async () => {
+      // B6-1 owner ruling ("genericize the wording"): the tail rides ~20 hosts
+      // whose refusal HEADS span slot lanes AND use-based lanes — Breath Weapon
+      // uses no slots at all and Channel Divinity is a use resource, so the
+      // shared tail must never name slots or "cast" (each head already names
+      // its own resource and recharge).
+      mockOnConfirm.mockResolvedValueOnce('Breath Weapon has been used and cannot be used again until a Short Rest.');
+      render(<CreatureSelectionModal {...makeProps()} />);
+      await act(async () => selectTarget(0));
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Confirm \(1\)/ }));
+      });
+
+      const face = screen.getByTestId('picker-unpaid-refusal');
+      expect(face).toHaveClass('sp-note', 'sp-note-danger');
+      expect(face.textContent).toContain('Breath Weapon has been used and cannot be used again until a Short Rest.');
+      expect(face.textContent).toContain('Nothing was spent');
+      expect(face.textContent).toContain('once the resource is available');
+      // The neutrality core: no slot wording and no cast-flavored verb ANYWHERE
+      // on the face under a non-slot head (the head above carries neither).
+      expect(face.textContent.toLowerCase()).not.toContain('slot');
+      expect(face.textContent).not.toMatch(/cast again/i);
+    });
+
     it('a host REJECT releases the latch — loud log, honest error face, the selection retries', async () => {
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       mockOnConfirm.mockRejectedValueOnce(new Error('boom'));

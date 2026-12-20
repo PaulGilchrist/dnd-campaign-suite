@@ -294,6 +294,57 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     }
   });
 
+  // No-fallback law (charter Class A — A10 psionic pool-fallback wave, the
+  // hitResolution PART 2(5) two-operand gate template, fixpass⚠#371): a
+  // corrupt STORED psionicEnergy bucket fed getPsionicEnergy. `NaN > 0`
+  // fails the hatch's spend gate CLOSED, but +Infinity is the FAIL-OPEN face
+  // (Infinity > 0 → the spend would stamp Infinity − 1 = Infinity into the
+  // store, permanently). The landed validate-first guard refuses ALL
+  // non-finite present faces: loud console.error, ZERO writes, no
+  // activation, and NO W13=A no_uses_remaining row (a corrupt store is NOT
+  // a uses-exhausted face). Finiteness, not typeof.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when the stored psionicEnergy bucket is %s — the +Infinity face was fail-OPEN pre-fix', async (_label, corrupt) => {
+    const ps = makeSoulknife();
+    const action = makePsychicVeil();
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'psychicVeilUses') return 0;
+      if (key === 'psionicEnergy') return corrupt;
+      if (key === 'activeBuffs') return [];
+      return undefined;
+    });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Psychic Veil',
+          automationType: 'temp_buff',
+          description: 'Psychic Veil could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[buffHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:',
+        ps.name, corrupt,
+      );
+      // Zero writes: neither the die spend nor the uses rewrite fires.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      // A corrupt store is NOT a uses-exhausted row: no W13=A refusal row.
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
     // The guard checks FINITENESS, not typeof — '1' coerces finite and passes
     // the `> 0` gate.

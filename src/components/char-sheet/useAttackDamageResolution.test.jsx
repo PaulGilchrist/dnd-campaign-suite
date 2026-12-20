@@ -309,12 +309,17 @@ describe('useAttackDamageResolution — base hook seam', () => {
             getRuntimeValue.mockImplementation((_name, key) =>
                 key === "_Hunter's_Prey_choice" ? choice : null
             );
+            // B5-11 flip: the writer stamps the CAMPAIGN-threaded round — the mock
+            // returns 4 only when campaignName is threaded; an unthreaded read
+            // would stamp the falsy-campaign default (1) and the latch pin below
+            // would regress to round 1.
+            getCurrentCombatRound.mockImplementation((campaignName) => (campaignName ? 4 : 1));
             const { resolveAttackDamage } = useAttackDamageResolution(deps);
 
             await resolveAttackDamage(makeAttack(hordeBreaker));
 
             expect(latchWrites('_Hunters_Prey_HordeBreaker_UsedRound')).toEqual(
-                expectLatch ? [[PLAYER, '_Hunters_Prey_HordeBreaker_UsedRound', { round: 1, activeCreature: PLAYER }, CAMPAIGN]] : []
+                expectLatch ? [[PLAYER, '_Hunters_Prey_HordeBreaker_UsedRound', { round: 4, activeCreature: PLAYER }, CAMPAIGN]] : []
             );
         });
     });

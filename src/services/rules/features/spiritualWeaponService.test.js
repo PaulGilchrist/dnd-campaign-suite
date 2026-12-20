@@ -500,3 +500,67 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
         expect(addExpiration).not.toHaveBeenCalled();
     });
 });
+
+// ── A12 edition-lens sweep (2026-12-20) — corrupt/missing duration faces ──
+// The Spiritual Weapon rows are EDITION-DIVERGENT (5e '1 minute'/concentration
+// FALSE vs 2024 'Concentration, up to 1 minute'/concentration TRUE — PHB 2024
+// p.319, book-verified; the disk rows match the books). The retired
+// `spell.duration || 'Concentration, up to 1 minute'` default launders the
+// 2024 claim onto a 5e-shaped corrupt row — the barkskin/forcecage defect
+// class (A7/A9-w2). resolveSpiritualWeaponDuration validates first: LOUD +
+// honest absence (null claim, no clock); the concentration flag rides its OWN
+// byte and is never laundered either way (forcecage FACET-3 law).
+describe('A12 corrupt/missing duration faces (B5-13 validate-first)', () => {
+    const corruptFaces = [
+        ['undefined', undefined],
+        ['null', null],
+        ['non-string number', 3600],
+        ['empty string', ''],
+        ['whitespace string', '   '],
+    ];
+
+    it.each(corruptFaces)('duration %s: NO claim + NO clock + loud; buff still lands; log rides the honest-absence note', async (_label, duration) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            armStore();
+            // 5e-shaped corrupt row: concentration FALSE — the fabricated
+            // default would have claimed 'Concentration, ...' on this face.
+            const buff = await activateSpiritualWeaponForce(
+                { ...spell5eDisk, duration },
+                playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' }
+            );
+
+            // The validate-first guard fired, naming the raw face.
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spiritualWeaponService] Missing/invalid spell.duration'));
+            // Honest absence: the buff still lands (full 14-key shape) with NO
+            // duration claim; the concentration flag rides its OWN byte (false
+            // here — never laundered to true by the fabricated label).
+            expect(buff.duration).toBeNull();
+            expect(buff.concentration).toBe(false);
+            expect(Object.keys(buff)).toHaveLength(14);
+            // NO clock armed + exactly ONE console.error (the gate prevents a
+            // double-log under "Unparseable" — the forcecage A9-w2 shape).
+            expect(addExpiration).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            // The cast still logs, riding the honest-absence note — never a
+            // fabricated duration claim, never "null".
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            const note = addEntry.mock.calls[0][1].description;
+            expect(note).toContain('Force lasts until concentration breaks or the next initiative roll.');
+            expect(note).not.toContain('Concentration, up to 1 minute');
+            expect(note).not.toContain('null');
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    it('healthy data is byte-identical: the validated label IS the disk byte (claim + clock unchanged)', async () => {
+        // Non-regression guard for the A12 fix: a VALID authored duration
+        // passes through verbatim — the 5e row's '1 minute' claim stamps as
+        // authored and arms the finite 10+marker clock (the full envelope is
+        // pinned by the 2024-arm test above).
+        const buff = await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '1d8' });
+        expect(buff.duration).toBe('1 minute');
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
+    });
+});

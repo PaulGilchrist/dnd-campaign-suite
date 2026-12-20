@@ -105,12 +105,21 @@ describe('barkskinHandler.handle', () => {
         expect(result.payload.attackerPos).toBeNull();
     });
 
-    it('resolves range/duration from the spell, defaulting to Touch / Up to 1 hour when missing', async () => {
-        // Missing spell: defaults apply (Touch ⇒ 8 ft via the real rangeToFeet).
+    it('resolves range from the spell (Touch default — the book range) and rides the authored duration through; a MISSING duration is LOUD null (no fabricated "Up to 1 hour")', async () => {
+        // Missing spell: range defaults to the book's 'Touch' (⇒ 8 ft via the
+        // real rangeToFeet — a rules-known constant). Duration has NO default:
+        // the B5-13 no-fallback law — the fabricated 'Up to 1 hour' is
+        // edition-wrong for the 2024 row ('1 hour'), so a missing byte is
+        // LOUD and rides as null (honest absence in the payload; the popup
+        // lane is metadata-only for this field — the picker reads
+        // creatureTargets).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const bare = await handle({ name: 'Barkskin', automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
         expect(bare.payload.range).toBe('Touch');
-        expect(bare.payload.duration).toBe('Up to 1 hour');
+        expect(bare.payload.duration).toBeNull();
         expect(bare.payload.rangeFt).toBe(8);
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[barkskin]'));
+        errSpy.mockRestore();
 
         // Explicit spell: the authored range/duration ride through, '60 feet' ⇒ 60 ft.
         const explicit = await handle(makeAction({ spell: { range: '60 feet', duration: '8 hours' } }), makePlayerStats(), campaignName, null);
@@ -380,6 +389,42 @@ describe('barkskinHandler.applyBarkskin', () => {
             abilityName: 'Barkskin',
             description: expect.stringContaining('TestWizard cast Barkskin on Ally1'),
         }));
+    });
+
+    it.each([
+        ['missing', {}],
+        ['null', { duration: null }],
+        ['empty string', { duration: '' }],
+        ['whitespace-only', { duration: '   ' }],
+        ['non-string', { duration: 3600 }],
+    ])('B5-13 no-fallback: %s duration is LOUD — buff stamped with duration null, NO clock, cast still logged', async (_label, spellFields) => {
+        useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const result = await applyFor({
+            action: { name: 'Barkskin', spell: { ...spellFields }, automation: { type: 'barkskin' } },
+            targetNames: ['Ally1'],
+            characters: [{ name: 'Ally1', computedStats: { armorClass: 9 } }],
+        });
+        // STRONGEST no-fabrication form: the stamp carries null — never the
+        // former `|| 'Up to 1 hour'` fallback (edition-wrong for the 2024
+        // row, a fabricated claim on the buff roster).
+        const buffsArg = useRuntimeState.setRuntimeValue.mock.calls.at(-1)[2];
+        expect(buffsArg.find((b) => b.name === 'Barkskin').duration).toBeNull();
+        // STRONGEST no-arm form: zero expiry entries — the fabricated duration
+        // must not fabricate the 600-round 'rest' clock either (a null rides
+        // parseBarkskinDurationExpiry to its null face by construction).
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // LOUD — and the designed-immortal face still lands: the buff stands
+        // until manual removal and the cast is logged.
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[barkskin]'));
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestWizard',
+            abilityName: 'Barkskin',
+            description: expect.stringContaining('TestWizard cast Barkskin on Ally1'),
+        }));
+        expect(result.payload.description).toContain('1 target(s) gained Barkskin');
+        errSpy.mockRestore();
     });
 
     it.each([

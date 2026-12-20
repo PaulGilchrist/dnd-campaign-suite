@@ -173,6 +173,37 @@ describe('CharAbilities Psi-Bolstered Knack proficiency gate (CLA-270)', () => {
       expect(ctx.psiBolsteredKnack).toBeUndefined();
     }
   });
+
+  // A4 (B6-8 follow-on #5 — no-fallback law B5-13): the die-size stamp rides the
+  // executor's OWN canonical call (evaluateAutoExpression('psionic_energy_die') —
+  // CharSheet.handlers' stage-1 leg). A corrupt resolver face earns NO stamp —
+  // loud console.error + honest absence; the offer itself stands (the eligibility
+  // gate is class/level/proficiency, not the die data). The retired
+  // `energy.energy_die_type || 6` read fabricated d6 here.
+  it('stamps NO die size when the canonical die does not resolve to a positive integer (loud refusal, no fabricated d6)', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const stats = createSoulknifeStats({
+        class: {
+          name: 'Rogue',
+          major: { name: 'Soulknife' },
+          subclass: { name: 'Soulknife' },
+          class_levels: [{ level: 14, energy: { energy_die_type: 'abc', energy_die_num: 10 } }],
+        },
+      });
+      render(<CharAbilities {...defaultProps(stats)} />);
+
+      fireEvent.click(findClickableByText('Insight (+6)'));
+      const ctx = lastRollCall(getMocks().rollSkillCheck, 'Insight', 6);
+      expect(ctx.psiBolsteredKnack).toBe(true);
+      expect(ctx.psiBolsteredKnackDieSize).toBeUndefined();
+      expect(errorSpy).toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });
 
 describe('isProficientSkillOrToolCheck', () => {

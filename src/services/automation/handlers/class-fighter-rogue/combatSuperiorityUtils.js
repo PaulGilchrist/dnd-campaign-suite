@@ -106,7 +106,30 @@ export function rollManeuverDie(maneuver, playerStats, campaignName, featureDieE
         expendedDie = false;
     } else {
         const dieRoll = rollExpression(`1d${superiorityDieSize}`);
-        dieValue = dieRoll?.total || superiorityDieSize;
+        // No-fallback law (B5-13 family / charter Class A — A13 roll-tail wave,
+        // the A8 rollProtectiveFieldDie / rollPsionicDamage guards as template):
+        // validate-first on the roll RESULT. The die face is DATA-derived — the
+        // explicit-face gate above admits ANY finite positive number (a
+        // NON-INTEGER face like 6.5 passes it), and the token path can hand back
+        // a corrupt string (evaluateAutoExpression returns an unparseable
+        // expression verbatim after its warn) — and any face that makes
+        // `1d<face>` unparseable (the parse contract's integer-sides requirement
+        // refuses it) returns null. The old `|| superiorityDieSize` tail
+        // FABRICATED the die size as the roll value into the damage bonus, the
+        // caller's spend, and every log row. A null/invalid roll is refused
+        // LOUDLY (the error names the face + the roll face) — the lane family's
+        // established DATA-DEFECT idiom (naturesSanctuaryHandler
+        // sanctuaryDurationToExpiry and the duration throw family):
+        // console.error + throw, resolved BEFORE any state write. Every caller
+        // rolls BEFORE its spend leg, so the throw refuses the maneuver with
+        // zero writes; CharSheet.handlers.js's own try/catch converts it to
+        // that lane's null refusal signal.
+        const rolledValue = dieRoll?.total;
+        if (!Number.isFinite(rolledValue)) {
+            console.error('[combatSuperiorityUtils] superiority die roll returned no valid result — refusing to fabricate a roll value:', superiorityDieSize, dieRoll);
+            throw new Error(`combatSuperiorityUtils: superiority die roll returned no valid result for die face ${superiorityDieSize} — refusing to substitute the die size for the roll`);
+        }
+        dieValue = rolledValue;
         dieDescription = `Rolled d${superiorityDieSize} for ${dieValue}.`;
     }
 

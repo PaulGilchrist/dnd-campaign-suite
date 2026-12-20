@@ -114,11 +114,20 @@ export function createMassHealHandler(config) {
 
         const spellCastingMod = getSpellCastingMod(playerStats, action.spell);
         const healExpression = resolveHealExpression(action.spell, slotLevel, spellCastingMod);
+        // B3-1 (owner ruling 2026-12-20, fixpass#394 follow-on 2): an
+        // unresolvable heal expression is a CORRUPT-DATA face — a missing or
+        // gap ladder, or the resolver's non-finite-MOD refusal above — a
+        // developer/data issue, never a game refusal. Console-only per family
+        // law (the #810/PP143 guard idiom): the loud console.error names the
+        // defect and the cast is refused with null (no UI) — the retired
+        // player-facing popup surfaced a data hole to the player as a cast
+        // refusal. The cast never started (no spend, no roll, no row), so
+        // console + silence is the honest face. This lane's genuine game
+        // refusals (no eligible targets, prayer-of-healing once-per-Long-Rest)
+        // keep their popup/log surfaces untouched.
         if (!healExpression) {
-            return {
-                type: 'popup',
-                payload: { type: 'automation_info', name: spellName, description: `${spellName}: Could not resolve heal expression.` },
-            };
+            console.error(`[massHealUtils] ${spellName}: refusing cast — no heal expression resolves at slot level ${slotLevel}; the heal data is corrupt/unresolvable (developer/data issue — console-only per family law). No popup, no log row, no roll, no write.`);
+            return null;
         }
 
         const maximize = hasHealingMaximization(playerStats);

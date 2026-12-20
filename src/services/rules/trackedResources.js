@@ -150,7 +150,7 @@ export const GATED_TRACKED_KEYS = [
   '_Steps_of_the_Fey_freeCastCount', // 2024 Archfey lv3+ w/ automation grant
   // divine lane — owner = Paladin/Cleric/Bard identities
   'channelDivinityCharges',   // features.maxChannelDivinity > 0
-  'bardicInspirationUses',    // class Bard (0-row at CHA 0 kept for owners)
+  'bardicInspirationUses',    // class Bard (W1(a) min-1 floor: seeds ≥1 for owners)
   'layOnHandsPool',           // class Paladin (03e419d35)
   'gloriousDefenseUses',      // class Paladin
   'preserveLifePool',         // Life-domain Cleric (03e419d35)
@@ -507,10 +507,17 @@ function addChannelAndInspiration(resources, { playerStats, features, charisma }
 
   const isBard = playerStats.class?.name === 'Bard'
   if (isBard) {
-    // Owner with a CHA bonus of 0 keeps the {0,0} row (ownership decides
-    // presence; the bardic lane's `stored ?? maxBI` reads tolerate absence
-    // anyway — the row is kept byte-identical for owners).
-    const maxBI = charisma?.bonus || 0
+    // W1(a) minimum-1 floor (owner ruling SESSION 20; the sibling maxGD/maxWP
+    // seed floors below — same Math.max(bonus || 0, 1) shape): BI's max is
+    // "Charisma modifier (minimum of once)" (both rulesets' Bardic
+    // Inspiration text), so a CHA≤10 bard seeds the floored 1, never the raw
+    // 0/-1. Seed-time only: the floor lands in the load-DERIVED
+    // `_trackedResources` (rulesFactory.js) — stored runtime buckets win
+    // every read (`stored ?? max` handler lanes, useTrackedResource
+    // resolveCurrent store-first) and are never rewritten by the seed; an
+    // existing stored-0 bard is lifted by the rest re-seed floor
+    // (restRules-shortRest.js addFontOfInspirationUpdates).
+    const maxBI = Math.max(charisma?.bonus || 0, 1)
     resources.bardicInspirationUses = { current: maxBI, max: maxBI }
   }
 }

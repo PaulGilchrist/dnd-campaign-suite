@@ -49,8 +49,6 @@ describe('createDiceRollHandlers - handlePuncture', () => {
             [4, 6], '1d8-1 [piercing] + 1d6 [force]', [8, 6], 0],
         ['maps the reroll index to the matching die term in a multi-die formula',
             [5, 5, 1], '1d8 + 1d6 + 1d6', [5, 5, 6], 2],
-        ['falls back to a d6 when the formula has no dice term',
-            [3], '', [6], 0],
         ['falls back to the first dice term when the formula lists fewer dice than were rolled',
             [7, 2, 5], '1d8', [7, 8, 5], 1],
     ])('%s', async (_label, rolls, formula, newRolls, rerolledIndex) => {
@@ -84,6 +82,40 @@ describe('createDiceRollHandlers - handlePuncture', () => {
             originalValue,
             newValue,
         });
+    });
+
+    // B5-13 family batch (owner ruling — no-fallback law): the die resolves
+    // from a CHAIN (the lowest die's term, then the formula's first die term)
+    // and the old `|| 6` tail fabricated a d6 when the formula yielded NO
+    // usable dice term — fabricated damage for a Piercer's d8/d10/d12 weapon
+    // (the executor applies the reroll delta to real HP). The validate-first
+    // guard mirrors the BI lanes: the chain legs are preserved (the row above
+    // still pins them); an empty chain refuses loudly — no roll, no writes,
+    // no dispatch. The "falls back to a d6 when the formula has no dice term"
+    // pin FLIPS to these rows (strongest form).
+    it.each([
+        ['an empty formula', ''],
+        ['a missing formula', undefined],
+        ['a formula with no dice term at all', '+3 [poison]'],
+        ['a formula whose only dice term is a d0', '1d0'],
+    ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, formula) => {
+        randomSpy = vi.spyOn(Math, 'random');
+        props.rolls = [3];
+        props.formula = formula;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handlePuncture();
+
+        expect(errSpy).toHaveBeenCalledWith(
+            '[Puncture] formula carries no usable dice term — refusing to fabricate a d6:',
+            { formula, rolls: [3], lowestIndex: 0, diceSizes: [] },
+        );
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(state.setPunctureResult).not.toHaveBeenCalled();
+        expect(state.setPunctureUsed).not.toHaveBeenCalled();
+        expect(props.onPuncture).not.toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 
     it.each([
@@ -212,6 +244,32 @@ describe('createDiceRollHandlers - handleTacticalMind / handleTacticalDeclare', 
         expect(state.setTacticalDeclared).not.toHaveBeenCalled();
         expect(props.onTacticalMind).not.toHaveBeenCalled();
     });
+
+    // B6-6 (owner ruling 2026-12-20 — the #828 DRL template): the executor
+    // (CharSheet.handlers.handleTacticalMind) refuses at zero Second Wind uses
+    // ('No Second Wind uses remaining.' — refusal logged, zero spends). The
+    // declare path must CONSUME that refusal: the pre-fix shape set the
+    // declared face BEFORE the await and displayed 'use expended' on an
+    // engine refusal.
+    it('a refusal from the executor lands NO declared face — the die + declaration are still dispatched', async () => {
+        state.tacticalResult = { bonus: 10, total: 21 };
+        props.onTacticalMind = vi.fn().mockResolvedValue({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Tactical Mind',
+                description: '<b>Tactical Mind</b><br/>No Second Wind uses remaining.',
+            },
+        });
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleTacticalDeclare(true);
+
+        // The die + declaration ARE dispatched (the executor needs them; the
+        // refusal is the executor's verdict on the call, not a silent skip).
+        expect(props.onTacticalMind).toHaveBeenCalledWith({ dieValue: 10, success: true });
+        expect(state.setTacticalDeclared).not.toHaveBeenCalled();
+    });
 });
 
 describe('createDiceRollHandlers - handleDarkOnesLuck', () => {
@@ -300,25 +358,50 @@ describe('createDiceRollHandlers - handleBardicInspiration', () => {
         randomSpy?.mockRestore();
     });
 
-    it.each([
-        ['a numeric die string rolls that die size', '10', 10],
-        ['a non-numeric die string falls back to a d6', 'd8', 6],
-        ['a missing die falls back to a d6', undefined, 6],
-    ])('%s', async (_label, dieProp, dieSize) => {
+    it('a valid numeric die string rolls that die size as-is — a d12 stamp rolls a d12, never a fabricated d6', async () => {
         randomSpy = rollMax();
-        props.bardicInspirationDie = dieProp;
+        props.bardicInspirationDie = '12';
 
         const handlers = createDiceRollHandlers(props, state);
         await handlers.handleBardicInspiration();
 
         expect(state.setBardicInspirationResult).toHaveBeenCalledWith({
             d20Roll: 12,
-            dieValue: dieSize,
-            dieSize,
-            total: 17 + dieSize,
+            dieValue: 12,
+            dieSize: 12,
+            total: 29,
         });
         expect(state.setBardicInspirationUsed).toHaveBeenCalledWith(true);
-        expect(props.onBardicInspiration).toHaveBeenCalledWith(dieSize, dieSize);
+        expect(props.onBardicInspiration).toHaveBeenCalledWith(12, 12);
+    });
+
+    // B5-13 (owner ruling): the pre-fix `parseInt(..., 10) || 6` silently
+    // rolled a d6 for a corrupt/missing stamp — a fabricated die. The fixed
+    // guard validates first: a corrupt/missing/non-positive die is a loud
+    // console.error + honest refusal, zero writes, no die rolled (no NaN
+    // roll either). These rows FLIP the old "falls back to a d6" pins.
+    it.each([
+        ['a non-numeric die string', 'd8'],
+        ['a missing die', undefined],
+        ['an empty-string die', ''],
+        ['a zero die', '0'],
+    ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, dieProp) => {
+        randomSpy = vi.spyOn(Math, 'random');
+        props.bardicInspirationDie = dieProp;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleBardicInspiration();
+
+        expect(errSpy).toHaveBeenCalledWith(
+            '[BI] bardicInspirationDie is missing or corrupt — refusing to fabricate a die:',
+            dieProp,
+        );
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationResult).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationUsed).not.toHaveBeenCalled();
+        expect(props.onBardicInspiration).not.toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 });
 
@@ -406,6 +489,35 @@ describe('createDiceRollHandlers - handleBardicInspirationDefense', () => {
         expect(state.setBardicInspirationDefenseUsed).toHaveBeenCalledWith(true);
         expect(props.onBardicInspirationDefense).toHaveBeenCalledWith(8, 8, 8, true);
     });
+
+    // B5-13 family batch (owner ruling): the old `bardicInspirationDefenseDieSize
+    // || 6` silently rolled a fabricated d6 for a corrupt/missing die stamp — for
+    // a d10/d12 channel that is fabricated AC. The validate-first guard mirrors
+    // B5-13: a valid die is used as-is (the d8 pins above); a corrupt/missing/
+    // non-positive die is a loud refusal — no roll, no writes, no dispatch.
+    it.each([
+        ['a non-numeric die string', 'd8'],
+        ['a missing die', undefined],
+        ['an empty-string die', ''],
+        ['a zero die', '0'],
+    ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, dieProp) => {
+        randomSpy = vi.spyOn(Math, 'random');
+        props.bardicInspirationDefenseDieSize = dieProp;
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleBardicInspirationDefense();
+
+        expect(errSpy).toHaveBeenCalledWith(
+            '[BI Defense] bardicInspirationDefenseDieSize is missing or corrupt — refusing to fabricate a die:',
+            dieProp,
+        );
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationDefenseResult).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationDefenseUsed).not.toHaveBeenCalled();
+        expect(props.onBardicInspirationDefense).not.toHaveBeenCalled();
+        errSpy.mockRestore();
+    });
 });
 
 describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {
@@ -428,10 +540,20 @@ describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {
         randomSpy?.mockRestore();
     });
 
+    // B5-13 family batch (owner ruling): the die resolves from a CHAIN — the
+    // direct prop first, then the autoDamage stamp; the FIRST finite positive
+    // die wins. The old `... || 6` tail fabricated a d6 when the whole chain
+    // was corrupt/missing (fabricated damage for a d10/d12 channel) — the
+    // "defaults to a d6" pin FLIPPED to the refusal rows below: a valid die is
+    // used as-is, the chain order is preserved, an empty chain refuses loudly.
     it.each([
         ['die size comes from the direct prop', { bardicInspirationOffenseDieSize: 8 }, 8],
+        ['a numeric-string die is used as-is', { bardicInspirationOffenseDieSize: '10' }, 10],
+        ['when both chain members are valid the first finite positive die wins',
+            { bardicInspirationOffenseDieSize: 8, autoDamage: { bardicInspirationOffenseDieSize: 10 } }, 8],
+        ['the chain falls through to autoDamage when the direct prop is corrupt',
+            { bardicInspirationOffenseDieSize: 'd8', autoDamage: { bardicInspirationOffenseDieSize: 10 } }, 10],
         ['die size falls back to autoDamage', { autoDamage: { bardicInspirationOffenseDieSize: 10 } }, 10],
-        ['die size defaults to a d6', {}, 6],
     ])('%s', async (_label, override, dieSize) => {
         randomSpy = rollMax();
         Object.assign(props, override);
@@ -446,6 +568,37 @@ describe('createDiceRollHandlers - handleBardicInspirationOffense', () => {
         });
         expect(state.setBardicInspirationOffenseUsed).toHaveBeenCalledWith(true);
         expect(props.onBardicInspirationOffense).toHaveBeenCalledWith(dieSize, dieSize);
+    });
+
+    it.each([
+        ['an empty chain', {}, { bardicInspirationOffenseDieSize: undefined, autoDamageDieSize: undefined }],
+        ['a non-numeric direct prop and no autoDamage stamp',
+            { bardicInspirationOffenseDieSize: 'd8' }, { bardicInspirationOffenseDieSize: 'd8', autoDamageDieSize: undefined }],
+        ['a missing direct prop and a corrupt autoDamage stamp',
+            { autoDamage: { bardicInspirationOffenseDieSize: 'd10' } }, { bardicInspirationOffenseDieSize: undefined, autoDamageDieSize: 'd10' }],
+        ['a corrupt direct prop and a corrupt autoDamage stamp',
+            { bardicInspirationOffenseDieSize: 'd8', autoDamage: { bardicInspirationOffenseDieSize: 'x' } },
+            { bardicInspirationOffenseDieSize: 'd8', autoDamageDieSize: 'x' }],
+        ['a zero direct prop and a zero autoDamage stamp',
+            { bardicInspirationOffenseDieSize: 0, autoDamage: { bardicInspirationOffenseDieSize: 0 } },
+            { bardicInspirationOffenseDieSize: 0, autoDamageDieSize: 0 }],
+    ])('refuses on %s — loud refusal, no roll, no writes, no dispatch', async (_label, override, errPayload) => {
+        randomSpy = vi.spyOn(Math, 'random');
+        Object.assign(props, override);
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        const handlers = createDiceRollHandlers(props, state);
+        await handlers.handleBardicInspirationOffense();
+
+        expect(errSpy).toHaveBeenCalledWith(
+            '[BI Offense] bardicInspirationOffenseDieSize chain is missing or corrupt — refusing to fabricate a die:',
+            errPayload,
+        );
+        expect(randomSpy).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationOffenseResult).not.toHaveBeenCalled();
+        expect(state.setBardicInspirationOffenseUsed).not.toHaveBeenCalled();
+        expect(props.onBardicInspirationOffense).not.toHaveBeenCalled();
+        errSpy.mockRestore();
     });
 });
 

@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-11-27
 /**
- * ElementalBurstModal — single-file lane (jsx:1-117, the whole modal). No siblings: this is the
+ * ElementalBurstModal — single-file lane (jsx:1-123, the whole modal). No siblings: this is the
  * ONLY lane for ElementalBurst (elementalBurstHandler.test.js owns how the modal is OPENED;
  * CharActionModals.async-confirm-handlers.test.jsx MOCKS this component, never tests it).
  * The modal is a two-phase pass-through: element-type chooser → payload snapshot →
@@ -11,7 +11,8 @@
  *
  * Owned here (nothing else can show it):
  * - Element-phase exact copy (DC sentence, note sentence, header, five buttons + icons in authored
- *   order), DC math arms (incl. negative-DEX survival and NaN proficiency), martial-arts-die
+ *   order), DC resolution arms via the row's saveDc token → buildSaveDc (B2-6: incl. negative-DEX
+ *   survival, guarded proficiency, WIS token-read + numeric passthrough), martial-arts-die
  *   resolution arms (incl. first-match and falsy-collapse), the synchronous element→aoe commit
  *   (processing phase is UNOBSERVABLE — one act flush, zero stranded frames), the full-shape
  *   payload toEqual + reference identity (#1890: action/playerStats forwarded BY IDENTITY,
@@ -22,7 +23,7 @@
  *
  * CLUSTER AUDIT (run2#1978 handoff, three predicted classes — all CLEAN on this component):
  * - Unreachable modal mocks: none. SaveAttackAoeModal is the phase-'aoe' mount and IS reached by
- *   every chooseType flow; logService.addEntry is called at jsx:29. Nothing mocked is dead.
+ *   every chooseType flow; logService.addEntry is called at jsx:37. Nothing mocked is dead.
  * - setCombatSummaryCache phantom: N/A — the component imports NO combatData module at all
  *   (imports are logService, SaveAttackAoeModal, useOverlayEntranceFocus only).
  * - applyDamage mirror overrides: N/A — the AOE mock is a render-capture stub (call-args
@@ -63,30 +64,36 @@
  *   changes (masked-row pass #1962).
  *
  * FLAGS (pinned or probe-verified; product fixes belong to the component, not this lane;
- * line refs re-verified against current component bytes 2026-11-27):
- * - jsx:27 + jsx:32-33 (PROBE-VERIFIED live 2026-10-17): clicking a damage type with `action`
+ * line refs re-verified against current component bytes 2026-12-20 — B2-6 DC-lane edit):
+ * - jsx:35 + jsx:40-41 (PROBE-VERIFIED live 2026-10-17): clicking a damage type with `action`
  *   undefined throws TypeError "Cannot read properties of undefined (reading 'name')" inside the
- *   async handleTypeChoice AFTER setPhase('processing') has committed (:27). Result: SILENT
+ *   async handleTypeChoice AFTER setPhase('processing') has committed (:35). Result: SILENT
  *   STRAND — modal renders null (phase 'processing', payload null), Cancel is gone, nothing is
  *   logged, the rejection is unhandled. Pinned as far as safely possible (safe-undefined render,
- *   :edge-cases); the click itself would fail the run at vitest's unhandled-rejection collector.
+ *   :edge-cases — the render itself stays safe under B2-6 via the `action?.automation` guard at
+ *   :32); the click itself would fail the run at vitest's unhandled-rejection collector.
  *   Product fix: guard `action?.name` or render Cancel during 'processing'.
- * - jsx:68: header hardcodes 'Elemental Burst' even for custom action names — custom names appear
+ * - jsx:74: header hardcodes 'Elemental Burst' even for custom action names — custom names appear
  *   ONLY in the log and payload. Pinned below; harmless but silently drifts from the action label.
- * - jsx:37 + jsx:71: proficiency is UNGUARDED (`8 + dex + playerStats.proficiency`) — undefined
- *   produces 'DC NaN' in copy AND NaN payload saveDc. Pinned as actual behavior.
- * - jsx:16: `classLevel?.martial_arts_die || 4` collapses a legitimate 0 to d4 (benign: no d0
- *   exists) and `?.bonus || 0` (:37/:71) harmlessly passes -0; negative bonus survives `|| 0`
- *   (−3 stays −3 → DC 8). Both arms pinned.
- * - jsx:56-58: handleAoeClose has NO idempotency guard and strips args (`onClose()` with zero
- *   args) while Cancel (`onClick={onClose}`, jsx:97) forwards the raw click event. Both arms
+ * - B2-6 (owner ruling: DEX) — the inline `8 + DEX + proficiency` computation (old jsx:37/:71)
+ *   is GONE: the DC is derived ONCE at :32 via buildSaveDc(action.automation, playerStats) — the
+ *   canonical resolution lane reading the row's saveDc token — and feeds BOTH the copy (:77) and
+ *   the payload (:54). Proficiency is now GUARDED (buildSaveDc `|| 0`): the old NaN arm flipped
+ *   to DC 12. A contract-less row (undefined action / no automation) abstains honestly (null —
+ *   the #629 absent-renders-null idiom, :32 guard); production rows always carry automation.
+ * - jsx:17: `classLevel?.martial_arts_die || 4` collapses a legitimate 0 to d4 (benign: no d0
+ *   exists). The old `?.bonus || 0` inline legs are gone with the computation; a negative bonus
+ *   now survives via getAbilityModifier's `?? 0` (abilityLookup.js:22 — ?? defaults only nullish;
+ *   −3 stays −3 → DC 8). Both arms pinned.
+ * - jsx:62-64: handleAoeClose has NO idempotency guard and strips args (`onClose()` with zero
+ *   args) while Cancel (`onClick={onClose}`, jsx:103) forwards the raw click event. Both arms
  *   pinned — the arg asymmetry is real; double-close forwards twice.
- * - jsx:73-88: inline styles (violates the no-inline-styles house rule). Not a test defect;
+ * - jsx:79-94: inline styles (violates the no-inline-styles house rule). Not a test defect;
  *   flagged for the component owner. This lane's render helpers use NO inline styles.
  *
  * Anti-vacuity: fixtures are deep-frozen (mutation attempts throw); payload action/playerStats
  * pinned by IDENTITY (toBe) inside a full-shape toEqual; Date.now frozen to FROZEN_TS — verified
- * stamping outlet at jsx:34 — so every timestamp in every exact entry is deterministic; exact
+ * stamping outlet at jsx:42 — so every timestamp in every exact entry is deterministic; exact
  * full-line text everywhere (no objectContaining on owned keys); role-scoped queries; fresh vi.fn
  * onClose per makeProps; afterEach mockReset + re-arm (never clearAllMocks); zero bare setTimeout
  * — the synchronous post-fireEvent assertions ARE the transition proof; waitFor ONLY for the
@@ -134,9 +141,20 @@ const CAMPAIGN = 'test-campaign';
 const PLAYER = 'Monk1';
 const FROZEN_TS = 1737000000000;
 
-const baseAction = Object.freeze({ name: 'Elemental Burst' });
+// B2-6: the row's automation carries the saveDc contract (post-migration
+// production shape: 'ability' token + DEX ability — the owner's DEX ruling).
+// The modal resolves the DC via buildSaveDc(row token), never inline math.
+const baseAction = Object.freeze({
+    name: 'Elemental Burst',
+    automation: Object.freeze({
+        type: 'elemental_burst',
+        saveType: 'DEX',
+        saveDc: 'ability',
+        saveAbility: 'DEX',
+    }),
+});
 
-// DC = 8 + DEX 4 + PROF 3 = 15; martial die at level 5 = d4 → '3d4'.
+// DC = 8 + DEX 4 + PROF 3 = 15 (row token ability/DEX → buildSaveDc); martial die at level 5 = d4 → '3d4'.
 const basePlayerStats = Object.freeze({
     name: PLAYER,
     level: 5,
@@ -220,7 +238,7 @@ const DAMAGE_TYPES = [
 // ── Setup / teardown ──
 
 beforeEach(() => {
-    // Date.now is a VERIFIED stamping outlet (jsx:34 timestamp field), so freezing is warranted.
+    // Date.now is a VERIFIED stamping outlet (jsx:42 timestamp field), so freezing is warranted.
     vi.spyOn(Date, 'now').mockReturnValue(FROZEN_TS);
 });
 
@@ -237,7 +255,7 @@ afterEach(() => {
 
 describe('ElementalBurstModal', () => {
     describe('element phase — mount purity and exact copy', () => {
-        it('renders the exact DEX-save description sentence with DC 15 (8 + DEX 4 + PROF 3)', () => {
+        it('renders the exact DEX-save description sentence with DC 15 (row token ability/DEX → 8 + DEX 4 + PROF 3)', () => {
             const { container } = renderModal();
             expect(descriptionLine(container)).toBe(dcSentence(15));
         });
@@ -272,7 +290,7 @@ describe('ElementalBurstModal', () => {
         });
     });
 
-    describe('DC calculation (8 + DEX + proficiency, unguarded proficiency)', () => {
+    describe("DC resolution — the row's saveDc token via buildSaveDc (B2-6)", () => {
         it('DC 18 (DEX 6 + PROF 4 — both operands varied from base) lands verbatim in the DC sentence', () => {
             const { container } = renderModal({
                 playerStats: statsWith({ proficiency: 4, abilities: dexOnly(6) }),
@@ -281,32 +299,56 @@ describe('ElementalBurstModal', () => {
         });
 
         it.each([
-            { abilities: undefined, name: 'undefined abilities (?. chain)' },
-            { abilities: Object.freeze([Object.freeze({ name: 'Strength', bonus: 2 })]), name: 'no Dexterity entry (find miss → ?.bonus undefined → || 0)' },
+            { abilities: undefined, name: 'undefined abilities (getAbilityModifier ?? 0)' },
+            { abilities: Object.freeze([Object.freeze({ name: 'Strength', bonus: 2 })]), name: 'no Dexterity entry (find miss → ?? 0)' },
         ])('defaults DEX bonus to 0 (DC 11) when abilities is $name', ({ abilities }) => {
             const { container } = renderModal({ playerStats: statsWith({ abilities }) });
             expect(descriptionLine(container)).toBe(dcSentence(11));
         });
 
-        it('a NEGATIVE DEX bonus survives `|| 0` (jsx:37) — DEX -3 yields DC 8, not 11', () => {
+        it('a NEGATIVE DEX bonus survives the lookup — DEX -3 yields DC 8, not 11 (?? defaults only nullish)', () => {
             const { container } = renderModal({ playerStats: statsWith({ abilities: dexOnly(-3) }) });
             expect(descriptionLine(container)).toBe(dcSentence(8));
         });
 
-        it('proficiency null coerces: 8 + 4 + null = 12 in the exact sentence', () => {
+        it('proficiency null coerces via buildSaveDc `|| 0`: 8 + 4 + 0 = 12 in the exact sentence', () => {
             const { container } = renderModal({ playerStats: statsWith({ proficiency: null }) });
             expect(descriptionLine(container)).toBe(dcSentence(12));
         });
 
-        it('FLAG pinned: undefined proficiency is UNGUARDED (jsx:37/:71) — copy and payload both go NaN', () => {
+        it('B2-6 FLIPPED: undefined proficiency is GUARDED by buildSaveDc (`|| 0`) — copy and payload are DC 12, not NaN', () => {
             const { container } = renderModal({ playerStats: statsWith({ proficiency: undefined }) });
-            expect(descriptionLine(container)).toBe(dcSentence('NaN'));
+            expect(descriptionLine(container)).toBe(dcSentence(12));
             chooseType('Fire');
-            expect(aoeProps().saveDc).toBeNaN();
+            expect(aoeProps().saveDc).toBe(12);
+        });
+
+        it("B2-6 token-read: the DC follows the row's saveAbility — swapping the row's ability to WIS moves the DC off DEX (16, not 15)", () => {
+            const wisRow = Object.freeze({
+                name: 'Elemental Burst',
+                automation: Object.freeze({ type: 'elemental_burst', saveType: 'DEX', saveDc: 'ability', saveAbility: 'WIS' }),
+            });
+            const wisStats = statsWith({
+                abilities: Object.freeze([
+                    Object.freeze({ name: 'Dexterity', bonus: 4 }),
+                    Object.freeze({ name: 'Wisdom', bonus: 5 }),
+                ]),
+            });
+            const { container } = renderModal({ action: wisRow, playerStats: wisStats });
+            expect(descriptionLine(container)).toBe(dcSentence(16));
+        });
+
+        it('B2-6: a numeric row contract rides the same lane through (DC 17 verbatim — the modal never re-derives)', () => {
+            const numericRow = Object.freeze({
+                name: 'Elemental Burst',
+                automation: Object.freeze({ type: 'elemental_burst', saveType: 'DEX', saveDc: 17 }),
+            });
+            const { container } = renderModal({ action: numericRow });
+            expect(descriptionLine(container)).toBe(dcSentence(17));
         });
     });
 
-    describe('martial arts die resolution (jsx:14-17)', () => {
+    describe('martial arts die resolution (jsx:15-18)', () => {
         it.each([
             { level: 17, class: LEVEL_17_CLASS, die: 8, why: 'level-17 entry d8' },
             { level: 99, class: Object.freeze({ class_levels: Object.freeze([]) }), die: 4, why: 'no match → fallback d4' },
@@ -329,7 +371,7 @@ describe('ElementalBurstModal', () => {
         it('clicking Fire calls addEntry ONCE, synchronously, with the byte-exact full args', () => {
             renderModal();
             chooseType('Fire');
-            // NO waitFor: the log call is synchronous inside handleTypeChoice (jsx:29).
+            // NO waitFor: the log call is synchronous inside handleTypeChoice (jsx:37).
             expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry.mock.calls[0]).toEqual([CAMPAIGN, {
                 type: 'ability_use',
@@ -402,11 +444,11 @@ describe('ElementalBurstModal', () => {
             logService.addEntry.mockRejectedValueOnce(err);
             renderModal();
             chooseType('Fire');
-            // Commit is synchronous and independent of the log lane (jsx:29 never awaited).
+            // Commit is synchronous and independent of the log lane (jsx:37 never awaited).
             expect(screen.getByTestId('save-attack-aoe-modal')).toBeInTheDocument();
             expect(aoeProps().damageType).toBe('fire');
             expect(aoeProps().saveDc).toBe(15);
-            // Genuine async seam: the .catch at jsx:35 lands on a microtask.
+            // Genuine async seam: the .catch at jsx:43 lands on a microtask.
             await vi.waitFor(() => {
                 expect(consoleSpy).toHaveBeenCalledWith('[ElementalBurstModal] Error logging type choice:', err);
             });
@@ -495,14 +537,14 @@ describe('ElementalBurstModal', () => {
             expect(screen.getAllByRole('button')).toHaveLength(6);
         });
 
-        it('Cancel calls onClose ONCE and forwards the raw click event (jsx:97 asymmetry vs handleAoeClose)', () => {
+        it('Cancel calls onClose ONCE and forwards the raw click event (jsx:103 asymmetry vs handleAoeClose)', () => {
             const { onClose } = renderModal();
             fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
             expect(onClose).toHaveBeenCalledTimes(1);
             expect(onClose.mock.calls[0][0].type).toBe('click');
         });
 
-        it('AOE close forwards onClose EXACTLY ONCE with ZERO args (handleAoeClose strips the event, jsx:56-58)', () => {
+        it('AOE close forwards onClose EXACTLY ONCE with ZERO args (handleAoeClose strips the event, jsx:62-64)', () => {
             const { onClose } = renderModal();
             chooseType('Fire');
             fireEvent.click(screen.getByRole('button', { name: 'Close AOE Modal' }));
@@ -510,7 +552,7 @@ describe('ElementalBurstModal', () => {
             expect(onClose.mock.calls[0]).toEqual([]);
         });
 
-        it('FLAG pinned: double AOE-close forwards TWICE — no idempotency guard at jsx:56', () => {
+        it('FLAG pinned: double AOE-close forwards TWICE — no idempotency guard at jsx:62', () => {
             const { onClose } = renderModal();
             chooseType('Fire');
             const closeBtn = screen.getByRole('button', { name: 'Close AOE Modal' });
@@ -523,9 +565,11 @@ describe('ElementalBurstModal', () => {
 
     describe('edge cases', () => {
         it('undefined action renders the full chooser safely (header hardcoded) — Cancel still wired', () => {
-            // FLAG (probe-verified): CLICKING here strands the modal silently (jsx:32-33 throws
-            // after setPhase('processing') at :27; unhandled rejection would fail the run — cannot
-            // pin the click). Safe surface only: render + Cancel.
+            // FLAG (probe-verified): CLICKING here strands the modal silently (jsx:40-41 throws
+            // after setPhase('processing') at :35; unhandled rejection would fail the run — cannot
+            // pin the click). Safe surface only: render + Cancel. The B2-6 guard at :32
+            // (action?.automation ? buildSaveDc(...) : null) keeps the RENDER safe — the DC copy
+            // shows the honest null absence for the contract-less synthetic row.
             const { onClose } = renderModal({ action: undefined });
             expect(document.querySelector('.sp-overlay')).toBeInTheDocument();
             expect(screen.getAllByRole('button')).toHaveLength(6);

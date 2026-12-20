@@ -1,5 +1,6 @@
 import utils from '../../services/ui/utils.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
+import { resolveBarkskinAcFloor } from '../../hooks/combat/targetAcComputation.js'
 
 export function buildRuntimeConditions(creature, lookupName) {
     const rawConditions = getRuntimeValue(lookupName, 'activeConditions')
@@ -44,13 +45,15 @@ function resolveWardingBondAcBonus(activeBuffs) {
     return highest === null ? 0 : highest
 }
 
-function computePlayerAc(creature, stats, lookupName) {
+function computePlayerAc(creature, stats, lookupName, characters) {
     const activeBuffs = getRuntimeValue(lookupName, 'activeBuffs') || []
     const shieldOfFaithBonus = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'shield_of_faith') ? 2 : 0
     const wardingBondBonus = resolveWardingBondAcBonus(activeBuffs)
-    const barkskinActive = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'barkskin')
+    // B5-7: the barkskin floor follows the CASTER's rules field (the buff's
+    // sourceCharacter → the roster) — 5e 16 / 2024 17, never a hardcoded 17.
+    const barkskinBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b && b.effect === 'barkskin') : null
     const circleFormsAC = creature.wildShapeSource ? (getRuntimeValue(creature.name, 'circleFormsAC') ?? null) : null
-    return circleFormsAC ?? (barkskinActive ? 17 : (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus)
+    return circleFormsAC ?? (barkskinBuff ? resolveBarkskinAcFloor(barkskinBuff, characters) : (stats?.armorClass ?? 10) + shieldOfFaithBonus + wardingBondBonus)
 }
 
 /**
@@ -90,7 +93,7 @@ export function buildPlayerDisplayFields(creature, lookupName, characters) {
     const { maxHp, currentHp, hpPending } = resolvePlayerHpTruth(lookupName, characters)
     return {
         imagePath: character?.imagePath || '',
-        ac: computePlayerAc(creature, stats, lookupName),
+        ac: computePlayerAc(creature, stats, lookupName, characters),
         resistances: stats?.resistances || [],
         immunities: stats?.immunities || [],
         currentHp,

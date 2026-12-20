@@ -242,4 +242,39 @@ describe('HypnoticPatternModal - NPC Saves', () => {
 
         expect(sendSavePrompt).not.toHaveBeenCalled();
     });
+
+    // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20):
+    // ONLY an exact 'player' type takes the player-prompt branch. The former
+    // `type === 'npc'` allowlist misrouted 'monster'-typed AND type-less
+    // creatures into the PLAYER prompt (the #560-traced quirk) — these two
+    // arms pin the fixed routing: both auto-roll on the MONSTER branch (the
+    // stubbed rollNpcSave consumes exactly one outcome per target, proving the
+    // branch fired) and NO prompt is sent.
+    it.each([
+        { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 7, maxHp: 7, saveBonuses: { wis: 0 } } },
+        { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 7, maxHp: 7, saveBonuses: { wis: 0 } } },
+    ])('routing: $label auto-rolls on the MONSTER branch — no prompt, full local resolution', async ({ creature }) => {
+        const summary = { creatures: [creature] };
+        getCombatSummary.mockReturnValue(summary);
+        npcSaveStub.outcomes = [{ success: false, roll: 1, bonus: 0 }]; // 1 + 0 < DC 14 → fails
+
+        render(<HypnoticPatternModal {...makeProps()} />);
+        await selectAndConfirm([creature.name]);
+
+        await waitFor(() => {
+            expect(persistAndNotify).toHaveBeenCalledWith(summary, campaignName);
+        });
+
+        // The monster branch fired: the stubbed roll consumed its one outcome,
+        // the failed save landed the conditions + expiry locally, NO prompt.
+        expect(npcSaveStub.outcomes).toHaveLength(0);
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+        expect(conditionWritesFor(creature.name)[0][2]).toEqual(['charmed', 'incapacitated', 'speed_zero']);
+        expect(addExpiration).toHaveBeenCalledTimes(1);
+        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: creature.name }));
+        expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            targetName: creature.name,
+            saveResult: 'failure',
+        }));
+    });
 });

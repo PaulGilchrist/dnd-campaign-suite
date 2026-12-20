@@ -5,9 +5,12 @@
 // The router already mapped the type to reactions; only the builder was missing.
 // Envelope values anchored to the public/data/2024/maneuvers.json disk row
 // (WIS save, disadvantage_next_attack until_end_of_next_turn, 30_ft). saveAbility
-// 'CHA' is the lane constant (the disk row authors NO saveAbility; the 2024 class
-// data says STR/DEX for the maneuver DC — BATCH 4 STAY+REPORT, owner ruling
-// 2026-12-19).
+// is B2-7 CONVERTED (owner ruling 2026-12-20): the row authors the 2024 class-data
+// shape ["STR", "DEX"] (classes.json Combat Superiority — the disk maneuver row
+// authors NO saveAbility; the DC ability comes from the class feature), and the
+// builder resolves it to the higher modifier via the canonical combat_superiority
+// helpers — BASE_STATS STR +4 beats DEX +2, so the envelope rides 'STR'. The
+// retired 'CHA' lane constant contradicted the data.
 // Routing breadth lives in automationCollector.types.test.js, but that matrix has no
 // row for this type — test 3 pins this lane's bucket exclusivity end-to-end.
 import { describe, it, expect } from 'vitest'
@@ -27,11 +30,12 @@ const AUTO = {
     reactionEffect: 'disadvantage_next_attack',
     reactionDuration: 'until_end_of_next_turn',
     reactionRange: '30_ft',
-    saveAbility: 'CHA',
+    saveAbility: ['STR', 'DEX'],
 }
 
 // Builder output is exactly these 11 keys — the collector pushes the info
-// verbatim, so the same envelope re-anchors the routed row.
+// verbatim, so the same envelope re-anchors the routed row. saveAbility is the
+// RESOLVED pick (B2-7): BASE_STATS STR +4 > DEX +2 → 'STR'.
 const FULL_ENVELOPE = {
     type: 'combat_superiority_commanding_presence_reaction',
     name: FEATURE_NAME,
@@ -42,7 +46,7 @@ const FULL_ENVELOPE = {
     reactionDuration: 'until_end_of_next_turn',
     reactionRange: '30_ft',
     saveDc: 'ability',
-    saveAbility: 'CHA',
+    saveAbility: 'STR',
     hasAutomation: true,
 }
 
@@ -81,6 +85,8 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
             reactionEffect: 'frightened',
             reactionDuration: '1_minute',
             reactionRange: '60_ft',
+            // B2-7: a row authoring a single-ability set resolves to that member
+            // (pickBestSaveAbility over ['WIS'] — the modifier is moot for one).
             saveAbility: 'WIS',
         })
 
@@ -93,6 +99,9 @@ describe('MN-004 combat_superiority_commanding_presence_reaction builder', () =>
         // pinned in commandingPresenceReaction.mn004.test.js), and the sibling
         // reaction fields keep their rules-defined constants (2024 PHB Commanding
         // Presence: WIS save / 30_ft / until_end_of_next_turn — STAY+documented).
+        // B2-7: saveAbility rides the EXISTING resolveSaveAbility default (['STR'] —
+        // the one canonical shape shared with the combat_superiority handler, not a
+        // new fallback) resolved against BASE_STATS → 'STR' (STR +4).
         const minimal = builder({ name: MINIMAL_NAME, automation: { type: AUTO.type } })
         expect(minimal).toEqual({
             ...FULL_ENVELOPE,

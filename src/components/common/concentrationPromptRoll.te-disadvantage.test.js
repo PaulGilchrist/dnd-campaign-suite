@@ -17,6 +17,13 @@
 // - Modal queue / dismissal / submission contract: ConcentrationPromptModal.test.jsx
 // - Holy Aura advantage end-to-end and advantage-vs-breaker offsets:
 //   ConcentrationPromptModal.holy-aura.test.jsx
+// - Restore Balance (CLA-295, B4-2) armed-flag seam:
+//   concentrationPromptRoll.restore-balance.test.js. resolveConcentrationRoll is
+//   ASYNC from B4-2 (the cancel seam lives at its roll resolution), so this
+//   file's pins await it; its disadvantage legs consult the armed flag and
+//   ALWAYS miss (the store stub never arms a holder — getRuntimeValue answers
+//   null for every key but targetEffects), so the pins below are the
+//   consume-miss bytes: the computed mode stands.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Te data lives in the campaign runtime store — the single source of truth
@@ -64,11 +71,11 @@ beforeEach(() => {
 });
 
 describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)', () => {
-  it('rolls 2d20 keep-low attributed to the te action and breaks the save below DC', () => {
+  it('rolls 2d20 keep-low attributed to the te action and breaks the save below DC', async () => {
     targetEffects = [{ target: TARGET, effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' }];
     diceQueue = [17, 4];
 
-    const r = runRoll();
+    const r = await runRoll();
 
     expect(r.rawRolls).toEqual([17, 4]);
     expect(r.roll).toBe(4);
@@ -80,11 +87,11 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.advantageSources).toEqual([]);
   });
 
-  it('attributes to te.source when the te records no actionName, succeeding exactly at the DC boundary', () => {
+  it('attributes to te.source when the te records no actionName, succeeding exactly at the DC boundary', async () => {
     targetEffects = [{ target: TARGET, effect: 'concentration_disadvantage', source: BREAKER }];
     diceQueue = [17, 10];
 
-    const r = runRoll();
+    const r = await runRoll();
 
     expect(r.roll).toBe(10); // keep-low
     expect(r.total).toBe(13);
@@ -93,14 +100,14 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.disadvantageSource).toBe(BREAKER);
   });
 
-  it('offsets into a single plain d20 when the roller carries holy_aura advantage and the te (RAW)', () => {
+  it('offsets into a single plain d20 when the roller carries holy_aura advantage and the te (RAW)', async () => {
     targetEffects = [
       { target: TARGET, effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' },
       { target: TARGET, effect: 'holy_aura', source: 'Cleric 1' },
     ];
     diceQueue = [7];
 
-    const r = runRoll();
+    const r = await runRoll();
 
     expect(r.rawRolls).toEqual([7]);
     expect(r.roll).toBe(7);
@@ -111,11 +118,11 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.disadvantageSource).toBe('Cloud of Insects');
   });
 
-  it('ignores a concentration_disadvantage te carried by a different creature', () => {
+  it('ignores a concentration_disadvantage te carried by a different creature', async () => {
     targetEffects = [{ target: 'Goblin 1', effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' }];
     diceQueue = [15];
 
-    const r = runRoll();
+    const r = await runRoll();
 
     expect(r.rawRolls).toEqual([15]);
     expect(r.mode).toBe('normal');
@@ -124,10 +131,10 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.success).toBe(true);
   });
 
-  it('leaves a plain single d20 when the store holds no te at all', () => {
+  it('leaves a plain single d20 when the store holds no te at all', async () => {
     diceQueue = [11];
 
-    const r = runRoll();
+    const r = await runRoll();
 
     expect(r.rawRolls).toEqual([11]);
     expect(r.roll).toBe(11);
@@ -139,7 +146,7 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
     expect(r.bonusDetail).toBeUndefined();
   });
 
-  it('floors the te keep-low die to 10 under Starry Form (Dragon)', () => {
+  it('floors the te keep-low die to 10 under Starry Form (Dragon)', async () => {
     targetEffects = [{ target: TARGET, effect: 'concentration_disadvantage', source: BREAKER, actionName: 'Cloud of Insects' }];
     diceQueue = [17, 4];
     const starryRoller = {
@@ -148,7 +155,7 @@ describe('resolveConcentrationRoll — concentration_disadvantage te (MA-0038)',
       activeBuffs: [{ name: 'Starry Form', constellation: 'Dragon' }],
     };
 
-    const r = runRoll([starryRoller]);
+    const r = await runRoll([starryRoller]);
 
     expect(r.rawRolls).toEqual([17, 4]); // pre-floor dice still reported
     expect(r.roll).toBe(10); // floor applies after keep-low

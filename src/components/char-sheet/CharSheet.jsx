@@ -632,7 +632,7 @@ function CharSheetContent({
     }, [playerStats, campaignName, popupHtml, setPopupHtml]);
 
     const handleDarkOnesLuckWrapped = React.useCallback(async (dieValue) => {
-        await handleDarkOnesLuck(playerStats, campaignName, { ...popupHtml, darkOnesLuckValue: dieValue });
+        return handleDarkOnesLuck(playerStats, campaignName, { ...popupHtml, darkOnesLuckValue: dieValue });
     }, [playerStats, campaignName, popupHtml]);
 
     // Q12 manual-popup parity (owner ruling 2026-12-19): the popup lane hands
@@ -644,8 +644,14 @@ function CharSheetContent({
         return await handleSuperiorityManeuver({ playerStats, campaignName, setPopupHtml, popupHtml, maneuverName: maneuver.name });
     }, [playerStats, campaignName, setPopupHtml, popupHtml]);
 
+    // B6-8 (owner ruling 2026-12-20 — the #791/Q12 template): the popup lane
+    // hands the Knack roll to the canonical executor — it rolls the Psionic
+    // Energy die through the canonical lane (no client-side die face) — and the
+    // executor's honest result flows back so the popup's result row lands from
+    // it (one arithmetic source). The `return` mirrors
+    // handleSuperiorityManeuverWrapped above (the B6-5 drop-return family).
     const handlePsiBolsteredKnackWrapped = React.useCallback(async ({ dieValue, dieSize, success }) => {
-        await handlePsiBolsteredKnack({ playerStats, campaignName, popupHtml, dieValue, dieSize, success, setPopupHtml });
+        return await handlePsiBolsteredKnack({ playerStats, campaignName, popupHtml, dieValue, dieSize, success, setPopupHtml });
     }, [playerStats, campaignName, popupHtml, setPopupHtml]);
 
     const handleShieldOfFaithTargetSelected = React.useCallback(async (targetName) => {

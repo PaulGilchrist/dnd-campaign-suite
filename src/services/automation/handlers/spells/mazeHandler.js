@@ -1,4 +1,3 @@
-import { buildSaveDc } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -103,14 +102,28 @@ function isTargetInvisibleButUnseen(targetCreature, casterCreature) {
     return targetInvisible && !hasTruesight && !hasBlindsight;
 }
 
-function applyMazeBanishment({ campaignName, casterName, action, targetName, dc, casterCreature, playerStats, cs }) {
+function applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs }) {
     // Maze doesn't require a save — the target is simply banished
     // Store spell last attack for rollback tracking
     storeSpellLastAttack(campaignName, {
         casterName,
         spellName: action.name,
-        saveType: 'WIS',
-        saveDc: dc,
+        // B2-3 (owner ruling): NO saveType — Maze grants no saving throw
+        // (SRD-verified), so the stamp carries saveType: null. Counterspell's
+        // spell-event recognition gates on rollType 'spell-save', NOT saveType
+        // (monsterSpellReflection.spellOriginLastAttack), so the stamp stays
+        // recognizable. Do not re-add a fabricated save type; the shared
+        // storeSpellLastAttack missing-saveType warn is the expected, honest
+        // consequence for this no-save caster.
+        // D1 (charter auto-wave 2026-12-20): NO saveDc either — the caster's
+        // spell-save DC was a save-claim remnant on this no-save spell (Maze's
+        // only DC is the fixed 20 escape check). Counterspell recognition is
+        // UNAFFECTED: the rollType 'spell-save' leg carries it, and the
+        // saveType+saveDc identity leg is already dead while saveType is null.
+        // The caller asserts NO save claim; the stamp's saveDc: 0 + the shared
+        // stamper's loud "saveDc is missing" warn are the pinned fallback shape
+        // for a no-save caster — the same honest class as the saveType warn.
+        // Do not re-add a DC here.
         attackScope: 'single',
     });
 
@@ -143,14 +156,19 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
     const filtered = conditions.filter(c => String(c).toLowerCase() !== 'incapacitated');
     setRuntimeValue(targetName, 'activeConditions', [...filtered, 'incapacitated'], campaignName);
 
-    // Store condition metadata
+    // Store condition metadata — the escape is a DC 20 Intelligence
+    // (Investigation) check (B2-3 SRD trace + this lane's own success log),
+    // so the badge meta must roll the INT bonus. D1 (charter auto-wave
+    // 2026-12-20): was 'wis' — buildRuntimeConditions (displayCreatureUtils.js)
+    // reads meta.ability, so the Incapacitated badge rolled a WIS save bonus
+    // against an INT check. Do not re-add a WIS face to this no-save escape.
     const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
     setRuntimeValue(targetName, 'activeConditionMeta', {
         ...existingMeta,
         incapacitated: {
             ...(existingMeta.incapacitated || {}),
             dc: 20,
-            ability: 'wis',
+            ability: 'int',
         },
     }, campaignName);
 
@@ -184,22 +202,15 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[maze] Error:", e); });
 
-    addEntry(campaignName, {
-        type: 'save_result',
-        characterName: casterName,
-        rollType: 'save-maze',
-        targetName,
-        saveDc: dc,
-        saveType: 'WIS',
-        success: false,
-        description: `${targetName} is banished to a labyrinthine demiplane by ${action.name}.`,
-    }).catch((e) => { console.error("[maze] Error:", e); });
+    // B2-3 (owner ruling): NO save_result row — Maze grants no saving throw,
+    // so there is no save outcome to log. The former row fabricated a failed
+    // WIS save ('save-maze') on every cast. The ability_use + condition rows
+    // above are the complete honest trail; the escape lane logs its own INT
+    // (Investigation) outcome at the badge seam (save-maze-escape). Do not
+    // re-add a save row for this no-save spell.
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
-    const auto = action.automation || {};
-    const dc = buildSaveDc(auto, playerStats);
-
     const cs = await getCombatContext(campaignName);
     if (!cs?.creatures || cs.creatures.length === 0) {
         return mazePopup(action.name, `No creatures in combat. ${action.name} has no effect.`);
@@ -226,7 +237,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return mazePopup(action.name, `${targetName} is invisible. You can't see the target. ${action.name} has no effect.`);
     }
 
-    applyMazeBanishment({ campaignName, casterName, action, targetName, dc, casterCreature, playerStats, cs });
+    applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs });
 
     return mazePopup(action.name, `${targetName} is banished to a labyrinthine demiplane and is Incapacitated. On its turn, ${targetName} can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster's concentration ends or the 10-minute duration expires.`);
 }

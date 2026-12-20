@@ -187,7 +187,15 @@ export function addFontOfInspirationUpdates(name, playerStats, updates, campaign
   const hasFontOfInspiration = (playerStats.automation?.passives ?? []).some(p => p.type === 'font_of_inspiration')
   if (!hasFontOfInspiration) return false
   const charisma = playerStats.abilities?.find(a => a.name === 'Charisma')
-  const maxBI = charisma?.bonus || 0
+  // W1(a) minimum-1 floor (owner ruling SESSION 20 — the B3-2 family: this is
+  // the same un-floored `charisma?.bonus || 0` read as trackedResources.js's
+  // BI seed that reactionDebuffHandler resolveUsesBudget floors, and the
+  // sibling maxGD/maxWP seed floors in trackedResources.js). BI's max is
+  // "Charisma modifier (minimum of once)" (both rulesets' Bardic Inspiration
+  // text) — a CHA≤10 holder re-seeds the floored 1, never the raw 0/-1
+  // (post-B3-2 the un-floored 0 left the grant lane refusing exhausted
+  // after the rest instead of RAW's "minimum of once").
+  const maxBI = Math.max(charisma?.bonus || 0, 1)
   const storedBI = getRuntimeValue(name, 'bardicInspirationUses', campaignName)
   const currentBI = storedBI != null ? Number(storedBI) : maxBI
   if (storedBI == null || currentBI < maxBI) {

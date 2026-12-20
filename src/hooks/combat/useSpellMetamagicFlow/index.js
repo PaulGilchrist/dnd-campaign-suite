@@ -109,7 +109,6 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
 
   const {
     handleAnimalShapesTargetConfirm,
-    handleAnimalShapesBeastConfirm,
     handleTruePolymorphPathSelect,
     handleTruePolymorphTargetConfirm,
     handleTruePolymorphSkip,
@@ -166,7 +165,7 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     pendingRevivify, handleRevivifyConfirm, handleRevivifySkip,
     pendingConfusion, handleConfusionConfirm, handleConfusionSkip,
     pendingSanctuary, handleSanctuaryConfirm, handleSanctuarySkip, pendingSleetStorm, handleSleetStormConfirm, handleSleetStormSkip,
-    pendingAnimalShapes, handleAnimalShapesTargetConfirm, handleAnimalShapesSkip, handleAnimalShapesBeastConfirm,
+    pendingAnimalShapes, handleAnimalShapesTargetConfirm, handleAnimalShapesSkip,
     pendingTruePolymorph, handleTruePolymorphPathSelect, handleTruePolymorphTargetConfirm, handleTruePolymorphSkip,
     handleGlobeConfirm, handleGlobeSkip, handleForcecageConfirm, handleForcecageSkip, handleAntimagicFieldConfirm, handleAntimagicFieldSkip,
     pendingHoldMonster, handleHoldMonsterConfirm, handleHoldMonsterSkip,

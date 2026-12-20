@@ -456,7 +456,19 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
     }
 
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName);
-    await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5 /
+    // #821 remainder item 7 shape extended to the residual picker siblings):
+    // Bait and Switch (ac_bonus_and_swap — the ONLY movement effect with a
+    // picker; maneuvers.json carries exactly one movement row) opens the
+    // baitAndSwitchChoice picker — the open leg rolls (the modal displays the
+    // face) but spends NOTHING; the spend intent transports via the payload's
+    // expendedDie and the picker's confirm leg (spendSuperiorityDieOnConfirm)
+    // is the ONE spend leg, so a cancelled pick wastes nothing. Other movement
+    // effects apply immediately (no picker, no cancel face) and keep the
+    // handle-time spend.
+    if (maneuver.effect !== 'ac_bonus_and_swap') {
+        await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
+    }
 
     const logEntry = {
         type: 'ability_use',
@@ -481,7 +493,12 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
             payload: {
                 playerStats,
                 campaignName,
+                // W10(a) die-value transport (owner ruling 2026-12-20 B4-4):
+                // the rolled face + the spend intent ride the picker payload to
+                // the confirm leg (spendSuperiorityDieOnConfirm) — no re-roll at
+                // confirm; the displayed face IS the consumed face.
                 dieValue,
+                expendedDie,
                 maneuverName: maneuver.name,
                 options,
                 description,

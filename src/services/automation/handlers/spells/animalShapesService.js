@@ -67,8 +67,17 @@ export async function applyAnimalShapes({ targetBeastMap, casterName, spell, pla
         return { ok: false, reason: 'no_targets' };
     }
 
-    const cs = await getCombatContext(campaignName) || { creatures: [] };
     const targetNames = Object.keys(targetBeastMap);
+    // B3-3 honest-failure law (owner ruling, fixpass#830 follow-on): nothing
+    // attempted must NEVER aggregate to {ok:true} — [].every(...) is
+    // vacuously true. An empty map takes the SAME 'no_targets' refusal the
+    // null guard above carries (the host's copy already exists: "No allies
+    // were selected").
+    if (targetNames.length === 0) {
+        return { ok: false, reason: 'no_targets' };
+    }
+
+    const cs = await getCombatContext(campaignName) || { creatures: [] };
     const results = [];
 
     for (const targetName of targetNames) {
@@ -76,6 +85,13 @@ export async function applyAnimalShapes({ targetBeastMap, casterName, spell, pla
         const creature = cs.creatures.find(c => c.name === targetName);
         if (!creature || !beast) {
             console.error(`[animalShapesService] Target ${targetName} or beast not found.`);
+            // B3-3: a skipped target lands in the ledger as an honest
+            // per-target refusal (confirm's no_target twin below; no_beast for
+            // a creature with no beast selected) — never a silent vanish. An
+            // all-skipped cast therefore aggregates to {ok:false} and a
+            // partial skip no longer hides behind {ok:true}; the host's
+            // refuse copy (CharSheet.jsx:312-319) already surfaces both.
+            results.push({ ok: false, reason: creature ? 'no_beast' : 'no_target' });
             continue;
         }
 

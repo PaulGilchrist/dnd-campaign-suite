@@ -10,6 +10,7 @@ import { logConditionEvent } from '../../services/encounters/combatLoggingServic
 import { produceFallDamage } from '../../services/combat/fallDamage.js'
 import { cloneDeep } from 'lodash'
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
+import { isRageActive } from '../../services/shared/isRageActive.js'
 
 // CLA-019: aura-granted condition immunities (Aura of Courage) gate the GM add seam —
 // addCondition suppresses + logs when the target is covered by an in-range aura.
@@ -71,7 +72,7 @@ function applyEffectTabEntry(campaignName, data, ctx) {
 
 function isRaging(target, campaignName) {
     const targetBuffs = getRuntimeValue(target, 'activeBuffs', campaignName)
-    return Array.isArray(targetBuffs) && targetBuffs.some(b => b.name === 'Rage')
+    return Array.isArray(targetBuffs) && isRageActive(targetBuffs)
 }
 
 function applyConcentrationTabEffect({ combatSummary, campaignName, setCombatSummary, data }) {

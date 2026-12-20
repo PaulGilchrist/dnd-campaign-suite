@@ -22,6 +22,10 @@
 //    stamps exactly 0;
 //  - zero-budget contract: no uses_expression and no tracked max ⇒ the route
 //    stamps latch + marker only, NO uses key at all (free reaction);
+//  - W1(a) minimum-1 floor (B3-2, the #690 fail-open face): a CHA≤10 bard
+//    seeds the tracked bardic row {0,0}/{−1,−1} (raw CHA modifier, no floor)
+//    — the floored 1-use budget makes the exhaustion check + spend fire where
+//    the former raw max ≤ 0 skipped BOTH (unlimited Cutting Words);
 //  - SINGLE-channel spend on this route: handleBardicRoll bakes latch +
 //    marker + uses into one stampPatch via setRuntimeObject and returns
 //    { preSpent: true }, so handle()'s post-route spendUse NEVER runs here.
@@ -304,6 +308,54 @@ describe('reactionDebuffHandler — uses/budget accounting (default route)', () 
       // Reaction still runs — it just costs nothing.
       expect(result.type).toBe('popup');
       expectStampCensus({});
+    });
+  });
+
+  // B3-2 (#690 fail-open face — the W1(a) minimum-1 floor): the tracked
+  // bardic row seeds max = the RAW CHA modifier (trackedResources.js
+  // `charisma?.bonus || 0`, no floor) — a CHA≤10 bard seeds {0,0} ({-1,-1}
+  // below 10) and the former raw max made effectiveUsesMax ≤ 0 → BOTH the
+  // exhaustion check and the spend skipped (unlimited Cutting Words — the
+  // #690 shape verbatim). The floor (owner ruling SESSION 20; classes.json
+  // Bardic Inspiration "a minimum of once") makes the budget 1, so the
+  // check + spend fire. The row-ABSENT free face above stays unchanged
+  // (non-bard holders of uses-less reaction_debuff features carry no uses).
+  describe('W1(a) minimum-1 floor — CHA≤10 bard (B3-2)', () => {
+    const floorStats = (chaBonus) => makePlayerStats({
+      abilities: [{ name: 'Charisma', bonus: chaBonus }],
+      _trackedResources: { bardicInspirationUses: { current: chaBonus, max: chaBonus } },
+    });
+
+    it.each([
+      ['CHA 10 (bonus 0) seeds {0,0}', 0],
+      ['CHA 8 (bonus -1) seeds {-1,-1}', -1],
+    ])('%s: the floored 1-use budget spends unset current 1→0 on bardicInspirationUses (the check is no longer skipped)', async (_label, chaBonus) => {
+      const action = setupDefaultPath();
+
+      const result = await handle(action, floorStats(chaBonus), campaignName, mapName);
+
+      expect(result.type).toBe('popup');
+      expectStampCensus({ bardicInspirationUses: 0 });
+    });
+
+    it('a floored bard at stored 0 refuses exhausted — the check now fires (behavioral: the copy canon stays in .cuttingWords/.earlyExits): popup, zero commits, one no_uses_remaining row, combat fetch unreferenced', async () => {
+      const action = setupDefaultPath({ storedUses: 0 });
+
+      const result = await handle(action, floorStats(0), campaignName, mapName);
+
+      expect(result.type).toBe('popup');
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cutting_words_refused',
+        reason: 'no_uses_remaining',
+      }));
+      // Guard order: the front-door refusal precedes the combat-context fetch;
+      // the single budget read on the tracked bardic key is all that ran.
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+      expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[playerName, 'bardicInspirationUses']]);
     });
   });
 });
