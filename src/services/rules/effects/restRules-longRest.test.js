@@ -751,17 +751,22 @@ describe('applyLongRest', () => {
   })
 
   describe('Celestial Resilience', () => {
-    it('grants self temp HP and logs the ability use without combat, and returns the ally modal payload when granted with allies', async () => {
+    it('grants self temp HP and logs the temp_hp row without combat, and returns the ally modal payload when granted with allies', async () => {
       const stats = celestialStats()
       // Self-only: combat summary absent -> no ally grant round trip
       await applyLongRest(stats, CAMPAIGN)
       expect(setTempHp).toHaveBeenCalledWith('Test Hero', 10, CAMPAIGN)
+      // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
+      // dedicated temp_hp row class — canonical stamps targetName/amount/
+      // sourceName (temp HP is neither the heal hp_change family nor a bare
+      // ability_use).
       expect(addEntry).toHaveBeenCalledWith(
         CAMPAIGN,
         expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'Test Hero',
-          abilityName: 'Celestial Resilience',
+          type: 'temp_hp',
+          targetName: 'Test Hero',
+          amount: 10,
+          sourceName: 'Celestial Resilience',
           description: 'Test Hero gains 10 temporary hit points from Celestial Resilience (long rest).',
         }),
       )

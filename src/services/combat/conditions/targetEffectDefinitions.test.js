@@ -52,6 +52,7 @@ const CENSUS = [
   ['thri_kreen_bite_poison', 'Poisoned', 'fa-disease', 'effect-debuff', 'Attack', ['source', 'dc', 'saveType']],
   ['burning', 'Burning', 'fa-fire', 'effect-debuff', 'Defensive', ['source']],
   ['no_healing', "Can't Regain Hit Points", 'fa-heart-circle-xmark', 'effect-debuff', 'Defensive', ['source']],
+  ['cannot_make_opportunity_attacks', 'Cannot Make Opportunity Attacks', 'fa-ban', 'effect-cannot-act', 'Defensive'],
   ['constrict_grapple', 'Constrict', 'fa-hand-fist', 'effect-debuff', 'Defensive', ['source', 'dc']],
   ['dodge', 'Disadvantage on attacks', 'fa-shield-halved', 'effect-target-disadv', 'Defensive'],
   ['escape_the_horde', 'Escape the Horde', 'fa-shield-halved', 'effect-target-disadv', 'Defensive', ['source']],
@@ -76,7 +77,6 @@ const CENSUS = [
   ['weakening_breath', 'Weakening Breath', 'fa-hand-fist', 'effect-disadvantage', 'Saves & Checks', ['source', 'dc', 'saveType', 'damageSubtractDie'], { damageSubtractDie: '1d6' }],
   ['hex_ability_check_disadvantage', 'Check Disadv', 'fa-shield', 'effect-disadvantage', 'Saves & Checks', ['ability', 'source'], { ability: 'wis' }],
   ['dex_save_disadvantage', 'DEX Save Disadv', 'fa-shield', 'effect-disadvantage', 'Saves & Checks'],
-  ['wisdom_save_advantage', 'WIS Save Adv', 'fa-shield', 'effect-buff', 'Saves & Checks', ['source']],
   ['disadvantage_perception_checks', 'Perception Disadv', 'fa-eye-slash', 'effect-disadvantage', 'Saves & Checks'],
   ['hex_save_disadvantage', 'Save Disadv', 'fa-shield', 'effect-disadvantage', 'Saves & Checks', ['ability', 'source'], { ability: 'wis' }],
   ['ability_save_disadvantage', 'Save Disadv (Ability)', 'fa-shield', 'effect-disadvantage', 'Saves & Checks', ['ability', 'source']],
@@ -254,11 +254,21 @@ describe('description copy guards', () => {
     ['attached', ["2d4) Necrotic damage at the start of each of the stirge's turns", '5 feet of movement', 'can detach it as an action', 'Darkmantle: Speed 0, moves with the target', 'DC 13 Strength (Athletics) action']],
     ['frozen_grip', ['Speed is reduced by N feet', "can't take Reactions", 'move or take one action on its turn, not both', 'GM-enforced']],
     ['pulled_toward', ['pulled N feet straight toward the source', 'GM-enforced']],
+    // #8B (owner ruling, SESSION 29 handoff :2096): edition-neutral floor copy —
+    // the runtime floor follows the CASTER's rules field (resolveBarkskinAcFloor),
+    // the registry has no ruleset signal, so the description names BOTH editions.
+    ['barkskin', ["Target's AC can't be lowered below Barkskin's floor — 16 in 2014, 17 in 2024"]],
   ])('te "%s" copy stays in force', (effect, phrases) => {
     const def = getEffectDefinition(effect);
     for (const phrase of phrases) {
       expect(def.description, `${effect}: ${phrase}`).toContain(phrase);
     }
+  });
+
+  it('#8B: the retired edition-blind "AC becomes 17" claim stays out of the barkskin copy', () => {
+    // 5e's floor is 16 and 2024's is 17 — one edition's number must never be
+    // re-asserted as THE value in ruleset-signal-less registry copy.
+    expect(getEffectDefinition('barkskin').description).not.toContain('AC becomes 17');
   });
 });
 

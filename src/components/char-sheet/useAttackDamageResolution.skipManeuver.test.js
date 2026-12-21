@@ -47,6 +47,17 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
 vi.mock('../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js', () => ({
     spendSuperityDieOnConfirm: vi.fn(),
 }));
+
+// #38 (2026-12-21) mock-completeness repair — the seam's applyMasteryEffect import
+// (weaponMasteryHandler.js — the tacticalMaster confirm lane, #38 resume-wiring)
+// transitively loads executeManeuver → applyDamage → sleepService → automation/index,
+// which reads `handle` off the combatSuperiorityHandler mock above (absent → vitest
+// collection error). These tests never apply a mastery effect, so the chain-root
+// module is mocked at the boundary (the executeActionManeuvers repair's twin; the
+// cunningStrikeResume weaponMasteryHandler mock is the committed template).
+vi.mock('../../services/automation/handlers/combat/weaponMasteryHandler.js', () => ({
+    applyMasteryEffect: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('../../services/rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));

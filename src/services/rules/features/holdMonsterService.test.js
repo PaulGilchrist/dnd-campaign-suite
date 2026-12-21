@@ -53,6 +53,7 @@ vi.mock('../../ui/logService.js', () => ({
 
 vi.mock('../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(),
+    getCurrentCombatRound: vi.fn(),
 }));
 
 vi.mock('../../automation/common/savePrompt.js', () => ({
@@ -65,7 +66,7 @@ import { triggerHoldMonster, applyHoldTurnEnd } from './holdMonsterService.js';
 import { HOLD_REPEAT_SAVE_MARKER } from '../../automation/handlers/spells/holdMonsterHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
-import { getCombatSummary } from '../../encounters/combatData.js';
+import { getCombatSummary, getCurrentCombatRound } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 
 const campaignName = 'TestCampaign';
@@ -243,7 +244,7 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
     const T1 = 'Goblin';
     const PC = 'Elf Mage';
 
-    let store, cs, writes, logs, listenerSeeds;
+    let store, cs, currentRound, writes, logs, listenerSeeds;
 
     const jclone = (v) => JSON.parse(JSON.stringify(v));
 
@@ -264,6 +265,7 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
         vi.resetAllMocks();
         store = {};
         cs = { creatures: [], activeCreatureName: null };
+        currentRound = 3;
         writes = [];
         logs = [];
         listenerSeeds = [];
@@ -286,6 +288,10 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
         getCombatSummary.mockImplementation((campaign) => {
             if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on getCombatSummary`);
             return cs;
+        });
+        getCurrentCombatRound.mockImplementation((campaign) => {
+            if (campaign !== campaignName) throw new Error(`[test-fake] unexpected campaign "${campaign}" on getCurrentCombatRound`);
+            return currentRound;
         });
         // Player legs must seed their prompt outcome explicitly — an unseeded
         // repeat-save prompt is a test bug, so THROW instead of hang.
@@ -429,6 +435,85 @@ describe('holdMonsterService.applyHoldTurnEnd — Hold turn-END repeat save', ()
         expect(writes).toHaveLength(0);
         expect(logs).toHaveLength(1);
         expect(logs[0].type).toBe('save_result');
+    });
+
+    // ── Round latch (W-COND-OA #9a, owner ruling 2026-12-20 — "book wins
+    // strictly") — the SHARED once-per-turn cadence latch the B6-4 manual-click
+    // gate stamps (dispatchGatedRepeatSaveClick, _bdRepeatSave_<cond>_usedRound).
+    // The pre-#9a RAW lane carried no latch: a failed mid-turn manual retry AND
+    // the turn-end RAW repeat could BOTH fire in one turn.
+
+    it('skips a marker the manual click already resolved THIS round (zero rolls/prompts/writes); a stale-round latch re-opens the cadence', async () => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 4 } }];
+        seedTarget(T1, {
+            activeConditions: ['paralyzed'],
+            activeConditionMeta: { paralyzed: markerMeta() },
+            _bdRepeatSave_paralyzed_usedRound: { round: currentRound, activeCreature: T1 },
+        });
+
+        const skipped = await applyHoldTurnEnd(campaignName, T1);
+        expect(skipped).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(createSaveListener).not.toHaveBeenCalled();
+
+        // Round 4 (latch stale): the cadence re-opens with zero cleanup pass.
+        currentRound = 4;
+        dice(0.4); // rolled 9: 9 + 4 = 13 < 15 fails
+        const resolved = await applyHoldTurnEnd(campaignName, T1);
+        expect(resolved).toEqual({ handled: true, results: [{ condition: 'paralyzed', source: CASTER, success: false, roll: 9, total: 13 }] });
+    });
+
+    // ── Corrupt round-latch FAIL-CLOSED (fixpass#849 census F4 Batch C guard,
+    // the B/D adjudicateMarkedCondition mirror) ──
+    // A corrupt stored latch resolves non-finite; the guard FAILS CLOSED (loud
+    // console.error + the skip face, ZERO writes, no save, no rows, corrupt face
+    // byte-untouched — never repaired). The jclone store fake flattens
+    // NaN/Infinity on seed/read, so the corrupt faces are seeded RAW and served
+    // RAW exactly as a corrupted store would present them.
+    const CORRUPT_LATCH_FACES = [
+        ['a non-numeric string face', 'round-3'],
+        ['a raw number face', 3],
+        ['a record with a non-numeric .round', { round: 'abc' }],
+        ['a record with a NaN .round', { round: NaN }],
+        ['a record with an infinite .round', { round: Infinity }],
+    ];
+
+    function seedRawLatch(owner, latchKey, corruptFace) {
+        store[owner] = store[owner] || {};
+        store[owner][latchKey] = corruptFace; // RAW — seedTarget's jclone would flatten NaN/Infinity
+        getRuntimeValue.mockImplementation((o, key) => {
+            if (o === owner && key === latchKey) return store[o][key];
+            const bucket = store[o];
+            return bucket && bucket[key] !== undefined ? jclone(bucket[key]) : null;
+        });
+    }
+
+    it.each(CORRUPT_LATCH_FACES)('corrupt turn-end latch (%s): refuses loudly, no save, zero writes', async (_label, corruptFace) => {
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 4 } }];
+        seedTarget(T1, {
+            activeConditions: ['paralyzed'],
+            activeConditionMeta: { paralyzed: markerMeta() },
+        });
+        seedRawLatch(T1, '_bdRepeatSave_paralyzed_usedRound', corruptFace);
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await applyHoldTurnEnd(campaignName, T1);
+
+            expect(result).toEqual({ handled: false });
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[holdMonsterService] Refusing repeat-save adjudication — stored round latch is not a finite number:',
+                T1, '_bdRepeatSave_paralyzed_usedRound',
+            );
+            expect(writes).toHaveLength(0);
+            expect(logs).toHaveLength(0);
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // The corrupt face is byte-untouched (never repaired).
+            expect(store[T1]._bdRepeatSave_paralyzed_usedRound).toBe(corruptFace);
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     // ── PC queued-prompt leg ──

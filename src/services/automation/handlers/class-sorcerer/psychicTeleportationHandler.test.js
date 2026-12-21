@@ -232,6 +232,36 @@ describe('psychicTeleportationHandler', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
+    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+    // the lane-1 pin above corrupts the STORED bucket. Here the stored bucket
+    // is ABSENT — the corrupt _trackedResources max ('abc' survives the
+    // `?? 6` leg) flows into currentUses RAW → Number('abc') = NaN → `NaN <= 0`
+    // FALSE → the zero gate would PASS → the spend would write NaN−1 (counter
+    // back to "full" = infinite uses). The single-operand guard validates the
+    // resolved counter REGARDLESS of stored presence.
+    it('corrupt tracked max + ABSENT stored psionicEnergy refuses loudly with zero writes and no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        runtimeState.getRuntimeValue.mockReturnValue(null);
+
+        const result = await handle(makeAction(), makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } }), campaignName, null);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Soul Blades',
+                description: 'Soul Blades could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                automation: makeAction().automation,
+            },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+        expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
+        // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
+        expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
     // fixpass#583 / A3 template (protectiveFieldHandler max:0 pin): `?.max
     // || 6` resurrected an explicit max:0 pool. `??` honors the genuine 0: a
     // re-armed (null) pool against a zeroed max resolves to 0 and refuses at

@@ -274,6 +274,14 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
 
     it('CLA-244 RAW: rolls max(2,useCount)*spellLevel d12, applies exact table total, logs exact entry', async () => {
       // Hand-derived once (#815): useCount 2, lvl 1 → 2*1=2; 2, 2 → 4; 3, 3 → 9.
+      // #52 family (Class-C — the #897 Contact Patron template): the step used
+      // to hardcode `characters: null` into the engine's player branch
+      // (findPlayerStatsForTarget, applyDamage.js:1467 → :1360) — the old
+      // `characters: null` contract pin at the apply call below is RETIRED
+      // (it masked the TypeError face). The step now forwards the REAL party
+      // list — this file's canonical runtime-store read — pinned as exact bytes.
+      const partyList = [{ name: 'TestChar' }];
+      runtimeStore.set('characters|characters', partyList);
       const rows = [
         { overchannelUseCount: 2, overchannelSpellLevel: 1, formula: '2d12' },
         { overchannelUseCount: 2, overchannelSpellLevel: 2, formula: '4d12' },
@@ -293,7 +301,7 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
           'TestChar',
           roll.total,
           ['Necrotic'],
-          { campaignName: 'test-campaign', characters: null, ignoreResistance: true, attackerName: 'TestChar' },
+          { campaignName: 'test-campaign', characters: partyList, ignoreResistance: true, attackerName: 'TestChar' },
         );
         expect(addEntry).toHaveBeenCalledWith('test-campaign', {
           type: 'roll',
@@ -323,6 +331,9 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
     // result, never a constant. Mutant-discriminating: drop the await → the row
     // stamps undefined (Promise face) → the pin below goes RED.
     it('fixpass#651 regression: the log row stamps the RESOLVED engine finalDamage — never undefined from the un-awaited Promise', async () => {
+      // #52 family: the party list the step forwards to the engine (the guard
+      // below the roll requires a real list — see the CLA-244 pin above).
+      runtimeStore.set('characters|characters', [{ name: 'TestChar' }]);
       applyDamageToTarget.mockImplementationOnce(() => Promise.resolve({ finalDamage: 17 }));
       const ctx = makeCtx({ overchannelActive: true, overchannelUseCount: 2, overchannelSpellLevel: 1 });
 
@@ -344,6 +355,40 @@ describe('buildAttackRollDamageSteps — endgame (idx 16 overchannel, idx 17 pro
         note: 'Overchannel self-damage (ignores resistance/immunity)',
       });
       expect(result).toEqual({ data: {} });
+    });
+
+    // #52 family (Class-C — the #897 Contact Patron template, the self-target
+    // face): the step hardcoded `characters: null` into the engine's PLAYER
+    // branch — findPlayerStatsForTarget (applyDamage.js:1467 → :1360
+    // `characters.find`) TypeErrors on the caster's own player row, masked by
+    // the engine mock and pinned as the "contract" at the old CLA-244 apply
+    // pin (RETIRED above — the real-list bytes). The step now reads this
+    // file's canonical runtime-store party-list read and refuses loudly when
+    // it is absent: the pipeline's null = abort (actionPipeline.js:36, the
+    // #1044 fix#69 token) is the EXPLICIT lane stop — { data: {} } would fire
+    // 'damage:ready' and let proceedToDamage land unadjudicated damage.
+    // Mutant: drop the guard → applyDamageToTarget fires (zero-write census
+    // RED); return { data: {} } or undefined → the abort-token pin RED (only
+    // literal null breaks the chain — undefined would throw on result.data).
+    it.each([
+      { desc: 'absent bucket (null)', seed: undefined },
+      { desc: 'explicit null', seed: null },
+      { desc: 'empty list', seed: [] },
+    ])('overchannel self-damage REFUSED on a $desc character list — loud console.error, null abort token, zero writes, no throw (#52 family)', async ({ seed }) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      if (seed !== undefined) runtimeStore.set('characters|characters', seed);
+      const ctx = makeCtx({ overchannelActive: true, overchannelUseCount: 2, overchannelSpellLevel: 1 });
+
+      await expect(steps[16].handler(ctx)).resolves.toBeNull();
+
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Overchannel self-damage REFUSED'));
+      // Zero-write census on the refusal face: the guard fires before ANY
+      // work — no summary load, no engine call, no log row, no store write.
+      expect(loadCombatSummary).not.toHaveBeenCalled();
+      expect(applyDamageToTarget).not.toHaveBeenCalled();
+      expect(addEntry).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      errSpy.mockRestore();
     });
 
     it('#1044-attack-twin null cost roll refuses the metamagic: loud console.error + §5 refusal log + stripped base bytes (never the old {data:{}} free ride)', async () => {

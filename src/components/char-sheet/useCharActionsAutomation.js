@@ -12,6 +12,7 @@ import { markOncePerTurn } from '../../services/automation/common/oncePerTurn.js
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js'
 import { getClassFeatures } from '../../services/character/classFeatures.js'
 import { grantFleetStep } from '../../services/rules/features/fleetStepService.js'
+import { foldConditionAttackMode } from '../../services/automation/contextBuilder-sync.js'
 
 const MONK_KI_FEATURES = ['Flurry of Blows', 'Patient Defense', 'Step of the Wind', 'Heightened Flurry of Blows', 'Heightened Patient Defense', 'Heightened Step of the Wind', 'Hand of Healing', 'Stunning Strike'];
 
@@ -231,12 +232,17 @@ function dispatchRollResult(payload, rollDamage) {
     );
 }
 
-function dispatchAttackRollResult(payload, rollAttack) {
+function dispatchAttackRollResult(payload, rollAttack, conditionAttackMode) {
     const { attack, targetName } = payload;
     const autoDamageFormula = attack?.autoDamageFormula || null;
     const autoDamageName = attack?.autoDamageName || attack?.name;
     const damageType = attack?.damageType || 'Slashing';
-    rollAttack(attack.name, attack.hitBonus, { targetName, forcedMode: undefined, isOpportunityAttack: false, autoDamageFormula, autoDamageName, damageType });
+    // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
+    // OA-roll fold): the attacker-own-condition face FOLDS here
+    // (foldConditionAttackMode — a blinded attacker's automation attack rolls
+    // at disadvantage, RAW: conditions apply to ALL attack rolls). The pre-fix
+    // `forcedMode: undefined` pin skipped it.
+    rollAttack(attack.name, attack.hitBonus, { targetName, forcedMode: foldConditionAttackMode(conditionAttackMode), isOpportunityAttack: false, autoDamageFormula, autoDamageName, damageType });
 }
 
 function finalizeAutomationOutcome(result, auto, addEntry, campaignName, onBuffsChange) {
@@ -280,7 +286,7 @@ function buildCastHealPopup(healResult, spell) {
     };
 }
 
-function dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, rollAttack, onBuffsChange }) {
+function dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, rollAttack, onBuffsChange, conditionAttackMode }) {
     switch (result.type) {
         case 'popup':
             setPopupHtml(result.payload);
@@ -296,7 +302,7 @@ function dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, 
             dispatchRollResult(result.payload, rollDamage);
             break;
         case 'attack_roll':
-            dispatchAttackRollResult(result.payload, rollAttack);
+            dispatchAttackRollResult(result.payload, rollAttack, conditionAttackMode);
             break;
         case 'notify_buffs_changed':
             if (onBuffsChange) onBuffsChange();
@@ -310,6 +316,7 @@ export default function useCharActionsAutomation({
     campaignName,
     mapName,
     characters,
+    conditionAttackMode,
     getRuntimeValue,
     setRuntimeValue,
     setPopupHtml,
@@ -514,7 +521,7 @@ export default function useCharActionsAutomation({
         const result = await executeHandler(action, playerStats, campaignName, mapName, characters);
         if (!result) return;
 
-        dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, rollAttack, onBuffsChange });
+        dispatchAutomationResult(result, { modalMap, setPopupHtml, rollDamage, rollAttack, onBuffsChange, conditionAttackMode });
 
         // L5-002: charge the economy slot when the descriptor rolls immediately
         // (no-op while enforcement off). 'modal' results defer to their modal's

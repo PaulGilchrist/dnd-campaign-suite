@@ -22,7 +22,10 @@ const ROLL_ICON_TYPES = {
   // (owner ruling W17=A): the Forcecage reroll/escape seam that produced them
   // is retired — no producer remains ('save-forcecage-escape' had none since
   // the Q6 dead-handleEscape trim 2026-11-29).
-  'save-maze': 'fa-shield-halved',
+  // 'save-maze' icon removed 2026-12-21 (E-wave Class-E / E1): the Maze
+  // save_result row it keyed was retired by the B2-3 no-save ruling
+  // (mazeHandler.js:205-210) — no producer stamps rollType 'save-maze'. The
+  // escape-lane 'save-maze-escape' below is LIVE (createRollConditionSaveHandler.js:142).
   'save-maze-escape': 'fa-shield-halved',
   'aoe-damage': 'fa-wand-magic-sparkles',
   initiative: 'fa-bolt',

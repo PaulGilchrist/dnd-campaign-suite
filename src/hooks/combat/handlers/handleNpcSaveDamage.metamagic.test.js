@@ -264,8 +264,67 @@ describe('handleNpcSaveDamage - metamagic twin and multi-target', () => {
 
             expect(applyDamageToTarget).toHaveBeenCalledTimes(2);
             // adjustedTotal, undivided — and the plain leg's apply options carry ignoreResistance.
-            expect(applyDamageToTarget).toHaveBeenNthCalledWith(2, expect.anything(), 'Orc', 10, expect.any(Array), { campaignName: 'test-campaign', characters: null, ignoreResistance: true, attackerName: 'TestWizard' });
+            // #52 family (Class-C): the old `characters: null` contract pin here
+            // is RETIRED — it masked the engine TypeError face (the leg now
+            // forwards the REAL deps list; the refusal regressions below own
+            // the null/empty face).
+            expect(applyDamageToTarget).toHaveBeenNthCalledWith(2, expect.anything(), 'Orc', 10, expect.any(Array), { campaignName: 'test-campaign', characters: baseCharacters, ignoreResistance: true, attackerName: 'TestWizard' });
             expect(rollSaveForCreature).toHaveBeenCalledTimes(1); // primary only
+        });
+
+        // #52 family (Class-C — the #897 Contact Patron template): BOTH
+        // multi-target faces hardcoded `characters: null` into the engine — a
+        // player multiTarget crashed at findPlayerStatsForTarget (applyDamage.js
+        // :1467 → :1360 `characters.find`; the Power Word modal offers EVERY
+        // creature, so a player second target is reachable) and an NPC
+        // multiTarget crashed at the unconditional aura leg (resolveCreature-
+        // Defenses :1178 → computeAuraComboEffects for-of, auraComboEffects.js
+        // :53 — the first raw consumption on the NPC face; the
+        // concentrating-NPC breaker face :1014 sits behind it). Masked here by
+        // the engine mock and pinned as the "contract" at the plain-face pin
+        // above (RETIRED — real-list bytes). The leg now forwards the real list
+        // and refuses loudly when it is absent — BEFORE any write of the leg (no
+        // disadvantage-stamp consume, no save roll, no log row, no engine call,
+        // no popup patch): the primary adjudication stands, multiTarget takes
+        // zero damage. Mutant: drop the guard → the second apply fires
+        // (call-count pin RED); move the guard after the log row → the
+        // zero-write pin RED.
+        it.each([
+            { desc: 'null', seed: null },
+            { desc: 'empty', seed: [] },
+            { desc: 'undefined (mount omission)', seed: undefined },
+        ])('refuses the multi-target SAVE face loudly on a $desc character list — zero writes, no throw, second target untouched (#52 family)', async ({ seed }) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const fn = createFn({ characters: seed });
+
+            await callHandler(fn, { multiTarget: 'Orc' });
+
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Multi-target leg REFUSED'));
+            // Primary adjudication still ran (one apply, one save roll, one log
+            // row, one popup); the multi leg stopped before ANY of its writes.
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
+            expect(deps.logEntry).toHaveBeenCalledTimes(1);
+            expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
+            errSpy.mockRestore();
+        });
+
+        it.each([
+            { desc: 'null', seed: null },
+            { desc: 'empty', seed: [] },
+            { desc: 'undefined (mount omission)', seed: undefined },
+        ])('refuses the multi-target PLAIN face loudly on a $desc character list — zero writes, no throw, second target untouched (#52 family)', async ({ seed }) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const fn = createFn({ characters: seed });
+
+            await callHandler(fn, { multiTarget: 'Orc', saveDc: undefined, saveType: undefined });
+
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Multi-target leg REFUSED'));
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(rollSaveForCreature).toHaveBeenCalledTimes(1);
+            expect(deps.logEntry).toHaveBeenCalledTimes(1); // no pre-save multi row
+            expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
+            errSpy.mockRestore();
         });
 
         // :1102 pre-save-badge-don't-render (owner ruling 2026-12-19): the WoC

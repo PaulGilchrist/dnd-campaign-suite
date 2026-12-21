@@ -154,7 +154,7 @@ describe('bonusActionAttackHandler', () => {
 
         describe('uses tracking', () => {
             it('should refuse with recharge text and log a refusal when uses exhausted', async () => {
-                const action = makeAction({ automation: { usesMax: 3 } });
+                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
                 mockUses(0);
 
                 const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
@@ -181,7 +181,7 @@ describe('bonusActionAttackHandler', () => {
                 ['a literal NaN', NaN],
                 ['an infinite number', Infinity],
             ])('refuses loudly with zero writes when warPriestUses is %s', async (_label, uses) => {
-                const action = makeAction({ automation: { type: 'bonus_action_attack', usesMax: 3 } });
+                const action = makeAction({ automation: { type: 'bonus_action_attack', usesMax: 3, resourceKey: 'warPriestUses' } });
                 mockUses(uses);
                 const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
                 try {
@@ -209,7 +209,7 @@ describe('bonusActionAttackHandler', () => {
             });
 
             it('finite coercion faces are untouched: a numeric-string uses bucket still spends exactly 1', async () => {
-                const action = makeAction({ automation: { usesMax: 3 } });
+                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
                 mockUses('2');
                 armCombat();
 
@@ -221,7 +221,7 @@ describe('bonusActionAttackHandler', () => {
             });
 
             it('should decrement uses and return attack_roll', async () => {
-                const action = makeAction({ automation: { usesMax: 3 } });
+                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
                 mockUses(2);
                 armCombat();
 
@@ -270,7 +270,7 @@ describe('bonusActionAttackHandler', () => {
             });
 
             it('should decrement float values correctly', async () => {
-                const action = makeAction({ automation: { usesMax: 3 } });
+                const action = makeAction({ automation: { usesMax: 3, resourceKey: 'warPriestUses' } });
                 mockUses(2.5);
                 armCombat();
 
@@ -286,7 +286,7 @@ describe('bonusActionAttackHandler', () => {
             });
 
             it('should default to usesMax when getRuntimeValue returns null or undefined', async () => {
-                const action = makeAction({ automation: { usesMax: 2 } });
+                const action = makeAction({ automation: { usesMax: 2, resourceKey: 'warPriestUses' } });
                 mockUses(null);
                 armCombat();
 
@@ -300,15 +300,92 @@ describe('bonusActionAttackHandler', () => {
                     CAMPAIGN_NAME,
                 );
             });
+
+            // #17 W-RESKEY (owner ruling 2026-12-20): the `|| 'warPriestUses'`
+            // fallback is RETIRED — the uses-bearing disk row (War Priest)
+            // DECLARES its key. A row WITH a uses economy but WITHOUT a
+            // declared key is a data defect: validate-first LOUD refusal,
+            // ZERO writes, no refusal-log row (developer guard — NOT a
+            // uses-exhausted row), never a fabricated key.
+            it('refuses loudly with zero writes when a uses row declares no resourceKey', async () => {
+                const action = makeAction({ automation: { usesMax: 3 } });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Bonus Action Attack could not be used — its automation declares no resource key. Nothing was spent.');
+                    expect(consoleErrorSpy).toHaveBeenCalledWith(
+                        '[bonusActionAttackHandler] Refusing uses spend — automation declares no resourceKey but the row carries a uses economy:',
+                        'TestHero',
+                        'Bonus Action Attack',
+                    );
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    // Developer guard — NOT a uses-exhausted row: no refusal log.
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            it('validate-first: the missing-key refusal precedes the polearm weapon gate', async () => {
+                // A polearm-trigger row WITH a uses economy but no declared key
+                // must refuse on the missing key BEFORE any weapon lookup runs
+                // (zero gate execution, zero writes) — the guard sits above the
+                // checkPolearmRequirement branch in handle().
+                const action = makeAction({
+                    name: 'Pole Strike',
+                    automation: { trigger: 'after_attack_action_with_polearm', usesMax: 2 },
+                });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(
+                        action,
+                        makePlayerStats({ inventory: { equipped: ['Quarterstaff'] } }),
+                        CAMPAIGN_NAME, 'map', [],
+                    );
+
+                    expect(result.type).toBe('popup');
+                    expect(result.payload.description).toBe('Pole Strike could not be used — its automation declares no resource key. Nothing was spent.');
+                    expect(isPolearmWeapon).not.toHaveBeenCalled();
+                    expect(findLastAttack).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                    expect(addEntry).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
+
+            it('no over-refusal: a uses-less row with no declared key is NOT refused (no economy, no key read)', async () => {
+                // The guard is scoped to the uses economy (!usesKey && usesMax > 0):
+                // Pole Strike / Battle Magic / disengage rows carry no uses and
+                // never read the key — they keep their existing faces (the
+                // usesMax-0 skip test above pins the dispatch; this pins guard silence).
+                const action = makeAction({ automation: { usesMax: 0 } });
+                const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+                try {
+                    const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                    expect(result.type).toBe('popup');
+                    expect(consoleErrorSpy).not.toHaveBeenCalled();
+                    expect(setRuntimeValue).not.toHaveBeenCalled();
+                } finally {
+                    consoleErrorSpy.mockRestore();
+                }
+            });
         });
 
         describe('CLA-382 War Priest (uses_expression, no trigger)', () => {
+            // Post-#17-W-RESKEY production shape: the War Priest disk row
+            // (2024/classes.json) DECLARES resourceKey — the handler's
+            // 'warPriestUses' fallback is retired.
             const warPriestAction = () => makeAction({
                 name: 'War Priest',
                 automation: {
                     type: 'bonus_action_attack',
                     action: 'bonus_action',
                     uses_expression: 'WIS modifier_min_1',
+                    resourceKey: 'warPriestUses',
                     recharge: 'short_rest',
                     casting_time: '1 bonus action',
                 },
@@ -808,6 +885,7 @@ describe('bonusActionAttackHandler', () => {
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
                         usesMax: 3,
+                        resourceKey: 'warPriestUses',
                         damage: '1d4',
                         damageType: 'Bludgeoning',
                     },
@@ -839,6 +917,7 @@ describe('bonusActionAttackHandler', () => {
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
                         usesMax: 1,
+                        resourceKey: 'warPriestUses',
                     },
                     name: 'War Priest Strike',
                 });

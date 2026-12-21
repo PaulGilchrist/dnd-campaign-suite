@@ -484,7 +484,11 @@ describe('attackCalc', () => {
 
         const club = rowFor(result, 'Club');
         const sickle = result.find(a => a.name === 'Sickle' && a.type === 'Bonus Action');
-        expect(club.damage).toBe('1d4+2');
+        // W-MONK #43 flip (was '1d4+2'): the gate-open MA die swap replaces
+        // the Club's own 1d4 with the fixture's MA die (monkClass
+        // class_levels[4] → 1d6) — the 2014 "roll a d4 in place of the
+        // normal damage" mechanic now rides the 5e lane.
+        expect(club.damage).toBe('1d6+2');
         expect(sickle).toBeDefined();
         // Un-threaded offCtx would read STR +3 → hit 6 / 'Strength Bonus (3)'.
         expect(sickle.hitBonus).toBe(5); // dex(2) + prof(3)

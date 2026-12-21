@@ -2,7 +2,8 @@
 // MA-0875: Gnoll Demoniac "Hunger of Yeenoghu" Cube picker THP grant lane.
 // Unique seam: SaveAttackAoeModal armed by the tempHpGrant prop (threaded by
 // MonsterCardModal.ma0875-cube-shape) must grant the ATTACKER 10 THP via the
-// REAL tempHpService + one `temp_hp_granted` log per failed save, never on
+// REAL tempHpService + one `temp_hp` log row per failed save (#7 family
+// conversion — the dedicated temp_hp row class), never on
 // successful saves, and stay byte-inert when the prop is null (every other
 // picker row). replace-if-larger VALUE semantics are owned by
 // tempHpBuffHandler.bolsteringTreats.test.js; the inline block-save twin seam
@@ -118,7 +119,9 @@ async function pick(tempHpGrant) {
   await waitFor(() => expect(addEntry).toHaveBeenCalled());
 }
 
-const grantLogs = () => addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'temp_hp_granted');
+// #7 family conversion: the grant row is the dedicated temp_hp class (the
+// automationType discriminator is retired with the automation row shape).
+const grantLogs = () => addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'temp_hp');
 const damageFor = (targetName) => addEntry.mock.calls.map(c => c[1]).find(e => e.rollType === 'save-damage' && e.targetName === targetName);
 
 beforeEach(() => {
@@ -143,7 +146,9 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
 
     const grants = grantLogs();
     expect(grants).toHaveLength(1);
-    expect(grants[0]).toMatchObject({ characterName: GNOLL, abilityName: 'Hunger of Yeenoghu' });
+    // #7 family conversion: canonical temp_hp stamps — targetName (the grant
+    // receiver) + sourceName (the granting action).
+    expect(grants[0]).toMatchObject({ type: 'temp_hp', targetName: GNOLL, sourceName: 'Hunger of Yeenoghu' });
     expect(grants[0].description).toMatch(/gains 10 temporary hit points \(now 10 THP, replace-if-larger\)/);
 
     expect(damageFor('Bandit 1').saveResult).toBe('failure');
@@ -152,7 +157,7 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
     expect(damageFor('Bandit 2').finalDamage).toBe(13);
   });
 
-  it('both NPC Dex saves fail: ONE temp_hp_granted log PER failed save (2 logs, MA-0816 count-by-log); replace-if-larger collapses the pool at 10, never adds', async () => {
+  it('both NPC Dex saves fail: ONE temp_hp log PER failed save (2 logs, MA-0816 count-by-log); replace-if-larger collapses the pool at 10, never adds', async () => {
     csFixture.bandit2Bonus = -19;
     spyRandom([0.01, 0.01, 0.01, 0.01]);
     await pick({ tempHp: 10 });
@@ -160,7 +165,7 @@ describe('MA-0875 Hunger of Yeenoghu picker THP grant', () => {
 
     const grants = grantLogs();
     expect(grants).toHaveLength(2);
-    expect(grants.every(g => g.characterName === GNOLL)).toBe(true);
+    expect(grants.every(g => g.targetName === GNOLL)).toBe(true);
     expect(runtime.store[`${GNOLL}.tempHp`]).toBe(10); // collapsed, not 20
     expect(runtime.store['Bandit 1.tempHp']).toBeUndefined();
     expect(runtime.store['Bandit 2.tempHp']).toBeUndefined();

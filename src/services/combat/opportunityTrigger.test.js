@@ -13,9 +13,11 @@
 // Coverage map: away-triggers · within/never-in-reach(it.each) · NPC-mover(adjacent NPC never
 // provokes) · player↔player legacy split · enforcement-off(it.each, fast-path read census) ·
 // cell guards(it.each) · enforced-charge + actionEconomy-off(it.each, exact bytes) ·
-// spent-reaction(exact bytes, no joined advisory) · no_opportunity_attacks(it.each incl.
-// default reason) · te-other-creature falsifier · multi-defender loop + joined toast ·
-// join phrasing(3-name / economy-off / mixed-denials) · pendingOAs arm seam ·
+// spent-reaction(exact bytes, no joined advisory) · cannot_make_opportunity_attacks(it.each
+// incl. default reason — the W-COND-OA #33 defender-side key) + mover-side
+// no_opportunity_attacks non-block(the split's core: the Disengage family self-row never
+// blocks the holder's own trigger) · te-other-creature falsifier · multi-defender loop +
+// joined toast · join phrasing(3-name / economy-off / mixed-denials) · pendingOAs arm seam ·
 // betrayal ally-list flip. Trimmed 2026-11-28: all-denied leg (its no-join branch is pinned by
 // the spent-reaction test, per-defender denial popups by mixed-faces) and the marker-preservation
 // leg (spread-clone merge is owned by pendingOpportunityAttacks.test.js) as cross-covered.
@@ -221,8 +223,8 @@ describe('onTokenMoveLanded', () => {
     it.each([
         ['te carries its own reason', 'Watched by a spell.', 'Watched by a spell.'],
         ['te carries no reason', undefined, 'A condition prevents opportunity attacks.'],
-    ])('defender under no_opportunity_attacks (%s) ⇒ no charge, exact denied log + board advisory', async (_desc, teReason, blockedNote) => {
-        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'no_opportunity_attacks', reason: teReason }]);
+    ])('defender under cannot_make_opportunity_attacks (%s) ⇒ no charge, exact denied log + board advisory', async (_desc, teReason, blockedNote) => {
+        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: teReason }]);
         const setPopupHtml = vi.fn();
         await onTokenMoveLanded({ ...base, setPopupHtml });
         expect(chargeSlot).not.toHaveBeenCalled();
@@ -241,8 +243,20 @@ describe('onTokenMoveLanded', () => {
         });
     });
 
-    it('no_opportunity_attacks on ANOTHER creature does not block the defender', async () => {
-        mockCampaignStore(ON, [{ target: 'Somebody Else', effect: 'no_opportunity_attacks', reason: 'Not them.' }]);
+    // W-COND-OA #33 (owner ruling 2026-12-20 — the te-key SPLIT): the mover-side
+    // `no_opportunity_attacks` row (the Disengage family self-row) NEVER blocks
+    // the holder's own OA trigger — Disengage governs the disengager's MOVEMENT,
+    // not their later OAs. The pre-split overloading denied here (RAW-wrong).
+    it('a mover-side no_opportunity_attacks row on the DEFENDER does not block their own trigger (the #33 split)', async () => {
+        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'no_opportunity_attacks', source: 'Disengage', duration: 'until_start_of_next_turn' }]);
+        await onTokenMoveLanded(base);
+        expect(chargeSlot).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(loggedEntries()[0].type).toBe('enforcement_triggered');
+    });
+
+    it('cannot_make_opportunity_attacks on ANOTHER creature does not block the defender', async () => {
+        mockCampaignStore(ON, [{ target: 'Somebody Else', effect: 'cannot_make_opportunity_attacks', reason: 'Not them.' }]);
         await onTokenMoveLanded(base);
         expect(chargeSlot).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledTimes(1);
@@ -318,10 +332,10 @@ describe('onTokenMoveLanded', () => {
         });
 
         it('mixed faces ⇒ denials keep their per-defender popup; the FINAL toast names every TRIGGERED defender only', async () => {
-            // Goblin 1 blocked (no_opportunity_attacks) · Ogre spent reaction
+            // Goblin 1 blocked (cannot_make_opportunity_attacks) · Ogre spent reaction
             // · Bugbear triggers clean.
             mockCampaignStore(ON, [
-                { target: 'Goblin 1', effect: 'no_opportunity_attacks', reason: 'Watched by a spell.' },
+                { target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: 'Watched by a spell.' },
             ]);
             chargeSlot.mockImplementation(({ creatureName }) => creatureName !== 'Ogre');
             const setPopupHtml = vi.fn();
@@ -378,8 +392,8 @@ describe('onTokenMoveLanded', () => {
 
         it.each([
             ['spent reaction (chargeSlot false)', () => { chargeSlot.mockReturnValue(false); }],
-            ['no_opportunity_attacks blocker', () => {
-                mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'no_opportunity_attacks', reason: 'Watched.' }]);
+            ['cannot_make_opportunity_attacks blocker', () => {
+                mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: 'Watched.' }]);
             }],
         ])('denied defender (%s) ⇒ zero marker writes', async (_desc, setup) => {
             mockCampaignStore();
@@ -390,7 +404,7 @@ describe('onTokenMoveLanded', () => {
 
         it('multi-defender ⇒ one independent marker per triggered defender (blocker denial arms only the clean defenders)', async () => {
             mockCampaignStore(ON, [
-                { target: 'Goblin 1', effect: 'no_opportunity_attacks', reason: 'Watched by a spell.' },
+                { target: 'Goblin 1', effect: 'cannot_make_opportunity_attacks', reason: 'Watched by a spell.' },
             ]);
             await onTokenMoveLanded({
                 ...base,

@@ -229,13 +229,15 @@ describe('handleInspiringMovement — uses resolution & exhaustion', () => {
 // Both legs share readInspiringMovementUses (ONE canonical guard shape per
 // file): a corrupt stored bucket coerces to NaN, `NaN <= 0` is FALSE —
 // pre-fix the zero gate PASSED and the commit spend would write NaN−1
-// (counter back to "full" = infinite uses). TWO-operand guard (default leg =
-// the uses_expression evaluator / automation-data fallback chain, not
-// provably finite — the reactionDamageHandler:690-709 and
-// celestialRevelationHandler precedents): a PRESENT non-finite bucket is
-// refused — defect-naming popup, ZERO writes, NO no_uses_remaining refusal
-// row (developer guard). Finiteness, not typeof. The unset (null) baseline
-// leg is pinned by the "prefers uses_expression" / consumption-matrix tests.
+// (counter back to "full" = infinite uses). SINGLE-operand guard per the
+// SESSION 29 wave-77 absent-stored ruling (digest #25 residual) — the
+// default leg is the uses_expression evaluator / automation-data fallback
+// chain (not provably finite), so the guard validates the resolved counter's
+// finitude REGARDLESS of stored presence: a PRESENT non-finite bucket AND
+// an ABSENT stored bucket flowing the corrupt usesMax leg are both refused —
+// defect-naming popup, ZERO writes, NO no_uses_remaining refusal row
+// (developer guard). Finiteness, not typeof. The unset (null) baseline leg
+// is pinned by the "prefers uses_expression" / consumption-matrix tests.
 
 describe('handleInspiringMovement — NaN-GATE corrupt uses bucket (entry leg)', () => {
   beforeEach(() => {
@@ -267,12 +269,55 @@ describe('handleInspiringMovement — NaN-GATE corrupt uses bucket (entry leg)',
         },
       });
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — stored bardicInspirationUses is not a finite number:',
+        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — bardicInspirationUses is not a finite number (corrupt stored bucket or corrupt uses max):',
         'Bard',
-        stored,
+        { stored, usesMax: 3 },
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling): the
+  // it.each above corrupts the STORED bucket. Here the stored bucket is ABSENT
+  // and the usesMax leg is non-finite. The `usesMax > 0` entry gate blocks an
+  // 'abc'/NaN max (gate-SKIP — a different, write-free face), so the reachable
+  // corrupt-max face is the ±Infinity evaluator / tracked-data leg: `Infinity
+  // > 0` PASSES, currentUses = Number(null ?? Infinity) = Infinity, `Infinity
+  // <= 0` FALSE → the zero gate would PASS → the spend would write Infinity−1
+  // = infinite uses. The single-operand guard validates the resolved counter
+  // REGARDLESS of stored presence.
+  it('corrupt uses max (±Infinity) + ABSENT stored refuses before the modal — defect-naming popup, zero writes, no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(null); // stored ABSENT
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+    const action = make2024Action();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      // trackedBard(Infinity) → bardicInspirationUses.max = Infinity → usesMax = Infinity.
+      const result = await handle(action, trackedBard(Infinity), campaignName, null);
+
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Inspiring Movement',
+          description: 'Inspiring Movement could not be used — its stored bardicInspirationUses counter is invalid. Nothing was spent.',
+          automation: action.automation,
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — bardicInspirationUses is not a finite number (corrupt stored bucket or corrupt uses max):',
+        'Bard',
+        { stored: null, usesMax: Infinity },
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      // The guard fires inside the uses gate — before the combat-context read.
       expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
@@ -499,9 +544,9 @@ describe('applyInspiringMovement — NaN-GATE corrupt tracked bucket (commit leg
         },
       });
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — stored bardicInspirationUses is not a finite number:',
+        '[reactionBonusHandler] Refusing Inspiring Movement uses gate — bardicInspirationUses is not a finite number (corrupt stored bucket or corrupt uses max):',
         'Bard',
-        stored,
+        { stored, usesMax: 5 },
       );
       // Zero-write census: no uses spend, no movement stamps, no expirations,
       // no log row.

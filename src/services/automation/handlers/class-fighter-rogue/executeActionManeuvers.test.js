@@ -4,7 +4,8 @@
 // runtime pins (baitAndSwitch* trio, superiorityDice expend), bait_and_switch_clear
 // expiration shape, log-envelope contract (logEntries returned to the runner,
 // never POSTed via addEntry), plus zero-spend guards (no-dice, maneuver-not-found,
-// bonus targetless popup rule for BONUS_TARGETLESS_EFFECTS).
+// bonus targetless popup rule for BONUS_TARGETLESS_EFFECTS) and the MN-008
+// Feinting-Attack B5-11 round-threaded appliedRound pin (bottom describe).
 // Canonical popup strings live in combatSuperiorityUtils.test.js — contain-checks
 // only here. Die-size fallback (rollExpression null) is owned by
 // combatSuperiorityActionManeuvers.test.js; Rally (buildRallyModal/gateRallyAllies
@@ -20,6 +21,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { loadManeuvers } from '../../../ui/dataLoader.js';
 import { resolveTarget } from '../../common/targetResolver.js';
+import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../../ui/dataLoader.js', () => ({
     loadManeuvers: vi.fn(async () => [
         { name: 'Evasive Footwork', description: 'As a Bonus Action, take the Disengage action and gain AC.', actionType: 'bonus_action', effect: 'ac_bonus_disengage', dieExpression: 'superiority_die' },
+        { name: 'Feinting Attack', description: 'You feint to deceive your target, making the next attack against it more likely to succeed.', actionType: 'bonus_action', effect: 'advantage_and_damage', dieExpression: 'superiority_die' },
     ]),
 }));
 
@@ -203,5 +206,57 @@ describe('executeBonusActionManeuver — MN-007 Evasive Footwork', () => {
         expect(result.payload.description).toContain('not found');
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
+    });
+});
+
+// B5-11 canonical-read family completion (#889 — the executeActionManeuvers.js
+// advantage_and_damage Feinting-Attack twin of the weaponMasteryHandler Vex/Sap
+// stamps and the executeManeuver.js applyAdvantageAndDamage copy, both threaded
+// in the same shape): the te row's appliedRound stamp is the CAMPAIGN-THREADED
+// round read. The argument-aware mock mirrors production exactly: threaded →
+// round 3; unthreaded → the constant-1 fallback (combatData.js:80/:113 —
+// getCombatSummary(undefined) is null). Pre-fix the unthreaded stamp resolved 1
+// and the appliedRound pin fails honestly.
+describe('executeBonusActionManeuver — MN-008 Feinting Attack (B5-11 round-threaded appliedRound)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockRuntime({ superiorityDice: 4 });
+    });
+
+    it('stamps the self next_attack_advantage te with the campaign-threaded round and arms the 2-round expiry clock', async () => {
+        vi.mocked(getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
+        resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
+        const playerStats = makePlayerStats();
+
+        const result = await executeBonusActionManeuver({ name: 'Feinting Attack' }, playerStats, 'test-campaign', 'Feinting Attack');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Advantage on your next attack roll');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'feintingAttackDieValue', 5, 'test-campaign');
+        // The canonical self-target te row through writeTargetEffectsBucket —
+        // exact append (forwarded to setRuntimeValue), appliedRound = the
+        // threaded round 3 (NEVER the constant 1 an unthreaded read resolves).
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
+            target: 'EvasiveFighter',
+            source: 'Feinting Attack',
+            effect: 'next_attack_advantage',
+            vexTarget: 'Goblin',
+            value: null,
+            duration: 'until_end_of_turn',
+            appliedRound: 3,
+        }], 'test-campaign');
+        expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign'); // never ()
+        // The single until-end-of-turn expiry clock rides the expiration queue
+        // (its own threaded appliedRound stamp — expirationQueue.js:32).
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'EvasiveFighter',
+            targetName: 'EvasiveFighter',
+            effects: [{ type: 'remove_target_effect', effectKey: 'next_attack_advantage', source: 'Feinting Attack', target: 'EvasiveFighter' }],
+            campaignName: 'test-campaign',
+            rounds: 2,
+        });
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0].type).toBe('ability_use');
+        expect(result.logEntries[0].abilityName).toBe('Feinting Attack');
     });
 });

@@ -40,13 +40,17 @@ function SlotDepletedNote({ depleted, level }) {
 // string (pending stays armed — the popup remains open for re-selection or
 // Cancel). Rendered with the same sp-note blocked-copy vocabulary as the ward
 // warning; a module component (not an inline &&) keeps the picker under the
-// complexity cap.
+// complexity cap. The tail is RESOURCE-NEUTRAL by owner ruling (#49 — the
+// Class-C extension of B6-1, whose shared tail in CreatureSelectionModal
+// UnpaidRefusalNote must never name slots or "cast"): this host keeps its own
+// "Cancel" dismiss verb (the B6-1 shape kept its own "Skip") and rides the
+// generic "try again once the resource is available" clause.
 function UnpaidRefusalNote({ refusal }) {
   if (!refusal) return null;
   return (
     <p className="sp-note sp-note-danger" role="alert" data-testid="mm-unpaid-refusal">
       <i className="fa-solid fa-triangle-exclamation"></i>{' '}
-      {refusal} Nothing was spent — Cancel, or cast again once slots are available.
+      {refusal} Nothing was spent — Cancel, or try again once the resource is available.
     </p>
   );
 }

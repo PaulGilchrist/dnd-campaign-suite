@@ -6,12 +6,15 @@
 //   - fighting-style async composition (unmount guard → uncovered.edge-cases)
 //   - ruleset featuresToIgnore + 'Level 1 Spell [Instance' row exclusion
 //   - SP-103 Shape-Shift runtime row visibility
+//   - W-COND-OA #30: conditionAttackMode prop → useCombatSuperiorityModal
+//     options-bag threading (the Riposte fold lane; the hook owns the fold)
 // Cross-list action filtering lives in uncovered.edge-cases.test.jsx;
 // per-row clickability/dispatch lanes live in the row-specific siblings.
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockRuntimeStore } from './CharSpecialActions.modalMocks.jsx';
 import CharSpecialActions from './CharSpecialActions.jsx';
+import { useCombatSuperiorityModal } from '../../hooks/combat/useCombatSuperiorityModal.js';
 
 // The shared mock's loadFightingStyles map already contains all four styles
 // the component checks for — no local dataLoader override needed.
@@ -177,5 +180,27 @@ describe('CharSpecialActions - Shape-Shift runtime row (SP-103)', () => {
     } else {
       expect(screen.queryByText('Shape-Shift:')).not.toBeInTheDocument();
     }
+  });
+});
+
+describe('CharSpecialActions - combat superiority options-bag threading (W-COND-OA #30)', () => {
+  // The sheet's net condition attack mode rides the hook's 5th arg (options bag)
+  // VERBATIM — CharSheet.jsx passes effectiveAttackMode (the same value
+  // CharActions/CharReactions receive); the hook's dispatchAttackRollResult owns
+  // the fold (foldConditionAttackMode — pinned in
+  // src/hooks/combat/useCombatSuperiorityModal.confirm-basic.test.js). The bag
+  // pin mirrors useCharActionModals.additional.test.js's CharActions threading
+  // pin — same bag shape, same verbatim-thread contract.
+  it.each([
+    { mode: 'disadvantage', label: 'blinded attacker rides the bag', expected: 'disadvantage' },
+    { mode: 'normal', label: "'normal' rides the bag verbatim (the hook folds it to undefined)", expected: 'normal' },
+    { mode: undefined, label: 'absent prop rides the bag as undefined (byte-identical to the pre-threading shape)', expected: undefined },
+  ])('$label', ({ mode, expected }) => {
+    const stats = createPlayerStats();
+    render(<CharSpecialActions playerStats={stats} campaignName="test" conditionAttackMode={mode} />);
+    expect(useCombatSuperiorityModal).toHaveBeenCalledWith(
+      stats, 'test', expect.any(Function), expect.any(Function),
+      { onPopupHtml: expect.any(Function), conditionAttackMode: expected },
+    );
   });
 });

@@ -109,26 +109,29 @@ async function checkTriggerGate(action, playerName, campaignName, targetName) {
 
 // CLA-355 uses gate for the Psionic Strike Thrust chain (fixpass#842
 // NaN-GATE TIER-2 FENCE S lane 3 — extracted as a file-local helper: the
-// complexity ceiling forced the extraction, the guard idiom is unchanged).
+// complexity ceiling forced the extraction; the guard is the SINGLE-operand
+// form per the SESSION 29 wave-77 absent-stored ruling, digest #25 residual).
 // Returns the finite thrust-uses count when the chain may fire, or null when
 // it must not:
-//  - corrupt stored bucket: loud console.error naming the defect, ZERO
-//    writes, NO telekinetic_thrust_refused row (developer guard — a corrupt
-//    store is NOT an exhaustion face). TWO-operand presence form: the
-//    thrustMax leg reads _trackedResources (not provably finite from this
-//    expression — the autoRerollHandler:448-467 twin uses the same form for
-//    the same default shape), so only a PRESENT non-finite stored bucket is
-//    refused; an absent key keeps the rules-true default (re-armed).
-//    `NaN <= 0` is FALSE — without this guard the zero gate would PASS and
-//    the spend would write NaN−1 (counter back to "full" = infinite uses).
+//  - corrupt pool: loud console.error naming the defect, ZERO writes, NO
+//    telekinetic_thrust_refused row (developer guard — a corrupt pool is NOT
+//    an exhaustion face). A corrupt stored bucket coerces to NaN through
+//    Number(), AND — the divergent face the TIER-2 two-operand presence form
+//    missed (stored absent → first operand FALSE) — an ABSENT stored bucket
+//    flows the corrupt _trackedResources thrustMax into thrustUses the same
+//    way. `NaN <= 0` is FALSE: without this guard the zero gate would PASS
+//    and the spend would write NaN−1 (counter back to "full" = infinite
+//    uses). The guard validates the resolved counter's finitude REGARDLESS
+//    of stored presence (the healingHandler:626 / reactionDamageHandler:181
+//    fail-closed idiom).
 //  - zero uses: the telekinetic_thrust_refused row (byte-identical copy),
 //    then null. Finiteness, not typeof.
 async function gateThrustChainUses(playerStats, campaignName) {
     const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
     const storedThrustUses = getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName);
     const thrustUses = Number(storedThrustUses ?? thrustMax);
-    if (storedThrustUses != null && !Number.isFinite(thrustUses)) {
-        console.error('[psionicStrikeHandler] Refusing Telekinetic Thrust chain spend — stored telekineticThrustUses is not a finite number:', playerStats.name, storedThrustUses);
+    if (!Number.isFinite(thrustUses)) {
+        console.error('[psionicStrikeHandler] Refusing Telekinetic Thrust chain spend — telekineticThrustUses is not a finite number (corrupt stored bucket or corrupt tracked max):', playerStats.name, { storedThrustUses, thrustMax });
         return null;
     }
     if (thrustUses <= 0) {
@@ -250,19 +253,21 @@ async function knockThrustTargetProne({ cs, campaignName, targetName, saveDc, sa
 // handle() passes storedUses/currentUses in — and the zero gate below), so
 // the guard sits above both the energy gate and the latch leg.
 function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, usesKey, storedUses, currentUses }) {
-    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 4 — the
-    // autoRerollHandler:448-467 twin, same _trackedResources default shape): a
-    // corrupt stored bucket coerces to NaN, and `NaN <= 0` is FALSE — the zero
-    // gate below would PASS and the spend at the strike commit would write
-    // NaN−1 (counter back to "full" = infinite uses). TWO-operand presence
-    // form: the defaultMax leg reads _trackedResources (not provably finite
-    // from this expression), so only a PRESENT non-finite stored bucket is
-    // refused; an absent key keeps the rules-true defaultMax baseline. Refuse
-    // loudly naming the defect, ZERO writes, no no_psionic_energy refusal row
-    // (developer guard — a corrupt store is NOT an exhaustion face).
-    // Finiteness, not typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error(`[psionicStrikeHandler] Refusing Psionic Strike spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 4, the
+    // autoRerollHandler:448-467 twin — SINGLE-operand form per the SESSION 29
+    // wave-77 absent-stored ruling, digest #25 residual): a corrupt stored
+    // bucket coerces to NaN, AND — the divergent face the TIER-2 two-operand
+    // presence form missed (stored absent → first operand FALSE) — an ABSENT
+    // stored bucket flows the corrupt defaultMax leg into currentUses the same
+    // way. `NaN <= 0` is FALSE: the zero gate below would PASS and the spend
+    // at the strike commit would write NaN−1 (counter back to "full" =
+    // infinite uses). The guard validates the resolved counter's finitude
+    // REGARDLESS of stored presence (the healingHandler:626 /
+    // reactionDamageHandler:181 fail-closed idiom). Refuse loudly naming the
+    // defect, ZERO writes, no no_psionic_energy refusal row (developer guard —
+    // a corrupt pool is NOT an exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[psionicStrikeHandler] Refusing Psionic Strike spend — ${usesKey} is not a finite number (corrupt stored bucket or corrupt max):`, playerName, { storedUses, currentUses });
         return infoPopup(action.name, `${action.name} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
     }
     if (currentUses <= 0) {

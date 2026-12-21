@@ -146,11 +146,10 @@ describe('sentinelGuardianHandler.handle', () => {
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.description).toBe('Sentinel - Guardian: No melee attack available.');
-    // The handler logs the use before attack selection, so the log still fires.
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({ description: 'Sentinel - Guardian used against Goblin' }),
-    );
+    // Class-D log honesty (#925): the refusal path never claims a use — the
+    // use row is stamped only on the committed attack_roll path (the no-target
+    // paths below pin the same shape: addEntry not called).
+    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
   it('returns info popup and never calls getTargetFromAttacker when combat context is null', async () => {

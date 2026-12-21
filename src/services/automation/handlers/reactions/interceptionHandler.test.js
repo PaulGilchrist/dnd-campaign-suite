@@ -4,7 +4,8 @@
 //
 // Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
 //  - .consumption.test.js:           isReactionSpent gate, stampInterceptionRound mark,
-//                                      latch release, no-side-effect guards, rounds:1 addExpiration.
+//                                      latch release, no-side-effect guards, addExpiration-never
+//                                      pins (#10 removed the protection grant + its expiration).
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus,
 //                                      applyHealingToTarget amounts and skip paths.
 //  - .description.test.js:           baseDescription + attackDetails popup text templates,
@@ -462,9 +463,10 @@ describe('interceptionHandler', () => {
             // Zero-write census — strongest form for a POST-latch-read gate, so
             // expectNoCommitWrites (which pins getRuntimeValue NEVER called) does
             // not fit: the ONLY runtime-store touch is the latch read itself. The
-            // te bucket is never read (upsertProtectionEffect unrun) nor written,
-            // no expiration, no heal, no round-latch spend, and the single log
-            // row is the refusal (no success ability_use pair).
+            // te bucket is never read nor written (#10 removed the grant — the
+            // lane no longer touches campaign targetEffects at all), no
+            // expiration, no heal, no round-latch spend, and the single log
+            // row is the refusal (no success ability_use row).
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
             expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');

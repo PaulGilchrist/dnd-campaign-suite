@@ -91,10 +91,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const result = await grantCelestialResilience(playerStats, campaignName, 'magical_cunning', _mapName);
     if (!result) return null;
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): the self-grant rides temp_hp with the family's canonical stamps
+    // (temp HP is neither the heal hp_change family nor a bare ability_use).
     await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
+        type: 'temp_hp',
+        targetName: playerStats.name,
+        amount: result.selfTempHp,
+        sourceName: action.name,
         description: result.message,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[celestialResilience] Error:", e); });
@@ -156,15 +160,19 @@ export async function confirmCelestialResilience(action, playerStats, campaignNa
 
     for (const targetName of selectedTargets) {
         await setTempHp(targetName, allyTempHp, campaignName);
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7): PER-TARGET grant rows — the temp_hp class stamps ONE
+        // recipient per row (the summary-row shape can't carry the family's
+        // stamps); the popup still carries the summary prose.
+        await addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName,
+            amount: allyTempHp,
+            sourceName: action.name,
+            description: `${playerStats.name} grants ${allyTempHp} temporary hit points to ${targetName}.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[celestialResilience] Error:", e); });
     }
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${playerStats.name} grants ${allyTempHp} temporary hit points to ${selectedTargets.length} ally(ies): ${selectedTargets.join(', ')}.`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[celestialResilience] Error:", e); });
 
     return {
         type: 'popup',

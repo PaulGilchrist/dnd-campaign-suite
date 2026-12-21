@@ -40,26 +40,71 @@ async function getSpellCatalogIndex(version) {
   return spellCatalogIndexCache[version];
 }
 
+// #47: the spell fields of a choose-one lineage option (2024 disk schema —
+// automation.options entries): the level-1 cantrip plus the level-3/5 table
+// spells. An option's non-spell fields (spellcastingAbility, darkvisionRange,
+// speedBonus, wizardCantripSwap) are not spell tokens and are never read.
+const LINEAGE_OPTION_SPELL_FIELDS = ['cantrip', 'level3Spell', 'level5Spell'];
+
+// #47: a choose-one lineage table lane — the trait's automation.options entries
+// are objects whose `name` IS one of the race's subrace names (2024 Elf
+// 'Elfish Lineage', Gnome 'Gnomish Lineage' carry their table twice: as prose
+// listing EVERY lineage's row, and as this structured lane). String-shaped
+// options (Aasimar 'Celestial Revelation' feature list) are NOT a spell lane.
+function lineageOptionLane(automation) {
+  const options = automation?.options;
+  return Array.isArray(options) && options.length > 0
+    && options.every(option => option && typeof option === 'object' && typeof option.name === 'string')
+    ? options
+    : null;
+}
+
 /**
  * Checks if a race grants any spells
  * @param {object} raceData - The race data object
  * @param {string} version - '5e' or '2024'
+ * @param {string} subraceName - the character's CHOSEN subrace name (#47); '' = none chosen
  * @returns {object} - { spells: string[], cantrips: string[], details: string[] }
  */
-async function extractRaceSpells(raceData, version = '5e') {
+async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
   const result = { spells: [], cantrips: [], details: [] };
   
   if (!raceData) {
     return result;
   }
 
-  // Traits + subrace descriptions share one extraction loop. BOTH rulesets coerce through
-  // the shared joinDescription — the same fix#342(b) recipe the feat/background extractors
-  // use — so ONE canonical shape reaches the parser across the arms (the 2024 raw-read
-  // quirk is retired; disk-inert: zero array descriptions in either races.json).
-  const entries = [...(raceData.traits || []), ...(raceData.subraces || [])];
-  for (const entry of entries) {
-    await extractSpellsFromDescription(joinDescription(entry.description), result, version);
+  // #47: the chosen subrace is threaded. A lineage lane's prose lists EVERY
+  // lineage's grants, so lane prose is never parsed; only the chosen option's
+  // spell fields are collected (catalog-validated, disk-level bucketed through
+  // recordEmCapture). No chosen subrace attributes nothing — "Choose one of the
+  // following options" grants nothing until one is chosen. Traits without a
+  // lane parse their prose as before (unconditional grants). BOTH rulesets
+  // coerce through the shared joinDescription — the same fix#342(b) recipe the
+  // feat/background extractors use (the 2024 raw-read quirk is retired;
+  // disk-inert: zero array descriptions in either races.json).
+  for (const trait of raceData.traits || []) {
+    const lane = lineageOptionLane(trait.automation);
+    if (!lane) {
+      await extractSpellsFromDescription(joinDescription(trait.description), result, version);
+      continue;
+    }
+    const chosen = subraceName ? lane.find(option => option.name === subraceName) : null;
+    if (!chosen) continue;
+    const catalog = await getSpellCatalogIndex(version);
+    for (const field of LINEAGE_OPTION_SPELL_FIELDS) {
+      if (typeof chosen[field] !== 'string') continue;
+      recordEmCapture(catalog, chosen[field], result, version);
+    }
+  }
+
+  // #47: only the CHOSEN subrace's own description is parsed — never every
+  // subrace's (the Rock/Forest Gnome cross-contamination fed BOTH lineages'
+  // descriptions into one result).
+  const subrace = subraceName
+    ? (raceData.subraces || []).find(entry => entry.name === subraceName)
+    : null;
+  if (subrace) {
+    await extractSpellsFromDescription(joinDescription(subrace.description), result, version);
   }
   
   return result;
@@ -68,7 +113,8 @@ async function extractRaceSpells(raceData, version = '5e') {
 // Case-insensitive EXACT catalog lookup for one captured token: a hit returns the disk
 // spell entry (canonical title + level); a miss drops on the channel that matches its kind
 // — stoplisted quantifiers (words that can never be spell names) -> console.debug, real
-// misses -> console.error (#1530 loud-drop contract). Shared by both prose arms.
+// misses -> console.error (#1530 loud-drop contract). Shared by both prose arms and the
+// #47 lineage-option lane (via recordEmCapture).
 function lookupCatalogSpell(catalog, token, version) {
   const spell = catalog.get(token.toLowerCase());
   if (spell) return spell;
@@ -278,7 +324,11 @@ async function extractFeatSpells(featData, version = '5e') {
 async function applyRaceSpellSource(sources, formData, version) {
   const races = await loadRaceData(version);
   const raceData = races.find(r => r.name === formData.race.name);
-  const raceSpells = await extractRaceSpells(raceData, version);
+  // #47: thread the CHOSEN subrace (the wizard's Subrace step writes exactly
+  // formData.race.subrace.name) so race-spell extraction reads this character's
+  // lineage — never every lineage on disk.
+  const subraceName = formData.race.subrace?.name || '';
+  const raceSpells = await extractRaceSpells(raceData, version, subraceName);
 
   sources.race.spells = raceSpells.spells;
   sources.race.cantrips = raceSpells.cantrips;

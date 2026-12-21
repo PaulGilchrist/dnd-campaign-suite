@@ -94,18 +94,22 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
 
 vi.mock('../../../services/automation/handlers/buffs/auraOfLifeHandler.js', () => ({
     isAuraOfLifeActive: vi.fn(() => false),
+    handle: vi.fn(),
 }));
 
 vi.mock('../../../services/automation/handlers/buffs/circleOfPowerHandler.js', () => ({
     isCircleOfPowerActive: vi.fn(() => false),
+    handle: vi.fn(),
 }));
 
 vi.mock('../../../services/automation/handlers/buffs/deathWardHandler.js', () => ({
     isDeathWardActive: vi.fn(() => false),
+    handle: vi.fn(),
 }));
 
 vi.mock('../../../services/automation/handlers/buffs/protectionFromEnergyHandler.js', () => ({
     getProtectionFromEnergyDamageType: vi.fn(() => null),
+    handle: vi.fn(),
 }));
 
 vi.mock('../../../services/automation/handlers/buffs/resistanceHandler.js', () => ({

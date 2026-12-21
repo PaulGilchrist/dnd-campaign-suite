@@ -154,7 +154,31 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const usesMax = auto.uses ?? 1;
     const storedUses = getRuntimeValue(playerName, DRAGON_WINGS_USES_KEY, campaignName);
-    const usesRemaining = storedUses != null ? Number(storedUses) : usesMax;
+    // Canonical resolver shape (family canon — telekineticLeapHandler /
+    // psychicTeleportationHandler twins): Number(stored ?? max) coerces BOTH
+    // legs; the absent leg used to flow usesMax RAW. Behavior-neutral for the
+    // zero gate below (relational comparison coerces either way) and keeps
+    // numeric-string max faces passing (finiteness, not typeof).
+    const usesRemaining = Number(storedUses ?? usesMax);
+
+    // Validate-first guard (SESSION 29 wave-77 absent-stored ruling, digest
+    // #25 residual — the dragonWings sibling face): a corrupt stored bucket
+    // coerces to NaN, AND — the divergent face the TIER-2 two-operand presence
+    // form missed (stored absent → first operand FALSE) — an ABSENT stored
+    // bucket flows the corrupt automation-data max leg ('abc' survives the
+    // `?? 1`) into usesRemaining the same way. `'abc' <= 0` is FALSE: the zero
+    // gate below would PASS and activateWings would stamp
+    // Math.max(0, 'abc' − 1) = Math.max(0, NaN) = NaN into the bucket — the
+    // #458 floor misses NaN — poisoning it (NaN → JSON null → re-arm =
+    // infinite uses). The guard validates the resolved counter's finitude
+    // REGARDLESS of stored presence (the healingHandler:626 /
+    // reactionDamageHandler:181 fail-closed idiom). A corrupt max is a
+    // developer/data defect, NOT an exhaustion face: refuse loudly naming the
+    // defect, ZERO writes, no refusal row. Finiteness, not typeof.
+    if (!Number.isFinite(usesRemaining)) {
+        console.error(`[dragonWingsHandler] Refusing Dragon Wings activation — ${DRAGON_WINGS_USES_KEY} is not a finite number (corrupt stored bucket or corrupt automation uses max):`, playerName, { storedUses, usesMax });
+        return infoPopup(featureName, `${featureName} could not be used — its stored ${DRAGON_WINGS_USES_KEY} counter is invalid. Nothing was spent.`, auto);
+    }
 
     let spentSP = 0;
     if (usesRemaining <= 0) {

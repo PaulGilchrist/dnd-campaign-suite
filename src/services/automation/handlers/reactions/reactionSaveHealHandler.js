@@ -183,6 +183,26 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
             await setRuntimeValue(playerName, 'currentHitPoints', healAmount, campaignName);
 
+            // Coherent stabilization (owner ruling 2026-12-20 WAVE 80 #15
+            // fix-#2-only — the sibling's exact shape, the B3-11 interceptor
+            // twin relentlessRageService.js:233-241 + the RE/Death Ward
+            // writers): a save-gated death-prevention crossing clears the FULL
+            // death bucket — without this, a stale death-save track survived
+            // when this reaction saved the character (the only gameplay-visible
+            // gap; drops to 0 again inherited the old track). Clears land only
+            // AFTER the HP write commits. Gap (1) max-HP cap stays book-faithful
+            // (2024 "HP becomes 2× barbarian level" is uncapped BY THE BOOK;
+            // 2014 "drop to 1" never exceeds) and gap (3) listener teardown is
+            // inert — BOTH left untouched per the ruling.
+            await setRuntimeValue(playerName, 'deathSaves', [false, false, false], campaignName);
+            await setRuntimeValue(playerName, 'deathFailures', [false, false, false], campaignName);
+            await setRuntimeValue(playerName, 'isDead', 0, campaignName);
+
+            const rawConditions = getRuntimeValue(playerName, 'activeConditions', campaignName);
+            const conditions = rawConditions || [];
+            const filtered = conditions.filter(c => String(c).toLowerCase() !== 'unconscious');
+            await setRuntimeValue(playerName, 'activeConditions', filtered, campaignName);
+
             // Log-family parity + W11(a) stamp (owner ruling 2026-12-20 BATCH 3
             // B3-11 — reaction-lane TWIN): this save-SUCCESS row is a
             // save-gated death-prevention HP change (manual use at 0 HP — the

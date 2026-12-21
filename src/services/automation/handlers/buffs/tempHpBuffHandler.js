@@ -230,12 +230,20 @@ export async function confirmBolsteringPerformance(action, playerStats, campaign
     const targetList = finalTargets.length > 0 ? finalTargets.join(', ') : 'no targets selected';
     const description = `${action.name}: Granted ${tempHp} temporary hit points to ${finalTargets.length} creature${finalTargets.length !== 1 ? 's' : ''} (${targetList}).`;
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${playerStats.name} used ${action.name}, granting ${tempHp} temporary hit points to ${targetList}.`,
-    }).catch((e) => { console.error("[tempHpBuffHandler:log-error]", e); });
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): PER-TARGET grant rows — the temp_hp class stamps ONE recipient per
+    // row (the summary-row shape can't carry the family's stamps). Every
+    // finalTarget receives tempHp (non-casters via setTempHp above; the caster
+    // via the merged write above) — one row each. The popup keeps the summary.
+    for (const targetName of finalTargets) {
+        await addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName,
+            amount: tempHp,
+            sourceName: action.name,
+            description: `${playerStats.name} grants ${tempHp} temporary hit points to ${targetName}.`,
+        }).catch((e) => { console.error("[tempHpBuffHandler:log-error]", e); });
+    }
 
     return {
         type: 'popup',
@@ -406,12 +414,19 @@ export async function confirmMantleOfInspiration({ action, playerStats, campaign
     const targetDetail = finalTargets.length > 0 ? ` Each target can use their Reaction to move up to their Speed without provoking Opportunity Attacks.` : '';
     const description = `${action.name}: Rolled ${dieRoll} (1d${bardicDieSize}), granting ${tempHp} temporary hit points to ${targetList}.${targetDetail}`;
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: action.name,
-        description: `${playerName} used ${action.name} (rolled ${dieRoll} on 1d${bardicDieSize} = ${tempHp} temp HP). Targets: ${targetList}.${targetDetail}`,
-    }).catch((e) => { console.error("[tempHpBuffHandler:log-error]", e); });
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): PER-TARGET grant rows — the temp_hp class stamps ONE recipient per
+    // row; the event's roll details ride each row's description. The popup
+    // keeps the summary.
+    for (const targetName of finalTargets) {
+        await addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName,
+            amount: tempHp,
+            sourceName: action.name,
+            description: `${playerName} grants ${tempHp} temporary hit points to ${targetName} from ${action.name} (rolled ${dieRoll} on 1d${bardicDieSize}).`,
+        }).catch((e) => { console.error("[tempHpBuffHandler:log-error]", e); });
+    }
 
     return {
         type: 'popup',
@@ -641,13 +656,20 @@ export async function confirmVitalityOfTheTree({ action, playerStats, campaignNa
     const targetList = granted.join(', ');
     const description = `${action.name}: Granted ${tempHp} temporary hit points to ${targetList}.`;
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: action.name,
-        description: `${playerName} used ${action.name}, granting ${tempHp} temporary hit points to ${targetList}.`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error('[vitalityOfTheTree] Error logging to campaign log:', e); });
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): PER-TARGET grant rows over the granted targets — the temp_hp class
+    // stamps ONE recipient per row (the summary-row shape can't carry the
+    // family's stamps). The popup keeps the summary.
+    for (const grantedName of granted) {
+        await addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName: grantedName,
+            amount: tempHp,
+            sourceName: action.name,
+            description: `${playerName} grants ${tempHp} temporary hit points to ${grantedName}.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[vitalityOfTheTree] Error logging to campaign log:', e); });
+    }
 
     return {
         type: 'popup',

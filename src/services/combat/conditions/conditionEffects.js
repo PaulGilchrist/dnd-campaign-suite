@@ -662,12 +662,6 @@ const LATE_TARGET_EFFECT_HANDLERS = {
       effects.saveDisadvantage.push(ability);
     }
   },
-  // Handle Heroism — Advantage on Wisdom saving throws
-  wisdom_save_advantage: (effects, te) => {
-    effects.saveAdvantageAbilities = [...(effects.saveAdvantageAbilities || []), 'WIS'];
-    bumpCount(effects, 'saveAdvantageCount');
-    effects.saveAdvantageReasons = [...(effects.saveAdvantageReasons || []), te.source || 'Heroism'];
-  },
 }
 
 function applyTargetEffect(effects, te, attackerSenses) {
@@ -692,12 +686,16 @@ function applyTargetEffect(effects, te, attackerSenses) {
   // tracked for cleanup or escape attempts only — no direct stat modification here.
 }
 
-// Protection from Poison: Advantage on saving throws to avoid or end the Poisoned condition
-function applyProtectionFromPoisonAdvantage(effects, conditionSet, isProtectionFromPoisonActive) {
-  if (!isProtectionFromPoisonActive || !conditionSet.has('poisoned')) return;
-  effects.saveAdvantageCount = (effects.saveAdvantageCount || 0) + 1;
-  effects.saveAdvantageReasons = [...(effects.saveAdvantageReasons || []), 'Protection from Poison'];
-}
+// Owner ruling #20(c) (2026-12-20): the blanket-while-poisoned Protection from
+// Poison face (applyProtectionFromPoisonAdvantage) is RETIRED — RAW scopes the
+// grant to "saving throws against being poisoned" (2014) / "to avoid or end
+// the Poisoned condition" (2024), NOT every save while poisoned. The scoped
+// face lives in the canonical census (services/shared/saveRollAdvantage.js
+// isProtectionFromPoisonSaveAdvantage — buff marker + prompt saveConditions)
+// and in the condition-save lane (conditionSaveService.js
+// hasProtectionFromPoisonAdvantage). The isProtectionFromPoisonActive OPTION
+// stays threaded: the saveModifiers 'protection_from_poison_active' gate
+// (conditionEffectsInternal.js) still reads it.
 
 function normalizeConditionEffectSensesFlags(options = {}) {
   const {
@@ -801,9 +799,13 @@ function computeConditionEffects(options = {}) {
     applyPassiveImmunityModifier(effects, mod);
   }
 
+  // #22: the perception-gated save-advantage suppression family — 'visible_effect'
+  // (Danger Sense 2014) AND 'not_incapacitated' (Danger Sense 2024) are both
+  // dropped while an action-stealing condition is active, so the sheet badge
+  // parity with the census (saveRollAdvantage.js isTargetIncapacitated) holds.
   const isIncapacitated = [...CONDITIONS_THAT_CANNOT_ACT].some(c => conditionSet.has(c));
   const activeSaveModifiers = isIncapacitated
-    ? saveModifiers.filter(mod => mod.condition !== 'visible_effect')
+    ? saveModifiers.filter(mod => mod.condition !== 'visible_effect' && mod.condition !== 'not_incapacitated')
     : saveModifiers;
   applySaveModifiers({
     effects,
@@ -825,8 +827,6 @@ function computeConditionEffects(options = {}) {
     isTranceOfOrderActive,
     hasPowerfulBuild,
   });
-
-  applyProtectionFromPoisonAdvantage(effects, conditionSet, isProtectionFromPoisonActive);
 
   const conditionCtx = {
     seeInvisibilityActive,

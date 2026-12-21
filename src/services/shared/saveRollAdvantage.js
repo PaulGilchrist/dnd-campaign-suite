@@ -2,9 +2,17 @@
 // test-maintain-gated.md SESSION 25 Wave 15: "REROLLS READ ALL ADVANTAGE
 // SOURCES"). computeSaveAdvantage answers the FULL advantage census for a
 // save — the explicit prompt flag, then the passive sources (saveModifiers,
-// Dodge, Zealous Presence, Beacon of Hope, Circle of Power, Holy Aura, Holy
-// Nimbus) — and rollSaveDice/saveRollMode are the RAW-offset arithmetic that
-// turns the census answer into dice.
+// Dodge, Zealous Presence, Beacon of Hope, Foresight, Empyrean Bolster,
+// Protection from Poison (poison saves only), Circle of Power, Holy Aura,
+// Holy Nimbus) — and rollSaveDice/saveRollMode are the RAW-offset arithmetic
+// that turns the census answer into dice.
+//
+// The saveModifiers channel carries the CLA-034 condition key, the CLA-324
+// against_spell origin gate, and the #22 situation-detection disjuncts
+// (digest, owner ruling SESSION 29 wave-77): 'magic' (Gnome Cunning 2014 —
+// spell-origin + ability-scoped), unconditional ability-scoped rows (Gnomish
+// Cunning 2024), and 'not_incapacitated' (Danger Sense 2024 — DEX-scoped +
+// live-condition read).
 //
 // The extraction CONSOLIDATES the three former copies of the RAW-offset
 // arithmetic into this one module (no duplicate arithmetic survives):
@@ -41,19 +49,78 @@ function saveConditionsOfPrompt(current) {
   return current.saveConditions || [];
 }
 
+// CLA-324 spell/magic origin channel — the app's "against magic/spell" signal:
+// the prompt's own spell-origin flag (monster-card save attacks, spell save-
+// damage prompts) or a spell-save-owned campaign lastAttack from the spell
+// pipeline. ONE check, shared by the against_spell (Spell Resistance) and the
+// #22 'magic' (Gnome Cunning) disjuncts — no duplicate origin arithmetic.
+function isSpellOriginSave(current, campaignName) {
+  const lastAttackOrigin = getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
+  return current.isSpellDamage === true ||
+    (lastAttackOrigin.rollType === 'spell-save' && (!current.attackerName || lastAttackOrigin.attackerName === current.attackerName));
+}
+
+// #22 ability scoping: a modifier carrying an ability list grants only on
+// saves of those abilities (Gnome Cunning INT/WIS/CHA; Danger Sense DEX).
+// normalizeSaveType handles both authored casings ('wis' / 'WIS' / 'Wisdom').
+function saveAbilityMatchesModifier(current, mod) {
+  if (!mod.abilities || mod.abilities.length === 0) return true;
+  return mod.abilities.includes(normalizeSaveType(current.saveType));
+}
+
+// #22 Danger Sense (2024) suppression read — the target's live condition
+// list, the save-lane fleet idiom (SavePromptModal.jsx getEvasionContext /
+// useLoggedDiceRollSaves resolveEvasionFlags): literal 'incapacitated',
+// matching the PHB-2024 text ("unless you have the Incapacitated condition").
+function isTargetIncapacitated(current, campaignName) {
+  const targetConditions = getRuntimeValue(current?.targetName, 'activeConditions', campaignName) || [];
+  return targetConditions.some(c => String(c).toLowerCase() === 'incapacitated');
+}
+
+// #22 situation gates (digest, owner ruling SESSION 29 wave-77 — "build full
+// situation-detection"; RAW-backed) — the producer-gap disjuncts, one branch
+// per disk condition token. Hoisted sibling to keep modifierListGrantsAdvantage
+// under the §45 complexity ceiling (the hoist-idiom the fleet save lanes use).
+// The condition tokens are mutually exclusive (one string), so the early
+// returns are behavior-identical to the original fall-through chain.
+function modifierSituationGrants(current, mod, campaignName) {
+  // CLA-324: against_spell advantage only on saves against spells — spell-origin
+  // is identifiable from the prompt flag (monster-card save attacks, spell save-damage
+  // prompts) or a spell-save-owned campaign lastAttack from the spell pipeline.
+  if (mod.condition === 'against_spell') {
+    return isSpellOriginSave(current, campaignName);
+  }
+  // Gnome Cunning (2014) — "advantage on all Intelligence, Wisdom, and Charisma
+  // saving throws against magic" (public/data/races.json). The 'magic' condition
+  // rides the CLA-324 spell-origin channel + the row's ability list.
+  if (mod.condition === 'magic') {
+    return isSpellOriginSave(current, campaignName) && saveAbilityMatchesModifier(current, mod);
+  }
+  // Gnomish Cunning (2024) — "You have Advantage on Intelligence, Wisdom, and
+  // Charisma saving throws." (PHB-2024 p.191 / SRD 5.2.1 — the 2014 "against
+  // magic" qualifier is retired). The corrected 2024 disk row carries NO
+  // condition + the ability list — the unconditional shape the 2024 War Caster
+  // concentration row already uses.
+  if (!mod.condition && mod.abilities && mod.abilities.length > 0) {
+    return saveAbilityMatchesModifier(current, mod);
+  }
+  // Danger Sense (2024) — "You have Advantage on Dexterity saving throws unless
+  // you have the Incapacitated condition." (PHB-2024). The corrected 2024 disk
+  // row carries the 'not_incapacitated' token + the DEX ability scope. (The
+  // 2014 'visible_effect' row stays inert: RAW requires "effects that you can
+  // see" and the app has no visibility producer — #22 STOP+REPORT blocker,
+  // owner short-list.)
+  if (mod.condition === 'not_incapacitated') {
+    return !isTargetIncapacitated(current, campaignName) && saveAbilityMatchesModifier(current, mod);
+  }
+  return false;
+}
+
 function modifierListGrantsAdvantage(current, saveModifiers, campaignName) {
   const saveConditions = saveConditionsOfPrompt(current);
   for (const mod of saveModifiers) {
     if (mod.target !== 'saving_throw' || mod.effect !== 'advantage') continue;
-    if (mod.condition === 'against_spell') {
-      // CLA-324: against_spell advantage only on saves against spells — spell-origin is
-      // identifiable from the prompt flag (monster-card save attacks, spell save-damage
-      // prompts) or a spell-save-owned campaign lastAttack from the spell pipeline.
-      const lastAttackOrigin = getRuntimeValue('campaign', 'lastAttack', campaignName) || {};
-      const spellOrigin = current.isSpellDamage === true ||
-        (lastAttackOrigin.rollType === 'spell-save' && (!current.attackerName || lastAttackOrigin.attackerName === current.attackerName));
-      if (spellOrigin) return true;
-    }
+    if (modifierSituationGrants(current, mod, campaignName)) return true;
     if (mod.condition && saveConditions.includes(mod.condition)) return true;
   }
   return false;
@@ -78,6 +145,45 @@ function isBeaconOfHopeAdvantage(current, campaignName) {
   return rootTargetEffects.some(te => te.target === current.targetName && te.effect === 'beacon_of_hope') && normalizeSaveType(current.saveType) === 'WIS';
 }
 
+// Owner ruling #20(a) (2026-12-20 — RAW-backed census extension): Foresight
+// grants "advantage on attack rolls, ability checks, and saving throws"
+// (2014) / "Advantage on D20 Tests" (2024) — the root-te read, the
+// isBeaconOfHopeAdvantage shape (SP-014 root bucket + te.target match).
+function isForesightSaveAdvantage(current, campaignName) {
+  const rootTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+  return rootTargetEffects.some(te => te.target === current.targetName && te.effect === 'foresight');
+}
+
+// Owner ruling #20(b) (2026-12-20 — RAW-backed): Empyrean Bolster (MA-0694
+// legendary action) — "the empyrean and each ally within 30 feet of it gain
+// Advantage on D20 Tests" (monsters.json). Same root-te shape; PCs excluded
+// from the auto-stamper, so the GM-manual-add face is the live carrier.
+function isBolsterSaveAdvantage(current, campaignName) {
+  const rootTargetEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+  return rootTargetEffects.some(te => te.target === current.targetName && te.effect === 'bolster_advantage');
+}
+
+// Owner ruling #20(c) (2026-12-20 — RAW-scoped): Protection from Poison
+// grants "advantage on saving throws against being poisoned" (2014) /
+// "Advantage on saving throws to avoid or end the Poisoned condition" (2024)
+// — POISON saves ONLY. The buff's saveAdvantageTypes marker
+// (protectionFromPoisonHandler stamps ['poisoned']) + the prompt carrying the
+// Poisoned condition (saveConditionsOfPrompt — the CLA-034 channel). The
+// conditionKey/marker predicate mirrors conditionSaveService.js
+// hasProtectionFromPoisonAdvantage (the condition-save lane's already-scoped
+// face). The old blanket-while-poisoned face (conditionEffects.js
+// applyProtectionFromPoisonAdvantage) is RETIRED with this scoping.
+function isProtectionFromPoisonSaveAdvantage(current, campaignName) {
+  const saveConditions = saveConditionsOfPrompt(current);
+  if (!saveConditions.some(c => {
+    const key = String(c).toLowerCase();
+    return key === 'poisoned' || key === 'poison';
+  })) return false;
+  const targetActiveBuffs = getRuntimeValue(current?.targetName, 'activeBuffs', campaignName) || [];
+  return Array.isArray(targetActiveBuffs) && targetActiveBuffs.some(
+    b => b && b.name === 'Protection from Poison' && b.saveAdvantageTypes?.includes('poisoned'));
+}
+
 export function computeSaveAdvantage({ current, campaignName, hasDisadvantage, saveModifiers, characters }) {
   if (current.advantage) return true;
   if (hasDisadvantage) return false;
@@ -89,6 +195,12 @@ export function computeSaveAdvantage({ current, campaignName, hasDisadvantage, s
   if (hasBuffEffect(current?.targetName, 'advantage_attacks_and_saves', campaignName)) return true;
   // Beacon of Hope: advantage on Wisdom saving throws
   if (isBeaconOfHopeAdvantage(current, campaignName)) return true;
+  // #20(a) Foresight: Advantage on D20 Tests (RAW-backed — saves included).
+  if (isForesightSaveAdvantage(current, campaignName)) return true;
+  // #20(b) Empyrean Bolster: Advantage on D20 Tests (RAW-backed — saves included).
+  if (isBolsterSaveAdvantage(current, campaignName)) return true;
+  // #20(c) Protection from Poison: advantage on POISON saves only (RAW-scoped).
+  if (isProtectionFromPoisonSaveAdvantage(current, campaignName)) return true;
   // Circle of Power: blanket advantage on saving throws
   if (isCircleOfPowerActive(current.targetName, campaignName)) return true;
   // Holy Aura: advantage on all saving throws for warded targets

@@ -27,9 +27,8 @@ export function handle(heroismAction, playerStats, campaignName, _mapName) {
     };
 }
 
-function isHeroismCompanionTe(te) {
-    return (te.effect === 'heroism' || te.effect === 'wisdom_save_advantage')
-        && te.source === HEROISM_BUFF_NAME;
+function isHeroismTe(te) {
+    return te.effect === 'heroism' && te.source === HEROISM_BUFF_NAME;
 }
 
 // #1373(c) fix: dedup and merge against the TARGET's stored turnStartEffects,
@@ -46,25 +45,22 @@ function addHeroismTurnStartEffect(targetName, tempHpAmount, campaignName) {
     }], campaignName);
 }
 
-// #1373(a) fix (fix#27 accumulate pattern): ONE merged write — the fresh pair
-// is appended to the FILTERED base, so a re-cast can never resurrect the stale
-// pair onto the store. #1373(b): the filter covers BOTH companion keys,
-// scoped to this target+source (fix#93).
+// #1373(a) fix (fix#27 accumulate pattern): ONE merged write — the fresh te
+// is appended to the FILTERED base, so a re-cast can never resurrect the
+// stale te onto the store. #1373(b): the filter is scoped to this
+// target+source (fix#93). Owner ruling #21 (2026-12-20): the
+// wisdom_save_advantage companion te is RETIRED — neither edition's Heroism
+// grants a save advantage (temp HP + Frightened immunity only; the app's own
+// spells.json rows agree), so only the 'heroism' marker te is stamped.
 function syncHeroismTargetEffects(targetName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? storedEffects : [];
-    const filteredEffects = effects.filter(te => !(isHeroismCompanionTe(te) && te.target === targetName));
+    const filteredEffects = effects.filter(te => !(isHeroismTe(te) && te.target === targetName));
     writeTargetEffectsBucket([
         ...filteredEffects,
         {
             target: targetName,
             effect: 'heroism',
-            source: HEROISM_BUFF_NAME,
-            duration: 'concentration',
-        },
-        {
-            target: targetName,
-            effect: 'wisdom_save_advantage',
             source: HEROISM_BUFF_NAME,
             duration: 'concentration',
         },
@@ -173,11 +169,13 @@ export function removeHeroismBuff(targetName, campaignName) {
 
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = Array.isArray(storedEffects) ? storedEffects : [];
-    // #1373(b) fix: strip BOTH companion keys (pre-fix matched 'heroism' only
-    // and 'wisdom_save_advantage' leaked for the whole campaign). NOT target-
-    // scoped by design: the concentration-break caller (concentrationService.js:410)
-    // passes the CASTER's name — one break ends Heroism on every sustained target.
-    const filteredEffects = effects.filter(te => !isHeroismCompanionTe(te));
+    // #1373(b) fix: the filter strips the Heroism te row. NOT target-scoped by
+    // design: the concentration-break caller (concentrationService.js:410)
+    // passes the CASTER's name — one break ends Heroism on every sustained
+    // target. (The former wisdom_save_advantage companion key is RETIRED —
+    // owner ruling #21, 2026-12-20: neither edition's Heroism grants a save
+    // advantage; the key's stamp, census handler and registry entry are gone.)
+    const filteredEffects = effects.filter(te => !isHeroismTe(te));
     if (filteredEffects.length !== effects.length) {
         writeTargetEffectsBucket(filteredEffects, campaignName);
     }

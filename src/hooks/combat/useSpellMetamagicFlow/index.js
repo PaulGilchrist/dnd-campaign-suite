@@ -118,6 +118,17 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
 
   const handleAnimalShapesSkip = createSkipHandler('animalShapes', (pending) => pending.creatureTargets)
 
+  // B3-4 (shapechange-chooser-teardown): gateShapechange arms the 'shapechange'
+  // pending, but the chooser's CONFIRM runner lives LOCALLY in
+  // CreatureTargetPopups.jsx (PolymorphSelectionModal's form payload) — so the
+  // flow exposes only the TEARDOWN seam. Both terminal seams route through it:
+  // the local confirm after the transform settles, and cancel/Escape.
+  // cfClearPending is the canonical dismissal (identity-guarded no-op when
+  // nothing is armed — the handler-guards complex-skip shape).
+  const handleShapechangeSkip = React.useCallback(() => {
+    cfClearPending('shapechange')
+  }, [cfClearPending])
+
   const gateMetamagic = React.useCallback(async (spell, metaCtx = {}) => {
     await executeGateMetamagic(spell, metaCtx, {
       hasMaterial, setPopupHtml, isSorcerer, playerStats, campaignName, cfSetPending, setSecondaryTargetModal, characters, onExecute
@@ -166,6 +177,9 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     pendingConfusion, handleConfusionConfirm, handleConfusionSkip,
     pendingSanctuary, handleSanctuaryConfirm, handleSanctuarySkip, pendingSleetStorm, handleSleetStormConfirm, handleSleetStormSkip,
     pendingAnimalShapes, handleAnimalShapesTargetConfirm, handleAnimalShapesSkip,
+    // B3-4: the Shapechange chooser's teardown seam — the local confirm runner
+    // (CreatureTargetPopups) and the cancel button/Escape both clear through it.
+    handleShapechangeSkip,
     pendingTruePolymorph, handleTruePolymorphPathSelect, handleTruePolymorphTargetConfirm, handleTruePolymorphSkip,
     handleGlobeConfirm, handleGlobeSkip, handleForcecageConfirm, handleForcecageSkip, handleAntimagicFieldConfirm, handleAntimagicFieldSkip,
     pendingHoldMonster, handleHoldMonsterConfirm, handleHoldMonsterSkip,

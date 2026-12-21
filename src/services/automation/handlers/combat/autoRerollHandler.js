@@ -503,17 +503,20 @@ async function handlePsionicEnergyDie({ action, auto, playerName, playerStats, l
     const currentUses = storedUses != null ? Number(storedUses) : defaultMax;
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom — the same lane
-    // shape as the consumeChannelDivinity/consumeFocusPoints twins): a
-    // non-numeric stored bucket coerces to NaN through Number(), and `NaN <= 0`
-    // is FALSE — the zero-pool gate below would PASS and the spend would write
-    // NaN−1 into the runtime store. The guard sits ABOVE the homing dispatch,
-    // so both spend legs (handleHomingStrikes and the generic leg) are covered
-    // with the zero-pool gate's ordering. Refuse loudly naming the defect,
-    // ZERO writes, no refusal-log row (a corrupt store is NOT a W13=A
-    // exhaustion row). The unset leg keeps the defaultMax baseline. Finiteness,
-    // not typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error('[autoRerollHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:', playerName, storedUses);
+    // shape as the consumeChannelDivinity/consumeFocusPoints twins; SINGLE-operand
+    // form per the SESSION 29 wave-77 absent-stored ruling, digest #25
+    // residual): a non-numeric stored bucket coerces to NaN through Number(),
+    // AND — the divergent face the TIER-2 two-operand presence form missed
+    // (stored absent → first operand FALSE) — an ABSENT stored bucket flows the
+    // corrupt defaultMax leg (raw, unwrapped) into currentUses the same way.
+    // `NaN <= 0` is FALSE: the zero-pool gate below would PASS and the spend
+    // would write NaN−1 into the runtime store. The guard sits ABOVE the homing
+    // dispatch, so both spend legs (handleHomingStrikes and the generic leg)
+    // are covered with the zero-pool gate's ordering. Refuse loudly naming the
+    // defect, ZERO writes, no refusal-log row (a corrupt pool is NOT a W13=A
+    // exhaustion row). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[autoRerollHandler] Refusing Psionic Energy spend — psionicEnergy is not a finite number (corrupt stored bucket or corrupt tracked max):', playerName, { storedUses, defaultMax });
         return infoPopup(action.name, `${action.name} could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.`, auto);
     }
 

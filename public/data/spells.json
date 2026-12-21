@@ -8634,10 +8634,7 @@
             "Lore"
         ],
         "automation": {
-            "type": "damage_reduction",
-            "reductionExpression": "1d4",
-            "damageTypes": [],
-            "trigger": "damage_taken_of_chosen_resistance_type",
+            "type": "resistance_save_bonus",
             "casting_time": "1 action"
         }
     },
@@ -8774,7 +8771,7 @@
         "concentration": false,
         "casting_time": "1 action",
         "level": 0,
-        "attack_type": "ranged",
+        "attack_type": null,
         "damage": {
             "damage_type": "Radiant",
             "damage_at_character_level": {

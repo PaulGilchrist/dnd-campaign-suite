@@ -328,7 +328,7 @@ describe('confirmVitalityOfTheTree', () => {
     expect(tempCalls[0][2]).toBe(8);
   });
 
-  it('logs to campaign log with correct metadata', async () => {
+  it('logs a temp_hp row per granted target with correct metadata (#7 family conversion)', async () => {
     await confirmVitalityOfTheTree({
           action: vitalityAction(),
           playerStats: makePlayerStats({ name: 'Barbarian1' }),
@@ -337,11 +337,14 @@ describe('confirmVitalityOfTheTree', () => {
           tempHp: 8,
       });
 
+    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET temp_hp rows over
+    // the granted targets — the temp_hp class stamps ONE recipient per row.
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'Barbarian1',
-      abilityName: 'Second Wind',
-      description: expect.stringContaining('Ally1'),
+      type: 'temp_hp',
+      targetName: 'Ally1',
+      amount: 8,
+      sourceName: 'Second Wind',
+      description: 'Barbarian1 grants 8 temporary hit points to Ally1.',
       timestamp: expect.any(Number),
     });
   });

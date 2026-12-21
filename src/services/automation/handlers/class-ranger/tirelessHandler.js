@@ -19,7 +19,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Tireless';
-    const resourceKey = auto.resourceKey || 'tirelessUses';
+    // #17 W-RESKEY (owner ruling 2026-12-20, sub-question (a)): the
+    // `|| 'tirelessUses'` default is RETIRED — it mirrored the disk-declared
+    // key exactly (2024/classes.json Ranger lv10 declares
+    // resourceKey: "tirelessUses"), so it was a dead correct-key launder.
+    // Validate-first LOUD refusal: console.error + honest popup, ZERO writes,
+    // no refusal-log row (a data defect is NOT a W13 exhaustion row).
+    const resourceKey = auto.resourceKey;
+    if (!resourceKey) {
+        console.error('[tirelessHandler] Refusing uses spend — automation declares no resourceKey:', playerName, featureName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its automation declares no resource key. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     const storedUses = getRuntimeValue(playerName, resourceKey, campaignName);
     const maxUses = resolveTirelessMaxUses(playerStats, resourceKey);
@@ -80,10 +98,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const amount = rollResult.total;
     setRuntimeValue(playerName, 'tempHp', amount, campaignName);
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+    // the grant rides temp_hp with the family's canonical stamps; the
+    // uses-remaining detail rides the description.
     await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
+        type: 'temp_hp',
+        targetName: playerName,
+        amount,
+        sourceName: featureName,
         description: `${playerName} used ${featureName} — gained ${amount} temporary hit points. Uses remaining: ${currentUses - 1}.`,
     }).catch((e) => { console.error("[tirelessHandler:log-error]", e); });
 

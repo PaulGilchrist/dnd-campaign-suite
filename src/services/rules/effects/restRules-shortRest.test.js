@@ -542,18 +542,23 @@ describe('applyShortRest', () => {
   })
 
   describe('Celestial Resilience', () => {
-    it('grants self temp HP (level + CHA) as batch byte with ability_use log, and a failed log never aborts the rest', async () => {
+    it('grants self temp HP (level + CHA) as batch byte with a temp_hp row log, and a failed log never aborts the rest', async () => {
       stubRuntime({ tempHp: 5 })
       const result = await applyShortRest(celestialStats(), CAMPAIGN)
 
       // 6 + 4 = 10; replace-if-larger lives in tempHpService, this pins the rest byte.
       expect(batchUpdates().tempHp).toBe(10)
+      // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
+      // dedicated temp_hp row class — canonical stamps targetName/amount/
+      // sourceName (temp HP is neither the heal hp_change family nor a bare
+      // ability_use).
       expect(addEntry).toHaveBeenCalledWith(
         CAMPAIGN,
         expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'Test Hero',
-          abilityName: 'Celestial Resilience',
+          type: 'temp_hp',
+          targetName: 'Test Hero',
+          amount: 10,
+          sourceName: 'Celestial Resilience',
           description: expect.stringContaining('10 temporary hit points'),
         }),
       )

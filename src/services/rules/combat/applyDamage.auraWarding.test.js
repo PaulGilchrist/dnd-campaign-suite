@@ -78,6 +78,7 @@ vi.mock('../../combat/auras/auraComboEffects.js', () => ({
 import { applyDamageToTarget } from './applyDamage.js';
 import { computeAuraComboEffects } from '../../combat/auras/auraComboEffects.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import classes5e from '../../../../public/data/classes.json';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
@@ -245,5 +246,33 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
     expect(result.finalDamage).toBe(10);
     expect(result.newHp).toBe(10);
     expect(npcAlly.currentHp).toBe(10); // HP persisted onto the live creature object
+  });
+});
+
+// ── #53 disk-fidelity pin (owner ruling 2026-12-20 — data-micros wave-77) ──
+// OUTSIDE the CLA-022 damage-consumer census above (which pins the merge
+// mechanics with the 2024 grant shape as its fixture — 2024/classes.json is
+// self-consistent and unchanged). This pin guards the 5e DISK row against
+// re-drift to the 2024 triple: the 2014 book grants "You and friendly
+// creatures within 10 feet of you have resistance to damage from spells"
+// (PHB 2014 p.88 — ALL spell damage, any type), which the app expresses as
+// the categorical 'Spell' resistance value (the CLA-324 clause in
+// applyDamage.js computeDamageAfterResistancesWithDetails halves spell-origin
+// damage; the 2024 Abjurer Spell Resistance row uses the same value). The
+// pre-fix row carried the 2024 Necrotic/Psychic/Radiant automation against
+// its own book-correct 2014 description.
+describe('5e disk row — Aura of Warding carries the 2014 categorical spell-damage grant (#53)', () => {
+  it('Paladin > Ancients > level 7 automation.resistances is exactly ["Spell"] with the book-correct description', () => {
+    const paladin = classes5e.find(c => c.name === 'Paladin');
+    const ancients = paladin.subclasses.find(s => s.index === 'ancients');
+    const warding = ancients.class_levels.find(l => l.level === 7).features.find(f => f.name === 'Aura of Warding');
+
+    expect(warding.automation.resistances).toEqual(['Spell']);
+    expect(warding.description).toContain('resistance to damage from spells');
+    // Shape guard: the alignment was marker-only — the aura envelope is untouched.
+    expect(warding.automation.type).toBe('passive_buff');
+    expect(warding.automation.target).toBe('allies_in_range');
+    expect(warding.automation.range_expression).toBe('10_ft');
+    expect(warding.automation.casting_time).toBe('passive');
   });
 });

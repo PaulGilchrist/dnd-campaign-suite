@@ -8,15 +8,18 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { is2024 } from '../../../rules/rules-helpers.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Otto's
-// Irresistible Dance (2024-only spell; 5e disk carries no row) authored
-// 'Concentration, up to 1 minute' (2024 spells.json, concentration:true) ⇒
-// {rounds:10, until:'combat'} (canonical parser ×10). BACKSTOP ONLY —
-// CONCENTRATION remains the primary ender (clearPendingExpirations,
-// concentrationService.js:289, untouched); the end-of-turn repeat-WIS-save lane
-// ends it earlier by RAW; first seam wins. The save-success next-turn anchor leg
-// (processOttoDanceSuccessSave, expireOnCreatureName) is NOT a hold — untouched.
+// Irresistible Dance authors a 1-minute CONCENTRATION duration on BOTH ruleset
+// disk rows (5e 'Irresistible Dance' — 'Up to 1 minute' + concentration:true;
+// 2024 'Otto\'s Irresistible Dance' — 'Concentration, up to 1 minute') ⇒ one
+// edition-neutral backstop, {rounds:10, until:'combat'} (canonical parser ×10).
+// BACKSTOP ONLY — CONCENTRATION remains the primary ender
+// (clearPendingExpirations, concentrationService.js:289, untouched); the
+// repeat-WIS-save escape lane ends it earlier by RAW; first seam wins. The
+// save-success next-turn anchor leg (processOttoDanceSuccessSave,
+// expireOnCreatureName — a 2024-only lane, fix#37) is NOT a hold — untouched.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 
@@ -132,6 +135,19 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
                 description: `${targetName} is immune to being charmed — ${action.name} has no effect.`,
             },
         };
+    }
+
+    // fix#37 (owner ruling SESSION 29 wave-77: "approve ruleset-gating the
+    // initial save (5e: none; 2024: keep)") — web-verified against the books
+    // 2026-12-20: the initial WIS save is a 2024 ADDITION (PHB'24 p.303: "One
+    // creature that you can see within range must make a Wisdom saving throw");
+    // the 2014/SRD 5.1 text grants NO saving throw on casting — "The target
+    // begins a comic dance in place". Route by the caster's rules field
+    // (canonical is2024 reader — explicit-wins, defaults '5e'): the 5e dance
+    // resolves IMMEDIATELY below; 2024 keeps the createSaveListener flow
+    // unchanged.
+    if (!is2024(playerStats)) {
+        return await processOttoDance5eImmediateDance({ casterName, targetName, action, dc, campaignName });
     }
 
     const { promptId, promise } = createSaveListener(campaignName, {
@@ -256,6 +272,106 @@ async function processOttoDanceFailedSave({ casterName, targetName, action, dc, 
             type: 'automation_info',
             name: action.name,
             description: `${targetName} failed WIS save and is Charmed with Speed 0. While Charmed, the target has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it.`,
+        },
+    };
+}
+
+/**
+ * fix#37 — the 5e (SRD 5.1) lane: NO initial save. The 2014 text has no
+ * casting save — the dance resolves the instant the spell lands: "The target
+ * begins a comic dance in place: shuffling, tapping its feet, and capering for
+ * the duration." Effects applied per the book:
+ *  - speed_zero — "must use all its movement to dance without leaving its
+ *    space" (the app's dance-in-place model; the same condition the 2024 legs
+ *    use);
+ *  - the dance te — drives the escape reroll badge (DC from te.dc), the
+ *    DEX-save-disadvantage save-modal leg, and concentration-break cleanup;
+ *  - NO 'charmed' condition — the 2014 spell grants none; its charm line
+ *    ("Creatures that can't be charmed are immune to this spell") is the
+ *    IMMUNITY clause honored by the isCharmedImmune gate above, not a
+ *    condition grant;
+ *  - NO activeConditionMeta row — the escape reroll DC rides te.dc, and a
+ *    charmed-meta row without the charmed condition would orphan (the
+ *    applyDamage charm-strip-meta hygiene family).
+ * Escape per RAW: "As an action, a dancing creature makes a wisdom saving
+ * throw to regain control of itself. On a successful save, the spell ends." —
+ * the te badge reroll lane (createRollConditionSaveHandler handleOttoSuccess)
+ * owns it.
+ * LOG HONESTY (B2-3 no-save-no-claim): NO save_result row — no save was
+ * rolled. The counterspell-rollback ledger still records the applied effect
+ * (saveless-application precedent: powerWordStunHandler.js:28).
+ */
+async function processOttoDance5eImmediateDance({ casterName, targetName, action, dc, campaignName }) {
+    const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
+    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
+    const filtered = conditions.filter(c =>
+        String(c).toLowerCase() !== 'speed_zero'
+    );
+    setRuntimeValue(targetName, 'activeConditions', [...filtered, 'speed_zero'], campaignName);
+
+    // Counterspell-rollback ledger — the effect applied with no roll (no save
+    // exists at cast time in 5e; the conditions array drives the rollback).
+    await addTargetResult(campaignName, {
+        targetName,
+        saveResult: 'failure',
+        roll: 0,
+        total: 0,
+        conditions: ['speed_zero'],
+        appliedDamage: 0,
+    });
+
+    // Concentration backstop clock — the 5e disk row is 'Up to 1 minute'
+    // concentration, the same authored duration as the 2024 row ⇒ the same
+    // {rounds:10, until:'combat'} law shape (parsed at cast time, lazy).
+    addExpiration({ attackerName: casterName, targetName, effects: [
+        { type: 'speed_zero', condition: 'speed_zero' },
+    ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
+
+    // Register the dance te — escape reroll badge + DEX-save-disadvantage
+    // modal + concentration cleanup. `conditions` lists ONLY what this lane
+    // applied (no charmed in 5e).
+    const allTargetEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
+    const existingIndex = allTargetEffects.findIndex(
+        te => te.target === targetName && te.effect === 'ottos_irresistible_dance' && te.source === casterName
+    );
+    const danceEffect = {
+        target: targetName,
+        effect: 'ottos_irresistible_dance',
+        source: casterName,
+        dc,
+        duration: 'concentration',
+        conditions: ['speed_zero'],
+    };
+    if (existingIndex >= 0) {
+        allTargetEffects[existingIndex] = danceEffect;
+    } else {
+        allTargetEffects.push(danceEffect);
+    }
+    writeTargetEffectsBucket(allTargetEffects, campaignName);
+
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: casterName,
+        abilityName: action.name,
+        description: `${casterName} casts ${action.name} on ${targetName}! ${targetName} begins a comic dance in place — the 5e spell grants no initial saving throw.`,
+    }).catch((e) => { console.error("[ottosDance] Error:", e); });
+
+    addEntry(campaignName, {
+        type: 'condition',
+        action: 'applied',
+        characterName: targetName,
+        condition: 'Speed 0',
+        reason: action.name,
+        note: `${targetName} begins a comic dance in place: shuffling, tapping its feet, and capering. It must use all its movement to dance without leaving its space, has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it. As an action, ${targetName} makes a Wisdom saving throw to regain control of itself; on a successful save, the spell ends.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[ottosDance] Error:", e); });
+
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${targetName} begins a comic dance in place — no saving throw (5e rules). It must use all its movement to dance in place, has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it.`,
         },
     };
 }

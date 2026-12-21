@@ -36,20 +36,24 @@ function resolveUsesKey(auto, featureName) {
 // fixpass#842 NaN-GATE TIER-2 FENCE S (lanes 8+9, SAME key): both Warping
 // Implosion uses lanes read the SAME bucket with the SAME `auto.uses ?? 1`
 // default — ONE canonical guard shape per file, extracted here instead of
-// duplicated. The default leg reads automation data (not provably finite from
-// this expression), so the TWO-operand presence form applies: only a PRESENT
-// non-finite stored bucket is refused ('abc' → NaN, `NaN <= 0` FALSE → the
-// zero gate fails open and the spend writes NaN−1 = infinite uses); an absent
-// key keeps the rules-true default leg. Corrupt face: loud console.error
-// naming the defect + ZERO writes + honest refusal popup WITHOUT the
-// warping_implosion_refused log row (developer guard — a corrupt store is NOT
-// an exhaustion face). Finiteness, not typeof. Returns null on the corrupt
+// duplicated. The guard is the SINGLE-operand form per the SESSION 29
+// wave-77 absent-stored ruling (digest #25 residual): a corrupt stored bucket
+// coerces to NaN, AND — the divergent face the TIER-2 two-operand presence
+// form missed (stored absent → first operand FALSE) — an ABSENT stored bucket
+// flows the corrupt automation-data default leg into currentUses the same way
+// ('abc' → NaN, `NaN <= 0` FALSE → the zero gate fails open and the spend
+// writes NaN−1 = infinite uses). The guard validates the resolved counter's
+// finitude REGARDLESS of stored presence (the healingHandler:626 /
+// reactionDamageHandler:181 fail-closed idiom). Corrupt face: loud
+// console.error naming the defect + ZERO writes + honest refusal popup WITHOUT
+// the warping_implosion_refused log row (developer guard — a corrupt pool is
+// NOT an exhaustion face). Finiteness, not typeof. Returns null on the corrupt
 // face; the finite currentUses otherwise.
 function readImplosionUses(playerName, usesKey, usesMax, campaignName) {
     const stored = getRuntimeValue(playerName, usesKey, campaignName);
     const currentUses = Number(stored ?? usesMax);
-    if (stored != null && !Number.isFinite(currentUses)) {
-        console.error(`[warpingImplosionHandler] Refusing Warping Implosion uses gate — stored ${usesKey} is not a finite number:`, playerName, stored);
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[warpingImplosionHandler] Refusing Warping Implosion uses gate — ${usesKey} is not a finite number (corrupt stored bucket or corrupt uses max):`, playerName, { stored, usesMax });
         return null;
     }
     return currentUses;

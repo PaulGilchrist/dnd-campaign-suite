@@ -791,11 +791,15 @@ describe('primalCompanionHandler', () => {
         // PP173/#402 Wave 19: the Disengage command stamps the Disengage-action
         // EVENT — the disengager is the COMPANION (the creature that takes the
         // action — RAW: "a creature within 5 feet of you takes the Disengage
-        // action"), not the ranger who commanded it. The commit seam is
+        // action"), not the ranger who commanded it. W-COND-OA #32 (owner
+        // ruling 2026-12-20): the stamp carries the BOARD NAME
+        // (`Primal Companion (<type>)` — the summon lane's combatSummary name)
+        // so the Guardian disjunct's range check resolves the disengager on the
+        // board; the bare type matched no creature. The commit seam is
         // applyBonusActionCommand (the modal is the chooser — "the row is the
         // commit"), stamped alongside the command row. The combatData mock
         // returns undefined → getCombatSummary()?.round ?? 1 → round 1.
-        it('apply: Disengage stamps the campaign lastDisengageAction event with the COMPANION as the disengager', async () => {
+        it('apply: Disengage stamps the campaign lastDisengageAction event with the COMPANION (board name) as the disengager', async () => {
             getRuntimeValue.mockReturnValue('Beast of the Land');
             const action = trainingAction();
 
@@ -803,7 +807,7 @@ describe('primalCompanionHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', {
-                creatureName: 'Beast of the Land',
+                creatureName: 'Primal Companion (Beast of the Land)',
                 sourceName: 'Exceptional Training',
                 round: 1,
                 timestamp: FROZEN_NOW,
@@ -822,7 +826,8 @@ describe('primalCompanionHandler', () => {
         // (the companion is never a token; NPC-to-NPC never provokes). A
         // companion te row would have no honest reader — do NOT force one (an
         // inert-state fabrication). The event stamp is the lane's ONLY runtime
-        // write.
+        // write. (W-COND-OA #32 changed the event's creatureName to the BOARD
+        // name — the no-te-row verdict is unchanged.)
         it('apply: Disengage writes NO targetEffects row — the inert-face verdict (B4-7b #2)', async () => {
             getRuntimeValue.mockReturnValue('Beast of the Land');
             const action = trainingAction();
@@ -834,7 +839,7 @@ describe('primalCompanionHandler', () => {
             // Exact census: the event stamp is the one and only runtime write.
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
             expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
-                creatureName: 'Beast of the Land',
+                creatureName: 'Primal Companion (Beast of the Land)',
                 sourceName: 'Exceptional Training',
             }), mockCampaignName);
         });

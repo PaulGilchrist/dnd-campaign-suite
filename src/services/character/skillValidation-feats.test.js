@@ -123,8 +123,9 @@ describe('skillValidation - feats lane (Boon of Skill + feat-granted expertise, 
 
   it('getExpertiseLimits: Rogue lv2 class Expertise plus the boon Expertise benefit = 3 slots (+ 1 from feats)', async () => {
     // Disk-anchored class lane: the real 2024 Rogue Expertise row (type 'class_feature' →
-    // namedExpertiseGrantRow, default 2) — no fabricated class shapes, same idiom as the
-    // sibling skillValidation.expertise.test.js.
+    // namedExpertiseGrantRow reads its structured die-count expertise_options.choose, declared
+    // on disk as of #14) — no fabricated class shapes, same idiom as the sibling
+    // skillValidation.expertise.test.js.
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue(
       diskClasses2024.find((c) => c.name === 'Rogue'),
     );

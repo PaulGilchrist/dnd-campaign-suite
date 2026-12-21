@@ -157,4 +157,82 @@ describe('dragonCompanionHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, KEY, 2, campaignName);
         });
     });
+
+    // Digest #25 corrupt-max family (SESSION 29 wave-77 absent-stored ruling) —
+    // the dragonCompanion sibling face. The depleted gates' `NaN <= 0` is
+    // FALSE, so a corrupt pool fails OPEN: the handle leg would open the modal
+    // and the confirm leg would write NaN−1 (counter back to "full" = infinite
+    // casts). The two-operand presence pins do NOT cover the ABSENT-stored leg:
+    // stored absent → the corrupt automation-data usesMax ('abc' survives the
+    // `??`) flows into currentCount RAW. The single-operand guard (shared
+    // readDragonCompanionCount, both legs) validates the resolved counter's
+    // finitude REGARDLESS of stored presence — loud console.error, ZERO writes,
+    // no depletion popup (a corrupt pool is NOT an exhaustion face).
+    describe('corrupt free-cast counter — absent-stored divergent face', () => {
+        it('confirm leg: corrupt automation usesMax + ABSENT stored refuses — loud console.error, zero writes, no depletion popup (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockStoredCount(null); // stored ABSENT
+
+            const action = makeAction({ automation: { usesMax: 'abc' } });
+            const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Dragon Companion',
+                    description: 'Dragon Companion could not be used — its stored _Dragon_Companion_freeCastCount counter is invalid. Nothing was spent.',
+                    automation: action.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(consoleError).toHaveBeenCalledWith(
+                expect.stringContaining('_Dragon_Companion_freeCastCount is not a finite number'),
+                PLAYER,
+                { stored: null, usesMax: 'abc' },
+            );
+            // ZERO writes: no NaN−1 spend, no latch write.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
+
+        it('handle leg: corrupt automation usesMax + ABSENT stored refuses — no modal opens, zero writes (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockStoredCount(null); // stored ABSENT
+
+            const action = makeAction({ automation: { usesMax: 'abc' } });
+            const result = await handle(action, { name: PLAYER }, campaignName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('could not be used');
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
+
+        it('confirm leg: corrupt STORED count with a finite usesMax refuses too — the family-consistent face (NaN resolved counter)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockStoredCount('abc'); // stored corrupt, usesMax finite (1)
+
+            const result = await confirmDragonCompanion(makeAction(), { name: PLAYER }, campaignName, false);
+
+            expect(result.payload.description).toContain('could not be used');
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
+
+        it('numeric-string usesMax ("3") passes the guard — behavior preserved (finiteness, not typeof; seeds to 2)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockStoredCount(null); // stored ABSENT
+
+            const action = makeAction({ automation: { usesMax: '3' } });
+            const result = await confirmDragonCompanion(action, { name: PLAYER }, campaignName, false);
+
+            expect(result.payload.description).toContain('(2 remaining)');
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER, KEY, 2, campaignName);
+            expect(consoleError).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
+    });
 });

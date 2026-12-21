@@ -151,36 +151,44 @@ async function applyDominateCharm({ campaignName, casterName, spellName, targetN
     };
 }
 
-// Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2): NPC targets
-// auto-resolve at cast time — this lane rolls the d20 itself
-// (rollNpcSave), so an armed holder within 60 ft who can see the roller
-// cancels the save's Advantage to a single normal d20, mirroring the #777
-// save lanes (useLoggedDiceRollSaves.js maybeCancelSaveForcedMode) and the
-// compulsionHandler BATCH-2 gate. The PLAYER branch routes through the
+// Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2; #23 Heightened
+// forwarding, owner ruling 2026-12-20 SESSION 29): NPC targets auto-resolve
+// at cast time — this lane rolls the d20 itself (rollNpcSave), so an armed
+// holder within 60 ft who can see the roller cancels the save's
+// Advantage/Disadvantage to a single normal d20, mirroring the #777 save
+// lanes (useLoggedDiceRollSaves.js maybeCancelSaveForcedMode) and the
+// charm-lane CLA-295 gate. #23 DELIBERATELY FLIPPED B4-2's pinned Heightened
+// asymmetry: the NPC dice now carry the Heightened disadvantage (the
+// metaCtx.metamagicHeighten chokepoint fold — CLA-219: "every save lane
+// honours the disadvantage"; owner ruling: "should behave like all other
+// spells"), so the consult gates on EITHER flag the roll actually carries
+// and consumption clears BOTH (all-or-nothing — no partial effects; either
+// flag means the roll IS affected). The PLAYER branch routes through the
 // extended SavePromptModal, which carries its own consume — never consulted
-// here. The NPC auto-roll consumes saveAdvantage ALONE (the pinned Heightened
-// asymmetry: the NPC dice never carry disadvantage — the saveConfig
-// disadvantage flag rides the PLAYER prompt only), so the consult gates on
-// the ONE flag the roll actually carries: a Heightened-only NPC save is a
-// plain d20 and NEVER spends the reaction. All-or-nothing: the flag clears on
-// consumption and rides EVERYTHING downstream (saveConfig's generic
-// save_result row, the roll, the ability_use cast line) — one honest mode
-// across the lane. A plain save is never consulted (the reaction stays
-// armed). The consume owns the campaign-log row (restoreBalanceState.js
-// addEntry); this lane stamps NO second row. rollNpcSave stays PURE (the
-// #858 ruling) — the per-lane consult mirrors the idiom here, not in the
-// shared helper. Hoisted sibling to keep handle under the §45 complexity
-// ceiling (the compulsionHandler BATCH-2 extraction idiom — same shape).
-async function maybeCancelSaveForcedMode({ isNpcTarget, campaignName, combatSummary, rollerName, rollName, saveAdvantage }) {
-    if (!isNpcTarget || !saveAdvantage) return saveAdvantage;
+// here. A plain save is never consulted (the reaction stays armed). The
+// consume owns the campaign-log row (restoreBalanceState.js addEntry); this
+// lane stamps NO second row. rollNpcSave stays PURE (the #858 ruling) — the
+// per-lane consult mirrors the idiom here, not in the shared helper.
+// Hoisted sibling to keep handle under the §45 complexity ceiling (the
+// compulsionHandler BATCH-2 extraction idiom — same shape).
+async function maybeCancelSaveForcedMode({ isNpcTarget, campaignName, combatSummary, rollerName, rollName, saveAdvantage, saveDisadvantage }) {
+    if (!isNpcTarget || (!saveAdvantage && !saveDisadvantage)) return { saveAdvantage, saveDisadvantage };
     const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, rollerName, rollName, 'save');
-    return cancelledBy ? false : saveAdvantage;
+    return cancelledBy ? { saveAdvantage: false, saveDisadvantage: false } : { saveAdvantage, saveDisadvantage };
+}
+
+// #23: the cast-line mode tail (the charm-lane idiom, charmSpellUtils.js
+// charmOneTarget's dual tail) — hoisted to keep handle under the complexity
+// ceiling (the B4-2 extraction idiom): the Heightened disadvantage now rides
+// the cast line like every other spell's save lane ("one honest mode across
+// the lane").
+function describeSaveMode({ saveAdvantage, saveDisadvantage }) {
+    return `${saveAdvantage ? ' with Advantage' : ''}${saveDisadvantage ? ' with Disadvantage' : ''}`;
 }
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
-    let saveAdvantage = auto.advantage || false;
 
     const casterName = playerStats.name;
     const spellName = action.name;
@@ -207,16 +215,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    // Restore Balance (CLA-295, B4-2): the armed flag is consumed here too —
-    // saves are d20 rolls, so the reaction answers them like the attack lane.
+    // Restore Balance (CLA-295, B4-2; #23 Heightened forwarding): the armed
+    // flag is consumed here too — saves are d20 rolls, so the reaction
+    // answers them like the attack lane. #23: the roll now carries BOTH
+    // flags (the Heightened disadvantage transports to the NPC dice like
+    // every other spell), so the consult gates on EITHER flag and consumption
+    // clears BOTH (all-or-nothing — the #777/charm-lane doctrine).
     const isNpcTarget = targetInfo?.target?.type === 'npc';
-    saveAdvantage = await maybeCancelSaveForcedMode({
+    const { saveAdvantage, saveDisadvantage } = await maybeCancelSaveForcedMode({
         isNpcTarget,
         campaignName,
         combatSummary: targetInfo.cs,
         rollerName: targetName,
         rollName: spellName,
-        saveAdvantage,
+        saveAdvantage: auto.advantage || false,
+        saveDisadvantage: !!action.metaCtx?.metamagicHeighten,
     });
 
     const saveConfig = {
@@ -226,14 +239,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         saveDc: dc,
         dcSuccess: 'none',
         advantage: saveAdvantage,
-        disadvantage: !!action.metaCtx?.metamagicHeighten,
+        disadvantage: saveDisadvantage,
         condition: 'charmed',
     };
 
     // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
-    // a save this handler rolls itself never arms a prompt.
+    // a save this handler rolls itself never arms a prompt. #23: BOTH flags
+    // ride the dice (rollNpcSave's disadvantage arg — CLA-219 transport).
     const npcSave = isNpcTarget
-        ? rollNpcSave(targetInfo.cs?.creatures?.find(c => c.name === targetName), dc, saveAdvantage)
+        ? rollNpcSave(targetInfo.cs?.creatures?.find(c => c.name === targetName), dc, saveAdvantage, saveDisadvantage)
         : null;
 
     const { promptId, promise } = isNpcTarget
@@ -244,7 +258,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: casterName,
         abilityName: spellName,
-        description: `${casterName} casts ${spellName} on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${saveAdvantage ? ' with Advantage' : ''} or become Charmed.`,
+        description: `${casterName} casts ${spellName} on ${targetName}! ${targetName} must make a WIS save (DC ${dc})${describeSaveMode({ saveAdvantage, saveDisadvantage })} or become Charmed.`,
         promptId,
     }).catch((e) => { console.error(`[${spellName}] Error:`, e); });
 

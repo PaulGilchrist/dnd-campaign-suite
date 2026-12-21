@@ -17,6 +17,7 @@ import { abilitySaveDisadvantageActive } from '../../services/combat/conditions/
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 import { consumeArmedRestoreBalance } from '../../services/combat/restoreBalanceState.js';
 import { computeSaveAdvantage } from '../../services/shared/saveRollAdvantage.js';
+import { consumeResistanceSaveBonus } from '../../services/automation/handlers/buffs/resistanceHandler.js';
 
 function consumeSaveDisadvantage(targetEffects, pending, campaignName, saveType) {
     let disadvantage = pending.metamagicHeighten || false;
@@ -362,6 +363,12 @@ export function createSaves(deps) {
         const baneSave = rollBaneSavePenalty(targetEffects, pending);
         const baneAttacker = rollBaneAttackerBonus(targetEffects, pending);
         const blessSaveBonus = rollBlessSaveBonus(targetEffects, pending);
+        // #57 (B1-3 parity, owner ruling 2026-12-20): the 2014 Resistance armed
+        // d4-to-one-save folds at the quick-roll seam too — Bless folds here;
+        // Resistance now parallels it. Unarmed ⇒ byte-inert zero; the once-
+        // then-ends lifecycle is owned by consumeResistanceSaveBonus
+        // (resistanceHandler.js).
+        const resistanceSave = consumeResistanceSaveBonus(pending.targetName, campaignName, { saveType: normalizeSaveType(saveType) });
 
         const allCharacters = charactersRef.current || [];
         const targetChar = allCharacters.find(c => c.name === pending.targetName);
@@ -370,7 +377,7 @@ export function createSaves(deps) {
         // saves are d20 rolls, so the reaction answers them like attack rolls.
         const saveMode = await maybeCancelSaveForcedMode({ disadvantage, saveAdvantage, pending, combatSummary, campaignName });
         const saveResult = rollSaveForCreature(target, saveType, saveDc, saveMode.disadvantage, saveMode.saveAdvantage);
-        saveResult.total += baneSave.penalty + blessSaveBonus + baneAttacker.bonus;
+        saveResult.total += baneSave.penalty + blessSaveBonus + baneAttacker.bonus + resistanceSave.bonus;
 
         const normalizedSaveType = normalizeSaveType(saveType);
         const evasionFlags = resolveEvasionFlags({ pending, targetChar, normalizedSaveType, evasionOptions, campaignName });

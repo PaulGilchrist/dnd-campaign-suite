@@ -2,6 +2,8 @@
 // Base render / NPC-resolution / dispatch lane of MassSuggestionModal: chooser rendering,
 // skip-to-close, the confirm dispatch trail (storeSpellLastAttack, ability_use log, local
 // NPC save resolution incl. charmed dedup, persistAndNotify), and player prompt dispatch.
+// Also owns the B2-4 charm-immunity gate CONSULTATION (#34 — 'charm-immunity gate'
+// describe below; mirrors the handler lane's gate pins, massSuggestionHandler.test.js).
 // Sibling lanes (do not re-grow here): slot payment/re-entry → .pay-at-confirm.test.jsx,
 // save-result answers → .saveResults.test.jsx, dismiss → .save-dismissed.test.jsx. The
 // charm hold's drain semantics are owned by expirationQueue.test.js — only the
@@ -40,6 +42,15 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
     persistAndNotify: vi.fn(),
 }));
 
+// B2-4 charm-immunity-service-law (#34): the oracle is mocked wholesale here —
+// this file owns the modal's CONSULTATION of the gate (immune → auto-succeeds),
+// not the oracle's two faces (charmImmunity.test.js owns those). The beforeEach
+// re-stubs it to false so a gate test's true never leaks — the handler lane's
+// idiom (massSuggestionHandler.test.js:85).
+vi.mock('../../../../services/rules/features/charmImmunity.js', () => ({
+    isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 // Need to import after mocking
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
@@ -48,6 +59,7 @@ import { getCombatSummary } from '../../../../services/encounters/combatData.js'
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
+import { isCharmedImmune } from '../../../../services/rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -108,6 +120,9 @@ async function selectAndConfirm(targetName) {
 
 beforeEach(() => {
     vi.resetAllMocks();
+    // The gate lane's default posture: nobody immune (a gate test's true never
+    // leaks across tests — the handler lane's re-seed idiom).
+    isCharmedImmune.mockResolvedValue(false);
     getCombatSummary.mockReturnValue(baseCombatSummary);
     getRuntimeValue.mockReturnValue([]);
     setRuntimeValue.mockReturnValue(undefined);
@@ -299,5 +314,96 @@ describe('MassSuggestionModal', () => {
         expect(activeConditionWrites('PlayerAlly')).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addTargetResult).not.toHaveBeenCalled();
+    });
+
+    // B2-4 charm-immunity-service-law (#34 — mirrors the handler lane's gate
+    // pins, massSuggestionHandler.test.js 'charm-immunity gate'): the modal
+    // path must enforce the same 5e charm clause as the registered service
+    // handler. Before #34 the gate lived ONLY on the handler lane while the
+    // dominant PLAYER-cast path resolved saves inline here with no check.
+    describe('charm-immunity gate', () => {
+        it('a charm-immune target AUTOMATICALLY SUCCEEDS (no local roll, no prompt, null-roll success ledger + immune save_result row, NO charmed) while non-immune targets take the normal save', async () => {
+            // Only Goblin is charm-immune; the oracle is consulted per target
+            // with the combat row — the player-side roster is not threaded on
+            // this lane's payload (owner short-list #35), so the second
+            // argument is null.
+            isCharmedImmune.mockImplementation(async (csCreature) => csCreature?.name === 'Goblin');
+            const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.01); // roll 1 + 2 bonus = 3 < DC 14 → Orc fails
+            try {
+                render(<MassSuggestionModal {...makeProps()} />);
+
+                // Select BOTH the immune (Goblin) and the non-immune (Orc)
+                // targets, then one confirm resolves the pair.
+                fireEvent.click(screen.getByRole('checkbox', { name: /Goblin/ }));
+                fireEvent.click(screen.getByRole('checkbox', { name: /Orc/ }));
+                await waitFor(() => {
+                    expect(confirmButton()).toBeEnabled();
+                    expect(confirmButton()).toHaveAccessibleName(expect.stringContaining('(2)'));
+                });
+                await act(async () => {
+                    fireEvent.click(confirmButton());
+                });
+
+                // persistAndNotify is the last call in the resolution chain.
+                await waitFor(() => {
+                    expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
+                });
+
+                // The oracle ran for the immune target with the combat row.
+                expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), null);
+
+                // The immune target consumed ZERO rolls — the single Math.random
+                // call belongs to Orc's normal local roll (no player targets are
+                // selected, so no promptId generation competes for it).
+                expect(randomSpy).toHaveBeenCalledTimes(1);
+
+                // Goblin (immune) auto-succeeds: null-roll success ledger...
+                expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    targetName: 'Goblin',
+                    saveResult: 'success',
+                    roll: null,
+                    total: null,
+                    conditions: [],
+                    appliedDamage: 0,
+                }));
+                // ...and the immune save_result row with the handler's exact
+                // description (no rolled numbers — it never rolled).
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'save_result',
+                    targetName: 'Goblin',
+                    success: true,
+                    description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to being charmed).',
+                }));
+                // NO charmed write, NO expiration for Goblin.
+                expect(activeConditionWrites('Goblin')).toHaveLength(0);
+                expect(addExpiration).not.toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Goblin' }));
+
+                // The non-immune target still takes the normal save and fails
+                // (stubbed roll) → charmed + day-scale expiry.
+                expect(activeConditionWrites('Orc')[0][2]).toEqual(['charmed']);
+                expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ targetName: 'Orc' }));
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'save_result',
+                    targetName: 'Orc',
+                    success: false,
+                    roll: expect.any(Number),
+                }));
+            } finally {
+                vi.restoreAllMocks();
+            }
+        });
+
+        it('a player-type target with no roster on this lane (#35) degrades to the normal prompt — the gate consults the oracle, the prompt lane proceeds', async () => {
+            // Default oracle posture: false (the oracle's player face with no
+            // roster supplied is not immune — charmImmunity.js roster-miss law).
+            render(<MassSuggestionModal {...makeProps()} />);
+            await selectAndConfirm('PlayerAlly');
+
+            expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'PlayerAlly', type: 'player' }), null);
+            expect(sendSavePrompt).toHaveBeenCalledTimes(1);
+            expect(sendSavePrompt.mock.calls[0][1]).toEqual(expect.objectContaining({ targetName: 'PlayerAlly' }));
+            expect(activeConditionWrites('PlayerAlly')).toHaveLength(0);
+            expect(addExpiration).not.toHaveBeenCalled();
+        });
     });
 });

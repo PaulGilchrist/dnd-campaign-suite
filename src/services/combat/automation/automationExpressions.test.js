@@ -299,7 +299,7 @@ describe('resolveDiceExpression', () => {
     ['1bardic_inspiration_die', '16', 'string concat quirk — "1" + "6"'],
     ['superiority_die', '8', 'superiority die size'],
     ['psionic_energy_die', '6', 'psionic energy die size'],
-    ['martial_arts_die', '4', 'default when class_levels has none'],
+    ['martial_arts_die', 'martial_arts_die', 'no martial-arts row — the token survives verbatim for the consumer refusal (A15 no-fallback; the fabricated d4 default is deleted)'],
     ['favored_enemy', '0', 'default when class_levels has none'],
     ['ally_hit_die', '4', 'companion hit die'],
     ['spellSlotLevel', '2', 'camelCase slot token (slotLevel arg = 2)'],
@@ -663,6 +663,79 @@ describe('martial_arts_die token — 2024 flat field non-regression (disk-verbat
   ])('resolves the 2024 disk ladder at level %i → %s', (level, expected) => {
     const stats = { level, class: { name: 'Monk', class_levels: monk2024.class_levels } }
     expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe(expected)
+  })
+})
+
+// ── martial_arts_die token — no-fallback refusal (B5-13 / charter Class A —
+// A15; the B6-8 #3 psionic-token precedent, same file) ──
+// The pre-fix truthiness reads + the no-data `return 4` silently fabricated a
+// d4 for a falsy face (0/''/missing) and laundered it into the default. Both
+// disk ladders author the die on EVERY monk level (the pins above), so an
+// authored-but-corrupt face is a data defect (loud refusal) and an absent
+// face means a non-monk (inert — the token is never legitimately consumed);
+// either way the die is refused, never fabricated.
+describe('martial_arts_die token — no-fallback refusal (A15)', () => {
+  it.each([
+    ['a non-numeric die string (the psionic NaN-exposure face)', 'd8'],
+    ['a zero die', 0],
+    ['an empty-string die', ''],
+    ['an authored-null die', null],
+    ['a negative die', -4],
+  ])('refuses an authored corrupt 2024 flat face (%s) — loud + the token survives, never a fabricated d4', (_label, corruptDie) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stats = {
+      name: 'BrokenMonk',
+      level: 5,
+      abilities: [{ name: 'Dexterity', bonus: 2 }],
+      class: { name: 'Monk', class_levels: [{ level: 5, martial_arts_die: corruptDie }] },
+    }
+    // The resolver refuses: no pair is emitted, so the token survives verbatim
+    // in BOTH token faces (the bare-token fold and the bracketed fold) — the
+    // expression comes back a NON-NUMERIC string the consumer's gates refuse.
+    expect(evaluateAutoExpression('martial_arts_die', stats)).toBe('martial_arts_die')
+    expect(evaluateAutoExpression('1d[martial_arts_die] + DEX modifier', stats)).toBe('1d[martial_arts_die] + 2')
+    expect(errSpy).toHaveBeenCalledWith(
+      '[automationExpressions] class martial-arts die is missing or corrupt — refusing to fabricate a die:',
+      corruptDie,
+      undefined,
+    )
+    errSpy.mockRestore()
+    warnSpy.mockRestore()
+  })
+
+  it('refuses a corrupt 5e class_specific dice_value — the Deflect Missiles bracketed face survives, never a fabricated d4', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stats = {
+      name: 'BrokenMonk5e',
+      level: 5,
+      abilities: [{ name: 'Dexterity', bonus: 2 }],
+      class: { name: 'Monk', class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 'd8' } } }] },
+    }
+    expect(evaluateAutoExpression('1d[martial_arts_die] + DEX modifier', stats)).toBe('1d[martial_arts_die] + 2')
+    expect(errSpy).toHaveBeenCalledWith(
+      '[automationExpressions] class martial-arts die is missing or corrupt — refusing to fabricate a die:',
+      undefined,
+      'd8',
+    )
+    errSpy.mockRestore()
+    warnSpy.mockRestore()
+  })
+
+  it('uses a numeric-string die as-is — finiteness, not typeof (no over-refusal)', () => {
+    const stats = { level: 5, class: { name: 'Monk', class_levels: [{ level: 5, martial_arts_die: '8' }] } }
+    expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe('8')
+  })
+
+  it('an absent martial-arts row (non-monk) yields no pair SILENTLY — the resolver runs eagerly for every character, so the loud site is the consumer', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // The barbarian fixture carries no martial-arts row on either shape: the
+    // token survives verbatim and NO console.error fires here (per-character
+    // eager resolution — logging absence would spam every non-monk).
+    expect(resolveDiceExpression('martial_arts_die', makePlayerStats(), 1)).toBe('martial_arts_die')
+    expect(errSpy).not.toHaveBeenCalled()
+    errSpy.mockRestore()
   })
 })
 

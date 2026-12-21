@@ -84,13 +84,28 @@ describe('celestialResilienceHandler - confirmCelestialResilience / skipCelestia
             );
             expect(setTempHp).toHaveBeenNthCalledWith(1, 'Ally1', 3, CAMPAIGN);
             expect(setTempHp).toHaveBeenNthCalledWith(2, 'Ally2', 3, CAMPAIGN);
+            // #7 (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET temp_hp rows
+            // — the temp_hp class stamps ONE recipient per row (the summary-row
+            // shape can't carry the family's stamps); the popup keeps the
+            // summary prose (pinned above).
             expect(addEntry).toHaveBeenCalledWith(
                 CAMPAIGN,
                 expect.objectContaining({
-                    type: 'ability_use',
-                    characterName: 'TestHero',
-                    abilityName: 'Celestial Resilience',
-                    description: 'TestHero grants 3 temporary hit points to 2 ally(ies): Ally1, Ally2.',
+                    type: 'temp_hp',
+                    targetName: 'Ally1',
+                    amount: 3,
+                    sourceName: 'Celestial Resilience',
+                    description: 'TestHero grants 3 temporary hit points to Ally1.',
+                }),
+            );
+            expect(addEntry).toHaveBeenCalledWith(
+                CAMPAIGN,
+                expect.objectContaining({
+                    type: 'temp_hp',
+                    targetName: 'Ally2',
+                    amount: 3,
+                    sourceName: 'Celestial Resilience',
+                    description: 'TestHero grants 3 temporary hit points to Ally2.',
                 }),
             );
         });

@@ -69,6 +69,17 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/executeActionMan
   spendSuperityDieOnConfirm: vi.fn(),
 }));
 
+// #38 (2026-12-21) mock-completeness repair — the seam's applyMasteryEffect import
+// (weaponMasteryHandler.js — the tacticalMaster confirm lane, #38 resume-wiring)
+// transitively loads executeManeuver → applyDamage → sleepService → automation/index,
+// which reads `handle` off the combatSuperiorityHandler mock above (absent → vitest
+// collection error). These tests never apply a mastery effect, so the chain-root
+// module is mocked at the boundary (the executeActionManeuvers repair's twin; the
+// cunningStrikeResume weaponMasteryHandler mock is the committed template).
+vi.mock('../../services/automation/handlers/combat/weaponMasteryHandler.js', () => ({
+  applyMasteryEffect: vi.fn(() => Promise.resolve()),
+}));
+
 vi.mock('../../services/combat/steps/index.js', async () => {
   const { createPipeline } = await vi.importActual('../../services/combat/actionPipeline.js');
   const { cantripBonuses } = await vi.importActual('../../services/combat/steps/features/cantripBonuses.js');
@@ -215,9 +226,12 @@ describe('resolveAttackDamageStandalone — cantrip temp-HP picker pause (the Ch
     // Temp HP committed to the chosen target (setTempHp → the mocked store).
     expect(srv).toHaveBeenCalledWith('Legolas', 'tempHp', 7, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledTimes(1);
+    // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the grant
+    // rides the dedicated temp_hp row class — canonical stamps.
     expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
-      type: 'roll', rollType: 'temp-hp', name: 'Potent Spellcasting',
-      characterName: 'Thorin', targetName: 'Legolas', total: 7,
+      type: 'temp_hp', sourceName: 'Potent Spellcasting',
+      targetName: 'Legolas', amount: 7,
+      description: 'Legolas gains 7 temporary hit points from Potent Spellcasting.',
     }));
     // The picker closes through the lane's REAL setter (ctx.setSecondaryTargetModal).
     expect(setModalState).toHaveBeenLastCalledWith({ secondaryTargetModal: null });

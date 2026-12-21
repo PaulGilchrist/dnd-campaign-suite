@@ -38,7 +38,15 @@ vi.mock('../../services/rules/combat/damageUtils.js', () => ({
     findCreatureByName: vi.fn(() => null),
 }));
 
+// #57 fold (saveProcessing.js:303) reads normalizeSaveType — mirror of the REAL
+// full-word→abbr normalization (applyDamage.js:121-125); importOriginal would
+// pull the real 30+ module applyDamage graph (reactionDamageHandler.test.js:84).
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
+    normalizeSaveType: (saveType) => {
+        if (!saveType) return '';
+        const upper = saveType.toUpperCase();
+        return { STRENGTH: 'STR', DEXTERITY: 'DEX', CONSTITUTION: 'CON', INTELLIGENCE: 'INT', WISDOM: 'WIS', CHARISMA: 'CHA' }[upper] || upper;
+    },
     applyDamageToTarget: vi.fn(),
     clearReTriggeredSequence: vi.fn(),
 }));

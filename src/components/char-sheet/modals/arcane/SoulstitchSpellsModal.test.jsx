@@ -24,6 +24,14 @@ import SoulstitchSpellsModal from './SoulstitchSpellsModal.jsx';
 //    The committed latch + the handleClose committed-dispatch guard pin below
 //    cover both legs (HOLD verdict — no retry face exists; the result view is
 //    the terminal truth).
+// 2. #39 BUTTON-COPY ALIGNMENT (owner ruling, digest #39; B1-1 rename
+//    2026-12-20 follow-through): the Apply face hardcoded 'Apply Soulstitch
+//    (N chosen)' while the header renders {featureName} — post-rename the
+//    header reads 'Sculpt Spells' and the button was the last misnomer face.
+//    The button now derives its copy from the SAME featureName prop as the
+//    header (aligned by construction); every button-copy pin below flips to
+//    the featureName-derived string. The 'Rite of the Stitch' case is the
+//    natural mutant discriminator: a re-hardcoded button fails its click pin.
 
 // ── Mocked modules ──
 
@@ -96,7 +104,7 @@ describe('SoulstitchSpellsModal', () => {
       expect(box).toBeEnabled();
     });
 
-    const applyBtn = screen.getByRole('button', { name: 'Apply Soulstitch (0 chosen)' });
+    const applyBtn = screen.getByRole('button', { name: 'Apply Sculpt Spells (0 chosen)' });
     expect(applyBtn).toBeDisabled();
     fireEvent.click(applyBtn);
     expect(applySoulstitchSelection).not.toHaveBeenCalled();
@@ -131,15 +139,15 @@ describe('SoulstitchSpellsModal', () => {
     fireEvent.click(goblin);
     expect(goblin).toBeChecked();
     expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Bugbear' }));
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (2 chosen)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (2 chosen)' })).toBeEnabled();
 
     fireEvent.click(goblin);
     expect(goblin).not.toBeChecked();
     expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeEnabled();
   });
 
   it.each([1, 2])('caps selection at maxSelections=%s: unselected boxes are disabled with tooltip and inert until one is freed, then selectable again', (maxSelections) => {
@@ -201,7 +209,7 @@ describe('SoulstitchSpellsModal', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Bugbear' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (2 chosen)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Sculpt Spells (2 chosen)' }));
     });
     expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
     expect(applySoulstitchSelection).toHaveBeenCalledWith(
@@ -227,12 +235,12 @@ describe('SoulstitchSpellsModal', () => {
     render(<SoulstitchSpellsModal {...props} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Rite of the Stitch (1 chosen)' }));
     });
 
     const done = screen.getByRole('button', { name: 'Done' });
     expect(screen.getByText('Rite of the Stitch')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Apply Soulstitch/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Apply Rite of the Stitch/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     const body = document.querySelector('.sp-body');
@@ -262,10 +270,10 @@ describe('SoulstitchSpellsModal', () => {
     render(<SoulstitchSpellsModal {...makeProps()} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' }));
     });
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(screen.getByText('Selected: 1 / 2')).toBeInTheDocument();
@@ -293,7 +301,7 @@ describe('SoulstitchSpellsModal', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
 
     act(() => {
-      const btn = screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' });
+      const btn = screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' });
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
@@ -301,13 +309,13 @@ describe('SoulstitchSpellsModal', () => {
 
     // Committed face: both footer faces inert for the whole pending window
     // + the family committed-note. The cast is NOT yet released (stamp first).
-    expect(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByText(/this choice is already committed/)).toBeInTheDocument();
     expect(confirmSoulstitchSelection).not.toHaveBeenCalled();
 
     // User-face re-click during the pending window — still no second dispatch.
-    fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' }));
     expect(applySoulstitchSelection).toHaveBeenCalledTimes(1);
 
     // The wait ends on the stamp result: the cast releases ONCE with the
@@ -341,7 +349,7 @@ describe('SoulstitchSpellsModal', () => {
         // Apply press, then a Cancel press in the SAME tick — the DOM has not
         // re-rendered yet, so the Cancel click reaches handleClose while
         // dispatchedRef is already committed.
-        screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' })
+        screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' })
             .dispatchEvent(new MouseEvent('click', { bubbles: true }));
         screen.getByRole('button', { name: 'Cancel' })
             .dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -374,7 +382,7 @@ describe('SoulstitchSpellsModal', () => {
     const { container } = render(<SoulstitchSpellsModal {...makeProps()} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Sculpt Spells (1 chosen)' }));
     });
 
     const body = container.querySelector('.sp-body');

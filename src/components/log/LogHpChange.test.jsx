@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-20
 // HpChangeEntry damage lane (type hp_change): owned contract = DAMAGE-side entry CONTENT
 // bytes — sourceName/note RENDER (#880 fix, was swallowed by !isDamage guards; the
 // multi-target-spread fixture bytes it mirrors the shape deleted-multiTargetHandler
@@ -6,9 +6,9 @@
 // TYPE-SPLIT (player 'Knocked Unconscious —' vs monster 'Defeated —'), zero-delta
 // honest neutral arm (#880), breakdown modifier legs (resistant/immune badges;
 // 'normal' and 'vulnerable' authored statuses render the type byte bare — honest
-// absence pin), reduced-feat leg (source named, pre→post bytes + title), temp-HP leg
-// (no current/max bytes), temp-HP absorb disclosure (full → shield face, partial →
-// damage face + absorbed leg), NPC threshold names + delta!==0 falsy guard (#842),
+// absence pin), reduced-feat leg (source named, pre→post bytes + title), temp-HP
+// absorb disclosure (full → shield face, partial → damage face + absorbed leg), NPC
+// threshold names + delta!==0 falsy guard (#842),
 // time header presence (formatTimestamp bytes owned elsewhere). Root class is pinned
 // by exact className equality (house idiom from LogHpHealing.test.jsx — pins the
 // polarity class AND the absence of every sibling polarity class).
@@ -22,7 +22,11 @@
 // into one parameterized pair (identical assertion shape). Every remaining row pins a
 // distinct branch (source+note label, knockout type-split ×2, zero arm, reduced-feat,
 // temp leg, threshold dead-monster/dead-player/bloodied/recovering/zero-guard).
-import { screen } from '@testing-library/react';
+// Dead-face removal 2026-12-20 (#888, charter Class-E): the isTempHp temp-leg pin
+// listed above was removed AS DEAD — fixpass#881's temp_hp row-class conversion left
+// the HpChangeEntry isTempHp face with ZERO producers repo-wide (and zero campaign
+// disk rows); the live temp-HP vocabulary now rides the dedicated TempHpEntry
+// (type temp_hp) + the tempHpAbsorbed absorb stamp pinned below.
 import { beforeEach } from 'vitest';
 import { hp, q, setup, beforeEachSetup } from './log-test-utils.jsx';
 
@@ -112,17 +116,6 @@ describe('Log > HpChangeEntry (damage lane)', () => {
     expect(badge.textContent).toBe('Heavy Armor Master 7→1');
     expect(badge.getAttribute('title')).toBe('Heavy Armor Master reduces Bludgeoning damage from 7 to 1');
     expect(document.querySelectorAll('.log-immunity-badge')).toHaveLength(0);
-  });
-
-  // Temp-HP absorption leg: shield+label, and current/max bytes suppressed (!isTemp).
-  it('renders temp-HP leg with shield and no current/max bytes', () => {
-    setup(Log, [hp({ delta: 12, isTempHp: true, currentHp: 5, timestamp: FIXED_TS })]);
-    expect(q('.log-entry')).toHaveClass('log-hp-change', 'log-temp-hp');
-    expect(q('.log-icon i')).toHaveClass('fa-shield');
-    expect(q('.log-name').textContent).toBe('Temporary Hit Points');
-    expect(q('.log-hp-details').textContent).toBe('+12 HP');
-    expect(q('.log-hp-current')).toBeNull();
-    expect(screen.queryByText(/5\/25/)).not.toBeInTheDocument();
   });
 
   // Temp-HP absorb disclosure (2026-11-30 temp-HP-absorb-copy backlog): a fully

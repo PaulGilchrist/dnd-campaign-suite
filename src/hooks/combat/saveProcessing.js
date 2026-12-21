@@ -19,6 +19,7 @@ import { parseSuccessImmunity } from '../../components/encounter/MonsterCardHelp
 import { trackFrightfulPresence } from '../../services/rules/features/frightfulPresenceService.js';
 import { grantRepeatSaveEffect } from '../../services/rules/features/repeatSaveService.js';
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js';
+import { consumeResistanceSaveBonus } from '../../services/automation/handlers/buffs/resistanceHandler.js';
 import { grantInfernalWound } from '../../services/rules/features/infernalWoundService.js';
 import { applyEyeRayFailedGrants } from '../../services/rules/features/beholderEyeRayService.js';
 import { stagePetrifyingBiteTargets } from '../../services/rules/features/cockatricePetrifyService.js';
@@ -293,8 +294,15 @@ async function processNpcSave({ target, characterName, campaignName, context, bo
     // strips and logs the stamp on this resolve (arm→next-resolve-consume
     // §214, playbook §76/§185 live inline seam). bonus:0 byte-inert unarmed.
     const burstSave = consumeBurstOfIngenuityBuff(targetName, campaignName, { rollType: 'save', rollName: actionName });
+    // #57 (B1-3 parity, owner ruling 2026-12-20): the 2014 Resistance armed
+    // d4-to-one-save folds at THIS seam too — the SavePromptModal seam was the
+    // only consumer; the inline NPC save-chip lane now consumes the armed row
+    // exactly as Bless folds here. Unarmed ⇒ byte-inert zero; the once-then-
+    // ends lifecycle (strip the te + end the caster's Resistance concentration
+    // + log) is owned by consumeResistanceSaveBonus (resistanceHandler.js).
+    const resistanceSave = consumeResistanceSaveBonus(targetName, campaignName, { saveType: normalizeSaveType(saveType) });
 
-    const saveTotal = effectiveD20ForSave + bonus + baneSavePenalty + blessSaveBonus + baneAttackerBonus + wardingBondSaveBonus + burstSave.bonus;
+    const saveTotal = effectiveD20ForSave + bonus + baneSavePenalty + blessSaveBonus + baneAttackerBonus + wardingBondSaveBonus + burstSave.bonus + resistanceSave.bonus;
     const saveSuccess = saveDc != null ? (saveTotal >= saveDc) : null;
     const saveTypeValue = context?.saveType || null;
     const saveDcValue = context?.saveDc || null;
@@ -657,12 +665,15 @@ async function grantFailedSaveTempHp({ context, campaignName, attackerName }) {
     if (!amount) return;
     const granted = setTempHp(attackerName, amount, campaignName);
     const actionName = context?.actionName || context?.name || 'the action';
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+    // the failed-save THP grant rides temp_hp with the family's canonical
+    // stamps (targetName/amount/sourceName/description).
     await addEntry(campaignName, {
-        type: 'automation',
-        automationType: 'temp_hp_granted',
-        characterName: attackerName,
-        sourceName: attackerName,
-        abilityName: actionName,
+        type: 'temp_hp',
+        targetName: attackerName,
+        amount,
+        sourceName: actionName,
         description: `${attackerName} gains ${amount} temporary hit points (now ${granted} THP, replace-if-larger) — ${actionName} failed-save clause; "creature of its choice" chooser GM-enforced, self-grant default.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:temp-hp-granted]', e); });
@@ -1281,12 +1292,15 @@ async function applyAnimalSpiritVariantGrant({ context, saveSuccess, campaignNam
         const amount = Number(context.animalSpiritFortifyHp) || 20;
         setTempHp(attackerName, amount, campaignName);
         const granted = Number(getRuntimeValue(attackerName, 'tempHp', campaignName)) || 0;
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7): temp HP is neither the heal hp_change family nor a bare
+        // ability_use — the Fortify THP grant rides temp_hp with the family's
+        // canonical stamps (targetName/amount/sourceName/description).
         await addEntry(campaignName, {
-            type: 'automation',
-            automationType: 'animal_spirit_fortify_granted',
-            characterName: attackerName,
-            sourceName: attackerName,
-            abilityName: actionName,
+            type: 'temp_hp',
+            targetName: attackerName,
+            amount,
+            sourceName: actionName,
             description: `Animal Spirit (Fortify, Forager form) — ${applyTarget} ${outcomeNote} the save; ${attackerName} gains ${amount} Temporary Hit Points.${granted >= amount ? '' : ` (tempHp write unconfirmed, now ${granted})`}`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[saveProcessing:animal-spirit-fortify-granted]', e); });

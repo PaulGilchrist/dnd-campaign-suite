@@ -6,13 +6,18 @@ import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFoc
 // unpaid-slot-gate): the object_into_creature leg pays the lv9 slot at path-select,
 // so a concurrent drain mid-dwell comes back from onConfirm as a refusal string —
 // pending stays armed, this modal stays open, and the copy renders on the shared
-// sp-note sp-note-danger vocabulary (the MagicMissileTargetPopup transport).
+// sp-note sp-note-danger vocabulary (the MagicMissileTargetPopup transport). The
+// tail is RESOURCE-NEUTRAL by owner ruling (#49 — the Class-C extension of B6-1,
+// whose shared tail in CreatureSelectionModal UnpaidRefusalNote must never name
+// slots or "cast"): this host keeps its own "Cancel" dismiss verb (the B6-1 shape
+// kept its own "Skip") and rides the generic "try again once the resource is
+// available" clause.
 function UnpaidRefusalNote({ refusal }) {
     if (!refusal) return null;
     return (
         <p className="sp-note sp-note-danger" role="alert" data-testid="tp-path-unpaid-refusal">
             <i className="fa-solid fa-triangle-exclamation"></i>{' '}
-            {refusal} Nothing was spent — Cancel, or cast again once slots are available.
+            {refusal} Nothing was spent — Cancel, or try again once the resource is available.
         </p>
     );
 }

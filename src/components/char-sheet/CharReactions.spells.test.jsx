@@ -321,6 +321,29 @@ describe('CharReactions - reaction-spell chips', () => {
         expect(mockSetPopupHtml).not.toHaveBeenCalled();
     });
 
+    // W-COND-OA #30 (owner ruling 2026-12-20): the hit-cell lane FOLDS the
+    // attacker-own-condition face — a blinded attacker's reaction spell attack
+    // rolls at disadvantage (RAW: conditions apply to ALL attack rolls). The
+    // pre-fix `forcedMode: undefined` pin skipped the fold; the test above
+    // (no conditionAttackMode prop) stays the byte-identical absent-face pin.
+    it('blinded attacker (conditionAttackMode=disadvantage): the hit chip folds the condition face into forcedMode', () => {
+        getReactionSpellNames.mockReturnValue(new Set([THORN_WHIP.name]));
+        resolveSpellDamageAtLevel.mockReturnValue('1d8+3 thunder');
+        render(<CharReactions {...createProps({
+            conditionAttackMode: 'disadvantage',
+            playerStats: {
+                ...basePlayerStats,
+                spellAbilities: { ...basePlayerStats.spellAbilities, toHit: 5, spells: [THORN_WHIP] },
+            },
+        })} />);
+
+        fireEvent.click(screen.getByLabelText('Thorn Whip reaction attack roll'));
+
+        expect(rollAttack).toHaveBeenCalledTimes(1);
+        expect(rollAttack).toHaveBeenCalledWith('Thorn Whip', 5, { forcedMode: 'disadvantage' });
+        expect(gateMetamagic).not.toHaveBeenCalled();
+    });
+
     it('damage chip is named "<Spell> reaction damage roll"; name-scoped press casts via gateMetamagic(spell, {})', () => {
         renderThornWhip();
 

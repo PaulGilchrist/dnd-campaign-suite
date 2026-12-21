@@ -374,10 +374,16 @@ export async function executeRallyChoice({ action, playerStats, campaignName, ch
         { type: 'rally_clear' }
     ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+    // the grant rides temp_hp with the family's canonical stamps
+    // (targetName/amount/sourceName/description); the die face stays as the
+    // row's event detail.
     const logEntry = {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: maneuverName,
+        type: 'temp_hp',
+        targetName: chosenName,
+        amount: totalHp,
+        sourceName: maneuverName,
         description: `${maneuverName}: ${chosenName} gains ${totalHp} temporary hit points.`,
         d10Roll: dieValue,
     };

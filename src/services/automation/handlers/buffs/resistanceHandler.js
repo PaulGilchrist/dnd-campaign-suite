@@ -17,42 +17,8 @@ import storage from '../../../ui/storage.js';
 // once-per-duration use lane is untouched; first seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
-const DAMAGE_TYPES = [
-    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder'
-];
-
 const RESISTANCE_CHOOSE_KEY = 'resistanceChosenDamageType';
 const RESISTANCE_USED_KEY = 'resistanceUsedThisTurn';
-
-export async function handle(action, playerStats, campaignName, _mapName) {
-    const combatSummary = await getCombatSummary(campaignName);
-    if (!combatSummary) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `No combat context found. Cannot apply ${action.name}.`,
-                automation: action.automation || {},
-            },
-        };
-    }
-
-    const creatureTargets = combatSummary.creatures
-        .map(c => c.name);
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'resistance_target_selection',
-            name: action.name,
-            creatureTargets,
-            damageTypes: DAMAGE_TYPES,
-            automation: action.automation || {},
-        },
-    };
-}
 
 export async function applyResistance(action, playerStats, campaignName, targetName, chosenDamageType) {
     if (!targetName || !chosenDamageType) {

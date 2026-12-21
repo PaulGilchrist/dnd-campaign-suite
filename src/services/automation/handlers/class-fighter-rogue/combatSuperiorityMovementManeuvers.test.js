@@ -150,7 +150,13 @@ describe('executeMovementManeuver', () => {
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].type).toBe('ability_use');
         expect(result.logEntries[0].abilityName).toBe('Bait and Switch');
-        expect(result.logEntries[0].description).toBe('Used Bait and Switch. Rolled d8 for 4. You or the ally gains +4 AC until the start of your next turn.');
+        // #26 honesty (owner ruling 2026-12-20 W-LOGFAMILY, the #866 precedent):
+        // the OPEN row carries NO declarative effect claim — the row flushes
+        // while the picker is open, before the maneuver resolves (a cancelled
+        // pick gains nothing and spends nothing). The picker-instruction wording
+        // mirrors the Commander's Strike open row; the confirm leg's grant row
+        // (executeBaitAndSwitchChoice) records what landed.
+        expect(result.logEntries[0].description).toBe('Used Bait and Switch. Rolled d8 for 4. Choose yourself or a willing ally to gain +4 AC until the start of your next turn.');
         // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the open leg
         // rolls + displays the face but spends NOTHING — a cancelled pick
         // (onSkip is a pure unmount) wastes nothing. The spend intent rides the

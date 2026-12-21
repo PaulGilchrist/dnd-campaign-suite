@@ -100,22 +100,25 @@ describe('falseLifeHandler.handle', () => {
   });
 
   describe('temp HP application and logging', () => {
-    it('calls setTempHp with the rolled total and logs an hp_change entry', async () => {
+    it('calls setTempHp with the rolled total and logs a temp_hp entry (#7 family conversion)', async () => {
       const ps = makePlayerStats({ name: 'Gandalf' });
       diceRoller.rollExpression.mockReturnValue(successRoll(12, '3d4+3'));
 
       await handle(makeAction({ automation: { tempHpExpression: '3d4+3' } }), ps, CAMPAIGN_NAME, null);
 
       expect(tempHpService.setTempHp).toHaveBeenCalledWith('Gandalf', 12, CAMPAIGN_NAME);
+      // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
+      // dedicated temp_hp row class — NOT the heal hp_change family (the old
+      // shape: type hp_change + isTempHp + delta + note). Canonical stamps:
+      // targetName/amount/sourceName/description.
       expect(logService.addEntry).toHaveBeenCalledWith(
         CAMPAIGN_NAME,
         expect.objectContaining({
-          type: 'hp_change',
+          type: 'temp_hp',
           targetName: 'Gandalf',
-          delta: 12,
-          isTempHp: true,
-          sourceName: 'Gandalf',
-          note: 'False Life (3d4+3)',
+          amount: 12,
+          sourceName: 'False Life',
+          description: 'Gandalf gains 12 temporary hit points from False Life (rolled 3d4+3).',
         }),
       );
     });

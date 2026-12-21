@@ -137,16 +137,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         actionsTaken.push('speed_zero');
     }
 
-    addEntry(campaignName, {
-        type: 'save_result',
-        characterName: casterName,
-        rollType: 'save-power-word-stun',
-        targetName,
-        saveDc: dc,
-        saveType: 'CON',
-        success: false,
-        description: description,
-    }).catch((e) => { console.error("[powerWordStun] Error:", e); });
+    // B2-3 no-save-no-claim (#925 Class-D): NO save_result row — Power Word Stun
+    // rolls no save at cast in EITHER edition (5e disk row: "it is stunned.
+    // Otherwise, the spell has no effect"; 2024: "Stunned condition ... Speed is
+    // 0"; both: the CON save is the END-OF-TURN repeat, carried by the
+    // activeConditionMeta written in applyPowerWordStun). The honest rows: the
+    // per-band condition-applied entry + the counterspell ledger (addTargetResult)
+    // — the saveless-application precedent #898's 5e Otto's lane cites back
+    // (ottosDanceHandler.js:300-302).
 
     return {
         type: 'popup',

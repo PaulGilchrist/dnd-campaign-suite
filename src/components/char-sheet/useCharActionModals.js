@@ -5,7 +5,7 @@ import useModalHandlers from './useModalHandlers.js';
 import { useCombatSuperiorityModal } from '../../hooks/combat/useCombatSuperiorityModal.js';
 
 export default function useCharActionModals({
-    playerStats, campaignName, mapName,
+    playerStats, campaignName, mapName, conditionAttackMode,
     popupHtml, setPopupHtml, rollDamage, rollAttack, buildCtx, buildCtxSync,
     setTacticalMasterModal,
 }) {
@@ -35,7 +35,7 @@ export default function useCharActionModals({
         setCombatSuperiorityModal,
         handleCombatSuperiorityConfirm,
         handleCombatSuperiorityReopenSelection,
-    } = useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, setPopupHtml);
+    } = useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, { onPopupHtml: setPopupHtml, conditionAttackMode });
 
     const {
         handleMasteryClose,

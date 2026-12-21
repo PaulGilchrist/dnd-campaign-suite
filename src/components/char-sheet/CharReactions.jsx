@@ -11,6 +11,14 @@ import BendFateModal from './modals/BendFateModal.jsx'
 import BoonFateModal from './modals/BoonFateModal.jsx'
 import StepsOfTheFeyTauntModal from './modals/StepsOfTheFeyTauntModal.jsx'
 import SearingVengeanceModal from './modals/SearingVengeanceModal.jsx'
+// #38 (owner-ordered W-BUILDS resume-wiring): the RESUME-family pause hosts —
+// the seam's routePauseState routes tacticalMaster/shieldBash configs (wired
+// onConfirm/onClose legs) into this lane's modalState; the whole-config spread
+// fulfills them (the owner ruling 2026-12-19 :1121 idiom — CharActions.jsx:218
+// twin). tacticalMaster: the weapon-OA face; shieldBash: the Reactive-Spell
+// face (the #38 trace — noSavePath stamps no OA marker).
+import TacticalMasterModal from './modals/TacticalMasterModal.jsx'
+import ShieldBashChoiceModal from './modals/ShieldBashChoiceModal.jsx'
 import { getReactionSpellNames, applyPotentSpellcasting } from '../../services/ui/spellSectionUtils.js'
 import { castableRowTestId } from '../../services/shared/castableRowTestId.js'
 import { getCategories } from '../../services/character/featureCategories.js'
@@ -53,6 +61,26 @@ const REACTION_MODAL_KEYS = {
     energyRedirection: 'energyRedirectionModal',
     commandingPresenceReaction: 'commandingPresenceReactionModal',
 };
+
+// #24 (owner ruling 2026-12-20 — W-REACTION wave): the modal results whose
+// CONFIRM is wired through THIS host (a handle*Confirm / onConfirm callback
+// below) — these lanes DEFER the reaction charge to their confirm seam
+// (cancel/skip/dismiss leaves the reaction unspent). Every other modal face
+// keeps the charge at open, exactly as today: the self-applying modals
+// (bendFateChoice / boonFateChoice / stepsOfTheFeyTaunt / arcaneWardRestore —
+// the confirm lives INSIDE the modal component, no host callback) and any
+// unrecognized modalName (applyAutomationModalResult renders the
+// feature-detail fallback — no picker opens). Wiring those confirm seams is
+// a follow-on (the modal component files are outside this ruling's fence).
+const HOST_WIRED_CONFIRM_MODAL_NAMES = new Set([
+    'deflectRedirect',
+    'energyRedirection',
+    'commandingPresenceReaction',
+    'searingVengeance',
+    'inspiringMovementAlly',
+    'beguilingTwist',
+    'bastionOfLawSpend',
+]);
 
 function appendDynamicReactions(reactions, playerStats, activeBuffs, pwhStance) {
     // Add automation reactions from playerStats.automation.reactions (e.g., Commanding Presence reaction)
@@ -259,6 +287,10 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
                     campaignName={campaignName}
                     onClose={() => setModalState({ bastionOfLawSpendModal: null })}
                     onConfirm={async (diceToSpend, rollResultData) => {
+                        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM
+                        // seam — the reaction charge lands here; closing the
+                        // modal without confirming leaves the reaction unspent.
+                        chargeSlot({ creatureName: playerStats.name, bucket: 'reaction', campaignName });
                         const action = {
                             automation: { type: 'bastion_of_law_spend' },
                             numDice: diceToSpend,
@@ -387,8 +419,46 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
                     </div>
                 </div>
             )}
+            // #38 — the RESUME-family hosts render unconditionally-mounted with
+            // their own key gating (extraction keeps this function under the
+            // complexity ratchet — the rationale lives on the component below).
+            <ResumeFamilyPauseModals
+                tacticalMasterPending={modalState.tacticalMasterPending}
+                shieldBashModal={modalState.shieldBashModal}
+            />
         </>
     );
+}
+
+// #38 (owner-ordered W-BUILDS resume-wiring): the RESUME-family pause hosts on
+// the CharReactions lanes. Both fire POST-proceedToDamage (the hit's damage has
+// ALREADY landed), so while unwired they stranded the DOWNSTREAM chain (the
+// mastery rider / Topple confirm, or the post-bash steps, never ran). The seam's
+// payloads are self-contained — buildTacticalMasterPayload / buildShieldBashPayload
+// ride the wired onConfirm/onClose legs (close + apply + resume the paused chain
+// through the per-call resumeAttackPipeline) — so each host is a pure whole-config
+// spread (the owner ruling 2026-12-19 :1121 fulfillment idiom, the
+// secondaryTargetModal host twin above).
+// - tacticalMasterPending: the weapon-OA face (buildOpportunityAttackRollOptions
+//   forwards the weapon-row name; the step has no OA gate).
+// - shieldBashModal: the Reactive-Spell face (the #38 trace — noSavePath stamps NO
+//   isOpportunityAttack, so a Shield Master + shield casting a no-save melee
+//   cantrip as a reaction reaches the shieldBashRider step).
+function ResumeFamilyPauseModals({ tacticalMasterPending, shieldBashModal }) {
+    return (
+        <>
+            {tacticalMasterPending && <TacticalMasterModal {...tacticalMasterPending} />}
+            {shieldBashModal && <ShieldBashChoiceModal {...shieldBashModal} />}
+        </>
+    );
+}
+
+// W-COND-OA #30 fold idiom (owner ruling 2026-12-20 — the attacker-own-
+// condition face): the sheet's net condition attack mode folds into forcedMode
+// — 'normal'/absent → undefined (byte-identical to the pre-fix shape; the
+// CharSpells header-chip idiom, one helper for both #30 lanes).
+function foldConditionAttackMode(mode) {
+    return mode !== 'normal' ? mode : undefined;
 }
 
 // fix#344(a): the hit chip dispatches through the SAME SP-109 gate the canonical
@@ -396,7 +466,7 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
 // name-cell precedent :345, handleReactionClick precedent :478-481). cannotAct folds
 // through the shared assertCanAct popup lane (RB-1115: loud reason denial, zero
 // rolls). Reuse, no reimplementation.
-function renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAct, autoHit, isSpellAtk, hasAttackType, resolvedDamage, damageType, rollAttack, isSlowed, refuseSlowedReaction, setPopupHtml }) {
+function renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAct, autoHit, isSpellAtk, hasAttackType, resolvedDamage, damageType, rollAttack, isSlowed, refuseSlowedReaction, setPopupHtml, conditionAttackMode }) {
     if (autoHit) return <div></div>;
     if (isSpellAtk) {
         if (!hasAttackType) return <div></div>;
@@ -404,13 +474,18 @@ function renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAc
             if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'reaction', cannotAct, setPopupHtml, source: 'reaction-spell-hit-cell' }).allowed) return;
             if (isSlowed()) { refuseSlowedReaction(spell.name); return; }
             const attackItem = { ...spell, type: 'Reaction', hitBonus: playerStats.spellAbilities?.toHit, saveDc: null, saveType: null, saveSuccess: null, damage: resolvedDamage, damageType };
-            rollAttack(attackItem.name, attackItem.hitBonus, { forcedMode: undefined });
+            // W-COND-OA #30 (owner ruling 2026-12-20): the attacker-own-condition
+            // face FOLDS here (foldConditionAttackMode — a blinded attacker's
+            // reaction spell attack rolls at disadvantage, RAW: conditions apply
+            // to ALL attack rolls), matching the cast lane's conditionAttackMode
+            // fold. The pre-fix `forcedMode: undefined` pin skipped it.
+            rollAttack(attackItem.name, attackItem.hitBonus, { forcedMode: foldConditionAttackMode(conditionAttackMode) });
         }}>{signFormatter.format(playerStats.spellAbilities?.toHit)}</div>;
     }
     return <div className="save-dc-display">DC {playerStats.spellAbilities?.saveDc} {spell.dc?.dc_type}</div>;
 }
 
-function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAttack, gateMetamagic, getReactionSpellDamageDisplay, isSlowed, refuseSlowedReaction, setSelectedSpell, setPopupHtml }) {
+function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAttack, gateMetamagic, getReactionSpellDamageDisplay, isSlowed, refuseSlowedReaction, setSelectedSpell, setPopupHtml, conditionAttackMode }) {
     const damageType = typeof spell.damage === 'string' ? '' : (spell.damage?.damage_type || '');
     // fixpass#300 (#22): heal-ONLY rows display the heal expression; a
     // damage+heal row (Vampiric Touch) displays its DAMAGE formula and rolls
@@ -429,7 +504,7 @@ function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAtt
         }}>{spell.name}</div>
         <div>{spell.level === 0 ? 'Cantrip' : spell.level}</div>
         <div>{spell.range}</div>
-        {renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAct, autoHit, isSpellAtk, hasAttackType, resolvedDamage, damageType, rollAttack, isSlowed, refuseSlowedReaction, setPopupHtml })}
+        {renderReactionSpellHitCell({ spell, playerStats, campaignName, cannotAct, autoHit, isSpellAtk, hasAttackType, resolvedDamage, damageType, rollAttack, isSlowed, refuseSlowedReaction, setPopupHtml, conditionAttackMode })}
         <div className={resolvedDamage ? "clickable" : ""} aria-label={resolvedDamage ? `${spell.name} reaction damage roll` : undefined} onClick={() => {
             // RB-1115: cannotAct folds through the shared assertCanAct popup lane
             // (loud reason denial, zero cast).
@@ -444,6 +519,14 @@ function ReactionSpellRow({ spell, playerStats, campaignName, cannotAct, rollAtt
         }}>{getReactionSpellDamageDisplay(spell)}</div>
         <div className='left'>{damageType || (isHealOnlySpell(spell) ? 'Healing' : 'Utility')}</div>
     </React.Fragment>;
+}
+
+// #24 (owner ruling 2026-12-20 — W-REACTION; complexity ratchet #295 — the
+// fleet extraction idiom, the recordGateRefusal/matchesSupplementalTrigger
+// twins): the Reactive-Spell picker face is the eligibleSpells popup; every
+// other popup is a picker-less face. Decision-neutral predicate.
+function isReactiveSpellPickerPopup(payload) {
+    return Array.isArray(payload.eligibleSpells) && payload.eligibleSpells.length > 0;
 }
 
 function applyAutomationModalResult(result, reaction, { campaignName, characters, setModalState, setPopupHtml }) {
@@ -625,6 +708,18 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }).catch((e) => { console.error('[CharReactions:log-error]', e); });
     };
 
+    // #24 (owner ruling 2026-12-20 — W-REACTION): the ONE reaction-charge
+    // seam for this host. Picker-OPENING lanes (host-wired modal results +
+    // the Reactive-Spell picker) charge at their CONFIRM — cancel/skip/
+    // dismiss leaves the reaction unspent. Picker-less lanes charge at
+    // RESOLVE (the Stand/OA idiom — the resolving click, unchanged from
+    // today's dispatch charge). Enforcement-gated: chargeSlot is a zero-write
+    // no-op while actionEconomy is off (chargeEconomy.js:39).
+    const chargeReactionSlot = React.useCallback(
+        () => chargeSlot({ creatureName: playerStats.name, bucket: 'reaction', campaignName }),
+        [playerStats.name, campaignName]
+    );
+
     const handleReactionClick = async (reaction) => {
         if (cannotAct) {
             // RB-1115: loud cannotAct denial via the shared assertCanAct popup
@@ -662,8 +757,9 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             return;
         }
         if (reaction.name === 'Stand (Power Word Heal)') {
-            // L5-002: standing here consumes the reaction.
-            chargeSlot({ creatureName: playerStats.name, bucket: 'reaction', campaignName });
+            // L5-002: standing here consumes the reaction (#24: picker-less —
+            // charge at resolve, the Stand/OA idiom).
+            chargeReactionSlot();
             const conditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || [];
             const newConditions = conditions.filter(c => String(c).toLowerCase() !== 'prone');
             if (newConditions.length !== conditions.length) {
@@ -706,8 +802,9 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 addEntry(campaignName, buildSpeedyOaDisadvantageLog({ attackerName: playerStats.name, moverName: targetName, actionName: attackRoll.name }))
                     .catch((e) => { console.error('[CharReactions:Speedy-log-error]', e); });
             }
-            // L5-002: the OA fires here — charge the reaction budget.
-            chargeSlot({ creatureName: playerStats.name, bucket: 'reaction', campaignName });
+            // L5-002: the OA fires here — charge the reaction budget (#24:
+            // picker-less — charge at resolve, the Stand/OA idiom).
+            chargeReactionSlot();
             rollAttack(attackRoll.name, attackRoll.hitBonus, buildOpportunityAttackRollOptions(attackRoll, speedy ? targetName : null));
         }
     };
@@ -772,14 +869,24 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
     };
 
     const handleAutomationReaction = async (reaction) => {
-        // L5-001/002: gate carries the legacy silent cannotAct semantics (no-op while
-        // enforcement off). Reaction features consume on activation ⇒ charge here.
-        if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'reaction', cannotAct, setPopupHtml, source: 'char-reactions-automation', charge: true }).allowed) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the dispatch gate charges
+        // NOTHING — the pre-fix `charge: true` here charged BEFORE the picker
+        // opened, so cancelling a picker-opening reaction left it spent (the
+        // ruling's defect). The split now hangs on the RESULT shape below:
+        // host-wired picker lanes charge at their confirm seam; picker-less
+        // lanes charge at resolve (the Stand/OA idiom — the same click as
+        // today's dispatch charge). The gate stays the enforcement check
+        // (spent-budget self-denial + blockers + cannotAct).
+        if (!assertCanAct({ campaignName, creatureName: playerStats.name, bucket: 'reaction', cannotAct, setPopupHtml, source: 'char-reactions-automation' }).allowed) return;
         const auto = reaction.automation;
         if (!auto) return;
 
         const result = await executeHandler(reaction, playerStats, campaignName, mapName, characters);
         if (!result) {
+            // #24: picker-less degenerate face — charge at resolve (= today's
+            // dispatch charge; nothing resolved, the feature detail is
+            // informational).
+            chargeReactionSlot();
             const html = buildFeatureDetailHtml(reaction);
             if (html) setPopupHtml(html);
             return;
@@ -792,11 +899,20 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
 
         if (result.type === 'attack_roll') {
+            // #24: picker-less — the roll IS the reaction firing; charge at
+            // resolve (the Stand/OA idiom — same click as today's dispatch
+            // charge), then roll.
+            chargeReactionSlot();
             const { attack, targetName } = result.payload;
             const autoDamageFormula = attack.damage || null;
             const autoDamageName = attack.name;
             const damageType = attack.damageType || 'Slashing';
-            rollAttack(attack.name, attack.hitBonus, { targetName, forcedMode: undefined, isOpportunityAttack: true, autoDamageFormula, autoDamageName, damageType });
+            // W-COND-OA #30 (owner ruling 2026-12-20): the attacker-own-condition
+            // face FOLDS on the OA roll lane too (foldConditionAttackMode — a
+            // blinded attacker's OA rolls at disadvantage, RAW: conditions apply
+            // to ALL attack rolls, including OAs). The pre-fix
+            // `forcedMode: undefined` pin skipped it.
+            rollAttack(attack.name, attack.hitBonus, { targetName, forcedMode: foldConditionAttackMode(conditionAttackMode), isOpportunityAttack: true, autoDamageFormula, autoDamageName, damageType });
             return;
         }
 
@@ -804,10 +920,17 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             // FT-099: eligibleSpells checked FIRST — the Reactive Spell picker
             // must render clickable rows; the read-only automation_info popup is
             // the fallback (refusals, "no spells available").
-            if (Array.isArray(result.payload.eligibleSpells) && result.payload.eligibleSpells.length > 0) {
+            if (isReactiveSpellPickerPopup(result.payload)) {
+                // #24: picker-opening — the Reactive-Spell picker DEFERS the
+                // charge to the cast confirm (handleReactiveSpellCast); a
+                // dismissed picker leaves the reaction unspent.
                 setReactiveSpellEligible(result.payload.eligibleSpells);
                 return;
             }
+            // #24: picker-less popup face — the resolution (or refusal) already
+            // committed inside the handler; charge at resolve (= today's
+            // dispatch charge, moved to the result seam — the same click).
+            chargeReactionSlot();
             if (result.payload.type === 'automation_info') {
                 setPopupHtml(result.payload);
             }
@@ -815,10 +938,18 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
 
         if (result.type === 'modal') {
+            // #24: picker-opening — the host-wired confirm lanes (see
+            // HOST_WIRED_CONFIRM_MODAL_NAMES) charge in their confirm handler;
+            // every other modal face (self-applying modals + unrecognized
+            // modalNames) charges at open, exactly as today.
+            if (!HOST_WIRED_CONFIRM_MODAL_NAMES.has(result.modalName)) chargeReactionSlot();
             applyAutomationModalResult(result, reaction, { campaignName, characters, setModalState, setPopupHtml });
             return;
         }
 
+        // #24: unrecognized result face — picker-less, charge at resolve
+        // (= today's dispatch charge).
+        chargeReactionSlot();
         const html = buildFeatureDetailHtml(reaction);
         if (html) setPopupHtml(html);
     };
@@ -827,6 +958,12 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (!modalState.deflectRedirectModal) return;
         setModalState({ deflectRedirectModal: null });
         if (!targetName) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here (the #864 lane moved only the handler-
+        // level ki spend; the reaction charge now follows the same confirm
+        // seam). Skip/cancel never reaches this line — a dismissed picker
+        // leaves the reaction unspent.
+        chargeReactionSlot();
         // W10(a) spend-on-confirm (owner ruling 2026-12-19 BATCH 5 item 6, the
         // #821 fleet pattern): the producer's confirm leg re-gates the
         // Focus/Ki bucket fresh at confirm — surface its refusal popup
@@ -836,7 +973,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (result && result.type === 'popup') {
             setPopupHtml(result.payload);
         }
-    }, [modalState.deflectRedirectModal, setModalState, setPopupHtml]);
+    }, [modalState.deflectRedirectModal, setModalState, setPopupHtml, chargeReactionSlot]);
 
     // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
     // skip IS a commit face — the producer's onSkip (damageReductionHandler.js:405)
@@ -865,11 +1002,14 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (!modalState.energyRedirectionModal) return;
         setModalState({ energyRedirectionModal: null });
         if (!targetName) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here; skip/cancel leaves the reaction unspent.
+        chargeReactionSlot();
         const result = await modalState.energyRedirectionModal.onTargetSelected(targetName);
         if (result && result.type === 'popup') {
             setPopupHtml(result.payload);
         }
-    }, [modalState.energyRedirectionModal, setModalState, setPopupHtml]);
+    }, [modalState.energyRedirectionModal, setModalState, setPopupHtml, chargeReactionSlot]);
 
     // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
     // skip IS a commit face — the producer's onSkip (reactionDamageHandler.js:1346)
@@ -899,6 +1039,10 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         setModalState({ searingVengeanceModal: null });
         const { campaignName: modalCampaign, characters: modalCharacters, automation } = modalState.searingVengeanceModal;
         if (!selectedTargets || selectedTargets.length === 0) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here; skip/empty-selection leaves the reaction
+        // unspent.
+        chargeReactionSlot();
         const result = await confirmSearingVengeance({
     automation,
     playerStats,
@@ -911,7 +1055,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 setPopupHtml(result.payload);
             }
         }
-    }, [modalState.searingVengeanceModal, setModalState, playerStats, setPopupHtml]);
+    }, [modalState.searingVengeanceModal, setModalState, playerStats, setPopupHtml, chargeReactionSlot]);
 
     // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
     // skip IS a commit face — skipSearingVengeance (searingVengeanceHandler.js:360)
@@ -947,6 +1091,9 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (!modalState.commandingPresenceReactionModal) return;
         setModalState({ commandingPresenceReactionModal: null });
         if (!targetName) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here; skip/cancel leaves the reaction unspent.
+        chargeReactionSlot();
         const { onTargetSelected } = modalState.commandingPresenceReactionModal;
         const result = await onTargetSelected(targetName);
         if (result) {
@@ -954,7 +1101,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                 setPopupHtml(result.payload);
             }
         }
-    }, [modalState.commandingPresenceReactionModal, setModalState, setPopupHtml]);
+    }, [modalState.commandingPresenceReactionModal, setModalState, setPopupHtml, chargeReactionSlot]);
 
     // fixpass#564 (the #561 clear-first skip family, same-tick axis): this
     // skip IS a commit face — the producer's onSkip (executeActionManeuvers.js:879)
@@ -1057,17 +1204,27 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             return;
         }
 
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the Reactive-Spell
+        // picker's CONFIRM seam — the reaction charge lands at the cast, so a
+        // dismissed picker or a refused cast (no target / applyWarCaster
+        // refusal above) leaves the reaction unspent.
+        chargeReactionSlot();
+
         // Real cast leg — gateMetamagic → prepareSpellCast pays the slot
         // numerically, then reactionCastAction resolves the spell.
         await resolveReactionSpellPositions();
         gateMetamagic(spell, metaCtx);
-    }, [gateMetamagic, resolveReactionSpellPositions, campaignName, playerStats, setPopupHtml]);
+    }, [gateMetamagic, resolveReactionSpellPositions, campaignName, playerStats, setPopupHtml, chargeReactionSlot]);
 
     const handleInspiringMovementConfirm = React.useCallback(async (allyName) => {
         if (!modalState.inspiringMovementAllyModal) return;
         const { action, playerStats: imPlayerStats, campaignName: imCampaignName, halfSpeed, noOAs } = modalState.inspiringMovementAllyModal;
         setModalState({ inspiringMovementAllyModal: null });
         if (!allyName) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here; the skip face routes confirm(null), so
+        // a cancelled picker leaves the reaction unspent.
+        chargeReactionSlot();
         const result = await applyInspiringMovement({
     action,
     playerStats: imPlayerStats,
@@ -1080,13 +1237,18 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         if (result.type === 'popup') {
             setPopupHtml(result.payload);
         }
-    }, [modalState.inspiringMovementAllyModal, setModalState, setPopupHtml]);
+    }, [modalState.inspiringMovementAllyModal, setModalState, setPopupHtml, chargeReactionSlot]);
 
     const handleBeguilingTwistConfirm = React.useCallback((targetName) => {
         if (!modalState.beguilingTwistModal) return;
         const { playerStats: btPlayerStats, campaignName: btCampaignName, conditionKey, saveDc, featureName, triggeredBy, action: btAction } = modalState.beguilingTwistModal;
         setModalState({ beguilingTwistModal: null });
         if (!targetName) return;
+        // #24 (owner ruling 2026-12-20 — W-REACTION): the CONFIRM seam — the
+        // reaction charge lands here; cancel leaves the reaction unspent. A
+        // later save-prompt dismissal keeps the spend (§9 pay-early family —
+        // the dismissal handler's own note).
+        chargeReactionSlot();
 
         // OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6
         // seconds): Beguiling Twist's redirect condition is authored ≥1 MINUTE
@@ -1195,7 +1357,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             targetName,
             description: `Target ${targetName} must make a WIS saving throw (DC ${saveDc}) or be ${conditionKey} for 1 minute.`,
         });
-    }, [modalState.beguilingTwistModal, setModalState, setPopupHtml]);
+    }, [modalState.beguilingTwistModal, setModalState, setPopupHtml, chargeReactionSlot]);
 
     return (
         <div className='char-actions'>
@@ -1267,6 +1429,7 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
                         refuseSlowedReaction={refuseSlowedReaction}
                         setSelectedSpell={setSelectedSpell}
                         setPopupHtml={setPopupHtml}
+                        conditionAttackMode={conditionAttackMode}
                     />
                 ))}<div className='half-line'></div>
             </div>}

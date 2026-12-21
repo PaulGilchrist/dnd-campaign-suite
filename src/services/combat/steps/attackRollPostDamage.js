@@ -269,6 +269,22 @@ export function buildOverchannelStep() {
       const costFormula = `${totalDice}d12`;
       const r = rollExpression(costFormula);
       if (r) {
+        // #52 family (Class-C — the fixpass#897 Contact Patron template, this
+        // lane's self-target face): the step hardcoded `characters: null` into
+        // the engine's PLAYER branch — findPlayerStatsForTarget (applyDamage.js
+        // :1467 → :1360 `characters.find`) TypeErrors on the caster's own player
+        // row. Forward the REAL party list — this file's canonical runtime-store
+        // read (the :552 poison / :738 stalkers-flurry siblings, WITHOUT their
+        // `|| []` fallback) — and refuse loudly if even THAT is absent: the
+        // pipeline's null = abort (actionPipeline.js:36, the #1044 fix#69 token)
+        // is the EXPLICIT lane stop ({ data: {} } would fire 'damage:ready' and
+        // let proceedToDamage land unadjudicated damage), zero writes, no engine
+        // call, never a fabricated list or a silent default.
+        const characters = getRuntimeValue('characters', 'characters', ctx.campaignName);
+        if (!Array.isArray(characters) || characters.length === 0) {
+          console.error(`[attackRollPostDamage] Overchannel self-damage REFUSED for ${ctx.playerStats.name} — no character list to resolve the caster's own PLAYER row against (the engine's player branch requires the party list): zero writes, no damage applied, attack chain aborted.`);
+          return null;
+        }
         const cs = await loadCombatSummary(ctx.campaignName);
         // fixpass#651 (async-propagation trio site 3 — #460/#630 idiom): the engine
         // is ASYNC (applyDamage.js:1286) — un-awaited, `app` was a pending Promise
@@ -278,7 +294,7 @@ export function buildOverchannelStep() {
         // stamps the RESOLVED engine value and lands AFTER the engine's own
         // hp_change — the #630 class-level ordering consequence (the engine's
         // self-persist + serialized write queue converge).
-        const app = await applyDamageToTarget(cs, ctx.playerStats.name, r.total, ['Necrotic'], { campaignName: ctx.campaignName, characters: null, ignoreResistance: true, attackerName: ctx.playerStats.name });
+        const app = await applyDamageToTarget(cs, ctx.playerStats.name, r.total, ['Necrotic'], { campaignName: ctx.campaignName, characters, ignoreResistance: true, attackerName: ctx.playerStats.name });
         addEntry(ctx.campaignName, { type: 'roll', characterName: ctx.playerStats.name, rollType: 'overchannel-damage', name: 'Overchannel', formula: costFormula, rolls: r.rolls, total: r.total, modifier: r.modifier, damageType: 'Necrotic', targetName: ctx.playerStats.name, finalDamage: app?.finalDamage, note: 'Overchannel self-damage (ignores resistance/immunity)' }).catch((e) => { console.error("[damagePipeline] Error:", e); });
         return { data: {} };
       }

@@ -17,8 +17,10 @@
 //   adjudication carried in the note/popup text; the crown_of_madness te
 //   (targetEffectDefinitions.js:753) is a manual GM-registry entry owned by
 //   targetEffectDefinitions.test.js. This handler produces no targetEffect.
-// - NPC dispatch arity is honest: the crown lane forwards (creature, dc, advantage) only —
-//   Heightened disadvantage rides the player prompt leg (createSaveListener), not the NPC auto-roll.
+// - NPC dispatch arity is honest (#23, owner ruling 2026-12-20): the crown lane forwards
+//   (creature, dc, advantage, disadvantage) — the Heightened disadvantage rides the NPC
+//   auto-roll like every other spell (B4-2's pinned asymmetry deliberately flipped; the
+//   consult/cancel seam is pinned in crownOfMadnessHandler.restore-balance.test.js).
 // Seam notes:
 // - buildSaveDc is stubbed to 16 (≠ automation.saveDc 15) so every downstream pin proves the
 //   DC source is buildSaveDc, not action.automation.saveDc.
@@ -233,12 +235,12 @@ describe('crownOfMadnessHandler.handle', () => {
   });
 
   describe('NPC auto-save (rollNpcSave delegation — internals owned by pair #1884/#1885)', () => {
-    it('delegates to charmSpellUtils.rollNpcSave(creature, dc, advantage) and resolves via the prompt-free auto lane', async () => {
+    it('delegates to charmSpellUtils.rollNpcSave(creature, dc, advantage, disadvantage) and resolves via the prompt-free auto lane', async () => {
       const goblin = setupNpcMocks();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, false);
+      expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, false, false);
       // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
       // after-auto-resolve): no prompt arm, no result booking, no dispatch.
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
@@ -261,14 +263,14 @@ describe('crownOfMadnessHandler.handle', () => {
 
       await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
 
-      expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, true);
+      expect(rollNpcSave).toHaveBeenCalledWith(goblin, DC, true, false);
 
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin', type: 'npc' }, cs: { creatures: [] } });
       rollNpcSave.mockReturnValue({ roll: 10, total: 10, bonus: 0, success: false, rawRolls: [10, 10] });
 
       await handle(makeAction({ advantage: true }), makePlayerStats(), campaignName, null);
 
-      expect(rollNpcSave).toHaveBeenLastCalledWith(undefined, DC, true);
+      expect(rollNpcSave).toHaveBeenLastCalledWith(undefined, DC, true, false);
 
       setupBaseMocks();
 

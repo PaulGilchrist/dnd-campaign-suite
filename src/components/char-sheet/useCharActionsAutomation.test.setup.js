@@ -1,8 +1,9 @@
 // @maintained-by-ai
 // Shared hooks fixture for the useCharActionsAutomation lanes (#545-#550 family).
-// Output must cover all 15 props the hook destructures (useCharActionsAutomation.js:259-275).
-// Only the 5 override knobs grep-confirmed passed by sibling call sites are parameterized
-// (playerStats, getRuntimeValue, setRuntimeValue, modalState, executeHandler);
+// Output must cover all 16 props the hook destructures.
+// Only the 6 override knobs grep-confirmed passed by sibling call sites are parameterized
+// (playerStats, getRuntimeValue, setRuntimeValue, modalState, executeHandler,
+// conditionAttackMode — the W-COND-OA #30 sibling fold threading);
 // every other field is a fixed default. No actual tests live here.
 import { vi, beforeEach } from 'vitest';
 
@@ -43,6 +44,7 @@ export function createHooks(overrides = {}) {
         campaignName,
         mapName: 'test-map',
         characters: [],
+        conditionAttackMode: overrides.conditionAttackMode,
         getRuntimeValue: overrides.getRuntimeValue || makeBaseGRV(),
         setRuntimeValue: overrides.setRuntimeValue || vi.fn(),
         setPopupHtml: vi.fn(),

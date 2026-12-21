@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-14: 2026-10-14
 // Guard/early-return coverage for handlePlayerSaveDamage at the DIRECT handler
-// seam: target resolution, non-player target, and the careful-spell not-in-ally-list
-// bail-out (the seam where the handler must touch nothing — via the
+// seam: target resolution, non-player target, the careful-spell not-in-ally-list
+// bail-out, and the #52 Contact Patron null/empty character-list refusal (the
+// seams where the handler must touch nothing — via the
 // useLoggedDiceRollDamage wrapper these fall through to plain damage and cannot be
 // observed as "no side effects"). Positive careful/contact-patron application,
 // invisibility seams, pending-save payloads, advantage/disadvantage and logging
@@ -169,5 +170,90 @@ describe('handlePlayerSaveDamage - early returns', () => {
         expect(result).toBeUndefined();
         expect(getAllyList).toHaveBeenCalledWith('TestWizard');
         expectUntouched(deps);
+    });
+
+    // #52 (owner-adjudicated — Class-A no-fallback shape): the Contact Patron
+    // forced-success lane hands the party list to the engine's player branch
+    // (findPlayerStatsForTarget throws TypeError on null — the crash the engine
+    // mock masked, and two sibling suites once pinned as the "contract"). A
+    // null/empty list must REFUSE loudly: zero writes, no engine call, no throw.
+    // The truthy return stops the lane — a falsy return would fall through the
+    // wrapper to plainDamageHandler (unadjudicated damage, a write). Mutant:
+    // drop the guard → the engine call fires (expectUntouched RED); drop the
+    // console.error → the loud-refusal pin goes RED; return falsy → the
+    // lane-stop pin goes RED.
+    it('refuses the Contact Patron forced-success loudly on a null/empty character list — zero writes, no engine call, no throw (#52)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const context = {
+            saveDc: 15,
+            saveType: 'INT',
+            dcSuccess: 'half',
+            damageType: 'psychic',
+            targetName: 'TestWizard',
+            playerStats: { automation: { passives: [{ type: 'passive_rule', effect: 'contact_patron_auto_save' }] } },
+        };
+
+        for (const characters of [null, []]) {
+            const deps = makeDeps();
+            deps.characters = characters;
+            const handler = createPlayerSaveDamageHandler(deps);
+
+            const result = await handler({
+                name: 'Contact Other Plane',
+                formula: '6d6',
+                total: 21,
+                rolls: [6],
+                modifier: 0,
+                context,
+                adjustedTotal: 21,
+                combatSummary: { creatures: [{ name: 'TestWizard', type: 'player' }] },
+                displayRolls: [6],
+            });
+
+            expect(result).toBe(true);
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Contact Patron forced-success REFUSED'));
+            expectUntouched(deps);
+        }
+        errSpy.mockRestore();
+    });
+
+    // #52 family (Class-C — the #897 Contact Patron test directly above, the
+    // SAME shared applyForcedSuccessSave): the Careful Spell lane used to
+    // forward deps.characters UNGUARDED — if a mount omits options.characters
+    // (useLoggedDiceRoll.js:15 destructures it from the mount options), the
+    // engine's player branch (findPlayerStatsForTarget, applyDamage.js:1467 →
+    // :1360 `characters.find`) TypeErrors on undefined — the identical crash
+    // face #897 closed for Contact Patron. Same guard shape, same refusal:
+    // zero writes, no engine call, no throw; the truthy return stops the lane
+    // (a falsy return would fall through the wrapper to plainDamageHandler —
+    // unadjudicated damage, a write). Mutant: drop the guard → the engine call
+    // fires (expectUntouched RED); return falsy → the lane-stop pin RED.
+    it('refuses the Careful Spell forced-success loudly on a null/empty character list — zero writes, no engine call, no throw (#52 family)', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getAllyList.mockReturnValue(['Ally1']);
+        const context = { saveDc: 11, saveType: 'DEX', dcSuccess: 'half', damageType: 'Fire', targetName: 'Ally1', metamagicCareful: true };
+
+        for (const characters of [null, [], undefined]) {
+            const deps = makeDeps();
+            deps.characters = characters;
+            const handler = createPlayerSaveDamageHandler(deps);
+
+            const result = await handler({
+                name: 'Fire Bolt',
+                formula: '1d10',
+                total: 5,
+                rolls: [6],
+                modifier: 0,
+                context,
+                adjustedTotal: 5,
+                combatSummary: { creatures: [{ name: 'Ally1', type: 'player' }] },
+                displayRolls: [6],
+            });
+
+            expect(result).toBe(true);
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Careful Spell forced-success REFUSED'));
+            expectUntouched(deps);
+        }
+        errSpy.mockRestore();
     });
 });

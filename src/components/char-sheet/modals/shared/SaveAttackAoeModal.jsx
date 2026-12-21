@@ -1596,20 +1596,24 @@ function buildEligibleTargets(combatSummary, attackerName, isCarefulSpell, isCar
 // (parseTempHpGrantClause, MonsterCardHelpers — MA-0275 Fortify monster THP
 // producer twin): tempHpService replace-if-larger on the ATTACKER (self-
 // grant default; the "creature of its choice" chooser is GM-enforced per
-// MA-0875 adjudication), + one automation grant log per failed save
-// (replace-if-larger collapses repeat grants on the value; MA-0816
+// MA-0875 adjudication), + one temp_hp grant row per failed save (#7 family
+// conversion — the dedicated temp_hp row class; replace-if-larger collapses
+// repeat grants on the value; MA-0816
 // count-by-log). No addExpiration clock — THP is consumed by damage,
 // mirroring Fortify which carries no clock either. Byte-inert null prop.
 function grantFailedSaveTempHp({ tempHpGrant, campaignName, attackerName, actionName }) {
     const amount = Number(tempHpGrant?.tempHp) || 0;
     if (!amount) return;
     const granted = setTempHp(attackerName, amount, campaignName);
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+    // the failed-save THP grant rides temp_hp with the family's canonical
+    // stamps (targetName/amount/sourceName/description).
     addEntry(campaignName, {
-        type: 'automation',
-        automationType: 'temp_hp_granted',
-        characterName: attackerName,
-        sourceName: attackerName,
-        abilityName: actionName,
+        type: 'temp_hp',
+        targetName: attackerName,
+        amount,
+        sourceName: actionName,
         description: `${attackerName} gains ${amount} temporary hit points (now ${granted} THP, replace-if-larger) — ${actionName} failed-save clause; "creature of its choice" chooser GM-enforced, self-grant default.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging temp HP grant:', e); });

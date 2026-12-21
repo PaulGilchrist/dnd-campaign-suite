@@ -282,7 +282,7 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
 
   /* ---------------------------------------------------------------- */
   /*  Disk census — routing contract + zero-bypass in one sweep.      */
-  /*  Counts pinned as of the 2026-12-03 disk state.                  */
+  /*  Counts pinned as of the 2026-12-20 disk state.                  */
   /* ---------------------------------------------------------------- */
 
   it('routes EVERY disk row of BOTH rulesets exactly per its disk bytes (exact consumed/declined lists) and NEVER bypasses the post-cast block — surge + riderSaves exactly once per cast (#1470 CLOSED, fix#121(a))', async () => {
@@ -301,12 +301,16 @@ describe('executeSpellCast — generic automation lane (real triggerSpells join:
     // Data-Authority ruling deleted the 5e 'Commune' row's bogus
     // {type:'shield'} automation (book: lv5 ritual divination, no AC effect)
     // — 5e consumed 44->43, Commune now casts through the plain
-    // no-automation face.
+    // no-automation face. The D1 data change (2026-12-20) then stripped the
+    // {type:'hypnotic_pattern'} automation from the 'Symbol' row in BOTH
+    // rulesets — Symbol left the consumed counts (5e 43->42, 2024 78->77)
+    // WITHOUT joining the declined lists: a row with no automation.type is
+    // counted in neither bucket (the :349 screen gates declinedNames on it).
     const DECLINED_5E = ['Color Spray', 'Dominate Monster', 'Entangle', "Irresistible Dance", 'Regenerate', "Resilient Sphere", 'Sleep'].sort();
     const DECLINED_2024 = ['Arms of Hadar', 'Color Spray', 'Entangle', "Otiluke's Resilient Sphere", "Otto's Irresistible Dance", 'Regenerate', 'Sleep'].sort();
     const EXPECTED = [
-      { rules: undefined, rows: spells5e, consumed: 43, declined: DECLINED_5E },
-      { rules: '2024', rows: spells2024, consumed: 78, declined: DECLINED_2024 },
+      { rules: undefined, rows: spells5e, consumed: 42, declined: DECLINED_5E },
+      { rules: '2024', rows: spells2024, consumed: 77, declined: DECLINED_2024 },
     ];
 
     // Row-level anomalies collect into `violations` and fail once at the end

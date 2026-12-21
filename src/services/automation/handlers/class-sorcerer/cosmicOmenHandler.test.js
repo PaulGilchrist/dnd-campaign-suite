@@ -166,6 +166,38 @@ describe('cosmicOmenHandler.handle', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+    // the lane-10 pin above corrupts the STORED bucket. Here the stored bucket
+    // is ABSENT and the usesMax leg is non-finite — the automation EXPRESSION
+    // evaluator's ±Infinity face named in the lane-10 guard comment (a string
+    // max like 'abc' would fail `usesMax > 0` and SKIP the gate entirely — no
+    // NaN write, a different face). `Infinity <= 0` is FALSE → the zero gate
+    // would PASS → consumeOmenUses would write Infinity−1 = infinite uses. The
+    // single-operand guard validates the resolved counter REGARDLESS of stored
+    // presence.
+    it('corrupt uses max (evaluator ±Infinity) + ABSENT stored uses refuses at the gate: exact popup, zero writes, no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRuntime({ uses: null, omen: JSON.stringify(WEAL) }); // stored ABSENT
+        evaluateAutoExpression.mockReturnValue(Infinity);
+
+        const result = await handle(makeAction({ uses_expression: 'cha-mod' }), STATS, CAMPAIGN);
+
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Cosmic Omen',
+                description: 'Cosmic Omen could not be used — its stored cosmicOmenUses counter is invalid. Nothing was spent.',
+                automation: { type: 'cosmic_omen', uses_expression: 'cha-mod' },
+            },
+        });
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
+        expect(addEntry).not.toHaveBeenCalled();
+    });
+
     it('corrupt stored uses at spend time (post-gate) refuses the whole feature: no uses write, no pending write, no log (NaN-GATE FENCE S lane 11)', async () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
         // The gate read sees a finite 3; the spend read sees the corrupt bucket

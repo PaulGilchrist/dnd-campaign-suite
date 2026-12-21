@@ -61,6 +61,44 @@ async function checkManeuverSizeGate(maneuver, targetName, playerStats, campaign
     };
 }
 
+// #27 family extension (charter Class-C — the runner-lane Rally twin of
+// fixpass#906's gateManeuveringAllies in executeAttackRider.js, which itself
+// mirrors the bonus-action lane's canonical gateRallyAllies (MN-016) in
+// executeActionManeuvers.js): the rallyChoice picker opens only when an ally
+// exists, so this executor gates ally availability BEFORE roll/expend — a
+// no-allies click NEVER rolls: no die spent, no "Rolled d8 for X" copy, no
+// discard face (the pre-fix face rolled at the roll site and buildRallyModal's
+// no-allies branch then discarded the ALREADY-ROLLED die with zero spend and
+// zero log — the player saw "you rolled X" then nothing). The predicate is
+// the picker's OWN offer set — rallyChoice offers ANY non-self creature (no
+// type filter; the maneuvering picker's narrower player-type set belongs to
+// that lane's gate, and a narrower set here would refuse a picker that would
+// have offered a monster ally). Refusal shape mirrors both gates:
+// automation_info popup + ability_use log row (flushed by the existing log
+// lane) — no dieValue, no expendedDie, no stamp.
+async function gateRallyAllies(maneuver, playerStats, campaignName) {
+    if (maneuver.effect !== 'temp_hp') return null;
+    const cs = await getCombatContext(campaignName);
+    const creatures = cs && cs.creatures ? cs.creatures : [];
+    const allies = creatures.filter(c => c.name !== playerStats.name);
+    if (allies.length > 0) return null;
+    const description = `${maneuver.name}: No allies available to receive Rally.`;
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: maneuver.name,
+            description,
+        },
+        logEntries: [{
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: maneuver.name,
+            description,
+        }],
+    };
+}
+
 export async function executeManeuver(action, playerStats, campaignName, maneuverName) {
     const auto = action.automation;
     const maneuver = await findManeuver(maneuverName, playerStats.rules);
@@ -88,6 +126,24 @@ export async function executeManeuver(action, playerStats, campaignName, maneuve
 
     const sizeRefusal = await checkManeuverSizeGate(maneuver, targetName, playerStats, campaignName, auto);
     if (sizeRefusal) return sizeRefusal;
+
+    // #27 (charter Class-C family extension — the runner-lane Rally twin of
+    // fixpass#906's gateManeuveringAllies): ally gate BEFORE the die roll
+    // (Rally MN-016 gateRallyAllies shape) — the rallyChoice picker offers a
+    // non-self ally; with none on the board the lane refuses without rolling,
+    // spending, or stamping.
+    const allyRefusal = await gateRallyAllies(maneuver, playerStats, campaignName);
+    if (allyRefusal) return allyRefusal;
+
+    // fixpass#910 census item 1 (charter Class-C — the runner-lane Riposte twin
+    // of executeActionManeuvers.js executeRiposteReaction's pre-roll no-attack
+    // gate): melee_attack_reaction ∉ PICKER_EFFECTS, so the die is rolled AND
+    // spent at handle time below — the no-attack refusal must fire BEFORE the
+    // roll/spend, or the player wastes an already-spent die on "No melee
+    // attack available." (the pre-fix face rolled + spent at the roll site and
+    // runRiposte's no-attack popup then discarded the SPENT die).
+    const riposteRefusal = gateRiposteAttack(maneuver, playerStats);
+    if (riposteRefusal) return riposteRefusal;
 
     const { dieValue, dieDescription, expendedDie, superiorityDieSize } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
     // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-19 BATCH 5, #821 remainder
@@ -161,7 +217,19 @@ const RUNNER_STEPS = [
         test: m => m.effect === 'ac_bonus_and_swap',
         run: async (m, d, ctx) => buildBaitAndSwitchModal({
     maneuver: m,
+    // Modal UI copy, NOT a flushed row — keeps the declarative effect text
+    // (the sibling's landed #26 shape pins this same split; the picker UI
+    // describes what choosing will grant).
     description: d + ` You or an ally gains +${ctx.dieValue} AC until the start of your next turn.`,
+    // #26 honesty (owner ruling 2026-12-20 W-LOGFAMILY, the #866 precedent —
+    // Class-C family extension of the executeActionManeuvers.js
+    // bait-and-switch twin, fixpass#881): the OPEN row carries NO declarative
+    // effect claim — the row flushes while the picker is open, BEFORE the
+    // maneuver resolves (a cancelled pick gains nothing and spends nothing).
+    // Picker-instruction wording; the confirm leg's grant row
+    // (executeBaitAndSwitchChoice, combatSuperiorityUtils.js) records what
+    // landed.
+    logDescription: d + ` Choose yourself or a willing ally to gain +${ctx.dieValue} AC until the start of your next turn.`,
     dieValue: ctx.dieValue,
     expendedDie: ctx.expendedDie,
     playerStats: ctx.playerStats,
@@ -288,7 +356,12 @@ async function applyNextAttackAdvantage(maneuver, targetName, playerStats, campa
 async function applyAdvantageAndDamage(maneuver, targetName, dieValue, playerStats, campaignName) {
     await setRuntimeValue(playerStats.name, 'feintingAttackDieValue', dieValue, campaignName);
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const currentRound = getCurrentCombatRound();
+    // B5-11 canonical read (#889 family completion — the Feinting-Attack twin
+    // of the weaponMasteryHandler Vex/Sap stamps): threaded campaignName. The
+    // unthreaded read resolved the constant 1 (combatData.js:80/:113 —
+    // getCombatSummary(undefined) is null) and persisted a wrong appliedRound
+    // into the te row from round 2 onward.
+    const currentRound = getCurrentCombatRound(campaignName);
     const newEffect = {
         target: playerStats.name,
         source: maneuver.name,
@@ -357,7 +430,7 @@ async function runManeuverSave(maneuver, auto, targetName, playerStats, campaign
     return description;
 }
 
-async function buildBaitAndSwitchModal({ maneuver, description, dieValue, expendedDie, playerStats, campaignName }) {
+async function buildBaitAndSwitchModal({ maneuver, description, logDescription, dieValue, expendedDie, playerStats, campaignName }) {
     const cs = await getCombatContext(campaignName);
     const allies = cs?.creatures?.filter(c =>
         c.name !== playerStats.name
@@ -370,7 +443,11 @@ async function buildBaitAndSwitchModal({ maneuver, description, dieValue, expend
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: maneuver.name,
-        description,
+        // #26 honesty: the OPEN row carries picker-instruction wording, never
+        // a declarative effect claim (the sibling executeActionManeuvers.js
+        // bait-and-switch twin carries the same ruling); the confirm leg's
+        // grant row (executeBaitAndSwitchChoice) records what landed.
+        description: logDescription,
     };
     return {
         type: 'modal',
@@ -409,13 +486,27 @@ async function buildRallyModal({
     const cs = await getCombatContext(campaignName);
     const allies = cs?.creatures?.filter(c => c.name !== playerStats.name) || [];
     if (allies.length === 0) {
+        // Defensive safety-net only: the pre-roll gateRallyAllies at the roll
+        // site already refuses a no-allies board BEFORE the roll (#27
+        // family extension of fixpass#906). This face can fire only if a
+        // concurrent creature removal lands between the gate's combat-context
+        // read and this re-read. Same refusal shape as the gate (Class-D row
+        // honesty — same row class, same stamps): honest popup + ability_use
+        // log row, no dieValue/expendedDie claims.
+        const description = `${maneuver.name}: No allies available to receive Rally.`;
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: maneuver.name,
-                description: `${maneuver.name}: No allies available to receive Rally.`,
+                description,
             },
+            logEntries: [{
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: maneuver.name,
+                description,
+            }],
         };
     }
     const allyOptions = allies.map(a => ({ label: a.name, value: a.name }));
@@ -480,6 +571,44 @@ async function runDamageReduction(maneuver, playerStats, dieValue, campaignName)
     return description;
 }
 
+// fixpass#910 census item 1 (charter Class-C — mirror the executeActionManeuvers.js
+// Riposte twin's pre-roll no-attack gate: executeRiposteReaction refuses
+// "No melee attack available." BEFORE rollManeuverDie/expendSuperiorityDie).
+// melee_attack_reaction ∉ PICKER_EFFECTS, so this lane rolls AND spends at
+// handle time (the dispatcher's roll/spend legs run BEFORE runRiposte) — the
+// old in-step no-attack popup discarded an ALREADY-SPENT die (worse than
+// discard: the player paid a resource for nothing). The attack-presence gate
+// fires BEFORE the roll/spend (gateRallyAllies #27 / checkManeuverSizeGate
+// MN-015 gate-at-handle shape): refusal face = automation_info popup +
+// ability_use log row (flushed by the existing log lane) — no dieValue, no
+// expendedDie, no stamp. The attack selection is the twin's OWN predicate
+// (melee first, any-attack fallback), shared with runRiposte below so gate
+// and step can never disagree.
+function findRiposteAttack(playerStats) {
+    const meleeAttacks = filterMeleeAttacks(playerStats.attacks);
+    return meleeAttacks.length > 0 ? meleeAttacks[0] : (playerStats.attacks || [])[0];
+}
+
+function gateRiposteAttack(maneuver, playerStats) {
+    if (maneuver.effect !== 'melee_attack_reaction') return null;
+    if (findRiposteAttack(playerStats)) return null;
+    const description = `${maneuver.name}: No melee attack available.`;
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: maneuver.name,
+            description,
+        },
+        logEntries: [{
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: maneuver.name,
+            description,
+        }],
+    };
+}
+
 async function runRiposte({ maneuver, auto, description, targetName, dieValue, superiorityDieSize, playerStats, campaignName }) {
     await setRuntimeValue(playerStats.name, 'pendingRiposteDieValue', dieValue, campaignName);
 
@@ -490,20 +619,12 @@ async function runRiposte({ maneuver, auto, description, targetName, dieValue, s
         description = description.replace(`Target: ${targetName}.`, `Target: ${riposteTarget}.`);
     }
 
-    const meleeAttacks = filterMeleeAttacks(playerStats.attacks);
-    const attack = meleeAttacks.length > 0 ? meleeAttacks[0] : (playerStats.attacks || [])[0];
-
-    if (!attack) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: maneuver.name,
-                description: `${maneuver.name}: No melee attack available.`,
-                automation: auto,
-            },
-        };
-    }
+    // gateRiposteAttack (dispatcher, BEFORE the roll/spend) guarantees an
+    // attack exists on this lane — the no-attack refusal face lives there,
+    // not here (the old in-step popup discarded the ALREADY-SPENT die:
+    // fixpass#910 census item 1). Same predicate as the gate, so the two can
+    // never disagree.
+    const attack = findRiposteAttack(playerStats);
 
     const logEntry = {
         type: 'ability_use',

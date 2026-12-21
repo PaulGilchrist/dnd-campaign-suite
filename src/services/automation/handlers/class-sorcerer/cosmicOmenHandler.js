@@ -17,19 +17,22 @@ function checkOmenUses(usesMax, playerName, featureName, campaignName, auto) {
     const usesKey = getRuntimeUsesKey(featureName);
     const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
     const currentUses = Number(storedUses ?? usesMax);
-    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 10 — the
-    // reactionDamageHandler:682-703 evaluator-default precedent): a corrupt
-    // stored bucket coerces to NaN, and `NaN <= 0` is FALSE — the zero gate
-    // below would PASS and consumeOmenUses would write NaN−1 (counter back to
-    // "full" = infinite uses). TWO-operand presence form: the usesMax leg can
-    // be the automation EXPRESSION evaluator (resolveOmenUsesMax — can return
-    // ±Infinity), so only a PRESENT non-finite stored bucket is refused; an
-    // absent key keeps the rules-true usesMax baseline. Refuse loudly naming
-    // the defect, ZERO writes, NO no_uses_remaining refusal row (developer
-    // guard — a corrupt store is NOT an exhaustion face). Finiteness, not
-    // typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses gate — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 10, the
+    // reactionDamageHandler:682-703 evaluator-default precedent — SINGLE-operand
+    // form per the SESSION 29 wave-77 absent-stored ruling, digest #25
+    // residual): a corrupt stored bucket coerces to NaN, AND — the divergent
+    // face the TIER-2 two-operand presence form missed (stored absent → first
+    // operand FALSE) — an ABSENT stored bucket flows the corrupt usesMax leg
+    // into currentUses the same way (resolveOmenUsesMax can return ±Infinity
+    // from the automation EXPRESSION evaluator — `Infinity <= 0` is FALSE, the
+    // zero gate below would PASS, and consumeOmenUses would write Infinity−1 =
+    // infinite uses). The guard validates the resolved counter's finitude
+    // REGARDLESS of stored presence (the healingHandler:626 /
+    // reactionDamageHandler:181 fail-closed idiom). Refuse loudly naming the
+    // defect, ZERO writes, NO no_uses_remaining refusal row (developer guard —
+    // a corrupt pool is NOT an exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses gate — ${usesKey} is not a finite number (corrupt stored bucket or corrupt uses max):`, playerName, { storedUses, usesMax });
         return infoPopup(featureName, `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
     }
     if (currentUses <= 0) {
@@ -48,15 +51,17 @@ async function consumeOmenUses(usesMax, playerName, featureName, campaignName, a
     const currentUses = Number(storedUses ?? usesMax);
     // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 11 —
     // UNGATED SPEND: this lane wrote IMMEDIATELY after the read with NO zero
-    // gate at all, so a corrupt stored bucket wrote NaN−1 straight through).
-    // Same TWO-operand presence form as checkOmenUses (the usesMax leg can be
-    // the expression evaluator — not provably finite); an absent key keeps the
-    // rules-true usesMax baseline. Refuse loudly naming the defect, ZERO
-    // writes; handle() propagates the popup so the pending bonus and the
-    // ability_use row are never fabricated for a refused press. Finiteness,
-    // not typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+    // gate at all, so a corrupt bucket wrote NaN−1 straight through). Same
+    // SINGLE-operand form as checkOmenUses per the SESSION 29 wave-77
+    // absent-stored ruling (digest #25 residual): the corrupt face is a
+    // corrupt stored bucket OR an absent stored bucket flowing the corrupt
+    // usesMax leg (±Infinity evaluator) — validated REGARDLESS of stored
+    // presence (the healingHandler:626 idiom). Refuse loudly naming the
+    // defect, ZERO writes; handle() propagates the popup so the pending bonus
+    // and the ability_use row are never fabricated for a refused press.
+    // Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[cosmicOmenHandler] Refusing Cosmic Omen uses spend — ${usesKey} is not a finite number (corrupt stored bucket or corrupt uses max):`, playerName, { storedUses, usesMax });
         return infoPopup(featureName, `${featureName} could not be used — its stored ${usesKey} counter is invalid. Nothing was spent.`, auto);
     }
     await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);

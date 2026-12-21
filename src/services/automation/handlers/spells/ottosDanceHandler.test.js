@@ -1,16 +1,27 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-20
 /**
- * ottoDanceHandler — initial-cast lane for Otto's Irresistible Dance
- * (2024-only spell; the 5e disk carries no row). Everything is pinned
- * through `handle`, the only production entry point
- * (automation/index.js:251 handleOttoDance): the exported
+ * ottoDanceHandler — initial-cast lane for Otto's Irresistible Dance,
+ * ruleset-gated by fix#37 (owner ruling SESSION 29 wave-77 "approve
+ * ruleset-gating the initial save (5e: none; 2024: keep)"; both book texts
+ * web-verified 2026-12-20):
+ *  - 2024 (PHB'24 p.303): the initial WIS save EXISTS — "One creature that
+ *    you can see within range must make a Wisdom saving throw"; success
+ *    dances until end of next turn, failure is Charmed + speed_zero with the
+ *    action-based repeat save.
+ *  - 5e (SRD 5.1): NO initial save — "The target begins a comic dance in
+ *    place"; the dance applies IMMEDIATELY (speed_zero + dance te; NO Charmed
+ *    — the 2014 charm line is the immunity clause, not a condition grant),
+ *    escape is the action-based WIS save on the te reroll lane.
+ * Everything is pinned through `handle`, the only production entry point
+ * (automation/index.js handleOttoDance dispatch): the exported
  * `processOttoDanceSuccessSave` helper has no other caller, so direct
  * tests would only re-exercise the same lane.
  *
  * Rules-critical pins (owner duration law, 2026-11-29):
- *  - failed save ⇒ {rounds:10, until:'combat'} concentration BACKSTOP clock
- *    (CONCENTRATION remains the primary ender — first seam wins);
- *  - successful save ⇒ speed_zero with rounds:undefined +
+ *  - 2024 failed save / 5e dance ⇒ {rounds:10, until:'combat'} concentration
+ *    BACKSTOP clock (CONCENTRATION remains the primary ender — first seam
+ *    wins);
+ *  - 2024 successful save ⇒ speed_zero with rounds:undefined +
  *    expireOnCreatureName (end-of-next-turn anchor, NOT a hold).
  *
  * zoneDurationClock and targetEffectsBucket run REAL (behavioural duration
@@ -89,6 +100,20 @@ const castSetup = (opts = {}) => setupCast({
   ...opts,
 });
 
+// fix#37: assertions over the 5e lane's writes — 'charmed' must NEVER be
+// written as a condition, and no activeConditionMeta row may be orphaned
+// (the escape reroll DC rides te.dc; the applyDamage charm-strip hygiene
+// family forbids meta without its condition).
+const charmedConditionWrites = () => setRuntimeValue.mock.calls.filter(
+  ([, key, value]) => key === 'activeConditions' && (value || []).some(c => String(c).toLowerCase() === 'charmed')
+);
+const conditionMetaWrites = () => setRuntimeValue.mock.calls.filter(
+  ([, key]) => key === 'activeConditionMeta'
+);
+const saveResultLogRows = () => addEntry.mock.calls.filter(
+  ([, entry]) => entry.type === 'save_result'
+);
+
 beforeEach(() => {
   vi.clearAllMocks();
   // B2-4: clearAllMocks PRESERVES implementations — re-seed the oracle default
@@ -97,6 +122,7 @@ beforeEach(() => {
 });
 
 describe('ottosDanceHandler.handle', () => {
+  // ── Shared pre-gate lane (ruleset-agnostic — all return before the fix#37 gate) ──
   it('returns popup when combat context is missing or has no creatures', async () => {
     for (const combatContext of [null, { creatures: [] }]) {
       getCombatContext.mockResolvedValue(combatContext);
@@ -160,52 +186,6 @@ describe('ottosDanceHandler.handle', () => {
     });
   });
 
-  it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+speed_zero on fail)', async () => {
-    castSetup({ saveResult: { success: false } });
-    isCharmedImmune.mockResolvedValue(false);
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-    expect(isCharmedImmune).toHaveBeenCalled();
-    expect(createSaveListener).toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName);
-  });
-
-  it('builds WIS save prompt for resolved target, links ability_use log, Heightened adds disadvantage', async () => {
-    castSetup({ promptId: 'otto-prompt' });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
-    expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'WIS',
-      saveDc: 15,
-      dcSuccess: 'none',
-      disadvantage: false,
-    });
-    expect(addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'TestCaster',
-        abilityName: "Otto's Irresistible Dance",
-        promptId: 'otto-prompt',
-      }),
-    );
-
-    castSetup({ dc: 20 });
-    await handle(makeAction({}, { metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
-
-    expect(createSaveListener).toHaveBeenLastCalledWith(campaignName, {
-      targetName: 'Goblin',
-      saveType: 'WIS',
-      saveDc: 20,
-      dcSuccess: 'none',
-      disadvantage: true,
-    });
-  });
-
   it('stores spell last attack for rollback before the save resolves', async () => {
     castSetup({ dc: 20 });
 
@@ -220,122 +200,372 @@ describe('ottosDanceHandler.handle', () => {
     });
   });
 
-  describe('successful save', () => {
-    it('records save result, re-adds speed_zero case-insensitively preserving others, anchors expiration to the caster, logs the condition, and returns full popup copy', async () => {
-      castSetup({
-        saveResult: { success: true, roll: 18, total: 22 },
-        activeConditions: ['SPEED_ZERO', 'frightened'],
-      });
+  // ── fix#37 — 2024 edition: the initial WIS save is KEPT (PHB'24 p.303) ──────
+  describe('2024 ruleset — initial WIS save KEPT (PHB 2024 p.303)', () => {
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+speed_zero on fail)', async () => {
+      castSetup({ saveResult: { success: false } });
+      isCharmedImmune.mockResolvedValue(false);
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null, []);
 
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      expect(isCharmedImmune).toHaveBeenCalled();
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName);
+    });
+
+    it('builds WIS save prompt for resolved target, links ability_use log, Heightened adds disadvantage', async () => {
+      castSetup({ promptId: 'otto-prompt' });
+
+      await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+      expect(resolveTarget).toHaveBeenCalledWith(campaignName, 'TestCaster');
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
-        saveResult: 'success',
-        roll: 18,
-        total: 22,
-        conditions: [],
-        appliedDamage: 0,
+        saveType: 'WIS',
+        saveDc: 15,
+        dcSuccess: 'none',
+        disadvantage: false,
       });
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'TestCaster',
+          abilityName: "Otto's Irresistible Dance",
+          promptId: 'otto-prompt',
+        }),
+      );
+
+      castSetup({ dc: 20 });
+      await handle(makeAction({}, { metaCtx: { metamagicHeighten: true } }), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+      expect(createSaveListener).toHaveBeenLastCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveType: 'WIS',
+        saveDc: 20,
+        dcSuccess: 'none',
+        disadvantage: true,
+      });
+    });
+
+    describe('successful save', () => {
+      it('records save result, re-adds speed_zero case-insensitively preserving others, anchors expiration to the caster, logs the condition, and returns full popup copy', async () => {
+        castSetup({
+          saveResult: { success: true, roll: 18, total: 22 },
+          activeConditions: ['SPEED_ZERO', 'frightened'],
+        });
+
+        const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+          targetName: 'Goblin',
+          saveResult: 'success',
+          roll: 18,
+          total: 22,
+          conditions: [],
+          appliedDamage: 0,
+        });
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditions',
+          ['frightened', 'speed_zero'],
+          campaignName,
+        );
+        expect(addExpiration).toHaveBeenCalledWith({
+          attackerName: 'TestCaster',
+          targetName: 'Goblin',
+          effects: [{ type: 'speed_zero', condition: 'speed_zero' }],
+          campaignName,
+          rounds: undefined,
+          expireOnCreatureName: 'TestCaster',
+        });
+        expect(addEntry).toHaveBeenCalledWith(
+          campaignName,
+          expect.objectContaining({
+            type: 'condition',
+            action: 'applied',
+            characterName: 'Goblin',
+            condition: 'Speed 0',
+            reason: "Otto's Irresistible Dance (successful save)",
+          }),
+        );
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe(
+          'Goblin succeeded on WIS save and dances comically until the end of its next turn, spending all movement in place.',
+        );
+      });
+
+      it('defaults missing roll/total to 0 in the save result', async () => {
+        castSetup({ saveResult: { success: true } });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+          targetName: 'Goblin',
+          saveResult: 'success',
+          roll: 0,
+          total: 0,
+          conditions: [],
+          appliedDamage: 0,
+        });
+      });
+    });
+
+    describe('failed save', () => {
+      it('persists Charmed + speed_zero (deduped, preserving others) with merged condition meta, condition log, and rules-text popup', async () => {
+        castSetup({
+          saveResult: { success: false },
+          activeConditions: ['charmed', 'speed_zero', 'frightened'],
+          activeConditionMeta: { frightened: { dc: 13, ability: 'wis' } },
+        });
+
+        const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditions',
+          ['frightened', 'charmed', 'speed_zero'],
+          campaignName,
+        );
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditionMeta',
+          {
+            frightened: { dc: 13, ability: 'wis' },
+            charmed: { dc: 15, ability: 'wis' },
+          },
+          campaignName,
+        );
+        expect(addEntry).toHaveBeenCalledWith(
+          campaignName,
+          expect.objectContaining({
+            type: 'condition',
+            action: 'applied',
+            characterName: 'Goblin',
+            condition: 'Charmed, Speed 0',
+            reason: "Otto's Irresistible Dance",
+          }),
+        );
+        expect(result.payload.description).toBe(
+          "Goblin failed WIS save and is Charmed with Speed 0. While Charmed, the target has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it.",
+        );
+      });
+
+      it('registers the concentration dance targetEffect, replacing an existing effect from the same caster', async () => {
+        const danceEffect = {
+          target: 'Goblin',
+          effect: 'ottos_irresistible_dance',
+          source: 'TestCaster',
+          dc: 15,
+          duration: 'concentration',
+          conditions: ['charmed', 'speed_zero'],
+        };
+
+        castSetup({ saveResult: { success: false } });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'campaign',
+          'targetEffects',
+          [danceEffect],
+          campaignName,
+        );
+
+        castSetup({
+          saveResult: { success: false },
+          targetEffects: [{ ...danceEffect, dc: 12, conditions: ['charmed'] }],
+        });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenLastCalledWith(
+          'campaign',
+          'targetEffects',
+          [danceEffect],
+          campaignName,
+        );
+      });
+
+      it('tolerates null and non-array stored collections', async () => {
+        castSetup({
+          saveResult: { success: false },
+          activeConditions: null,
+          targetEffects: null,
+          activeConditionMeta: null,
+        });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditions',
+          ['charmed', 'speed_zero'],
+          campaignName,
+        );
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'campaign',
+          'targetEffects',
+          [expect.objectContaining({ target: 'Goblin', effect: 'ottos_irresistible_dance' })],
+          campaignName,
+        );
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditionMeta',
+          expect.objectContaining({ charmed: { dc: 15, ability: 'wis' } }),
+          campaignName,
+        );
+
+        castSetup({ saveResult: { success: false }, activeConditions: 'not-an-array' });
+        setRuntimeValue.mockClear();
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditions',
+          ['charmed', 'speed_zero'],
+          campaignName,
+        );
+      });
+
+      it('logs save_result with DC and roll outcome, defaulting missing roll/total to 0', async () => {
+        castSetup({ saveResult: { success: false, roll: 7, total: 11 } });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(addEntry).toHaveBeenCalledWith(
+          campaignName,
+          expect.objectContaining({
+            type: 'save_result',
+            rollType: 'save-ottos-dance',
+            characterName: 'TestCaster',
+            targetName: 'Goblin',
+            saveDc: 15,
+            saveType: 'WIS',
+            success: false,
+          }),
+        );
+        expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+          targetName: 'Goblin',
+          saveResult: 'failure',
+          roll: 7,
+          total: 11,
+          conditions: ['charmed', 'speed_zero'],
+          appliedDamage: 0,
+        });
+
+        castSetup({ saveResult: { success: false } });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, {
+          targetName: 'Goblin',
+          saveResult: 'failure',
+          roll: 0,
+          total: 0,
+          conditions: ['charmed', 'speed_zero'],
+          appliedDamage: 0,
+        });
+      });
+
+      it('adds the concentration backstop expiration clock (authored 1 minute ⇒ 10 rounds, combat-scoped)', async () => {
+        castSetup({ saveResult: { success: false } });
+
+        await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(addExpiration).toHaveBeenCalledWith({
+          attackerName: 'TestCaster',
+          targetName: 'Goblin',
+          effects: [
+            { type: 'charmed', condition: 'charmed' },
+            { type: 'speed_zero', condition: 'speed_zero' },
+          ],
+          campaignName,
+          rounds: 10,
+          until: 'combat',
+        });
+      });
+
+      it('still applies the conditions and returns the Charmed popup when every log write rejects', async () => {
+        castSetup({ saveResult: { success: false } });
+        addEntry
+          .mockRejectedValueOnce(new Error('log error'))
+          .mockRejectedValueOnce(new Error('log error'))
+          .mockRejectedValueOnce(new Error('log error'));
+
+        const result = await handle(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+          'Goblin',
+          'activeConditions',
+          ['charmed', 'speed_zero'],
+          campaignName,
+        );
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('Charmed');
+      });
+    });
+  });
+
+  // ── fix#37 — 5e edition: NO initial save (SRD 5.1 "begins a comic dance") ───
+  describe('5e ruleset — NO initial save (SRD 5.1)', () => {
+    it('FALSIFIER: a NON-immune 5e target takes NO initial save — the dance applies immediately (no save prompt, speed_zero written, charmed NEVER written, no meta orphan)', async () => {
+      castSetup();
+
+      const result = await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null, []);
+
+      // THE defect pin: no initial save prompt is armed under 5e.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      // The dance applies directly — speed_zero, no charmed (the 2014 spell
+      // grants no Charmed condition; its charm line is the immunity clause).
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['speed_zero'], campaignName);
+      expect(charmedConditionWrites()).toHaveLength(0);
+      expect(conditionMetaWrites()).toHaveLength(0);
+      // Honest popup — no save claim.
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        'Goblin begins a comic dance in place — no saving throw (5e rules). It must use all its movement to dance in place, has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it.',
+      );
+    });
+
+    it('an ABSENT rules field defaults to the 5e lane (is2024 explicit-wins, defaults \'5e\')', async () => {
+      castSetup();
+
+      // makePlayerStats() carries NO rules field — the production shape of a
+      // legacy/absent character; the canonical reader must route it to 5e.
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['speed_zero'], campaignName);
+    });
+
+    it('re-adds speed_zero case-insensitively preserving other conditions', async () => {
+      castSetup({ activeConditions: ['SPEED_ZERO', 'frightened'] });
+
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
+
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'activeConditions',
         ['frightened', 'speed_zero'],
         campaignName,
       );
-      expect(addExpiration).toHaveBeenCalledWith({
-        attackerName: 'TestCaster',
-        targetName: 'Goblin',
-        effects: [{ type: 'speed_zero', condition: 'speed_zero' }],
-        campaignName,
-        rounds: undefined,
-        expireOnCreatureName: 'TestCaster',
-      });
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'condition',
-          action: 'applied',
-          characterName: 'Goblin',
-          condition: 'Speed 0',
-          reason: "Otto's Irresistible Dance (successful save)",
-        }),
-      );
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe(
-        'Goblin succeeded on WIS save and dances comically until the end of its next turn, spending all movement in place.',
-      );
     });
 
-    it('defaults missing roll/total to 0 in the save result', async () => {
-      castSetup({ saveResult: { success: true } });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'success',
-        roll: 0,
-        total: 0,
-        conditions: [],
-        appliedDamage: 0,
-      });
-    });
-  });
-
-  describe('failed save', () => {
-    it('persists Charmed + speed_zero (deduped, preserving others) with merged condition meta, condition log, and rules-text popup', async () => {
-      castSetup({
-        saveResult: { success: false },
-        activeConditions: ['charmed', 'speed_zero', 'frightened'],
-        activeConditionMeta: { frightened: { dc: 13, ability: 'wis' } },
-      });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['frightened', 'charmed', 'speed_zero'],
-        campaignName,
-      );
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditionMeta',
-        {
-          frightened: { dc: 13, ability: 'wis' },
-          charmed: { dc: 15, ability: 'wis' },
-        },
-        campaignName,
-      );
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'condition',
-          action: 'applied',
-          characterName: 'Goblin',
-          condition: 'Charmed, Speed 0',
-          reason: "Otto's Irresistible Dance",
-        }),
-      );
-      expect(result.payload.description).toBe(
-        "Goblin failed WIS save and is Charmed with Speed 0. While Charmed, the target has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it.",
-      );
-    });
-
-    it('registers the concentration dance targetEffect, replacing an existing effect from the same caster', async () => {
+    it('registers the dance targetEffect with conditions [speed_zero] ONLY, replacing an existing effect from the same caster', async () => {
       const danceEffect = {
         target: 'Goblin',
         effect: 'ottos_irresistible_dance',
         source: 'TestCaster',
         dc: 15,
         duration: 'concentration',
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['speed_zero'],
       };
 
-      castSetup({ saveResult: { success: false } });
+      castSetup();
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
@@ -345,11 +575,10 @@ describe('ottosDanceHandler.handle', () => {
       );
 
       castSetup({
-        saveResult: { success: false },
-        targetEffects: [{ ...danceEffect, dc: 12, conditions: ['charmed'] }],
+        targetEffects: [{ ...danceEffect, dc: 12, conditions: ['charmed', 'speed_zero'] }],
       });
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenLastCalledWith(
         'campaign',
@@ -359,123 +588,63 @@ describe('ottosDanceHandler.handle', () => {
       );
     });
 
-    it('tolerates null and non-array stored collections', async () => {
-      castSetup({
-        saveResult: { success: false },
-        activeConditions: null,
-        targetEffects: null,
-        activeConditionMeta: null,
-      });
+    it('arms the concentration backstop expiration clock (authored 1 minute ⇒ 10 rounds, combat-scoped) with the speed_zero effect only', async () => {
+      castSetup();
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed', 'speed_zero'],
-        campaignName,
-      );
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'campaign',
-        'targetEffects',
-        [expect.objectContaining({ target: 'Goblin', effect: 'ottos_irresistible_dance' })],
-        campaignName,
-      );
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditionMeta',
-        expect.objectContaining({ charmed: { dc: 15, ability: 'wis' } }),
-        campaignName,
-      );
-
-      castSetup({ saveResult: { success: false }, activeConditions: 'not-an-array' });
-      setRuntimeValue.mockClear();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed', 'speed_zero'],
-        campaignName,
-      );
-    });
-
-    it('logs save_result with DC and roll outcome, defaulting missing roll/total to 0', async () => {
-      castSetup({ saveResult: { success: false, roll: 7, total: 11 } });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'save_result',
-          rollType: 'save-ottos-dance',
-          characterName: 'TestCaster',
-          targetName: 'Goblin',
-          saveDc: 15,
-          saveType: 'WIS',
-          success: false,
-        }),
-      );
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'failure',
-        roll: 7,
-        total: 11,
-        conditions: ['charmed', 'speed_zero'],
-        appliedDamage: 0,
-      });
-
-      castSetup({ saveResult: { success: false } });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'failure',
-        roll: 0,
-        total: 0,
-        conditions: ['charmed', 'speed_zero'],
-        appliedDamage: 0,
-      });
-    });
-
-    it('adds the concentration backstop expiration clock (authored 1 minute ⇒ 10 rounds, combat-scoped)', async () => {
-      castSetup({ saveResult: { success: false } });
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
 
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
         targetName: 'Goblin',
-        effects: [
-          { type: 'charmed', condition: 'charmed' },
-          { type: 'speed_zero', condition: 'speed_zero' },
-        ],
+        effects: [{ type: 'speed_zero', condition: 'speed_zero' }],
         campaignName,
         rounds: 10,
         until: 'combat',
       });
     });
 
-    it('still applies the conditions and returns the Charmed popup when every log write rejects', async () => {
-      castSetup({ saveResult: { success: false } });
-      addEntry
-        .mockRejectedValueOnce(new Error('log error'))
-        .mockRejectedValueOnce(new Error('log error'))
-        .mockRejectedValueOnce(new Error('log error'));
+    it('records the counterspell-rollback ledger with the applied condition and no roll (saveless-application precedent)', async () => {
+      castSetup();
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
 
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin',
-        'activeConditions',
-        ['charmed', 'speed_zero'],
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'failure',
+        roll: 0,
+        total: 0,
+        conditions: ['speed_zero'],
+        appliedDamage: 0,
+      });
+    });
+
+    it('logs the cast and the condition honestly — NO save_result row (no save was rolled, B2-3 no-save-no-claim)', async () => {
+      castSetup();
+
+      await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null);
+
+      expect(addEntry).toHaveBeenCalledWith(
         campaignName,
+        expect.objectContaining({
+          type: 'ability_use',
+          characterName: 'TestCaster',
+          abilityName: "Otto's Irresistible Dance",
+          description: "TestCaster casts Otto's Irresistible Dance on Goblin! Goblin begins a comic dance in place — the 5e spell grants no initial saving throw.",
+        }),
       );
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Charmed');
+      expect(addEntry).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          type: 'condition',
+          action: 'applied',
+          characterName: 'Goblin',
+          condition: 'Speed 0',
+          reason: "Otto's Irresistible Dance",
+          note: expect.stringContaining('begins a comic dance in place'),
+        }),
+      );
+      // B2-3: no save was rolled ⇒ no save_result row may claim one.
+      expect(saveResultLogRows()).toHaveLength(0);
     });
   });
 });

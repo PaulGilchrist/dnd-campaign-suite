@@ -6,6 +6,35 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 async function applyPatientDefense({ action, auto, playerStats, playerName, campaignName, isHeightened, cost, currentFocus }) {
+    // No-fallback law (B5-13 / charter Class A — the automationExpressions
+    // resolveMartialArtsDie template): the Heightened temp-HP die is
+    // VALIDATE-FIRST, resolved BEFORE the first write (the Focus spend below).
+    // The fabricated `|| 4` default silently rolled 2×d4 temp HP for a monk
+    // entry that lost its die (data defect — both disk ladders author the die on
+    // every monk level: 2014 d4→d10, 2024 d6→d12). FAIL CLOSED: loud
+    // console.error + defect-naming popup, ZERO writes (no FP spend, no Dodge
+    // buff, no temp HP, no te rider, no log row). Finiteness, not typeof.
+    let martialArtsDie = null;
+    if (isHeightened) {
+        const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+        const rawDie = classLevel?.martial_arts_die;
+        const die = Number(rawDie);
+        if (rawDie === undefined || !Number.isFinite(die) || die <= 0) {
+            console.error('[patientDefenseHandler] Refusing Heightened Patient Defense — martial arts die is missing or corrupt:', playerName, rawDie);
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name}: the stored martial arts die is missing or corrupt — the temporary hit points could not be rolled. Nothing was spent.`,
+                    automation: auto,
+                },
+            };
+        }
+        martialArtsDie = die;
+    }
+
     await setRuntimeValue(playerName, 'focusPoints', currentFocus - cost, campaignName);
     window.dispatchEvent(new CustomEvent('focus-points-updated'));
 
@@ -24,9 +53,9 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
         ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
     }
 
-    // Add temp HP for heightened version
+    // Add temp HP for heightened version (martialArtsDie validated above —
+    // never a fabricated d4)
     if (isHeightened) {
-        const martialArtsDie = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.martial_arts_die || 4;
         tempHpRoll = rollDie(martialArtsDie) + rollDie(martialArtsDie);
         const existingTempHp = Number(getRuntimeValue(playerName, 'tempHp', campaignName) || 0);
         const newTotal = Math.max(existingTempHp, tempHpRoll);

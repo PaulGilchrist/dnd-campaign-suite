@@ -20,7 +20,25 @@ import { getEffectDefinition } from '../../../combat/conditions/targetEffectDefi
 // the WIS term, so nothing is appended a second time.
 function resolveHealingStrikeFormula(handOfHealingAuto, playerStats) {
     const healFormula = handOfHealingAuto?.healExpression || 'martial_arts_die + WIS modifier';
-    const martialArtsDie = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.martial_arts_die || 4;
+    // No-fallback law (B5-13 / charter Class A — the automationExpressions
+    // resolveMartialArtsDie template): the martial-arts-die fold is
+    // VALIDATE-FIRST — the fabricated `|| 4` default silently rolled 1d4 for a
+    // monk entry that lost its die (data defect — the 2024 disk ladder authors
+    // the die on every monk level). The die only matters when the formula folds
+    // the token; an authored-corrupt or absent die REFUSES the heal leg
+    // (resolved: null + dieRefusal) — the caller's Q13-shape refusal fires
+    // (loud console.error, zero writes, unconsumed use), never a fabricated
+    // roll. Finiteness, not typeof.
+    let martialArtsDie = null;
+    if (/martial_arts_die/i.test(healFormula)) {
+        const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+        const rawDie = classLevel?.martial_arts_die;
+        const die = Number(rawDie);
+        if (rawDie === undefined || !Number.isFinite(die) || die <= 0) {
+            return { resolved: null, wisBonus: 0, dieRefusal: true, rawDie };
+        }
+        martialArtsDie = die;
+    }
     const wisBonus = playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0;
     let resolved = healFormula.replace(/martial_arts_die/gi, `1d${martialArtsDie}`);
     // fixpass#383 sign-aware WIS fold (parity with summonSpiritHandler.js:91's
@@ -74,7 +92,15 @@ async function applyHealingStrike({ featureName, playerName, playerStats, campai
         return { flurryHealingHarmUses, damageResult: null };
     }
 
-    const { resolved: resolvedHealFormula, wisBonus } = resolveHealingStrikeFormula(handOfHealingAuto, playerStats);
+    const { resolved: resolvedHealFormula, wisBonus, dieRefusal, rawDie } = resolveHealingStrikeFormula(handOfHealingAuto, playerStats);
+    // No-fallback law (B5-13 / charter Class A): a missing/corrupt martial-arts
+    // die REFUSES the heal leg here — the Q13-shape refusal above (loud
+    // console.error, zero writes, flurryHealingHarmUses not consumed), never a
+    // fabricated 1d4 roll laundered through `healResult?.total || 0`.
+    if (dieRefusal) {
+        console.error(`[bonusAttacksHandler:heal] refusing Hand of Healing strike on ${healingTarget} — martial arts die is missing or corrupt (raw: ${rawDie}). No heal, no writes, flurryHealingHarmUses not consumed.`);
+        return { flurryHealingHarmUses, damageResult: null };
+    }
     const healResult = rollExpression(resolvedHealFormula);
     const healAmount = healResult?.total || 0;
     if (!healResult) {

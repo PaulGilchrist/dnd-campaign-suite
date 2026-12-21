@@ -259,15 +259,41 @@ describe('naturesVeilHandler', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', expected, CAMPAIGN);
     });
 
-    it.each([
-        ['a custom resourceKey is honored', { resourceKey: 'customVeilUses' }, 'customVeilUses'],
-        ['an absent resourceKey falls back to the default', {}, 'naturesVeilUses'],
-    ])('resource key: %s', async (_label, automationOverrides, expectedKey) => {
-        mockStore({ usesKey: expectedKey });
-        const action = { name: NAME, automation: { type: 'natures_veil', recharge: 'long_rest', ...automationOverrides } };
+    it('a custom resourceKey is honored', async () => {
+        mockStore({ usesKey: 'customVeilUses' });
+        const action = { name: NAME, automation: { type: 'natures_veil', recharge: 'long_rest', resourceKey: 'customVeilUses' } };
 
         await handle(action, makePlayerStats(), CAMPAIGN, null);
 
-        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', expectedKey, 2, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'customVeilUses', 2, CAMPAIGN);
+    });
+
+    // #17 W-RESKEY (owner ruling 2026-12-20, sub-question (a)): the
+    // `|| 'naturesVeilUses'` default is RETIRED — it mirrored the disk-declared
+    // key exactly (dead correct-key launder; 2024/classes.json Ranger lv14
+    // declares resourceKey: "naturesVeilUses"). Validate-first LOUD refusal:
+    // console.error + honest popup, ZERO writes, no refusal-log row (a data
+    // defect is NOT a W13 exhaustion row), no expiration.
+    it('refuses loudly with zero writes when the row declares no resourceKey', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = { name: NAME, automation: { type: 'natures_veil', recharge: 'long_rest' } };
+            const result = await handle(action, makePlayerStats(), CAMPAIGN, null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe(NAME);
+            expect(result.payload.description).toBe(`${NAME} could not be used — its automation declares no resource key. Nothing was spent.`);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[naturesVeilHandler] Refusing uses spend — automation declares no resourceKey:',
+                'RangerGirl', NAME,
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+            // A data defect is NOT a W13 refusal row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
     });
 });

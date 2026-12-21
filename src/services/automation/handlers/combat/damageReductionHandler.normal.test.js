@@ -15,6 +15,10 @@
 //     (riders 1/4, the sentinel describe block), and the
 //     acid_cold_fire_lightning_thunder_damage trigger rows (rider 3, the
 //     triggerTests table).
+//     fixpass#880 / #50 (OWNER RULING handoff :2091 — unknown-trigger
+//     fail-open) flips the 'When hit by an attack' success-popup pin to a
+//     RECOGNIZED trigger and adds the fail-closed regression pair (loud
+//     refusal + validate-first ordering) in the triggerTests table's scope.
 // Turn-based only; no game timers.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -143,12 +147,18 @@ describe('damageReductionHandler - normal damage reduction', () => {
     expect(result.payload.automationType).toBe('damage_reduction');
   });
 
+  // fixpass#880 / #50 (owner ruling — handoff :2091): the fixture trigger was
+  // 'When hit by an attack' — an UNRECOGNIZED string that sailed through
+  // matchesSupplementalTrigger's bare `return true` fail-open into this
+  // success popup. The fail-open is retired (the unknown-trigger regression
+  // tests in 'trigger matching' pin the refusal face); this composition test
+  // now rides a RECOGNIZED trigger.
   it('includes trigger text when auto.trigger is set', async () => {
-    const action = makeAction({ reductionExpression: '1d4', trigger: 'When hit by an attack' });
+    const action = makeAction({ reductionExpression: '1d4', trigger: 'any_damage' });
 
     const result = await handle(action, makePlayerStats(), campaignName, null);
 
-    expect(result.payload.description).toContain('Trigger: When hit by an attack');
+    expect(result.payload.description).toContain('Trigger: any_damage');
   });
 
   it('omits trigger text when auto.trigger is not set', async () => {
@@ -398,6 +408,57 @@ describe('damageReductionHandler - normal damage reduction', () => {
         }
       });
     }
+
+    // fixpass#880 / #50 (owner ruling — handoff :2091): the bare `return true`
+    // fail-open tail of matchesSupplementalTrigger is RETIRED — an
+    // unrecognized trigger string is a DATA DEFECT that must refuse loudly
+    // (validate-first + console.error + the minted 'unknown_trigger' refusal
+    // row + popup), never match. The old pin (trigger 'When hit by an attack'
+    // → success popup, the fixture flipped above) asserted the fail-open.
+    it('refuses an unrecognized trigger string loudly — fail-closed, zero writes (#50)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(makeAction({ reductionExpression: '1d4', trigger: 'When hit by an attack' }), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toContain('its trigger "When hit by an attack" is not recognized');
+      expect(result.payload.description).toContain('Nothing spent.');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('unrecognized trigger "When hit by an attack"'));
+      // The fleet refusal row — the minted 'unknown_trigger' token (the
+      // data-defect face is NOT 'trigger_condition_not_met', which describes a
+      // recognized trigger that honestly did not match). The refusal row is
+      // the ONLY logged row: zero ability_use/hp_change writes, no heal.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'defensive_reaction_refused',
+        reason: 'unknown_trigger',
+        characterName: 'TestHero',
+        abilityName: 'Defensive Reaction',
+      }));
+      const loggedTypes = logService.addEntry.mock.calls.map(c => c[1].type);
+      expect(loggedTypes).toEqual(['automation']);
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('refuses the data-defect face before the situational gates — validate-first even with no attack record (#50)', async () => {
+      damageRollback.findLastAttack.mockResolvedValue({
+        attackEvent: null,
+        targetName: 'TestHero',
+        totalDamage: 0,
+      });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await handle(makeAction({ reductionExpression: '1d4', trigger: 'made_up_trigger' }), makePlayerStats(), campaignName, null);
+
+      expect(result.payload.description).toContain('its trigger "made_up_trigger" is not recognized');
+      expect(result.payload.description).not.toContain('No recent attack');
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('made_up_trigger'));
+      expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
   });
 
   // ── fixpass#709 (OWNER RULING SESSION 25 WAVE 1 — Dampen Elements

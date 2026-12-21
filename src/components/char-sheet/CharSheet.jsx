@@ -858,7 +858,7 @@ function CharSheetContent({
                 ></CharReactions>
                 <CharSpells playerStats={playerStats} handleTogglePreparedSpells={(spellName) => handleTogglePreparedSpells(spellName)} campaignName={campaignName} exhaustionPenalty={exhaustionPenalty} conditionAttackMode={effectiveAttackMode} conditionEffects={conditionEffects} cannotAct={cannotActActions} mapName={activeMapName} characters={characters} setModalState={setModalState}></CharSpells>
                 <CharInventory playerStats={playerStats}></CharInventory>
-                <CharSpecialActions playerStats={playerStats} campaignName={campaignName} cannotAct={cannotActActions} characters={characters} mapName={activeMapName}></CharSpecialActions>
+                <CharSpecialActions playerStats={playerStats} campaignName={campaignName} cannotAct={cannotActActions} characters={characters} mapName={activeMapName} conditionAttackMode={effectiveAttackMode}></CharSpecialActions>
                 <div className='no-print'><CharCharacterAdvancement playerStats={playerStats} campaignName={campaignName}></CharCharacterAdvancement></div>
             </div>
         </React.Fragment>

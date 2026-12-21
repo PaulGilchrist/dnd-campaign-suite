@@ -12,6 +12,7 @@ import { TravelEntry } from './LogTravelEntry.jsx';
 import { ConditionEntry } from './LogConditionEntry.jsx';
 import { EncounterEntry } from './LogEncounterEntry.jsx';
 import { HpChangeEntry, HealingEntry } from './LogHpHealingEntry.jsx';
+import { TempHpEntry } from './LogTempHpEntry.jsx';
 import { DeathSaveEntry } from './LogDeathSaveEntry.jsx';
 import { SpellEntry, MetamagicEntry } from './LogSpellEntry.jsx';
 import { HealingPoolEntry } from './LogHealingPoolEntry.jsx';
@@ -39,6 +40,12 @@ export const ENTRY_COMPONENTS = {
   encounter: EncounterEntry,
   hp_change: HpChangeEntry,
   healing: HealingEntry,
+  // Dedicated temp-HP grant row class (owner ruling 2026-12-20 W-LOGFAMILY,
+  // digest #7): temp HP is neither the heal hp_change family nor a bare
+  // ability_use — every temp-HP producer converts to this one class. The
+  // server allowlist pin (server/routes/log.schema-gate.test.js) requires
+  // this key in ALLOWED_LOG_TYPES (server/routes/log.js) in the same change.
+  temp_hp: TempHpEntry,
   death_save: DeathSaveEntry,
   spell: SpellEntry,
   metamagic: MetamagicEntry,

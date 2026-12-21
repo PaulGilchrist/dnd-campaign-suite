@@ -461,7 +461,7 @@ describe('confirmPowerWordFortify', () => {
     expect(tempHpService.setTempHp).not.toHaveBeenCalledWith('Ally3', -5, campaignName);
   });
 
-  it('logs an hp_change entry for each target receiving temp HP', async () => {
+  it('logs a temp_hp entry for each target receiving temp HP (#7 family conversion)', async () => {
     const distribution = { Ally1: 15, Ally2: 25 };
     const action = makeAction();
     const ps = makePlayerStats();
@@ -475,29 +475,30 @@ describe('confirmPowerWordFortify', () => {
     tempHpExpression: '2d6+6',
 });
 
+    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
+    // dedicated temp_hp row class — NOT the heal hp_change family (the old
+    // shape: type hp_change + isTempHp + delta + note + formula). Canonical
+    // stamps: targetName/amount/sourceName/description (the pool bytes ride
+    // the description).
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
-        type: 'hp_change',
+        type: 'temp_hp',
         targetName: 'Ally1',
-        delta: 15,
-        isTempHp: true,
-        sourceName: playerName,
-        note: 'Power Word Fortify',
-        formula: '2d6+6',
+        amount: 15,
+        sourceName: 'Power Word Fortify',
+        description: 'Cleric grants 15 temporary hit points to Ally1 from Power Word Fortify (pool rolled 2d6+6).',
       }),
     );
 
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
-        type: 'hp_change',
+        type: 'temp_hp',
         targetName: 'Ally2',
-        delta: 25,
-        isTempHp: true,
-        sourceName: playerName,
-        note: 'Power Word Fortify',
-        formula: '2d6+6',
+        amount: 25,
+        sourceName: 'Power Word Fortify',
+        description: 'Cleric grants 25 temporary hit points to Ally2 from Power Word Fortify (pool rolled 2d6+6).',
       }),
     );
   });

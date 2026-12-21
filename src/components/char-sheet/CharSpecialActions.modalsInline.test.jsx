@@ -256,7 +256,13 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
         confirm: {
           tempHpTargets: ['Ally1', 'Ally2'],
           amount: 5,
-          logPattern: /grants 5 temporary hit points to Ally1, Ally2\./,
+          // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET
+          // temp_hp rows — the temp_hp class stamps ONE recipient per row (the
+          // summary-row shape can't carry the family's stamps).
+          expectedTempHpRows: [
+            { targetName: 'Ally1', description: 'TestCharacter grants 5 temporary hit points to Ally1.' },
+            { targetName: 'Ally2', description: 'TestCharacter grants 5 temporary hit points to Ally2.' },
+          ],
           popup: /Granted 5 temporary hit points to Ally1, Ally2\./,
         },
       },
@@ -439,12 +445,17 @@ describe('CharSpecialActions - Inline Modal Rendering', () => {
           for (const target of confirm.tempHpTargets) {
             expect(setTempHp).toHaveBeenCalledWith(target, confirm.amount, 'test');
           }
-          expect(addEntry).toHaveBeenCalledWith('test', expect.objectContaining({
-            type: 'ability_use',
-            characterName: 'TestCharacter',
-            abilityName: name,
-            description: expect.stringMatching(confirm.logPattern),
-          }));
+          // #7 family conversion: ONE temp_hp row per target — the temp_hp
+          // class stamps ONE recipient per row.
+          for (const row of confirm.expectedTempHpRows) {
+            expect(addEntry).toHaveBeenCalledWith('test', expect.objectContaining({
+              type: 'temp_hp',
+              targetName: row.targetName,
+              amount: confirm.amount,
+              sourceName: name,
+              description: row.description,
+            }));
+          }
         }
         await waitFor(() => {
           expect(capturedPopup).toMatch(confirm.popup);

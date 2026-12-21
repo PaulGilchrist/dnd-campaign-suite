@@ -44,10 +44,11 @@ function buildIravLines(irvInfo) {
     return text;
 }
 
-function buildUserDescription({ action, auto, targetName, irvInfo, iravLines, usedRelentless, dieValue }) {
+function buildUserDescription({ action, auto, targetName, irvInfo, iravLines, usedRelentless, dieSize, dieValue }) {
     let description = `${action.name}: Expend 1 Superiority Die to discern enemy strengths and weaknesses.\n`;
     if (usedRelentless) {
-        description += `Rolled d${dieValue} for ${dieValue} (Relentless).\n`;
+        // #29: die-size slot = the actual die (dieSize), value slot = the roll.
+        description += `Rolled d${dieSize} for ${dieValue} (Relentless).\n`;
     }
     description += `Target: ${targetName || 'None (not in combat)'}.\n`;
     description += `Range: ${auto.range || '30 ft'}.\n\n`;
@@ -55,13 +56,14 @@ function buildUserDescription({ action, auto, targetName, irvInfo, iravLines, us
     return description;
 }
 
-function buildLogDescription({ playerName, auto, targetName, usedRelentless, dieValue, iravLines }) {
+function buildLogDescription({ playerName, auto, targetName, usedRelentless, dieSize, iravLines }) {
     let logDescription = `Know Your Enemy used by ${playerName}`;
     if (targetName) {
         logDescription += ` against ${targetName}`;
     }
     if (usedRelentless) {
-        logDescription += ` (Relentless - free d${dieValue} die)`;
+        // #29: same die-size law as the popup copy — the actual die, never the roll.
+        logDescription += ` (Relentless - free d${dieSize} die)`;
     }
     logDescription += `.\nRange: ${auto.range || '30 ft'}.\n`;
     logDescription += iravLines;
@@ -106,7 +108,11 @@ async function spendSuperiorityOrRelentless({ auto, playerStats, campaignName, u
         }
         // W11(a): canonical { round, activeCreature } record shape.
         await setRuntimeValue(playerStats.name, 'relentlessUsedRound', { round: currentRound, activeCreature: playerStats.name }, campaignName);
-        return { dieValue: rolledTotal, usedRelentless: true };
+        // #29 (owner ruling 2026-12-20 W-LOGFAMILY): the die SIZE rides out with
+        // the roll — the copy sites' die-size slot is the actual die, the value
+        // slot the roll (the pre-fix bytes put the roll value in BOTH slots: a
+        // d4 roll of 3 rendered "Rolled d3 for 3").
+        return { dieValue: rolledTotal, usedRelentless: true, dieSize: superiorityDieSize };
     }
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
     return { dieValue: 0, usedRelentless: false };
@@ -121,13 +127,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentUses = storedUses != null ? Number(storedUses) : defaultMax;
 
     // Validate-first guard (fixpass#18 NaN-GATE family idiom, revivificationHandler
-    // run2#1831 precedent): a non-numeric superiority-dice bucket coerces to NaN
-    // through Number(), and `NaN <= 0` is FALSE — the gate below would PASS and
-    // spendSuperiorityOrRelentless would write NaN into the runtime store (both
-    // the relentless and plain-decrement legs). Refuse loudly naming the defect,
-    // ZERO writes. Finite faces untouched — finiteness, not typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error('[knowEnemyHandler] Refusing Superiority Dice spend — stored bucket is not a finite number:', playerStats.name, usesKey, storedUses);
+    // run2#1831 precedent — SINGLE-operand form per the SESSION 29 wave-77
+    // absent-stored ruling, digest #25 residual): a non-numeric stored bucket
+    // coerces to NaN through Number(), AND — the divergent face the two-operand
+    // presence form missed (stored absent → first operand FALSE) — an ABSENT
+    // stored bucket flows the corrupt defaultMax leg (auto.uses_max || 4, raw
+    // unwrapped) into currentUses the same way. `NaN <= 0` is FALSE: the gate
+    // below would PASS and spendSuperiorityOrRelentless would write NaN into
+    // the runtime store (both the relentless and plain-decrement legs). Refuse
+    // loudly naming the defect, ZERO writes. Finite faces untouched —
+    // finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[knowEnemyHandler] Refusing Superiority Dice spend — bucket is not a finite number (corrupt stored bucket or corrupt uses_max):', playerStats.name, { usesKey, storedUses, defaultMax });
         return {
             type: 'popup',
             payload: {
@@ -183,8 +194,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const irvInfo = await resolveTargetIRV(targetName);
     const iravLines = irvInfo ? buildIravLines(irvInfo) : '';
 
-    const description = buildUserDescription({ action, auto, targetName, irvInfo, iravLines, usedRelentless, dieValue });
-    const logDescription = buildLogDescription({ playerName: playerStats.name, auto, targetName, usedRelentless, dieValue, iravLines });
+    const description = buildUserDescription({ action, auto, targetName, irvInfo, iravLines, usedRelentless, dieSize: spend.dieSize, dieValue });
+    const logDescription = buildLogDescription({ playerName: playerStats.name, auto, targetName, usedRelentless, dieSize: spend.dieSize, iravLines });
 
     addEntry(campaignName, {
         type: 'ability_use',

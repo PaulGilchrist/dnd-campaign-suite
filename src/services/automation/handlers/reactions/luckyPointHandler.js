@@ -9,7 +9,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const effectLabel = effectType === 'advantage' ? 'Advantage' : 'Disadvantage';
 
     const maxLP = playerStats._trackedResources?.luckyPoints?.max || 0;
-    const currentLP = Number(getRuntimeValue(playerName, 'luckyPoints', campaignName) ?? maxLP);
+    const storedLP = getRuntimeValue(playerName, 'luckyPoints', campaignName);
+    const currentLP = Number(storedLP ?? maxLP);
+
+    // Validate-first guard (SESSION 29 wave-77 absent-stored ruling, digest
+    // #25 residual): a corrupt _trackedResources max ('abc' survives the
+    // `|| 0` leg — truthy) coerces to NaN through Number() when the stored
+    // bucket is absent, `NaN <= 0` is FALSE, and the zero gate below would
+    // PASS into the NaN−1 spend. SINGLE-operand finiteness check (the
+    // healingHandler:626 / reactionDamageHandler:181 fail-closed idiom).
+    // Refuse loudly naming the defect, ZERO writes. Finiteness, not typeof.
+    if (!Number.isFinite(currentLP)) {
+        console.error('[luckyPointHandler] Refusing Lucky Feat spend — luckyPoints is not a finite number (corrupt stored bucket or corrupt tracked max):', playerName, { storedLP, maxLP });
+        return infoPopup('Lucky Feat', 'Lucky Feat could not be used — its Luck Points counter is invalid. Nothing was spent.', auto);
+    }
+
     if (currentLP <= 0) {
         return infoPopup('Lucky Feat', `Requires at least 1 Luck Point. You have ${currentLP} remaining.`, auto);
     }

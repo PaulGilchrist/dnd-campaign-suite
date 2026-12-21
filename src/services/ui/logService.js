@@ -194,9 +194,7 @@ function describeHpChange(entry) {
     return line + hp + hpThresholdClause(entry);
   }
   if (typeof entry.delta === 'number' && entry.delta > 0) {
-    return entry.isTempHp
-      ? `${who} gains ${entry.delta} temporary HP${hp}`
-      : `${who} heals ${entry.delta} HP${hp}`;
+    return `${who} heals ${entry.delta} HP${hp}`;
   }
   if (typeof entry.delta === 'number') return `${who}: no HP change${hp}`;
   return `${who} — HP change`;

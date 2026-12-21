@@ -26,6 +26,10 @@ import { confirmEncouragingSong, skipEncouragingSong } from '../../services/auto
 import { confirmElfisLineage } from '../../services/automation/handlers/class-other/elfishLineageHandler.js';
 import { confirmGnomishLineage } from '../../services/automation/handlers/class-other/gnomishLineageHandler.js';
 import CharSpecialActionsModals from './CharSpecialActionsModals.jsx';
+// #38 (owner-ordered W-BUILDS resume-wiring): the tacticalMaster RESUME pause host
+// for this lane's Riposte face — the seam routes the pause's wired payload into the
+// local damageSeamModalState bag; the whole-config spread fulfills the modal.
+import TacticalMasterModal from './modals/TacticalMasterModal.jsx';
 import { handle as runShapechangeHandler } from '../../services/automation/handlers/spells/shapechangeHandler.js';
 import './CharSpecialActions.css';
 
@@ -668,14 +672,19 @@ function useCelestialResilienceHandlers({ celestialResilienceModal, setCelestial
         }
         for (const targetName of selectedTargets) {
             await setTempHp(targetName, allyTempHp, modalCampaign);
+            // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+            // digest #7): PER-TARGET grant rows — the temp_hp class stamps ONE
+            // recipient per row (the summary-row shape can't carry the family's
+            // stamps). The popup keeps the summary.
+            await addEntry(modalCampaign, {
+                type: 'temp_hp',
+                targetName,
+                amount: allyTempHp,
+                sourceName: action.name,
+                description: `${modalPlayerStats.name} grants ${allyTempHp} temporary hit points to ${targetName}.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         }
-        await addEntry(modalCampaign, {
-            type: 'ability_use',
-            characterName: modalPlayerStats.name,
-            abilityName: action.name,
-            description: `${modalPlayerStats.name} grants ${allyTempHp} temporary hit points to ${selectedTargets.join(', ')}.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         const html = `<b>${action.name}</b><br/>Granted ${allyTempHp} temporary hit points to ${selectedTargets.join(', ')}.<br/><span class="dice-roll-hint">click to dismiss</span>`;
         setPopupHtml(html);
         setCelestialResilienceModal(null);
@@ -810,7 +819,35 @@ function useEpitomeHandlers({ epitomeModal, setEpitomeModal, setPopupHtml }) {
     return { handleEpitomeConfirm, handleEpitomeClose };
 }
 
-function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, mapName }) {
+// #38 (owner-ordered W-BUILDS resume-wiring): hoisted OUT of the CharSpecialActions
+// body — the component sits at the max-statements ceiling, so the damage-seam
+// wiring rides a module-level hook (the fleet hoist-out discipline, the
+// CharBonusActions.jsx module-scope precedent). The LOCAL modal bag hosts this
+// lane's tacticalMaster RESUME pause (the B4-8 census + the #38 trace assign the
+// Riposte face): the seam routes the pause's wired payload here and the
+// TacticalMasterModal host renders from it. (The CharReactions.jsx local-bag
+// idiom — the seam pauses never ride a prop-controlled state.)
+function useSpecialActionsDamageSeam({ playerStats, campaignName, characters, setPopupHtml }) {
+    const [damageSeamModalState, setDamageSeamModalState] = useState({});
+    const { rollAttack, rollDamage } = useLoggedDiceRoll(playerStats?.name, campaignName, {
+        characters,
+        autoDamageSource: 'char-special-actions',
+        autoDamageRoll: async (autoDamage, isCrit) => {
+            const { attack, ctx: ctxOverrides } = normalizeAutoDamage(autoDamage, isCrit, playerStats);
+            await resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState: setDamageSeamModalState });
+            if (autoDamage.ripostePopup) {
+                const payload = autoDamage.ripostePopup;
+                const html = typeof payload === 'string'
+                ? payload
+                : `<b><i class="fa-solid fa-bolt"></i> ${payload.name || 'Combat Superiority'}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
+                setPopupHtml(html);
+            }
+        },
+    });
+    return { rollAttack, rollDamage, damageSeamModalState };
+}
+
+function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, mapName, conditionAttackMode }) {
     const [teleportModal, setTeleportModal] = useState(null);
     const [moonlightStepFallback, setMoonlightStepFallback] = useState(null);
     const [signatureSpellsModal, setSignatureSpellsModal] = useState(null);
@@ -847,27 +884,23 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
     const [feyReinforcementsModal, setFeyReinforcementsModal] = useState(null);
     const [fightingStylesMap, setFightingStylesMap] = useState(null);
     const { setPopupHtml } = useDiceRollPopup();
-    const { rollAttack, rollDamage } = useLoggedDiceRoll(playerStats?.name, campaignName, {
-        characters,
-        autoDamageSource: 'char-special-actions',
-        autoDamageRoll: async (autoDamage, isCrit) => {
-            const { attack, ctx: ctxOverrides } = normalizeAutoDamage(autoDamage, isCrit, playerStats);
-            await resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState: () => {} });
-            if (autoDamage.ripostePopup) {
-                const payload = autoDamage.ripostePopup;
-                const html = typeof payload === 'string'
-                ? payload
-                : `<b><i class="fa-solid fa-bolt"></i> ${payload.name || 'Combat Superiority'}</b><br/>${payload.description || ''}<br/><span class="dice-roll-hint">click to dismiss</span>`;
-                setPopupHtml(html);
-            }
-        },
-    });
+    // #38 — the damage-seam wiring (local modal bag + wired autoDamageRoll) is
+    // hoisted into the module-level hook; the component stays at its statement cap.
+    const { rollAttack, rollDamage, damageSeamModalState } = useSpecialActionsDamageSeam({ playerStats, campaignName, characters, setPopupHtml });
     const {
         combatSuperiorityModal,
         setCombatSuperiorityModal,
         handleCombatSuperiorityConfirm,
         handleCombatSuperiorityReopenSelection,
-    } = useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, setPopupHtml);
+    // W-COND-OA #30 sibling: the hook's 5th arg is the options bag
+    // ({ onPopupHtml, conditionAttackMode } — max-params law). The sheet's net
+    // condition attack mode rides the bag verbatim (CharSheet.jsx passes
+    // effectiveAttackMode as the conditionAttackMode prop — the same value
+    // CharActions/CharReactions receive); the hook's dispatchAttackRollResult
+    // folds it (foldConditionAttackMode — a blinded attacker's Riposte rolls
+    // at disadvantage, RAW: conditions apply to ALL attack rolls, including
+    // OAs/Riposte). Threading pinned by CharSpecialActions.test.jsx.
+    } = useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, { onPopupHtml: setPopupHtml, conditionAttackMode });
     const {
         replenishingMealModal,
         setReplenishingMealModal,
@@ -1066,6 +1099,14 @@ function CharSpecialActions({ playerStats, campaignName, cannotAct, characters, 
                 setGnomishLineageModal={setGnomishLineageModal}
                 setPopupHtml={setPopupHtml}
                 />
+                {damageSeamModalState.tacticalMasterPending && (
+                    // #38 — the tacticalMaster RESUME pause host (the seam's
+                    // buildTacticalMasterPayload rides the wired onConfirm/onClose:
+                    // close + apply + resume the paused chain through the per-call
+                    // resumeAttackPipeline). Whole-config spread = the owner ruling
+                    // 2026-12-19 (:1121) fulfillment idiom.
+                    <TacticalMasterModal {...damageSeamModalState.tacticalMasterPending} />
+                )}
                 {uniqueActions.map((specialAction, index) => {
                 const isInteractive = isInteractiveAutomation(specialAction);
                 const auto = specialAction.automation;

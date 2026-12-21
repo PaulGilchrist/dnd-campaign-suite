@@ -222,6 +222,30 @@ describe('imprisonmentHandler.handle', () => {
     expect(createSaveListener).not.toHaveBeenCalled();
   });
 
+  // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
+  // Heightened disadvantage transports to the NPC dice (rollSaveForCreature's
+  // 4th positional — disadvantage) and rides the honest saveConfig. This lane
+  // has NO Restore Balance consume seam, so the raw cast-time flag is the one
+  // that rides both legs. The player-leg disadvantage:true pin above is the
+  // other half of the same transport.
+  it('NPC + Heightened: the disadvantage RIDES the NPC dice and the honest saveConfig', async () => {
+    const creature = setupBaseMocks({ success: false, roll: 11, total: 13, bonus: 9 }, true);
+    const rolled = { success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5, 9] };
+    rollSaveForCreature.mockReturnValue(rolled);
+
+    await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), campaignName, null);
+
+    expect(rollSaveForCreature).toHaveBeenCalledWith(creature, 'WIS', 15, true, false);
+    expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveType: 'WIS',
+      saveDc: 15,
+      dcSuccess: 'none',
+      disadvantage: true,
+    }, rolled);
+    expect(createSaveListener).not.toHaveBeenCalled();
+  });
+
   it('save success: logs ability_use + save_result, records the success result, returns the success popup, writes no state', async () => {
     setupBaseMocks({ success: true, roll: 12, total: 14, bonus: 2 });
 

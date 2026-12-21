@@ -109,7 +109,16 @@ describe('TruePolymorphPathModal', () => {
       fireEvent.click(screen.getByRole('button', { name: /Object into Creature/ }));
     });
     expect(mockOnConfirm).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('tp-path-unpaid-refusal')).toBeInTheDocument();
+    // #49 (Class-C extension of B6-1): the refusal face carries the single
+    // resource-neutral tail — the slot-flavored "cast again once slots are
+    // available" clause is gone. The HEAD above legitimately names slots (a
+    // slot-only lane: each head names its own resource, the B6-1 law), so the
+    // absence checks target the tail clause only.
+    const face = screen.getByTestId('tp-path-unpaid-refusal');
+    expect(face).toBeInTheDocument();
+    expect(face.textContent).toContain('Nothing was spent — Cancel, or try again once the resource is available.');
+    expect(face.textContent).not.toContain('cast again');
+    expect(face.textContent).not.toContain('slots are available');
 
     // Honest unlatch: the committed note is gone and the path buttons are live
     // again; the retained path retries.

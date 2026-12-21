@@ -1,7 +1,7 @@
 import { executeHandler } from '../../automation/index.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
-import { getCombatSummary } from '../../encounters/combatData.js';
+import { getCombatSummary, getCurrentCombatRound } from '../../encounters/combatData.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';
 import { HOLD_REPEAT_SAVE_MARKER } from '../../automation/handlers/spells/holdMonsterHandler.js';
 
@@ -79,19 +79,20 @@ export async function triggerHoldMonster(spell, metaCtx, playerStats, campaignNa
 // 'Up to 1 minute' — 1 round = 6 seconds, combat-scoped per the duration law)
 // stays armed as the authored-duration BACKSTOP. First seam wins.
 //
-// KNOWN EDGES (reported, not fixed here): (1) the manual badge-click retry is
-// NOT gated for this lane — the click faces (CreatureCard.jsx ConditionBadgeRow
-// / CharConditions.jsx) key on the B/D hasRepeatSaveMarker ('repeatSave'
-// field); extending them to the holdRepeatSave marker needs face edits outside
-// this ruling's fence. The RAW turn-end lane is enforced regardless; the
-// manual retry stays an ungated app convenience (pre-#756 posture for this
-// face). (2) Single meta slot per condition: two casters holding the same
-// target last-write-wins the marker (pre-existing handler shape); the consumer
-// adjudicates what the meta carries. (3) RESOLVED (fixpass#843): the 5e disk
-// Hold Monster row now reads the PHB 2014 turn-end text VERBATIM — the old
-// "At the end of each round" SRD-variant paraphrase was migrated out of
-// public/data (spells.json:5734) in the same fix — and the engine implements
-// the turn-end seam, so no data/engine divergence remains.
+// KNOWN EDGES (reported, not fixed here): (1) RESOLVED in two follow-ons —
+// the manual badge-click retry IS gated now: B6-4 extended the click faces
+// (CreatureCard.jsx ConditionBadgeRow / CharConditions.jsx) to the
+// holdRepeatSave marker via dispatchGatedRepeatSaveClick (active-turn gate +
+// once-per-turn round latch + honest refusal row), and W-COND-OA #9a (owner
+// ruling 2026-12-20 — "book wins strictly") taught THIS RAW lane to honor the
+// SAME shared latch (adjudicateHoldMarker's skip leg) — one repeat per turn
+// regardless of which lane fires. (2) Single meta slot per condition: two
+// casters holding the same target last-write-wins the marker (pre-existing
+// handler shape); the consumer adjudicates what the meta carries. (3) RESOLVED
+// (fixpass#843): the 5e disk Hold Monster row now reads the PHB 2014 turn-end
+// text VERBATIM — the old "At the end of each round" SRD-variant paraphrase was
+// migrated out of public/data (spells.json:5734) in the same fix — and the
+// engine implements the turn-end seam, so no data/engine divergence remains.
 //
 // No game timers: the seam is event-driven (handleNextCreature); PC prompts
 // wait indefinitely (turn-based, no-clock law). Zero damage rows; every ladder
@@ -104,6 +105,29 @@ function lower(value) {
 function capitalize(word) {
     const s = String(word || '');
     return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+// Per-condition round latch on the TARGET bucket (the `_Counterspell_usedRound`
+// self-disarming idiom: the latch IS the { round, activeCreature } record it was
+// consumed in, so a new round re-opens the cadence with zero cleanup pass).
+// W-COND-OA #9a (owner ruling 2026-12-20 — "book wins strictly"; the read-only-
+// lane protection LIFTED for this): the Hold RAW turn-end lane HONORS the latch
+// the B6-4 manual-click gate stamps — the key format is SHARED with
+// dispatchGatedRepeatSaveClick (blindnessDeafnessService.repeatSaveLatchKey,
+// the B/D template this lane's #793 copy follows): a manual retry this round
+// makes the turn-end seam skip that marker, and the RAW lane's adjudication is
+// what the manual gate's latch read skips against — ONE repeat per turn
+// regardless of which lane fires. File-local mirror (the B/D service keeps the
+// same reader file-local; the key contract's single source stays there).
+function repeatSaveLatchKey(conditionKey) {
+    return `_bdRepeatSave_${conditionKey}_usedRound`;
+}
+
+// Canonical { round, activeCreature } latch read (fixpass#849 census F4 Batch C
+// shape — the null leg is provably finite 0; a non-record face or corrupt
+// .round resolves non-finite). File-local twin of the B/D service's reader.
+function readLatchRound(storedLatch) {
+    return Number(storedLatch == null ? 0 : storedLatch.round);
 }
 
 // The condition meta carries the holdRepeatSave lane marker => this condition
@@ -185,15 +209,40 @@ function endHoldRepeatSave({ targetName, conditionKey, sourceName, featureName, 
 
 // Per-marker adjudication (extracted from the turn-END consumer to keep its
 // complexity bounded): one marked condition's repeat save at its own dc — the
-// loud incomplete-marker refusal, the resolve + attributed save_result row,
-// and the success strip. Returns the results row, or null on refusal.
-async function adjudicateHoldMarker({ targetName, conditionKey, metaEntry, campaignName, csCreature }) {
+// loud incomplete-marker refusal, the round-latch skip (the manual click
+// already resolved this repeat this turn — the seam stays silent, the manual
+// lane logged its own row; W-COND-OA #9a, the B/D leg mirrored EXACTLY), the
+// resolve + attributed save_result row, and the success strip. Returns the
+// results row, or null on refusal/skip.
+async function adjudicateHoldMarker({ targetName, conditionKey, metaEntry, campaignName, csCreature, currentRound }) {
     const marker = metaEntry[HOLD_REPEAT_SAVE_MARKER] || {};
     const saveDc = metaEntry.dc;
     const sourceName = marker.source;
     const featureName = marker.featureName;
     if (saveDc == null || sourceName == null || !featureName) {
         console.error(`[holdMonsterService] holdRepeatSave-marked "${conditionKey}" on ${targetName} carries an incomplete marker/clock — refusing to adjudicate`, { metaEntry });
+        return null;
+    }
+
+    // W-COND-OA #9a (owner ruling 2026-12-20 — "book wins strictly"): the
+    // B6-4 manual-click gate may have already resolved this repeat this round
+    // (dispatchGatedRepeatSaveClick stamps the SHARED latch) — the pre-#9a RAW
+    // lane carried no latch, so a failed mid-turn manual retry AND the turn-end
+    // RAW repeat could BOTH fire in one turn (RAW grants one repeat at the end
+    // of each of its turns). Validate-first fail-closed guard (fixpass#849
+    // census F4 Batch C, the B/D adjudicateMarkedCondition mirror): a corrupt
+    // stored latch resolves non-finite and a `?.round === currentRound` read
+    // FAILS OPEN — the seam would RE-ADJUDICATE a save already resolved. FAIL
+    // CLOSED: loud console.error + this lane's skip face, ZERO writes, no row,
+    // corrupt face never repaired. Finiteness, not typeof.
+    const latchKey = repeatSaveLatchKey(conditionKey);
+    const storedLatch = getRuntimeValue(targetName, latchKey, campaignName);
+    const latchRound = readLatchRound(storedLatch);
+    if (!Number.isFinite(latchRound)) {
+        console.error('[holdMonsterService] Refusing repeat-save adjudication — stored round latch is not a finite number:', targetName, latchKey);
+        return null;
+    }
+    if (latchRound === currentRound) {
         return null;
     }
 
@@ -246,10 +295,11 @@ export async function applyHoldTurnEnd(campaignName, targetName) {
 
     const cs = getCombatSummary(campaignName);
     const csCreature = cs?.creatures?.find(c => c.name === targetName);
+    const currentRound = getCurrentCombatRound(campaignName);
     const results = [];
 
     for (const conditionKey of markedKeys) {
-        const result = await adjudicateHoldMarker({ targetName, conditionKey, metaEntry: meta[conditionKey], campaignName, csCreature });
+        const result = await adjudicateHoldMarker({ targetName, conditionKey, metaEntry: meta[conditionKey], campaignName, csCreature, currentRound });
         if (result) results.push(result);
     }
 

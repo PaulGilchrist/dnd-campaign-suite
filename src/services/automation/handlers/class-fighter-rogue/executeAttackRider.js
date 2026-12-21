@@ -223,6 +223,42 @@ async function checkManeuverSizeGate(maneuver, targetName, playerStats, campaign
     };
 }
 
+// Owner ruling 2026-12-20 W-MISC #27 (mirrors the Rally MN-016 pre-roll
+// gate gateRallyAllies in executeActionManeuvers.js): the host-opened ally
+// picker (openManeuveringAllyModal, useAttackDamageResolution.js) offers ONLY
+// player-type companions, so this executor gates ally availability BEFORE
+// roll/expend — a no-allies click NEVER rolls: no die spent, no "Rolled d8
+// for X" copy, no discard face (the pre-fix face rolled first and the host's
+// no-allies branch then discarded the ALREADY-ROLLED die with zero spend —
+// the player saw "you rolled X" then nothing). The predicate is the picker's
+// OWN offer set (non-self + type 'player'): Rally's broader any-other-creature
+// set would still roll-then-discard on a monster-only board, and a narrower
+// set would refuse a picker that would have offered someone. Refusal shape
+// mirrors the Rally gate: automation_info popup + ability_use log row
+// (flushed by the host's log lane) — no dieValue, no spend, no stamp.
+async function gateManeuveringAllies(maneuver, playerStats, campaignName) {
+    if (maneuver.effect !== 'ally_movement') return null;
+    const cs = await getCombatContext(campaignName);
+    const creatures = cs && cs.creatures ? cs.creatures : [];
+    const allies = creatures.filter(c => c.name !== playerStats.name && c.type === 'player');
+    if (allies.length > 0) return null;
+    const description = `${maneuver.name}: No allies available to receive the movement grant.`;
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: maneuver.name,
+            description,
+        },
+        logEntries: [{
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: maneuver.name,
+            description,
+        }],
+    };
+}
+
 // Handle attack_rider maneuvers with options (Brutal Strike)
 function isBrutalStrikeRider(maneuver) {
     const riderOptions = maneuver.automation?.options || [];
@@ -255,6 +291,12 @@ export async function executeAttackRiderManeuver(action, playerStats, campaignNa
     // and never rides the maneuver die onto damage.
     const sizeRefusal = await checkManeuverSizeGate(maneuver, targetName, playerStats, campaignName);
     if (sizeRefusal) return sizeRefusal;
+
+    // #27: ally gate BEFORE the die roll (Rally MN-016 gateRallyAllies shape) —
+    // the ally_movement picker offers a player-type companion; with none on the
+    // board the lane refuses without rolling, spending, or stamping.
+    const allyRefusal = await gateManeuveringAllies(maneuver, playerStats, campaignName);
+    if (allyRefusal) return allyRefusal;
 
     const { dieValue, dieDescription, expendedDie } = rollManeuverDie(maneuver, playerStats, campaignName, auto.dieExpression);
     // W10(a) SPEND ON CONFIRM (owner ruling 2026-12-20 B4-4 — the BATCH 5 /

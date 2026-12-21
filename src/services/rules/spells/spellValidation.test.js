@@ -110,28 +110,80 @@ describe('spellValidation', () => {
         class: { name: 'Wizard', spellList: ['Wizard'], isSpellcaster: true },
         race: {
           name: 'Gnome',
-          // Gnomish Lineage table <em> grants bucketed by DISK level (the catalog is the
-          // only gate — no hardcoded name list): the Forest/Rock lineage-table level 1/3/5
-          // spells in table order. The Deep Gnome row (Nondetection/Passwall + the Magic
-          // Stone cantrip) was struck from disk 2026-12-14 (owner ruling B) — it dangled
-          // with no subrace entry and Magic Stone is absent from BOTH catalogs. Forest/
-          // Rock Gnome subrace prose re-captures the cantrips and dedupes ("You know the
-          // Mending and Prestidigitation cantrips" splits on the conjunction; both parts
-          // already present from the trait-table hits).
-          spells: ['Speak with Animals', 'Call Lightning', 'Protection from Energy'],
-          cantrips: ['Minor Illusion', 'Mending', 'Prestidigitation'],
+          // #47 (was the cross-contamination pin — this pin literally listed BOTH
+          // lineages' grants in one set): the Gnomish Lineage trait is a choose-one
+          // table. Its prose lists EVERY lineage's row and its automation.options
+          // lane grants only the CHOSEN option's row; no subrace selected attributes
+          // nothing ("Choose one of the following options" grants nothing until one
+          // is chosen), and no subrace description is parsed.
+          spells: [],
+          cantrips: [],
         },
         background: { name: '', spells: [], cantrips: [] },
         feats: { grantedSpells: [], grantedCantrips: [], spellListAccess: [] },
       });
-      // Post-strike (2026-12-14): the Gnome text carries no <em> token the 2024 catalog
-      // misses — the Magic Stone loud-drop face retired with the Deep Gnome row, so
-      // extraction is now drop-free.
       expect(consoleError).not.toHaveBeenCalled();
       expect(consoleDebug).not.toHaveBeenCalled();
-      // catalog loaded exactly once (module-level cache) even with multiple captures
+      // unchosen lineage lane: the spell catalog is never touched
+      expect(dataLoader.loadSpells).not.toHaveBeenCalled();
+    });
+
+    it('#47: Rock Gnome gets the Rock Gnome table ONLY — Forest Gnome grants excluded', async () => {
+      const sources = await getSpellSources(
+        { class: { name: 'Wizard' }, race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } },
+        '2024',
+      );
+
+      // the chosen lineage option's row (cantrip / level-3 / level-5 spell fields,
+      // bucketed by DISK level) + the Rock Gnome subrace prose (dedupes both cantrips)
+      expect(sources.race.spells).toStrictEqual(['Protection from Energy']);
+      expect(sources.race.cantrips).toStrictEqual(['Mending', 'Prestidigitation']);
+      // the cross-contamination closure, byte-exact: the Forest Gnome lineage's
+      // grants are absent from a Rock Gnome's allowed set
+      expect(sources.race.cantrips).not.toContain('Minor Illusion');
+      expect(sources.race.spells).not.toContain('Speak with Animals');
+      expect(sources.race.spells).not.toContain('Call Lightning');
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(consoleDebug).not.toHaveBeenCalled();
+      // catalog loaded exactly once (module-level cache; first 2024 load in the file —
+      // the unchosen-lane row above never touches it)
       expect(dataLoader.loadSpells).toHaveBeenCalledTimes(1);
       expect(dataLoader.loadSpells).toHaveBeenCalledWith('2024');
+    });
+
+    it('#47: Forest Gnome gets the Forest Gnome table ONLY — Rock Gnome grants excluded', async () => {
+      const sources = await getSpellSources(
+        { class: { name: 'Wizard' }, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
+        '2024',
+      );
+
+      expect(sources.race.spells).toStrictEqual(['Speak with Animals', 'Call Lightning']);
+      expect(sources.race.cantrips).toStrictEqual(['Minor Illusion']);
+      // the mirror exclusion: the Rock Gnome lineage's grants are absent
+      expect(sources.race.spells).not.toContain('Protection from Energy');
+      expect(sources.race.cantrips).not.toContain('Mending');
+      expect(sources.race.cantrips).not.toContain('Prestidigitation');
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(consoleDebug).not.toHaveBeenCalled();
+    });
+
+    it('#47 family: the Elf lineage lane filters identically (Drow table only)', async () => {
+      const sources = await getSpellSources(
+        { class: { name: 'Wizard' }, race: { name: 'Elf', subrace: { name: 'Drow' } } },
+        '2024',
+      );
+
+      expect(sources.race.spells).toStrictEqual(['Faerie Fire', 'Darkness']);
+      expect(sources.race.cantrips).toStrictEqual(['Dancing Lights']);
+      // High Elf / Wood Elf grants excluded
+      expect(sources.race.cantrips).not.toContain('Prestidigitation');
+      expect(sources.race.cantrips).not.toContain('Druidcraft');
+      expect(sources.race.spells).not.toContain('Detect Magic');
+      expect(sources.race.spells).not.toContain('Misty Step');
+      expect(sources.race.spells).not.toContain('Longstrider');
+      expect(sources.race.spells).not.toContain('Pass Without Trace');
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(consoleDebug).not.toHaveBeenCalled();
     });
 
     it('<em> grants OUTSIDE the old hardcoded list extract via the catalog, level-bucketed (STRUCT fixture)', async () => {
@@ -264,14 +316,16 @@ describe('spellValidation', () => {
       // arm read the array raw and string-coercion inserted a comma that broke the \s+
       // gate -> no capture (retired disk-inert quirk; extractor-family consistency — the
       // feat/background extractors always join).
+      // #47: the subrace arm now parses only the CHOSEN subrace — the fixture names
+      // it and the formData selects it, so both arms still feed the shared join.
       const structRace = {
         name: 'STRUCT Race',
         traits: [{ description: ['You know the Guidance', 'cantrip.'] }],
-        subraces: [{ description: ['You know the Light', 'cantrip.'] }],
+        subraces: [{ name: 'STRUCT Subrace', description: ['You know the Light', 'cantrip.'] }],
       };
       vi.mocked(dataLoader.loadRaceData).mockResolvedValue([structRace]);
 
-      const formData = { class: { name: 'Wizard' }, race: { name: 'STRUCT Race' } };
+      const formData = { class: { name: 'Wizard' }, race: { name: 'STRUCT Race', subrace: { name: 'STRUCT Subrace' } } };
       const expectedRace = { name: 'STRUCT Race', spells: [], cantrips: ['Guidance', 'Light'] };
       expect((await getSpellSources(formData, '5e')).race).toStrictEqual(expectedRace);
       expect((await getSpellSources(formData, '2024')).race).toStrictEqual(expectedRace);
@@ -393,7 +447,19 @@ describe('spellValidation', () => {
     it.each([
       ['bare Cleric', {}, ['Darkness'], [OUTSIDE_ONE]], // disk: Darkness = Sorcerer/Warlock/Wizard
       ['Tiefling race grant', { race: { name: 'Tiefling' } }, ['Darkness'], []], // race.spells arm
-      ['Gnome race cantrip grant', { race: { name: 'Gnome' } }, ['Minor Illusion'], []], // race.cantrips arm
+      // #47: only the CHOSEN subrace's lineage row reaches the allowed set. The
+      // selection picks are all off the Cleric disk list (Minor Illusion /
+      // Prestidigitation / Speak with Animals), so each row is falsifiable by the
+      // grant lane alone — the chosen lineage's grants pass, the other lineage's
+      // are refused (the cross-contamination closure), and an unchosen Gnome has
+      // no grants at all.
+      ['Forest Gnome own cantrip grant', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } }, ['Minor Illusion'], []],
+      ['Forest Gnome own level-3 grant', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } }, ['Speak with Animals'], []],
+      ['Rock Gnome own cantrip grant', { race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } }, ['Prestidigitation'], []],
+      ['Rock Gnome cannot reach the Forest Gnome cantrip', { race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } }, ['Minor Illusion'], [OUTSIDE_ONE]],
+      ['Rock Gnome cannot reach the Forest Gnome level-3 grant', { race: { name: 'Gnome', subrace: { name: 'Rock Gnome' } } }, ['Speak with Animals'], [OUTSIDE_ONE]],
+      ['Forest Gnome cannot reach the Rock Gnome cantrip', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } }, ['Prestidigitation'], [OUTSIDE_ONE]],
+      ['Gnome without a subrace attributes no lineage grants', { race: { name: 'Gnome' } }, ['Minor Illusion'], [OUTSIDE_ONE]],
     ])('2024 Cleric %s', async (_label, extra, selection, expected) => {
       const result = await validateSpells(
         { class: { name: 'Cleric' }, ...extra },

@@ -4,7 +4,7 @@
 // row, forwarded by buildAbilitySaveRollContext) arms grantFailedSaveTempHp:
 // failed save → tempHpService channel on the ATTACKER (MA-0275 Fortify producer
 // twin, self-grant default, "creature of its choice" chooser GM-enforced) +
-// one temp_hp_granted log, no expiration clock; successful save grants ZERO;
+// one temp_hp log row (#7 family conversion), no expiration clock; successful save grants ZERO;
 // clauseless contexts are byte-inert.
 // OWNERSHIP (coverage map): the replace-if-larger POOL semantics of
 // tempHpService.setTempHp are owned by tempHpBuffHandler.bolsteringTreats
@@ -115,7 +115,9 @@ async function resolveSave(context, success, roll) {
     await promise;
 }
 
-const grantLog = () => addEntryLogs.find(e => e.automationType === 'temp_hp_granted');
+// #7 family conversion: the grant row is the dedicated temp_hp class (the
+// automationType discriminator is retired with the automation row shape).
+const grantLog = () => addEntryLogs.find(e => e.type === 'temp_hp');
 
 function resetState() {
     vi.clearAllMocks();
@@ -138,7 +140,9 @@ describe('MA-0875 inline saveProcessing THP grant (Hunger of Yeenoghu clause)', 
         expect(addExpiration).not.toHaveBeenCalled();
         const grant = grantLog();
         expect(grant).toBeTruthy();
-        expect(grant).toMatchObject({ characterName: GNOLL, abilityName: 'Hunger of Yeenoghu' });
+        // #7 family conversion: canonical temp_hp stamps — targetName (the
+        // grant receiver) + sourceName (the granting action).
+        expect(grant).toMatchObject({ type: 'temp_hp', targetName: GNOLL, sourceName: 'Hunger of Yeenoghu' });
         expect(grant.description).toMatch(new RegExp(`gains ${GRANT_HP} temporary hit points \\(now ${GRANT_HP} THP, replace-if-larger\\)`));
 
         // Channel fidelity: a distinctive value (7 ≠ live row's 10) on a fresh

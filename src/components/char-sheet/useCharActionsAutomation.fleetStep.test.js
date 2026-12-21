@@ -54,6 +54,16 @@ vi.mock('../../services/rules/features/fleetStepService.js', async (importActual
     const actual = await importActual();
     return { ...actual, grantFleetStep: vi.fn(actual.grantFleetStep) };
 });
+// W-COND-OA #30 sibling threading: the hook now directly imports
+// contextBuilder-sync.js for the 1-line foldConditionAttackMode pure helper.
+// Mocking it keeps that module's transitive graph (… → sleepService →
+// automation/index → the full handler registry — which needs buffHandler's
+// `handle` export the narrow seam mock above does not supply) inert exactly
+// like the seams above. The factory mirrors the real fold byte-for-byte; the
+// REAL module's fold is pinned in useCharActionsAutomation.test.result-types.js.
+vi.mock('../../services/automation/contextBuilder-sync.js', () => ({
+    foldConditionAttackMode: (mode) => mode !== 'normal' ? mode : undefined,
+}));
 
 import { grantFleetStep, FLEET_STEP_GRANT_KEY } from '../../services/rules/features/fleetStepService.js';
 import { setRuntimeValue as runtimeSet } from '../../hooks/runtime/useRuntimeState.js';

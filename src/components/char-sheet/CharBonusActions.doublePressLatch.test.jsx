@@ -315,9 +315,13 @@ describe('CharBonusActions consumable-face same-tick double-press latch (fixpass
       expect(countWrites(usesKey)).toBe(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', usesKey, expectedRemaining, CAMPAIGN);
       expect(addEntry).toHaveBeenCalledTimes(1);
+      // #7 family conversion: the treat grant rides the dedicated temp_hp row
+      // class — canonical stamps.
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-        type: 'ability_use',
-        abilityName: 'Bolstering Treat',
+        type: 'temp_hp',
+        targetName: 'TestCharacter',
+        amount: 3,
+        sourceName: 'Bolstering Treat',
       }));
     });
 

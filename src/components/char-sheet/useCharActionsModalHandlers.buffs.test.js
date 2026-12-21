@@ -19,6 +19,15 @@ import useCharActionsModalHandlers from './useCharActionsModalHandlers.js';
 
 vi.mock('../../services/automation/common/buffToggle.js', () => ({
   toggleBuff: vi.fn(),
+  isBuffActive: vi.fn(),
+}));
+
+// W-MONK #44: the confirm-leg duration clock service (the 5e row's '1 hour'
+// → {600,'rest'} arm; the parse itself is pinned in
+// services/automation/common/tricksterBlessingClock.test.js — this lane pins
+// the wiring: armed on the activation leg only).
+vi.mock('../../services/automation/common/tricksterBlessingClock.js', () => ({
+  armTricksterBlessingClock: vi.fn(),
 }));
 
 vi.mock('../../services/automation/handlers/buffs/tempHpService.js', () => ({
@@ -49,7 +58,8 @@ vi.mock('../../services/automation/handlers/class-warlock/celestialResilienceHan
   handle: vi.fn(),
 }));
 
-const { toggleBuff } = await import('../../services/automation/common/buffToggle.js');
+const { toggleBuff, isBuffActive } = await import('../../services/automation/common/buffToggle.js');
+const { armTricksterBlessingClock } = await import('../../services/automation/common/tricksterBlessingClock.js');
 const { setTempHp } = await import('../../services/automation/handlers/buffs/tempHpService.js');
 const { setRuntimeValue } = await import('../../hooks/runtime/useRuntimeState.js');
 const { addEntry } = await import('../../services/ui/logService.js');
@@ -286,11 +296,23 @@ describe('useCharActionsModalHandlers - buffs', () => {
       // two runtime writes in order: charge decrement, then the cast latch (same-store writes race otherwise)
       expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'TestChar', 'channelDivinityCharges', 1, CAMPAIGN);
       expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'TestChar', 'inspiringSmiteUsedToken', 4242, CAMPAIGN);
+      // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET
+      // temp_hp rows — the temp_hp class stamps ONE recipient per row (the
+      // summary-row shape can't carry the family's stamps); the popup keeps the
+      // distribution summary (pinned below).
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-        type: 'ability_use',
-        characterName: 'TestChar',
-        abilityName: 'Inspiring Smite',
-        description: 'TestChar used Inspiring Smite (15 temp HP). Distribution: Ally1=5, Ally2=10',
+        type: 'temp_hp',
+        targetName: 'Ally1',
+        amount: 5,
+        sourceName: 'Inspiring Smite',
+        description: 'TestChar grants 5 temporary hit points to Ally1.',
+      });
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+        type: 'temp_hp',
+        targetName: 'Ally2',
+        amount: 10,
+        sourceName: 'Inspiring Smite',
+        description: 'TestChar grants 10 temporary hit points to Ally2.',
       });
       expect(setPopupHtml).toHaveBeenCalledWith(
         '<b>Inspiring Smite</b><br/>Granted 15 temporary hit points: Ally1 (5 HP), Ally2 (10 HP).'
@@ -397,12 +419,13 @@ describe('useCharActionsModalHandlers - buffs', () => {
     });
     const auto = { type: 'buff', duration: '1 hour' };
 
-    it('refuses without touching buffToggle, log, popup, or modalState when the modal is not open', async () => {
+    it('refuses without touching buffToggle, clock, log, popup, or modalState when the modal is not open', async () => {
       const { handlers, setPopupHtml, setModalState } = mount({});
 
       await handlers.handleTricksterBlessingConfirm('Ally1');
 
       expect(toggleBuff).not.toHaveBeenCalled();
+      expect(armTricksterBlessingClock).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
       expect(setPopupHtml).not.toHaveBeenCalled();
       expect(setModalState).not.toHaveBeenCalled();
@@ -429,14 +452,26 @@ describe('useCharActionsModalHandlers - buffs', () => {
         actionOverride: { automation: { type: 'buff' } },
         expectedAutomation: { type: 'buff' },
       },
-    ])('toggles buff ON for $name, logs, pops automation_info, clears the modal', async ({ targetName, expectedTarget, expectedActivationCopy, actionOverride, expectedAutomation }) => {
+    ])('grants the buff for $name (target not already blessed), logs, pops automation_info, clears the modal', async ({ targetName, expectedTarget, expectedActivationCopy, actionOverride, expectedAutomation }) => {
       const expectedAuto = expectedAutomation || auto;
-      toggleBuff.mockReturnValue({ wasActive: false });
+      // Owner ruling #45 (wave 77): the confirm's bucket read is the TARGET's —
+      // not-blessed → the grant leg (toggleBuff adds the row + arms the clock).
+      isBuffActive.mockReturnValue(false);
       const { handlers, setPopupHtml, setModalState } = mount(blessingModal(actionOverride || { name: 'Blessing of the Trickster', automation: auto }));
 
       await handlers.handleTricksterBlessingConfirm(targetName);
 
       expect(toggleBuff).toHaveBeenCalledWith(expectedTarget, 'Blessing of the Trickster', expectedAuto, CAMPAIGN, expectedTarget);
+      // W-MONK #44: the activation leg arms the duration clock — the service
+      // owns the parse ('1 hour' → {600,'rest'}; 'long_rest'/absent → no
+      // clock; derivation pinned in tricksterBlessingClock.test.js).
+      expect(armTricksterBlessingClock).toHaveBeenCalledWith({
+        casterName: 'TestChar',
+        targetName: expectedTarget,
+        buffName: 'Blessing of the Trickster',
+        durationText: expectedAuto.duration,
+        campaignName: CAMPAIGN,
+      });
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
         type: 'ability_use',
         characterName: 'TestChar',
@@ -453,19 +488,39 @@ describe('useCharActionsModalHandlers - buffs', () => {
       expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
     });
 
-    it('shows toggled-OFF copy and skips the log when the buff was already active, still clearing the modal', async () => {
-      toggleBuff.mockReturnValue({ wasActive: true });
+    // Owner ruling #45 (digest rec — "rule re-use = re-grant (not toggle-off)
+    // per RAW"; wave 77 "all as recommended"): this pin FLIPPED with the ruling
+    // (the no-legacy migration of the old toggle-OFF contract — not a
+    // delete-to-pass). Re-use on a blessed target re-grants: the bucket read is
+    // the TARGET's, the buff persists (no toggleBuff), the clock is NOT re-armed
+    // (addExpiration stacks — a stale early-firing second clock, not a refresh),
+    // and the re-grant is audited + disclosed honestly.
+    it('RE-GRANTS when the target is already blessed (not toggle-off): the buff persists, no clock re-arm, a re-grant audit row, honest popup, modal cleared', async () => {
+      isBuffActive.mockReturnValue(true);
       const { handlers, setPopupHtml, setModalState } = mount(blessingModal({ name: 'Blessing of the Trickster', automation: auto }));
 
       await handlers.handleTricksterBlessingConfirm('Ally1');
 
-      expect(toggleBuff).toHaveBeenCalledWith('Ally1', 'Blessing of the Trickster', auto, CAMPAIGN, 'Ally1');
-      expect(addEntry).not.toHaveBeenCalled();
+      // The bucket read is the TARGET's (Ally1) — the retired guard read the CASTER's.
+      expect(isBuffActive).toHaveBeenCalledWith('Ally1', 'Blessing of the Trickster', CAMPAIGN);
+      // Re-grant = the buff persists: toggleBuff is NOT called (its wasActive
+      // leg would REMOVE the buff — the ruling bars revoke).
+      expect(toggleBuff).not.toHaveBeenCalled();
+      // The duration clock is NOT re-armed (addExpiration stacks — the original
+      // earlier-firing expiration remains the effective ender).
+      expect(armTricksterBlessingClock).not.toHaveBeenCalled();
+      // The re-grant is audited (every automation logs).
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+        type: 'ability_use',
+        characterName: 'TestChar',
+        abilityName: 'Blessing of the Trickster',
+        description: 'Blessing re-granted to Ally1 with advantage on Stealth checks.',
+      });
       expect(setPopupHtml).toHaveBeenCalledWith({
         type: 'automation_info',
         name: 'Blessing of the Trickster',
         automationType: 'buff',
-        description: 'Blessing of the Trickster toggled OFF',
+        description: 'Blessing of the Trickster re-granted to Ally1 — already active; the blessing persists.',
         automation: auto,
       });
       expect(setModalState).toHaveBeenCalledWith({ tricksterBlessingModal: null });
@@ -479,7 +534,7 @@ describe('useCharActionsModalHandlers - buffs', () => {
         // same-file #572 idiom (the inline Inspiring Smite lane,
         // `[useCharActionsModalHandlers:log-error]`) is the parity target.
         addEntry.mockRejectedValueOnce(new Error('log-down'));
-        toggleBuff.mockReturnValue({ wasActive: false });
+        isBuffActive.mockReturnValue(false);
         const { handlers, setPopupHtml, setModalState } = mount(blessingModal({ name: 'Blessing of the Trickster', automation: auto }));
 
         await handlers.handleTricksterBlessingConfirm('Ally1');

@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { getCurrentCombatRound } from '../../../../services/encounters/combatData.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -309,6 +310,14 @@ describe('executeManeuver — attack/bonus action effects', () => {
     });
 
     it('MN-008: Feinting Attack — regression test for advantage_and_damage effect', async () => {
+        // B5-11 flip (#889 family completion — the executeManeuver.js
+        // applyAdvantageAndDamage twin of the weaponMasteryHandler Vex/Sap
+        // stamps): the appliedRound stamp is the CAMPAIGN-THREADED read. The
+        // argument-aware mock mirrors production exactly: threaded → round 3;
+        // unthreaded → the constant-1 fallback (combatData.js:80/:113 —
+        // getCombatSummary(undefined) is null). Pre-fix the unthreaded stamp
+        // resolved 1 and the appliedRound pin below fails honestly.
+        vi.mocked(getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
         const mockTargetEffects = [];
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
@@ -338,6 +347,9 @@ describe('executeManeuver — attack/bonus action effects', () => {
         expect(newEffect.target).toBe('TestFighter');
         expect(newEffect.vexTarget).toBe('Goblin');
         expect(newEffect.duration).toBe('until_end_of_turn');
+        // B5-11 (#889 family): the campaign-threaded round, never the constant 1.
+        expect(newEffect.appliedRound).toBe(3);
+        expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign'); // never ()
 
         expect(result.logEntries).toHaveLength(1);
         expect(result.logEntries[0].type).toBe('ability_use');

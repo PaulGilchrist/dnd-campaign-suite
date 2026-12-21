@@ -9,6 +9,12 @@
 // applied-vs-refused automation-log gating driven by
 // findHeavyArmorMasterPassive + its reason ternary.
 //
+// Owner ruling #16 (2026-12-20) extends this lane at the bottom of the file:
+// the GM-declared attacker flag `magicalWeaponAttacks` (the resistance lane's
+// adjudicated CLA-023 key — applyDamage.cla023MagicalWeapons.test.js owns that
+// side) suppresses the 5e HAM reduction ("from nonmagical weapons"); the 2024
+// row is never suppressed (no nonmagical qualifier).
+//
 // Runs the REAL automationPassives.getDamageReductionDetails end-to-end (no
 // mirror mock) with the verbatim disk automation row — public/data/2024/feats.json
 // Heavy Armor Master → Damage Reduction. The 'proficiency_bonus'
@@ -100,6 +106,9 @@ const LEATHER = { name: 'Leather', equipment_category: 'Armor', armor_category: 
 const SCIMITAR = { name: 'Scimitar', equipment_category: 'Weapon' };
 
 const TARGET = 'IronGuard';
+// #16: the attacker identity the magical-weapon flag routes on (name+key-routed
+// consult — the cla023MagicalWeapons twin discipline).
+const ATTACKER = 'Bandit 1';
 
 function createCreature() {
   return {
@@ -129,8 +138,12 @@ function createHolder({ equipped = ['Scimitar', 'Chain Mail'], ham = true } = {}
   };
 }
 
-function stubRuntime(currentHp) {
-  getRuntimeValue.mockImplementation((_charName, key) => {
+function stubRuntime(currentHp, { attackerMagical = false } = {}) {
+  getRuntimeValue.mockImplementation((charName, key) => {
+    // #16 name+key-routed attacker consult: only `${ATTACKER}.magicalWeaponAttacks`
+    // answers the flag — a wrong-name consult (e.g. the HOLDER's store) resolves
+    // unarmed and every armed face below fails loudly.
+    if (charName === ATTACKER && key === 'magicalWeaponAttacks') return attackerMagical ? true : undefined;
     if (key === 'lastAttack') return null;
     if (key === 'activeBuffs') return [];
     if (key === 'arcaneWardActive') return false;
@@ -148,8 +161,37 @@ function hamLogCalls() {
   return addEntry.mock.calls.filter(c => c[1] && String(c[1].automationType || '').startsWith('heavy_armor_master'));
 }
 
-async function hit(chars, raw, damageTypes, hp = 112) {
-  stubRuntime(hp);
+// 5e provenance holder for #16 — the `rules` field is the CLA-023 gate
+// discriminator (the 2024 createHolder fixture carries NO rules field; #16's
+// magical-weapon gate is 5e-ONLY — the 2024 row has no nonmagical qualifier).
+// verbatim: public/data/feats.json → Heavy Armor Master → automation (5e).
+const HAM_5E_AUTOMATION = {
+  type: 'damage_reduction',
+  reductionExpression: '3',
+  damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+  condition: 'wearing_heavy_armor',
+  trigger: 'nonmagical_bludgeoning_piercing_slashing',
+  reaction: false,
+  casting_time: '1 action',
+};
+
+function create5eHolder() {
+  return {
+    name: TARGET,
+    rules: '5e',
+    inventory: { equipped: ['Scimitar', 'Chain Mail'] },
+    computedStats: {
+      resistances: [],
+      immunities: [],
+      proficiency: 5,
+      equipment: [CHAIN_MAIL, LEATHER, SCIMITAR],
+      automation: { passives: [HAM_5E_AUTOMATION], reactions: [] },
+    },
+  };
+}
+
+async function hit(chars, raw, damageTypes, hp = 112, { attackerName = ATTACKER, magicalFlag = false } = {}) {
+  stubRuntime(hp, { attackerMagical: magicalFlag });
   return applyDamageToTarget(
     { round: 1, creatures: [createCreature()] },
     TARGET,
@@ -159,7 +201,7 @@ async function hit(chars, raw, damageTypes, hp = 112) {
       campaignName: 'test-campaign',
       characters: chars,
       ignoreResistance: false,
-      attackerName: 'Bandit 1',
+      attackerName,
       suppressHpLog: false,
     }
   );
@@ -254,5 +296,80 @@ describe('FT-045 Heavy Armor Master damage reduction (applyDamage consumer seam)
     expect(result.damageReducedByFeature).toBe(0);
     expect(result.featureReduction).toBeNull();
     expect(hamLogCalls()).toHaveLength(0);
+  });
+});
+
+// ── Owner ruling #16 (2026-12-20 — "honor the flag", parallel to the
+// resistance lane's adjudicated CLA-023 behavior): the 5e Heavy Armor Master
+// reduces B/P/S "from nonmagical weapons" (public/data/feats.json benefit
+// text); the 2024 row carries NO nonmagical qualifier. The GM-declared
+// attacker flag `magicalWeaponAttacks` — the SAME canonical key
+// suppressDeclaredMagicalWeaponResistances reads (applyDamage.cla023-
+// MagicalWeapons.test.js owns the resistance side) — suppresses the HAM
+// reduction for that attack: 5e holders ONLY (the holder's `rules`
+// provenance discriminates); default-off = byte-identical.
+describe('#16 GM-declared magical weapons vs the 5e Heavy Armor Master reduction', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // DEFAULT-OFF law: flag absent ⇒ today's behavior BYTE-IDENTICAL.
+  it('flag absent: the 5e HAM reduces Slashing by 3 exactly as today', async () => {
+    const result = await hit([create5eHolder()], 10, ['Slashing']);
+
+    expect(result.finalDamage).toBe(7);
+    expect(result.damageReducedByFeature).toBe(3);
+    expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied')).toHaveLength(1);
+    expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_refused')).toHaveLength(0);
+  });
+
+  // FLAG ON: suppression fires — full damage, honest refusal row, SILENT
+  // applied log (the reduction never applied to this hit).
+  it('flag ON: the declared attacker\'s Slashing is NOT reduced — refusal reason magical_weapon_attack', async () => {
+    const result = await hit([create5eHolder()], 10, ['Slashing'], 112, { magicalFlag: true });
+
+    expect(result.finalDamage).toBe(10);
+    expect(result.damageReducedByFeature).toBe(0);
+    expect(result.featureReduction).toBeNull();
+    const refused = hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_refused');
+    expect(refused).toHaveLength(1);
+    expect(refused[0][1].reason).toBe('magical_weapon_attack');
+    expect(refused[0][1].damageType).toBe('Slashing');
+    expect(refused[0][1].description).toBe('Heavy Armor Master does not reduce this Slashing damage (magical_weapon_attack).');
+    expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied')).toHaveLength(0);
+  });
+
+  // CRITICAL HAZARD: the 2024 row is NEVER suppressed — no nonmagical
+  // qualifier exists in it (the holder's `rules` provenance is the gate).
+  it('flag ON: the 2024 HAM still reduces (no nonmagical qualifier in the 2024 row)', async () => {
+    const holder2024 = { ...createHolder(), rules: '2024' };
+
+    const result = await hit([holder2024], 12, ['Slashing'], 112, { magicalFlag: true });
+
+    expect(result.finalDamage).toBe(7);
+    expect(result.damageReducedByFeature).toBe(5);
+    expect(hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied')).toHaveLength(1);
+  });
+
+  // HONEST LIMIT (the CLA-023 twin): no attacker identity on this call ⇒ the
+  // gate cannot read a declaration ⇒ default behavior (never guess).
+  it('flag ON but no attackerName on the call: the reduction stands (no attacker identity, no suppression)', async () => {
+    const result = await hit([create5eHolder()], 10, ['Slashing'], 112, { magicalFlag: true, attackerName: null });
+
+    expect(result.finalDamage).toBe(7);
+    expect(result.damageReducedByFeature).toBe(3);
+  });
+
+  // Reason precedence: the damage-type gate fires FIRST — a Fire hit never
+  // mattered to HAM, so the refusal keeps the existing reason (the flag is
+  // not the true cause).
+  it('flag ON + Fire damage: the refusal reason stays non_bp_s_damage (type gate precedes the flag)', async () => {
+    const result = await hit([create5eHolder()], 10, ['Fire'], 112, { magicalFlag: true });
+
+    expect(result.finalDamage).toBe(10);
+    expect(result.damageReducedByFeature).toBe(0);
+    const refused = hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_refused');
+    expect(refused).toHaveLength(1);
+    expect(refused[0][1].reason).toBe('non_bp_s_damage');
   });
 });

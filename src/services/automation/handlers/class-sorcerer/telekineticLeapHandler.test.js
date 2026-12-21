@@ -290,6 +290,48 @@ describe('telekineticLeapHandler', () => {
                 // Zero writes: the refresh is denied — the active buff is untouched.
                 expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             });
+
+            // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77
+            // ruling): the lane-5 pin above corrupts the STORED bucket — the
+            // two-operand presence form's first operand (`stored != null`) is
+            // TRUE there. Here the stored bucket is ABSENT (first operand
+            // FALSE): the corrupt _trackedResources max ('abc' survives the
+            // `?? 6` leg) flows into currentUses RAW → Number('abc') = NaN →
+            // `NaN <= 0` FALSE → the zero gate would PASS → the refresh spend
+            // would write NaN−1 (counter back to "full" = infinite uses). The
+            // single-operand guard validates the resolved counter REGARDLESS
+            // of stored presence. Mutant-discriminating: revert the guard to
+            // the two-operand form → RED.
+            it('corrupt tracked max + ABSENT stored psionicEnergy refuses the refresh: loud console.error, zero writes (wave-77 absent-stored ruling, digest #25)', async () => {
+                const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+                mockAlreadyActive(undefined);
+
+                const result = await handle(
+                    makeAction(),
+                    makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } }),
+                    campaignName,
+                    'map',
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Telekinetic Leap',
+                        automationType: 'telekinetic_leap',
+                        description: 'Telekinetic Leap could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                        automation: { type: 'telekinetic_leap', flySpeed: '2x_speed' },
+                    },
+                });
+                expect(consoleError).toHaveBeenCalledTimes(1);
+                expect(consoleError).toHaveBeenCalledWith(
+                    expect.stringContaining('psionicEnergy is not a finite number'),
+                    playerName,
+                    { storedUses: undefined, defaultMax: 'abc' },
+                );
+                // Zero writes: the refresh is denied — the active buff is untouched.
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            });
         });
 
         describe('already-active matching predicate (name AND leapEffect)', () => {

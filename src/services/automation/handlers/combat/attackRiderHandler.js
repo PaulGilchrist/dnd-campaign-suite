@@ -869,22 +869,40 @@ async function applyRiderEffect({ action, playerStats, campaignName, targetName,
         return applyPushEffect({ action, auto, playerStats, campaignName, targetName, option });
     }
 
-    // Default: apply standard rider effect
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const newEffect = buildRiderEffect(action, targetName, playerStats, option, auto);
-    const updatedEffects = [...storedEffects, newEffect];
-    writeTargetEffectsBucket(updatedEffects, campaignName);
-
-    // PP173/#402 Wave 19: the Withdraw face (the no-OA movement option —
-    // `effect: 'no_opportunity_attacks'` + `movement`, the same predicate as
-    // the description lanes :334/:814/:832) grants the Disengage action's
-    // effect, so it stamps the Disengage-action EVENT alongside the te write
-    // (the te STAYS — OA enforcement consumes it; the event is the 2024
-    // Sentinel Guardian disjunct's own read path, common/disengageEvent.js).
-    // The disengager is the rider USER (the creature that moves without
-    // provoking), not the attack's target.
-    if (option.effect === 'no_opportunity_attacks' && option.movement) {
+    // W-COND-OA #31 (owner ruling 2026-12-20): the Withdraw face (the no-OA
+    // movement option — `effect: 'no_opportunity_attacks'` + `movement`, the
+    // same predicate as the description lanes :335/:815/:833) is the MOVER'S
+    // OWN Disengage-family protection: its te rides the USER as a self-target
+    // row — the verified Disengage-family pattern (bonusActionChoiceHandler.
+    // grantDisengage: the self te + the single until_start_of_next_turn expiry
+    // clock + the Disengage-action EVENT, the 2024 Sentinel Guardian disjunct's
+    // read path, common/disengageEvent.js). The pre-#31 lane wrote the no-OA
+    // movement-denial te onto the ATTACK TARGET (buildRiderEffect → targetName
+    // — the misdirected write), so the mover's own OA protection landed on the
+    // wrong creature and the user-side protection was never written; the
+    // target-side row is NOT written for this option (RAW: Withdraw protects
+    // the USER's movement — it says nothing about the target, and the
+    // mover-side key stamped on the target would fabricate protection the
+    // target never earned).
+    const isWithdrawFace = option.effect === 'no_opportunity_attacks' && option.movement;
+    if (isWithdrawFace) {
+        const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+        await writeTargetEffectsBucket([
+            ...storedEffects,
+            { target: playerStats.name, source: option.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+        ], campaignName);
+        addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+            { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: option.name, target: playerStats.name },
+        ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+        // The disengager is the rider USER (the creature that moves without
+        // provoking), not the attack's target.
         stampDisengageActionEvent({ creatureName: playerStats.name, sourceName: action.name, campaignName });
+    } else {
+        // Default: apply standard rider effect to the attack target.
+        const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
+        const newEffect = buildRiderEffect(action, targetName, playerStats, option, auto);
+        const updatedEffects = [...storedEffects, newEffect];
+        writeTargetEffectsBucket(updatedEffects, campaignName);
     }
 
     if (option.effect === 'speed_reduction') {

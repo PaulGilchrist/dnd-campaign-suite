@@ -184,14 +184,17 @@ describe('interceptionHandler description', () => {
         applyHealing.applyHealingToTarget.mockReturnValue({ actualHeal: 5, oldHp: 50, newHp: 55 });
     });
 
-    it('composes the exact baseDescription heading and interposition template', async () => {
+    it('composes the exact baseDescription heading and interposition template — the #10 Disadvantage clause is gone', async () => {
         const result = await handle(makeAction(), makeShieldUser(), campaignName, mapName);
 
+        // #10 (owner ruling 2026-12-20 — W-REACTION): the 2014 Protection-style
+        // "Disadvantage on attack rolls" clause was removed WITH the te grant —
+        // the VERIFIED 2024 and 2014 Interception texts are damage-reduction-
+        // only. Exact-string pin: the template ends at the interposition.
         expect(result.payload.description).toContain(
-            '<b>Interception</b><br/>You interpose yourself between Goblin and Rogue. ' +
-            'Goblin and all other creatures have Disadvantage on attack rolls against Rogue ' +
-            'until the start of your next turn.'
+            '<b>Interception</b><br/>You interpose yourself between Goblin and Rogue.'
         );
+        expect(result.payload.description).not.toContain('Disadvantage');
     });
 
     it('renders the attack roll line and damage-section skeleton after the base description', async () => {

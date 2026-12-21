@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-10-15: 2026-12-16
+// @maintained-by-ai 2026-10-15: 2026-12-20
 // executeAttackRider.js lane — executeAttackRiderManeuver() direct contracts:
-// guard short-circuits (not-found / no-dice), die roll + expend, each save-outcome
-// effect branch (prone / push / goad / frightened / disarm / distracting /
-// ally_movement), the Brutal Strike attack_rider-options branch, the Sweeping
-// Attack chooser (modal + payload-name + no-candidates popup), and the
-// null-combatSummary guard.
+// guard short-circuits (not-found / no-dice), the #27 ally_movement pre-roll
+// ally gate (Rally MN-016 gateRallyAllies shape), die roll + expend, each
+// save-outcome effect branch (prone / push / goad / frightened / disarm /
+// distracting / ally_movement), the Brutal Strike attack_rider-options branch,
+// the Sweeping Attack chooser (modal + payload-name + no-candidates popup),
+// and the null-combatSummary guard.
 // Deliberately NOT duplicated here: the size gate (executeAttackRider.mn015 +
 // validateSizeLimit.mn015), save-DC resolution and the MN-020 success-branch log
 // (executeAttackRider.mn020), the Maneuvering grant internals
@@ -15,6 +16,7 @@ import { executeAttackRiderManeuver } from './combatSuperiorityHandler.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
+import { rollExpression } from '../../../../services/dice/diceRoller.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -379,6 +381,17 @@ describe('executeAttackRiderManeuver', () => {
     it('appends ally movement reaction text for ally_movement effect', async () => {
         getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
 
+        // #27 gate: the fired lane needs the picker's offer set — a
+        // player-type companion on the board (the default monster-only
+        // context would refuse BEFORE the roll; pinned below).
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'Goblin', type: 'npc' },
+                { name: 'HeroesFeastBard', type: 'player' },
+            ],
+        });
+
         const result = await executeAttackRiderManeuver(
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
@@ -401,6 +414,15 @@ describe('executeAttackRiderManeuver', () => {
     it('defers the ally_movement die spend to the picker confirm — no handle-time spend, transported spend intent', async () => {
         getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
 
+        // #27 gate: a player-type companion on the board (see above).
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue({
+            creatures: [
+                { name: 'Goblin', type: 'npc' },
+                { name: 'HeroesFeastBard', type: 'player' },
+            ],
+        });
+
         const result = await executeAttackRiderManeuver(
             { name: 'Test', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
@@ -413,6 +435,77 @@ describe('executeAttackRiderManeuver', () => {
         expect(result.expendedDie).toBe(true);
         expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), 'test-campaign');
         expect(result.logEntries[0].description).not.toContain('Expend 1 Superiority Die');
+    });
+
+    // Owner ruling 2026-12-20 W-MISC #27 (mirrors the Rally MN-016 pre-roll
+    // gate pin in executeActionManeuvers.rally.test.js): the ally_movement
+    // lane gates ally availability BEFORE the roll. The witnessed defect face
+    // was roll-then-discard: the executor rolled, the host's no-allies branch
+    // then discarded the ALREADY-ROLLED die with zero spend — the player saw
+    // "Rolled d8 for X" then nothing. The gate refuses with the Rally shape:
+    // automation_info popup + ability_use log row, no die, no spend, no
+    // stamp. The picker's offer set is non-self player-type companions — a
+    // monster-only board (the witnessed face) has none.
+    it('with no player-type allies: refusal BEFORE the roll — no roll, no spend, no "Rolled" copy, refusal log entry', async () => {
+        getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue({
+            creatures: [{ name: 'Goblin', type: 'npc' }],
+        });
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Maneuvering Attack',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Maneuvering Attack' });
+        expect(result.payload.description).toBe('Maneuvering Attack: No allies available to receive the movement grant.');
+        expect(result.payload.description).not.toContain('Rolled');
+        // Gate-at-handle (Rally MN-016 shape): nothing rolls, nothing spends,
+        // nothing stamps — the refusal carries its own log row (flushed by the
+        // host's log lane); no dieValue means the picker gate AND the
+        // damage-fold gate both decline it (producer-mirroring refusal shape).
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.dieValue).toBeUndefined();
+        expect(result.expendedDie).toBeUndefined();
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0]).toMatchObject({
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Maneuvering Attack',
+            description: 'Maneuvering Attack: No allies available to receive the movement grant.',
+        });
+    });
+
+    // The gate's self-exclusion leg: the rider alone on the board is NOT their
+    // own companion — a self-only context refuses exactly like a monster-only
+    // one (no roll, no spend).
+    it('with only the rider on the board: the self-exclusion leg refuses — no roll, no spend', async () => {
+        getRuntimeValue.mockImplementation(withDice('Maneuvering Attack'));
+
+        const damageUtils = await import('../../../../services/rules/combat/damageUtils.js');
+        damageUtils.getCombatContext.mockResolvedValue({
+            creatures: [{ name: 'TestFighter', type: 'player' }],
+        });
+
+        const result = await executeAttackRiderManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Maneuvering Attack',
+            { weaponType: 'melee', hit: true, targetName: 'Goblin' }
+        );
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('Maneuvering Attack: No allies available to receive the movement grant.');
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('logs console error but still resolves when getCombatContext returns null', async () => {

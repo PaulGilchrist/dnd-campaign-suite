@@ -138,7 +138,12 @@ function buildMasteryEffectPayload(masteryName, mastery, playerStats, targetName
             ...newEffect,
             target: playerStats.name,
             vexTarget: targetName,
-            appliedRound: getCurrentCombatRound(),
+            // B5-11 canonical read (#889 — the Vex/Sap family completion of
+            // #881's #13 Topple stamp below): threaded campaignName. The
+            // unthreaded read resolved the constant 1 (combatData.js:80/:113 —
+            // getCombatSummary(undefined) is null) and persisted a wrong
+            // appliedRound into the te row from round 2 onward.
+            appliedRound: getCurrentCombatRound(campaignName),
         };
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_target_effect', effectKey: 'next_attack_advantage', source: 'Vex', target: targetName }
@@ -147,11 +152,29 @@ function buildMasteryEffectPayload(masteryName, mastery, playerStats, targetName
     if (masteryName === 'Sap') {
         newEffect = {
             ...newEffect,
-            appliedRound: getCurrentCombatRound(),
+            // B5-11 canonical read (#889 family — sibling of the #13 Topple
+            // stamp below): threaded campaignName; the unthreaded read
+            // resolved the constant 1 (getCombatSummary(undefined) → null).
+            appliedRound: getCurrentCombatRound(campaignName),
         };
         addExpiration({ attackerName: playerStats.name, targetName, effects: [
             { type: 'remove_target_effect', effectKey: 'disadvantage_next_attack', source: 'Sap', target: targetName }
         ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
+    }
+    if (masteryName === 'Topple') {
+        // #13 producer stamp (owner ruling 2026-12-20 W-LOGFAMILY — the B7-A #39
+        // trace's exposed producer gap): the adjudicated cleanup lane
+        // (toppleCleanup.js:10-11 collects when currentRound >= appliedRound + 1)
+        // reads te.appliedRound, but NO producer stamped it — the lane's
+        // early-return ALWAYS fired and zombie topple te rows accumulated. This
+        // one-line stamp makes the cleanup lane work. Threaded campaignName (the
+        // B5-11 canonical read — toppleCleanup reads
+        // getCurrentCombatRound(campaignName); the Vex/Sap stamps above were the
+        // separate B5-11 follow-on family — threaded in this same shape, #889).
+        newEffect = {
+            ...newEffect,
+            appliedRound: getCurrentCombatRound(campaignName),
+        };
     }
     return newEffect;
 }

@@ -81,6 +81,11 @@ function makePlayerStats(overrides = {}) {
 const PICKER_LANES = [
   {
     label: 'tricksterBlessing',
+    // Owner ruling #45 (wave 77): the caster-bucket "already active" guard is
+    // RETIRED — this lane has NO active guard. Re-use RE-GRANTS at confirm on
+    // the TARGET's bucket (useCharActionsModalHandlers), so a caster holding the
+    // blessing still opens the picker (pinned below).
+    hasActiveGuard: false,
     action: { name: 'Blessing of the Trickster', automation: { type: 'buff', effect: 'advantage_on_stealth' } },
     // NAMELESS action pins the `action.name || 'Blessing of the Trickster'`
     // default-feature fallback; this lane matches stored buffs by NAME.
@@ -100,6 +105,7 @@ const PICKER_LANES = [
   },
   {
     label: 'coronaEnemySelection',
+    hasActiveGuard: true,
     action: { name: 'Corona of Light', automation: { type: 'buff', effect: 'sunlight_aura' } },
     // This lane has NO default-name fallback (popup uses action.name directly)
     // and matches stored buffs by EFFECT. Targets pass through unmapped and
@@ -117,6 +123,7 @@ const PICKER_LANES = [
   },
   {
     label: 'telepathicSpeech',
+    hasActiveGuard: true,
     action: { name: 'Telepathic Speech', automation: { type: 'buff', effect: 'telepathic_speech' } },
     activeAction: { name: 'Telepathic Speech', automation: { type: 'buff', effect: 'telepathic_speech' } },
     activeBuff: { name: 'Telepathic Speech' },
@@ -147,7 +154,13 @@ describe('buffHandler.handle - picker-lane delegation', () => {
     expect(result.payload.creatureTargets).toEqual(lane.expectedTargets);
   });
 
-  it.each(PICKER_LANES)('already-active popup for $popupFeatureName', async (lane) => {
+  // Owner ruling #45 (wave 77): the Trickster blessing's caster-bucket "already
+  // active" guard is RETIRED (re-use re-grants at confirm on the TARGET's
+  // bucket) — only the GUARDED lanes (Corona's effect match, Telepathic
+  // Speech's name match) keep the already-active popup contract.
+  const GUARDED_PICKER_LANES = PICKER_LANES.filter(lane => lane.hasActiveGuard);
+
+  it.each(GUARDED_PICKER_LANES)('already-active popup for $popupFeatureName', async (lane) => {
     runtimeState.getRuntimeValue.mockReturnValue([lane.activeBuff]);
 
     const result = await handle(lane.activeAction, makePlayerStats(), campaignName, null);
@@ -156,6 +169,21 @@ describe('buffHandler.handle - picker-lane delegation', () => {
     expect(result.payload.type).toBe('automation_info');
     expect(result.payload.description).toContain(lane.popupFeatureName);
     expect(result.payload.description).toContain('already active');
+  });
+
+  // #45/wave 77 mutant-killer: a caster HOLDING the blessing still opens the
+  // picker — the retired caster-bucket guard would have returned the
+  // "already active" popup here instead.
+  it('tricksterBlessing: a caster holding the blessing still opens the picker (#45/wave 77 — no caster-bucket guard; re-use re-grants at confirm)', async () => {
+    const lane = PICKER_LANES.find(l => l.label === 'tricksterBlessing');
+    runtimeState.getRuntimeValue.mockReturnValue([lane.activeBuff]);
+    combatData.loadCombatSummary.mockResolvedValue({ creatures: lane.creatures });
+
+    const result = await handle(lane.activeAction, makePlayerStats(), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe('tricksterBlessing');
+    expect(result.payload.creatureTargets).toEqual(lane.expectedTargets);
   });
 
   it.each(PICKER_LANES)('$label tolerates a null combatSummary', async (lane) => {

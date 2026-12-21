@@ -330,6 +330,40 @@ describe('useSpellMetamagicFlow — Sorcerer-only shapechange gate', () => {
   });
 });
 
+describe('useSpellMetamagicFlow — shapechange chooser teardown (B3-4)', () => {
+  // The chooser's confirm runner lives locally in CreatureTargetPopups.jsx and
+  // its cancel was a no-op, so NOTHING cleared the armed pending — the modal
+  // never tore down. The flow now exposes handleShapechangeSkip as the single
+  // teardown seam; this pins the clear itself at the store (the host-side
+  // wiring — both terminal seams routing through it — is pinned by
+  // CharSpells.Popups.creatureSelection.test.jsx).
+  it('handleShapechangeSkip clears the armed pendingShapechange', async () => {
+    const { result } = renderHook(() =>
+      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+    );
+    await act(async () => {
+      await result.current.gateMetamagic(makeSpell({ name: 'Shapechange', level: 9 }));
+    });
+    expect(result.current.pendingShapechange).not.toBeNull();
+
+    act(() => {
+      result.current.handleShapechangeSkip();
+    });
+
+    expect(result.current.pendingShapechange).toBeNull();
+  });
+
+  it('handleShapechangeSkip is a guarded no-op when nothing is armed', () => {
+    const { result } = renderHook(() =>
+      useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+    );
+    act(() => {
+      result.current.handleShapechangeSkip();
+    });
+    expect(result.current.pendingShapechange).toBeNull();
+  });
+});
+
 describe('useSpellMetamagicFlow — Animal Shapes gate', () => {
   it('filters targets to selected allies with a CR 4 cap', () => {
     getAllyList.mockReturnValueOnce(['Goblin B']);

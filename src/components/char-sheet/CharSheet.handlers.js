@@ -218,7 +218,6 @@ export async function handleStrokeOfLuck(playerStats, campaignName, popupHtml, f
     // popup keeps the conversion (write + record rewrite above stand) and the
     // log drops the arithmetic clause instead of fabricating "d20 0 → 20".
     const face = resolvePopupLogFace(popupHtml);
-    const modifier = Number(popupHtml?.modifier) || 0;
     // Attack-roll face converts a MISS into a hit — flip the persisted records
     // too (guard inside the helper skips check/save conversions). On a 2024
     // host the converted face IS a natural 20 → crit side lands in both records
@@ -231,7 +230,7 @@ export async function handleStrokeOfLuck(playerStats, campaignName, popupHtml, f
         characterName: playerStats.name,
         abilityName: 'Stroke of Luck',
         description: face
-            ? `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}: d20 ${face.d20} → 20 (total ${face.d20 + face.bonus + modifier} → ${20 + face.bonus + modifier}).${hitNote}`
+            ? `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}: d20 ${face.d20} → 20 (total ${face.d20 + face.bonus} → ${20 + face.bonus}).${hitNote}`
             : `${playerStats.name} used Stroke of Luck on ${popupHtml?.name || 'a D20 Test'}.${hitNote}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[CharSheet] Error logging Stroke of Luck:', e); });
@@ -265,7 +264,7 @@ export async function handleBardicInspiration(playerStats, campaignName, popupHt
     const face = resolvePopupLogFace(ph);
     let description;
     if (face) {
-        const modTotal = ph.bonus + (Number(ph.modifier) || 0);
+        const modTotal = ph.bonus;
         const originalTotal = face.d20 + modTotal;
         const modifiedTotal = originalTotal + biDie;
         description = `${playerName} used Bardic Inspiration (1${dieSizeLabel}): +${modifiedTotal} to ${checkName} (d20 ${face.d20} + ${modTotal} = ${originalTotal} → ${modifiedTotal}). Inspiration granted by ${grantedBy}.`;

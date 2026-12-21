@@ -839,26 +839,16 @@ async function handleBonusActionDash(action, playerStats, campaignName, _mapName
 }
 
 async function handleTricksterBlessing(action, playerStats, campaignName, _mapName) {
-    const auto = action.automation;
-    const playerName = playerStats.name;
-    const featureName = action.name || 'Blessing of the Trickster';
-
-    const storedBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName);
-    const activeBuffs = Array.isArray(storedBuffs) ? storedBuffs : [];
-    const wasActive = activeBuffs.some(b => b.name === featureName);
-
-    if (wasActive) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: featureName,
-                description: `${featureName} is already active. It expires after a Long Rest or when you use this feature again.`,
-                automation: auto,
-            },
-        };
-    }
-
+    // Owner ruling #45 (digest #45 rec — "fix the bucket read + rule re-use =
+    // re-grant (not toggle-off) per RAW"; wave 77 "all as recommended + nothing
+    // deferred"): the caster-bucket "already active" guard is RETIRED. It read
+    // the CASTER's activeBuffs while the blessing lives on the TARGET's bucket
+    // (the confirm leg, useCharActionsModalHandlers.handleTricksterBlessingConfirm),
+    // so the popup never fired for ally targets and re-use toggled the ally's
+    // buff OFF. Re-use is now RE-GRANT (not toggle-off) per RAW — "or until you
+    // use this feature again" reads as re-grant, not revoke — and the
+    // "already active" state is handled at confirm time on the TARGET's bucket.
+    // The picker always opens.
     const combatSummary = await loadCombatSummary(campaignName);
     const allCreatures = combatSummary?.creatures || [];
     const allyTargets = allCreatures

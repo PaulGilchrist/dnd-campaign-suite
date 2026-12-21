@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-12-10
 // Target-axis targetEffects → forcedMode contract for buildAttackContextSync:
 // one-shot consumption (distracting strike), unconsumed adv/dis forced modes,
-// sundering-blow inertness (applied downstream), and Death Ward disadvantage.
+// sundering-blow inertness (applied downstream), and the #20(d) Death-Ward
+// no-attack-disadvantage regression (owner ruling 2026-12-20).
 // Fully mocked, deterministic — no churn needed when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
@@ -285,14 +286,19 @@ describe('contextBuilder-sync: next_attack_bonus (Sundering Blow)', () => {
   });
 });
 
-describe('contextBuilder-sync: Death Ward grants disadvantage on attacks', () => {
-  it('sets disadvantage only while the target carries Death Ward', async () => {
+// Owner ruling #20(d) (2026-12-20): Death Ward grants NO attack-roll penalty
+// to its attackers in either edition (its true lane is the 0-HP intercept) —
+// the attacker-Disadvantage conflation is REMOVED. The witness mock arms
+// Death Ward as active; the attack context must carry NO disadvantage from it
+// (a re-added stamp would flip forcedMode back and fail the row).
+describe('contextBuilder-sync: Death Ward grants NO disadvantage on attacks (#20d)', () => {
+  it('leaves forcedMode unset even while the target carries Death Ward', async () => {
     isDeathWardActive.mockReturnValue(false);
     const withoutWard = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
     expect(withoutWard.forcedMode).toBeUndefined();
 
     isDeathWardActive.mockReturnValue(true);
     const withWard = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-    expect(withWard.forcedMode).toBe('disadvantage');
+    expect(withWard.forcedMode).toBeUndefined();
   });
 });

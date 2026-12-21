@@ -49,12 +49,15 @@
  * callbacks. Date.now() appears only in the log payload timestamp — fake
  * timers freeze it at TS.
  *
- * #1373 regression pins (all still live): re-cast leaves exactly one fresh
- * te pair (no stale resurrection, single merged write); cleanup strips BOTH
- * companion keys (heroism + wisdom_save_advantage); turnStart dedup reads
- * the TARGET's stored array (caster playerStats inert, target-owned
- * neighbors preserved). The consumer-side twin in clearExpirationEffects.js
- * (handleRemoveHeroismBuff) covers both keys too — verified 2026-12-12.
+ * #1373 regression pins (still live, retuned by owner ruling #21
+ * 2026-12-20): re-cast leaves exactly one fresh heroism te (no stale
+ * resurrection, single merged write); cleanup strips the heroism te; the
+ * former wisdom_save_advantage companion key is RETIRED (neither edition's
+ * Heroism grants a save advantage) — a pre-fix stale row is inert (no census
+ * handler) and the consumer-side twin in clearExpirationEffects.js
+ * (handleRemoveHeroismBuff) still filters both keys (its second disjunct is
+ * inert post-retirement); turnStart dedup reads the TARGET's stored array
+ * (caster playerStats inert, target-owned neighbors preserved).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cloneDeep } from 'lodash';
@@ -142,7 +145,6 @@ const buffStamp = amount => ({
 });
 const tsStamp = amount => ({ type: 'heroism_temp_hp', name: 'Heroism', tempHpAmount: amount });
 const teHeroism = target => ({ target, effect: 'heroism', source: 'Heroism', duration: 'concentration' });
-const teWisdom = target => ({ target, effect: 'wisdom_save_advantage', source: 'Heroism', duration: 'concentration' });
 const logEntry = (target, amount) => ({
     type: 'ability_use',
     characterName: 'Bard',
@@ -242,10 +244,11 @@ describe('heroismService', () => {
                 ['campaign', 'targetEffects'],
             ]));
             // full write budget in exact source order: buffs -> turnStart -> te
+            // (#21: ONE te row — the wisdom_save_advantage companion is retired)
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
             ]);
             expect(addExpiration.mock.calls).toEqual([
                 [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
@@ -300,7 +303,7 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(amount)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(amount)], CAM],
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
             ]);
             expect(addEntry.mock.calls).toEqual([[CAM, logEntry('Fighter', amount)]]);
         });
@@ -328,12 +331,13 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
                 ['Rogue', 'activeBuffs', [buffStamp(3)], CAM],
                 ['Rogue', 'turnStartEffects', [tsStamp(3)], CAM],
-                // store round-trip: Rogue's sync re-reads Fighter's pair (no Rogue match →
-                // no dedup write) and appends, overwriting with the cumulative list
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter'), teHeroism('Rogue'), teWisdom('Rogue')], CAM],
+                // store round-trip: Rogue's sync re-reads Fighter's te (no Rogue
+                // match → no dedup write) and appends, overwriting with the
+                // cumulative list
+                ['campaign', 'targetEffects', [teHeroism('Fighter'), teHeroism('Rogue')], CAM],
             ]);
             expect(addExpiration.mock.calls).toEqual([
                 [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
@@ -346,9 +350,14 @@ describe('heroismService', () => {
             expect(result.payload.description).toBe('2 targets gained Heroism: Fighter, Rogue.');
         });
 
-        it('re-cast leaves exactly one fresh te pair — merged write onto the filtered base (#1373a)', async () => {
+        it('re-cast leaves exactly one fresh heroism te — merged write onto the filtered base (#1373a, #21)', async () => {
             const staleHeroismTe = teHeroism('Fighter');
-            const staleWisdomTe = teWisdom('Fighter');
+            // #21: a PRE-FIX stale wisdom_save_advantage row is no longer the
+            // stamper's concern — the companion filter matches the 'heroism'
+            // key only, so the stale row survives the re-cast untouched (it is
+            // inert: no census handler folds it, and the clearExpirationEffects
+            // remove_heroism_buff sweep still strips it on the spell's clock).
+            const staleWisdomTe = { target: 'Fighter', effect: 'wisdom_save_advantage', source: 'Heroism', duration: 'concentration' };
             strictStore({
                 'Fighter.activeBuffs': [
                     { name: 'Heroism', effect: 'heroism', tempHpAmount: 2 },
@@ -364,10 +373,10 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [{ name: 'Bardic Inspiration', effect: 'bardic_inspiration' }, buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
-                // ONE merged write onto the filtered base: the toEqual pins
-                // exactly one te write holding each key exactly once — no
-                // intermediate write, no stale resurrection.
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                // ONE merged write onto the filtered base: the stale heroism te
+                // is replaced by exactly one fresh row — no intermediate write,
+                // no stale resurrection; the retired-key stale row rides through.
+                ['campaign', 'targetEffects', [staleWisdomTe, teHeroism('Fighter')], CAM],
             ]);
             expect(addExpiration.mock.calls).toEqual([
                 [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
@@ -382,7 +391,7 @@ describe('heroismService', () => {
                 writes: [
                     ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
                     ['Fighter', 'turnStartEffects', [{ type: 'aura_of_life', name: 'Aura of Life' }, tsStamp(3)], CAM],
-                    ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                    ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
                 ],
             },
             {
@@ -391,7 +400,7 @@ describe('heroismService', () => {
                 casterTs: [],
                 writes: [
                     ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
-                    ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                    ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
                 ],
             },
         ])('turnStart dedup reads TARGET store, caster playerStats inert: $label', async ({ tsStore, casterTs, writes }) => {
@@ -423,7 +432,7 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
-                ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
+                ['campaign', 'targetEffects', [teHeroism('Fighter')], CAM],
             ]);
             expect(result).toEqual({
                 type: 'popup',
@@ -438,7 +447,7 @@ describe('heroismService', () => {
     });
 
     describe('removeHeroismBuff (concentration-break lane, live caller concentrationService.js:13)', () => {
-        it('strips heroism buff and BOTH heroism companion tes, keeps neighbors (#1373b)', () => {
+        it('strips heroism buff and heroism te, keeps neighbors (#1373b, #21)', () => {
             strictStore({
                 'Fighter.activeBuffs': [
                     { name: 'Heroism', effect: 'heroism' },
@@ -446,7 +455,6 @@ describe('heroismService', () => {
                 ],
                 'campaign.targetEffects': [
                     teHeroism('Fighter'),
-                    teWisdom('Fighter'),
                     { target: 'Fighter', effect: 'bless_bonus', source: 'Bard', duration: 'concentration' },
                 ],
             });
@@ -455,7 +463,8 @@ describe('heroismService', () => {
 
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [{ name: 'Bardic Inspiration', effect: 'bardic_inspiration' }], CAM],
-                // cleanup covers both final keys — no wisdom_save_advantage leak;
+                // #21: the filter strips the heroism te — the companion key is
+                // retired (no wisdom_save_advantage row is ever stamped now);
                 // unscoped by target by design (concentration-break passes the
                 // caster's name; one break ends Heroism on every sustained target)
                 ['campaign', 'targetEffects', [{ target: 'Fighter', effect: 'bless_bonus', source: 'Bard', duration: 'concentration' }], CAM],
@@ -477,7 +486,7 @@ describe('heroismService', () => {
         it('last heroism rows gone — bucket evicted via deleteRuntimeKey, never an [] POST', () => {
             strictStore({
                 'Fighter.activeBuffs': [{ name: 'Heroism', effect: 'heroism' }],
-                'campaign.targetEffects': [teHeroism('Fighter'), teWisdom('Fighter')],
+                'campaign.targetEffects': [teHeroism('Fighter')],
             });
 
             removeHeroismBuff('Fighter', CAM);

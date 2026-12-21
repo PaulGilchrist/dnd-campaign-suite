@@ -191,7 +191,7 @@ export const ALLOWED_LOG_TYPES = new Set([
   'session_active', 'session-played', 'session_phase', 'session_recap',
   'short_rest',
   'spell', 'spell_effect',
-  'summons', 'travel', 'ward_absorbed', 'write_rejected',
+  'summons', 'temp_hp', 'travel', 'ward_absorbed', 'write_rejected',
 ]);
 
 // Canonical verbatim-text fields (see gate comment above). One canonical

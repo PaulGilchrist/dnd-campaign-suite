@@ -397,7 +397,7 @@ describe('createThrallTempHpHandler', () => {
     });
 
     describe('logging', () => {
-        it('should add campaign log entry with correct details', async () => {
+        it('should add campaign log entry with correct details (#7 temp_hp family)', async () => {
             stubCompanionContext('Aberration Companion');
 
             await handle(
@@ -406,10 +406,15 @@ describe('createThrallTempHpHandler', () => {
                 campaignName
             );
 
+            // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the companion temp-HP
+            // grant rides the dedicated temp_hp row class — canonical stamps
+            // targetName/amount/sourceName (temp HP is neither the heal
+            // hp_change family nor a bare ability_use).
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestWarlock',
-                abilityName: 'Create Thrall',
+                type: 'temp_hp',
+                targetName: 'Aberration Companion',
+                amount: 5,
+                sourceName: 'Create Thrall',
                 description: 'Create Thrall: Aberration Companion gains 5 Temporary Hit Points.',
                 timestamp: expect.any(Number),
             }));
@@ -425,7 +430,8 @@ describe('createThrallTempHpHandler', () => {
             );
 
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                abilityName: 'Custom Thrall',
+                type: 'temp_hp',
+                sourceName: 'Custom Thrall',
                 description: 'Custom Thrall: Aberrant Spirit gains 19 Temporary Hit Points.',
             }));
         });

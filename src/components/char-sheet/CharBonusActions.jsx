@@ -22,6 +22,7 @@ import { isWithinRange } from '../../services/rules/combat/rangeCheck.js'
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js'
 import { useSpellMetamagicFlow } from '../../hooks/combat/useSpellMetamagicFlow.js'
 import { buildAttackContext } from '../../services/automation/contextBuilder.js'
+import { foldConditionAttackMode } from '../../services/automation/contextBuilder-sync.js'
 import { applyAttackFeatureContext } from './CharActions.attackFeatureContext.js'
 import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js'
 import { getCurrentCombatRound } from '../../services/encounters/combatData.js'
@@ -1005,10 +1006,15 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         const tempHpAmount = playerStats.proficiency || 0;
         setTempHp(playerStats.name, tempHpAmount, campaignName);
         setRuntimeValue(playerStats.name, usesKey, current - 1, campaignName);
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7): temp HP is neither the heal hp_change family nor a bare
+        // ability_use — the treat grant rides temp_hp with the family's
+        // canonical stamps (targetName/amount/sourceName/description).
         addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerStats.name,
-            abilityName: 'Bolstering Treat',
+            type: 'temp_hp',
+            targetName: playerStats.name,
+            amount: tempHpAmount,
+            sourceName: 'Bolstering Treat',
             description: `${playerStats.name} ate a bolstering treat, gaining ${tempHpAmount} temporary hit points.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[charBonusActions:log-error]", e); });
@@ -1138,8 +1144,13 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
         if (!hordeBreakerAttackItem || !hordeBreakerReady) return;
         // L5-002: the bonus attack fires here — charge the bonus slot.
         chargeSlot({ creatureName: playerStats.name, bucket: 'bonusAction', campaignName });
+        // W-COND-OA #30 sibling (owner ruling 2026-12-20 — the #884/#891/#894
+        // family): the attacker-own condition face FOLDS on the Horde Breaker
+        // extra-attack roll too (foldConditionAttackMode — RAW: blinded =
+        // disadvantage on ALL attack rolls, including bonus-action extras).
         rollAttack('Horde Breaker', (hordeBreakerAttackItem.hitBonus || 0) - (exhaustionPenalty || 0), {
             targetName: selectedName,
+            forcedMode: foldConditionAttackMode(conditionAttackMode),
             damageType: hordeBreakerAttackItem.damageType,
             autoDamageFormula: hordeBreakerAttackItem.damage,
             autoDamageName: 'Horde Breaker',
@@ -1152,7 +1163,7 @@ function CharBonusActions({ playerStats, campaignName, exhaustionPenalty, condit
             targetName: selectedName,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[charBonusActions:log-error]", e); });
-    }, [hordeBreakerAttackItem, hordeBreakerReady, campaignName, exhaustionPenalty, playerStats.name, rollAttack]);
+    }, [hordeBreakerAttackItem, hordeBreakerReady, campaignName, exhaustionPenalty, conditionAttackMode, playerStats.name, rollAttack]);
 
     const hasBonusContent = computeHasBonusContent(bonusActionSpells, bonusActionAttacks, hasBonusActions, visibleHordeBreakerItem, expeditiousRetreatActive || showFleetStepRow);
 

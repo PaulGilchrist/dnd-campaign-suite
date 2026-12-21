@@ -72,6 +72,31 @@ describe('luckyPointHandler.handle', () => {
             expect(result.payload.description).toBe('Requires at least 1 Luck Point. You have 0 remaining.');
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         });
+
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the corrupt _trackedResources max ('abc' survives the `|| 0` leg —
+        // truthy) flows into currentLP RAW when the stored bucket is ABSENT →
+        // Number('abc') = NaN → `NaN <= 0` FALSE → the zero gate would PASS
+        // into the NaN−1 spend. The single-operand guard validates the resolved
+        // counter REGARDLESS of stored presence.
+        it('corrupt tracked max + ABSENT stored luckyPoints refuses loudly — no NaN−1 spend (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            runtimeState.getRuntimeValue.mockReturnValue(undefined); // stored ABSENT
+
+            const result = await handle(
+                makeAction(),
+                makePlayerStats({ _trackedResources: { luckyPoints: { current: 5, max: 'abc' } } }),
+                mockCampaignName,
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.name).toBe('Lucky Feat');
+            expect(result.payload.description).toBe('Lucky Feat could not be used — its Luck Points counter is invalid. Nothing was spent.');
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            // ZERO writes: no NaN−1 spend, no flag arm.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
     });
 
     describe('spending', () => {

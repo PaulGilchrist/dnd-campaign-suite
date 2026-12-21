@@ -6,8 +6,10 @@
 //                                      lastAttackTimestamp, round-spent latch), stampInterceptionRound
 //                                      consumption mark (round/activeCreature/lastAttackTimestamp),
 //                                      latch release on a new round, no-side-effect guards when
-//                                      blocked, and the rounds:1 addExpiration that expires the
-//                                      protection latch (only addExpiration pin for this handler).
+//                                      blocked, and the addExpiration-NEVER pins (#10 owner ruling
+//                                      2026-12-20 — W-REACTION: the protection grant + its rounds:1
+//                                      removal expiration were REMOVED; only addExpiration pins
+//                                      for this handler).
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus
 //                                      (roll + bonus, clamp to 0, null roll, zero damage),
 //                                      applyHealingToTarget amounts and skip paths.
@@ -20,8 +22,9 @@
 //  - .test.js (main):              early-return gates — no recent attack, shield/weapon
 //                                      requirement (incl. magic-name parsing), range checks
 //                                      (custom range, no-map, unavailable positions).
-//  - .targetEffects.test.js (companion, outside sextet queue): upsertProtectionEffect campaign
-//                                      store push/update/append pins (with duration + timestamp).
+//  - .targetEffects.test.js (companion, outside sextet queue): the #10 REMOVAL absence census —
+//                                      zero te bucket read/write, zero expiration, foreign
+//                                      protection te byte-intact, damage lane byte-intact.
 //
 // Deterministic: runtime/logService/dice/healing/expirations mocked, pure handler, exact
 // pins — no churn expected.
@@ -290,18 +293,17 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         );
     });
 
-    it('schedules removal of the protection effect after 1 round', async () => {
+    it('schedules NO expiration on the success path — #10 removed the protection grant with its rounds:1 removal', async () => {
         setupAttack(4, 1000);
 
         await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-            attackerName: playerName,
-            targetName: defenderName,
-            effects: [{ type: 'remove_target_effect', effectKey: 'protection', source: playerName, target: defenderName }],
-            campaignName,
-            rounds: 1,
-        });
+        // #10 (owner ruling 2026-12-20 — W-REACTION): the pre-ruling handler
+        // scheduled a remove_target_effect 'protection' expiration after 1 round
+        // to expire the Disadvantage te it granted. The grant is GONE (both
+        // books verified damage-reduction-only), so NOTHING is scheduled —
+        // strongest form: the mock was never called at all.
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
     it('does not schedule expiration when the attack has no defender', async () => {

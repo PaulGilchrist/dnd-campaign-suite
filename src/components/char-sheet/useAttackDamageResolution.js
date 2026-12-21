@@ -1,5 +1,13 @@
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../services/ui/logService.js';
+// #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 deferred resume
+// family): the tacticalMaster confirm lane's two service deps — the Topple CON
+// save listener + the mastery-effect applier. The hook-lane twins
+// (useCharActionsCleave.handleTacticalMasterConfirm / applyToppleMastery)
+// import the same two; both are service leaves (CharActions.jsx:34/:51 already
+// imports them alongside this seam's graph — cycle-safe).
+import { createSaveListener } from '../../services/automation/common/savePrompt.js';
+import { applyMasteryEffect } from '../../services/automation/handlers/combat/weaponMasteryHandler.js';
 import { getEmpoweredEvocationFeatures, getEmpoweredEvocationIntModifier } from '../../services/rules/spells/postCastRiderService.js';
 import { executeAttackRiderManeuver as executeAttackRiderManeuverService, applyManeuveringAllyGrant } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 // W10(a) spend-on-confirm gate (owner ruling 2026-12-20 B4-4b — the B4-4
@@ -168,6 +176,174 @@ function buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setMo
     return { ...paused._modalProps, onChoose, onSkip };
 }
 
+// ============================================================================
+// #38 (owner-ordered W-BUILDS resume-wiring — the B4-8 FACET-1 DEFERRED resume
+// family): the tacticalMaster / shieldBash pause subclasses. Unlike the
+// synthesis family above, these fire POST-proceedToDamage (the tacticalMaster
+// step subscribes 'cleave:done', shieldBashRider subscribes 'damage:applied' —
+// attackRollPostDamage.js), so the hit's damage has ALREADY landed at the
+// pause — what an unwired pause strands is the DOWNSTREAM chain (the mastery
+// rider / push-prone chooser never opens; toppleMastery + the post-bash steps
+// never run). The hook-lane twins wire them as: CharActions
+// PendingActionModalsHost (TacticalMasterModal onConfirm/onClose →
+// handleTacticalMasterConfirm/handleTacticalMasterDismiss +
+// resumeAttackPipeline) and CharActionModals (ShieldBashChoiceModal onClose →
+// clear + refresh events + resumeAttackPipeline). The standalone seam carries
+// the SAME wiring as wired faces on the modal payload (the #869 mechanic):
+// the lane host spreads the config and the wired legs close the modal and
+// resume the paused chain through the per-call resumeAttackPipeline.
+//
+// Reachability (the B4-8 facet-1 census + the #38 re-trace at current bytes):
+// - tacticalMaster: the CharReactions weapon OA (buildOpportunityAttackRollOptions
+//   forwards the weapon-row name) + the CharSpecialActions Riposte
+//   (useCombatSuperiorityModal dispatchAttackRollResult — the roll name IS the
+//   weapon-row name; lastAttack.attackName stamps that name). The step has no
+//   OA gate and collectWeaponMastery matches the weapon-row name.
+// - shieldBash: the CharSpells melee spell casts (isShieldBashAttackValid reads
+//   lastAttack.weaponType — a non-ranged damageType resolves to 'melee' via
+//   attackPostProcessing resolveWeaponType; no OA marker on this lane) + the
+//   CharReactions Reactive-Spell face (noSavePath buildNoSaveAttackContext
+//   stamps NO isOpportunityAttack — a Shield Master + shield casting a no-save
+//   melee cantrip as a reaction reaches the step; the census assigned only
+//   CharSpells, the #38 trace added this face and its ReactionModals host).
+// ============================================================================
+
+// tacticalMaster confirm lane — the mirror of useCharActionsCleave's
+// handleTacticalMasterConfirm (the hook-lane confirm): same log copy, same
+// ordering (the host closes the modal first), same lastAttack-target read,
+// same WM-003 F3 result return (the modal's refusal-payload face). The ONE
+// deliberate divergence: the pending payload arrives as an argument (the
+// pause's _modalProps) instead of a campaign.tacticalMasterPending synced-key
+// read — the standalone lane never writes that key, and reading it here would
+// couple the CharActions host that subscribes the SAME key (a double-modal +
+// wrong-pipeline-resume hazard: CharActions' resumeAttackPipeline drives its
+// own resumeRef, never this pause's stash).
+async function applyTacticalMasterChoice({ pending, chosenMastery, playerStats, campaignName }) {
+    const oldMastery = pending.baseMastery;
+    const attackName = pending.attackName;
+    const targetName = pending.targetName;
+    const featureName = pending.featureName || 'Tactical Master';
+    const isReplaceMode = featureName === 'Tactical Master';
+    if (!chosenMastery) return;
+    if (targetName) {
+        const description = isReplaceMode
+            ? `${playerStats.name} used Tactical Master on ${attackName} against ${targetName} — changed mastery from ${oldMastery} to ${chosenMastery}`
+            : `${playerStats.name} used ${featureName} on ${attackName} against ${targetName} — applied ${chosenMastery} mastery in addition to ${oldMastery || "the weapon's mastery"}`;
+        await addEntry(campaignName, {
+            type: 'ability_use',
+            characterName: playerStats.name,
+            abilityName: featureName,
+            description,
+            targetName: targetName,
+        }).catch((e) => { console.error("[standalonePause:tacticalMaster-log-error]", e); });
+    }
+    const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+    const actualTargetName = lastAttack?.targetName;
+    if (!actualTargetName) return;
+    if (chosenMastery === 'Topple') {
+        await applyToppleConfirmSave({ playerStats, campaignName, attackName, actualTargetName });
+        return null;
+    }
+    return await applyMasteryEffect(chosenMastery, playerStats, campaignName, actualTargetName);
+}
+
+// Topple confirm save-lane mirror — duplicates useCharActionsCleave's
+// applyToppleMastery + applyToppleProne (the plan's ~35-line mirror). The
+// step-lane auto-apply (attackRollPostDamage handleToppleFailure) never runs
+// for a choice-grant Topple: the _tacticalMasterPending gate
+// (attackRollPostDamage.js:1102) defers it to this modal's confirm lane — so
+// a Push pick must not force a Topple save, and a Topple pick saves HERE.
+async function applyToppleConfirmSave({ playerStats, campaignName, attackName, actualTargetName }) {
+    const weaponAttack = playerStats.attacks?.find(a => a.name === attackName);
+    const abilityName = weaponAttack?.abilityName || 'Strength';
+    const ability = playerStats.abilities?.find(a => a.name === abilityName);
+    const abilityMod = ability?.bonus || 0;
+    const prof = playerStats.proficiency || 0;
+    const saveDc = 8 + abilityMod + prof;
+    const { promise } = createSaveListener(campaignName, {
+        targetName: actualTargetName,
+        saveType: 'CON',
+        saveDc,
+    });
+    await addEntry(campaignName, {
+        type: 'save_result',
+        characterName: playerStats.name,
+        targetName: actualTargetName,
+        saveType: 'CON',
+        saveDc,
+        description: `Topple: ${actualTargetName} must make a DC ${saveDc} CON save (weapon ${abilityName}) or fall Prone.`,
+        success: null,
+    }).catch((e) => { console.error("[standalonePause:topple-log-error]", e); });
+    const result = await promise;
+    if (!result || result.success) return;
+    // applyToppleProne twin — the direct activeConditions write (the hook-lane
+    // shape; the step-lane addCondition twin is a different lane).
+    const storedConditions = getRuntimeValue(actualTargetName, 'activeConditions') || [];
+    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
+    if (!conditions.includes('prone')) {
+        await setRuntimeValue(actualTargetName, 'activeConditions', [...conditions, 'prone'], campaignName);
+    }
+    await addEntry(campaignName, {
+        type: 'save_result',
+        characterName: playerStats.name,
+        rollType: 'save-topple',
+        targetName: actualTargetName,
+        saveDc,
+        saveType: 'CON',
+        success: false,
+        description: `${actualTargetName} failed CON save vs Topple. Gains Prone condition.`,
+    }).catch((e) => { console.error("[standalonePause:topple-log-error]", e); });
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerStats.name,
+        abilityName: 'Topple',
+        description: `${playerStats.name} used Topple on ${actualTargetName} — target failed CON save (DC ${saveDc}, weapon ${abilityName}), fell Prone.`,
+        targetName: actualTargetName,
+    }).catch((e) => { console.error("[standalonePause:topple-log-error]", e); });
+}
+
+// tacticalMaster — the hook twin is CharActions PendingActionModalsHost
+// (:204-217): onConfirm = confirm + resume (the result returns for the modal's
+// refusal face); onClose = dismiss + resume. The modal component owns the
+// committed latch + the applied face; the host only wires close + resume.
+function buildTacticalMasterPayload(paused, { playerStats, campaignName, setModalState, resumeAttackPipeline }) {
+    const close = () => setModalState({ tacticalMasterPending: null });
+    return {
+        ...paused._modalProps,
+        playerStats,
+        campaignName,
+        onConfirm: async (chosenMastery) => {
+            close();
+            const result = await applyTacticalMasterChoice({ pending: paused._modalProps, chosenMastery, playerStats, campaignName });
+            await resumeAttackPipeline();
+            return result;
+        },
+        onClose: async () => {
+            close();
+            await resumeAttackPipeline();
+        },
+    };
+}
+
+// shieldBash — the hook twin is CharActionModals (:207-212): onClose = clear +
+// the two refresh events + resumeAttackPipeline. The STR save already resolved
+// UPSTREAM inside the step (shieldBash.js races the prompt against the
+// save-dismissed event) — the modal is the Push/Prone/Skip chooser, and its
+// own applyShieldBashEffect dispatch writes the effect rows (the modal
+// component owns that leg; the host only wires close + resume).
+function buildShieldBashPayload(paused, { setModalState, resumeAttackPipeline }) {
+    const close = () => setModalState({ shieldBashModal: null });
+    return {
+        ...paused._modalProps,
+        onClose: () => {
+            close();
+            window.dispatchEvent(new CustomEvent('target-effects-updated'));
+            window.dispatchEvent(new CustomEvent('combat-summary-updated'));
+            return resumeAttackPipeline();
+        },
+    };
+}
+
 /**
  * Standalone resolveAttackDamage for use outside React hooks (the CharSpells /
  * CharReactions / CharSpecialActions autoDamageRoll lanes).
@@ -194,10 +370,11 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
     // resumeAttackPipeline + applyPauseState's secondaryTarget branch), extended
     // by B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
     // routing now carries the SYNTHESIS-family pauses (divineFury /
-    // damageTypeChoice) alongside the cantrip picker. The resume family
-    // (tacticalMaster / shieldBashRider) stays the standalone lane's documented
-    // limitation — a feature-sized follow-on (the Topple confirm lane + two new
-    // lane-host infrastructures), reported with proof, not auto-built.
+    // damageTypeChoice) alongside the cantrip picker. #38 (owner-ordered
+    // W-BUILDS resume-wiring) completed the family: the RESUME-family pauses
+    // (tacticalMaster / shieldBash) now route with the same wired-face mechanic
+    // — the B4-8 deferred build (the Topple confirm-lane mirror + the lane
+    // hosts) landed in this change, so nothing strands post-damage.
     const resumeRef = { current: null };
     const routePauseState = () => {
         const paused = resumeRef.current;
@@ -208,6 +385,13 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
             setModalState({ divineFuryChoice: buildDivineFuryPayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) });
         } else if (paused._modalType === 'damageTypeChoice') {
             setModalState({ damageTypeChoice: buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) });
+        } else if (paused._modalType === 'tacticalMaster') {
+            // #38 — the RESUME family: the wired onConfirm/onClose legs close
+            // the modal and resume the paused chain (the hook twins: CharActions
+            // PendingActionModalsHost + CharActionModals shieldBash).
+            setModalState({ tacticalMasterPending: buildTacticalMasterPayload(paused, { playerStats, campaignName, setModalState, resumeAttackPipeline }) });
+        } else if (paused._modalType === 'shieldBash') {
+            setModalState({ shieldBashModal: buildShieldBashPayload(paused, { setModalState, resumeAttackPipeline }) });
         }
     };
     const resumeAttackPipeline = async () => {

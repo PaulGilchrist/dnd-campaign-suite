@@ -1,4 +1,4 @@
-import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
+import { evaluateAutoExpression, resolveDiceExpression } from '../../../combat/automation/automationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -56,6 +56,28 @@ function hasShieldOrWeapon(playerStats) {
     return false;
 }
 
+// fixpass#880 / #50 (owner ruling — handoff :2091, CODE wave): the trigger
+// vocabulary this lane's matchers can honestly verify. The bare `return true`
+// fail-open tail (the former end of matchesSupplementalTrigger — #50's defect,
+// every unrecognized trigger string matched) is RETIRED: a trigger string
+// outside this set is a DATA DEFECT, refused loudly by attackTriggerRefusal's
+// validate-first guard (console.error + 'unknown_trigger' refusal row + popup,
+// zero writes) instead of being treated as a match. The set is the guard's
+// single source of truth; every member has its own case in matchesTrigger /
+// matchesSupplementalTrigger below — a new trigger needs BOTH its case and
+// its set membership. Falsy triggers bypass the guard by contract (a row that
+// authors no trigger is unconditional — matchesTrigger's first leg).
+const KNOWN_TRIGGER_STRINGS = new Set([
+    'bludgeoning_piercing_slashing_damage',
+    'acid_cold_fire_lightning_thunder_damage',
+    'any_damage',
+    'ranged_weapon_attack_hit',
+    'falling',
+    'nonmagical_bludgeoning_piercing_slashing',
+    'damage_taken_of_chosen_resistance_type',
+    'creature_hits_ally_within_5ft',
+]);
+
 function matchesTrigger(lastAttack, trigger) {
     if (!trigger) return true;
 
@@ -108,9 +130,12 @@ function matchesTrigger(lastAttack, trigger) {
     // — extracted as a file-local helper to keep matchesTrigger under the
     // complexity ratchet (#295 law — the fleet idiom: this file's
     // redirectDeclinesWithoutSaveModel / interceptionHandler's
-    // recordGateRefusal). The fail-open default for any OTHER trigger moves
-    // there unchanged (the ruling's scope: close the three named triggers, no
-    // global fail-open removal).
+    // recordGateRefusal). fixpass#880 / #50 (owner ruling — handoff :2091)
+    // OVERRULES the original scope ("close the three named triggers, no
+    // global fail-open removal"): the former bare-`return true` tail is
+    // RETIRED — attackTriggerRefusal's validate-first guard refuses any
+    // trigger outside KNOWN_TRIGGER_STRINGS loudly, and the helper's tail now
+    // fails closed (see its comment).
     return matchesSupplementalTrigger(lastAttack, trigger);
 }
 
@@ -158,7 +183,16 @@ function matchesSupplementalTrigger(lastAttack, trigger) {
         return lastAttack.attackEvent?.rollType === 'attack';
     }
 
-    return true;
+    // fixpass#880 / #50 (owner ruling — handoff :2091): the tail FAILS CLOSED.
+    // This was the bare `return true` — #50's defect: EVERY unrecognized
+    // trigger string matched, so the handler fired on data the lane cannot
+    // verify. attackTriggerRefusal's validate-first guard (KNOWN_TRIGGER_STRINGS)
+    // refuses unknown triggers loudly before this helper ever runs; this tail
+    // is the helper's own defense-in-depth — it never fabricates a match for a
+    // string it cannot verify (the same fail-closed spirit as the
+    // creature_hits_ally_within_5ft case above: a record it cannot verify
+    // fails closed, never open).
+    return false;
 }
 
 // Returns the resolved reduction {total, rolls, display}, or null when the
@@ -321,6 +355,29 @@ function triggerNoticePopup(featureName, auto, description) {
 // every other row keeps the holder-only gate, because their feature texts are
 // holder-scoped ("when you are hit…").
 async function attackTriggerRefusal(auto, lastAttack, playerName, featureName, campaignName) {
+    // fixpass#880 / #50 (owner ruling — handoff :2091, CODE wave): the
+    // unknown-trigger fail-open default is RETIRED. An unrecognized trigger
+    // string is a DATA DEFECT, not a rules condition — validate-first (before
+    // every situational gate): loud console.error naming the defect + the
+    // MINTED 'unknown_trigger' refusal row (no existing token describes a
+    // data defect honestly — 'trigger_condition_not_met' would misdescribe it
+    // as a recognized trigger that simply did not match) + the refusal popup,
+    // ZERO writes (no heal, no ability_use/hp_change — the #709 rider-2
+    // unresolvable-automation face's shape). The guard precedes the
+    // attackEvent/target gates so the defect face wins even when no attack
+    // record exists. Falsy triggers skip it by contract (matchesTrigger's
+    // unconditional-row leg).
+    if (auto.trigger && !KNOWN_TRIGGER_STRINGS.has(auto.trigger)) {
+        console.error(`[damageReductionHandler] ${featureName}: unrecognized trigger "${auto.trigger}" — failing closed (#50 ruling); refusing instead of treating the unknown trigger as a match.`);
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'unknown_trigger',
+            why: `the automation's trigger "${auto.trigger}" is not recognized by this lane — the trigger cannot be verified.`,
+        });
+        return triggerNoticePopup(featureName, auto, `${featureName}: its trigger "${auto.trigger}" is not recognized — no damage reduction applies. Nothing spent.`);
+    }
+
     if (!lastAttack.attackEvent) {
         return triggerNoticePopup(featureName, auto, `No recent attack found. ${featureName} can only be used after taking damage in combat.`);
     }
@@ -950,6 +1007,18 @@ async function handleRedirectAttack(action, playerStats, campaignName, featureNa
     // vocabulary (see the lane header; provably numeric).
     const attackBonus = evaluateAutoExpression(MISSILE_ATTACK_BONUS_EXPRESSION, playerStats);
 
+    // Owner ruling #51 (digest #51 rec (a) — "fold the token in the display
+    // copy (resolved 1d6 + DEX modifier shape — the B2-6 resolved-copy
+    // precedent)"; wave 77 "all as recommended"): the DISPLAY copy folds the
+    // row's raw bracketed martial-arts-die token to the character's resolved
+    // die. The canonical resolver is the ONE source (no re-implementation); a
+    // no-data or corrupt die emits NO token pair, so the token survives
+    // verbatim (A15 no-fallback — an honest raw shape, never a fabricated
+    // die). Token-free expressions fold to themselves (a no-op replace). The
+    // roll leg's damageExprRaw ("= N" log math) is untouched.
+    const resolvedMaDie = resolveDiceExpression('[martial_arts_die]', playerStats, 1);
+    const displayDamage = String(auto.redirectAttack.damage).replace(/\[martial_arts_die\]/g, () => String(resolvedMaDie));
+
     return {
         type: 'modal',
         modalName: 'deflectRedirect',
@@ -958,7 +1027,7 @@ async function handleRedirectAttack(action, playerStats, campaignName, featureNa
             targets,
             confirmLabel: 'Throw Missile',
             confirmIcon: 'fa-bullseye',
-            featureDescription: `Ranged attack with the caught missile — normal range ${rangePair.normal} ft, long range ${rangePair.long} ft — dealing ${auto.redirectAttack.damage} ${redirectDamageType} damage on a hit.`,
+            featureDescription: `Ranged attack with the caught missile — normal range ${rangePair.normal} ft, long range ${rangePair.long} ft — dealing ${displayDamage} ${redirectDamageType} damage on a hit.`,
             description: `You reduced the damage to 0 and caught the missile. You expend 1 ${resource.replace('_', ' ')} to make a ranged attack with it.`,
             onTargetSelected: async (targetName) => {
                 // FT-046 slice-then-gate (the landed save-leg twin): a null-

@@ -290,6 +290,36 @@ describe('warpingImplosionHandler', () => {
             expectNothingSpent();
             expect(addEntry.mock.calls).toEqual([]);
         });
+
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the lane-8 pin above corrupts the STORED bucket. Here the stored
+        // bucket is ABSENT — the corrupt automation-data max leg ('abc'
+        // survives the `?? 1`) flows into currentUses RAW → Number('abc') =
+        // NaN → `NaN <= 0` FALSE → the zero gate would PASS → the spend would
+        // write NaN−1. The single-operand guard (shared readImplosionUses
+        // helper, lanes 8+9) validates the resolved counter REGARDLESS of
+        // stored presence.
+        it('corrupt automation uses max + ABSENT stored uses refuses the picker-open with an honest popup, zero writes, and no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            runtimeState.getRuntimeValue.mockImplementation((name, key) =>
+                key === 'warpingImplosionUses' ? null : null
+            );
+
+            const result = await handle(makeAction({ automation: { uses: 'abc' } }), makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Warping Implosion',
+                    description: 'Warping Implosion could not be used — its stored warpingImplosionUses counter is invalid. Nothing was spent.',
+                    automation: makeAction({ automation: { uses: 'abc' } }).automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expectNothingSpent();
+            expect(addEntry.mock.calls).toEqual([]);
+        });
     });
 
     describe('applyWarpingImplosion', () => {

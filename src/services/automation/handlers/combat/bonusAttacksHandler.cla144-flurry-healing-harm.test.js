@@ -383,6 +383,40 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
     errSpy.mockRestore();
   });
 
+  // No-fallback law (B5-13 / charter Class A — the automationExpressions
+  // resolveMartialArtsDie template): the fabricated `|| 4` martial-arts-die
+  // default in the heal-formula fold is retired — an absent or corrupt die
+  // REFUSES the heal leg loudly (the Q13-shape above: zero application, no heal
+  // roll, no writes, the use NOT consumed), never a silent fabricated 1d4 heal
+  // laundered through `healResult?.total || 0`.
+  it.each([
+    ['the die is absent', { level: 20 }],
+    ['the die is 0', { level: 20, martial_arts_die: 0 }],
+    ['the die is a non-numeric string', { level: 20, martial_arts_die: 'abc' }],
+  ])('missing/corrupt martial-arts die (%s): refuses the heal leg loudly — zero application, use not consumed', async (_label, classLevelEntry) => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await applyFlurryOfBlows({
+      action: flurryAction,
+      playerStats: makeMercyMonk({ class: { class_levels: [classLevelEntry] } }),
+      campaignName,
+      _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
+    });
+
+    // Loud refusal naming the defect.
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('martial arts die is missing or corrupt'));
+    // Zero application: no heal roll, no heal write, no hp_change row, no uses
+    // decrement (nothing spent — the replaced strike applied nothing).
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(applyHealingDirectly).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addEntry.mock.calls.filter(c => c[1].type === 'hp_change')).toHaveLength(0);
+    // The strike still rolled/logged as an attack (the established heal-strike
+    // design), but applied nothing.
+    expect(result.payload.description).toContain('No damage');
+    errSpy.mockRestore();
+  });
+
   // Absorbed from main bonusAttacksHandler.test.js integration block: the
   // hasFlurryHealingHarm gate is pinned ONLY here. Counter readability must
   // not matter — the gate is the specialActions row, not the uses value.

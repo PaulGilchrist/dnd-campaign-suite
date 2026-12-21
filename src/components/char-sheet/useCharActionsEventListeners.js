@@ -144,14 +144,17 @@ export default function useCharActionsEventListeners({
                 confirmLabel: evtConfirmLabel || 'Grant Temp HP',
                 onTargetSelected: async (targetName) => {
                     setTempHp(targetName, tempHp, evtCampaignName);
+                    // Dedicated temp-HP row class (owner ruling 2026-12-20
+                    // W-LOGFAMILY, digest #7): temp HP is neither the heal
+                    // hp_change family nor a bare ability_use — the grant rides
+                    // temp_hp with the family's canonical stamps
+                    // (targetName/amount/sourceName/description).
                     addEntry(evtCampaignName, {
-                        type: 'roll',
-                        characterName: attackerName,
-                        rollType: 'temp-hp',
-                        name: 'Potent Spellcasting',
+                        type: 'temp_hp',
                         targetName,
-                        note: `Gained ${tempHp} temporary hit points from Potent Spellcasting`,
-                        total: tempHp,
+                        amount: tempHp,
+                        sourceName: 'Potent Spellcasting',
+                        description: `${targetName} gains ${tempHp} temporary hit points from Potent Spellcasting.`,
                     }).catch((e) => { console.error("[CharActions] Error:", e); });
                     setModalState({ secondaryTargetModal: null });
                 },
@@ -160,13 +163,11 @@ export default function useCharActionsEventListeners({
                     skipInFlight = true;
                     setTempHp(attackerName, tempHp, evtCampaignName);
                     addEntry(evtCampaignName, {
-                        type: 'roll',
-                        characterName: attackerName,
-                        rollType: 'temp-hp',
-                        name: 'Potent Spellcasting',
+                        type: 'temp_hp',
                         targetName: attackerName,
-                        note: `Gained ${tempHp} temporary hit points from Potent Spellcasting`,
-                        total: tempHp,
+                        amount: tempHp,
+                        sourceName: 'Potent Spellcasting',
+                        description: `${attackerName} gains ${tempHp} temporary hit points from Potent Spellcasting.`,
                     }).catch((e) => { console.error("[CharActions] Error:", e); });
                     setModalState({ secondaryTargetModal: null });
                 },

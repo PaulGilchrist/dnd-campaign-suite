@@ -34,7 +34,7 @@
 //   authors NO recharge, so only the absence is pinned.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import MonsterCardModal from './MonsterCardModal.jsx';
+import MonsterCardModal, { stagedParalysisForAction } from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
 
@@ -253,5 +253,41 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
     // key is never written at all.
     expect(runtime.store[`${creatureName}.monsterRecharge`]).toBeUndefined();
     expect(rollSavingThrow).not.toHaveBeenCalled();
+  });
+});
+
+// A15 no-fallback (B5-13 / charter Class A — the B6-8 #3 psionic-token family):
+// the producer's lenient `|| 1` default is DELETED — a missing/invalid
+// paralyzed_minutes rides the transport as NaN (or 0) and the SaveAttackAoeModal
+// consumer's stagedAuthoredMinutes throws LOUD (pinned:
+// SaveAttackAoeModal.staged-paralysis.test.jsx — 'refusing to fabricate a
+// clock'). The `|| 1` silently laundered the corrupt face into the book-true
+// 1, defeating that refusal; the sleep twin (sleepStagingForAction) has
+// carried the no-default shape since the same law. Book-true disk rows
+// (paralyzed_minutes: 1) are byte-identical — the armed-payload pins above
+// prove the valid path end-to-end.
+describe('stagedParalysisForAction — no-fallback transport (A15)', () => {
+  it('transports a book-true disk row byte-identically (paralyzed_minutes: 1 → 1)', () => {
+    expect(stagedParalysisForAction(null, { staged_paralysis: { paralyzed_minutes: 1 } }))
+      .toEqual({ until: 'combat', paralyzedMinutes: 1 });
+  });
+
+  it.each([
+    ['a missing paralyzed_minutes key', {}],
+    ['a corrupt string face', { paralyzed_minutes: 'abc' }],
+  ])('rides %s through as NaN — the consumer refuses loudly, the producer never fabricates a 1', (_label, staged) => {
+    const verdict = stagedParalysisForAction(null, { staged_paralysis: staged });
+    expect(verdict.until).toBe('combat');
+    expect(Number.isNaN(verdict.paralyzedMinutes)).toBe(true);
+  });
+
+  it('rides a zero face through as 0 (the consumer refuses <1) — never laundered into a 1', () => {
+    const verdict = stagedParalysisForAction(null, { staged_paralysis: { paralyzed_minutes: 0 } });
+    expect(verdict.paralyzedMinutes).toBe(0);
+  });
+
+  it('stays inert on spell rows and clauseless rows (the existing gates)', () => {
+    expect(stagedParalysisForAction({ dcSuccess: 'half' }, { staged_paralysis: { paralyzed_minutes: 1 } })).toBeNull();
+    expect(stagedParalysisForAction(null, {})).toBeNull();
   });
 });

@@ -16,10 +16,10 @@
 // REAL getRuntimeUsesKey, proven by a custom-feature spend landing on
 // 'unbreakableSpiritUses'),
 // getPlayersLastKnownHp branch legs, the save-outcome commit censuses (success:
-// HP write → success log → dispatch → uses spend; failure: log → death prompt →
-// uses spend, zero HP write), the post-fail HP gate, the death-save slot
-// machine + promptId guards, the heal-expression table, and addEntry-rejection
-// resilience.
+// HP write → coherent death-bucket clear (#15 fix-#2) → success log → dispatch →
+// uses spend; failure: log → death prompt → uses spend, zero HP write), the
+// post-fail HP gate, the death-save slot machine + promptId guards, the
+// heal-expression table, and addEntry-rejection resilience.
 //
 // SEAM MAP: relentlessRageService.js (rules/features/) is a DISTINCT parallel
 // module intercepted by applyDamage.js — its *.test.js lanes own that surface,
@@ -35,9 +35,11 @@
 // sibling shape, with the save-gate bytes (saveRoll/saveBonus/saveTotal/
 // saveDc/saveResult) riding along and maxHp read from the runtime 'hitPoints'
 // bucket behind a pre-write refusal. The trigger + failure rows stay
-// ability_use. The handler's pre-existing quirks (no #1403 clamp, no
-// death-bucket clear) are NOT part of that conversion — owner-queue candidates,
-// untouched here.
+// ability_use. The handler's pre-existing quirks: the death-bucket clear
+// LANDED separately (#15 fix-#2, owner ruling 2026-12-20 WAVE 80 — the
+// success leg now clears the full death bucket in the sibling's exact shape);
+// the #1403 clamp stays OUT (gap 1 is book-faithful — 2024 "2× barbarian
+// level" is uncapped BY THE BOOK) per the same ruling.
 //
 // HEAL-EXPRESSION LAW (fixpass#422 flipped the old silent-0 quirk pin): the
 // generic '<n> * <field>' regex accepts ANY word, so an unresolvable field
@@ -367,9 +369,17 @@ describe('reactionSaveHealHandler', () => {
     expect(result).toEqual(commitPopup(action, uses));
 
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    // #15 fix-#2 (owner ruling 2026-12-20 WAVE 80): the success leg now commits
+    // the FULL six-write budget — HP write + coherent-stabilization death-bucket
+    // clear (deathSaves/deathFailures/isDead/Unconscious strip, the sibling's
+    // exact shape) + the uses bump.
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', 10, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'relentlessRageUses', uses + 1, campaignName],
     ]);
     // The outcome log carries the escalated DC too.
@@ -392,7 +402,7 @@ describe('reactionSaveHealHandler', () => {
     await handle(action, makePlayerStats(), campaignName, null);
     expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName, { targetName: P, saveType: 'CON', saveDc: 12 });
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
     usesSeed = 1; // the spend committed relentlessRageUses 0 → 1
 
     // Second trigger inside the same rest: +5 per the disk text ("Each time you
@@ -403,11 +413,20 @@ describe('reactionSaveHealHandler', () => {
     expect(logService.addEntry.mock.calls[2]).toEqual([campaignName, triggerLog(action, 1)]);
 
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(4));
+    // Two success commits × the six-write budget each (#15 fix-#2 census).
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(12));
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', 10, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'relentlessRageUses', 1, campaignName],
       [P, 'currentHitPoints', 10, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'relentlessRageUses', 2, campaignName],
     ]);
   });
@@ -428,9 +447,13 @@ describe('reactionSaveHealHandler', () => {
     // 'unbreakableSpiritUses' (the real getRuntimeUsesKey output for the custom
     // feature name), not the default 'relentlessRageUses'.
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', 10, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'unbreakableSpiritUses', 1, campaignName],
     ]);
   });
@@ -492,7 +515,10 @@ describe('reactionSaveHealHandler', () => {
 
   // ── Save outcome commit censuses ──
 
-  it('successful save commits exactly: HP write, full success log, one dispatch, one uses spend — then self-unsubscribes', async () => {
+  it('successful save commits exactly: HP write + coherent death-bucket clear (#15), full success log, one dispatch, one uses spend — then self-unsubscribes', async () => {
+    // #15 fix-#2 strongest form: case-bait conditions — the filter's toLowerCase
+    // removes ONLY 'Unconscious' (the sibling saveResults lane's seed shape).
+    mockRuntime({ activeConditions: ['Unconscious', 'blinded'] });
     const action = makeAction();
     const dispatched = vi.fn();
     window.addEventListener('combat-summary-updated', dispatched);
@@ -504,10 +530,17 @@ describe('reactionSaveHealHandler', () => {
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
 
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    // Exact six-write budget, exact order (#15 fix-#2 — the sibling's coherent
+    // stabilization): HP write FIRST, then the clears (deathSaves/deathFailures/
+    // isDead/Unconscious strip), then the uses bump (the post-branch writer).
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
 
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', 10, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', ['blinded'], campaignName],
       [P, 'relentlessRageUses', 1, campaignName],
     ]);
     expect(logService.addEntry.mock.calls).toEqual([
@@ -544,7 +577,7 @@ describe('reactionSaveHealHandler', () => {
     // Re-fire detector: save-result listener removes itself after a matched
     // result — a duplicate event must not double-spend or re-log.
     triggerSaveResult(true);
-    expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2);
+    expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6);
     expect(logService.addEntry.mock.calls).toHaveLength(2);
     expect(dispatched).toHaveBeenCalledTimes(1);
   });
@@ -739,10 +772,14 @@ describe('reactionSaveHealHandler', () => {
     const action = makeAction({ healExpression: expr });
     await handle(action, makePlayerStats(ps), campaignName, null);
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
 
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', hp, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'relentlessRageUses', 1, campaignName],
     ]);
   });
@@ -758,12 +795,16 @@ describe('reactionSaveHealHandler', () => {
     const action = makeAction({ healExpression: '3 * monk_level' });
     await handle(action, makePlayerStats({ level: 5 }), campaignName, null);
     triggerSaveResult(true);
-    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
 
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(errSpy.mock.calls[0][0]).toContain('monk_level');
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       [P, 'currentHitPoints', 5, campaignName],
+      [P, 'deathSaves', [false, false, false], campaignName],
+      [P, 'deathFailures', [false, false, false], campaignName],
+      [P, 'isDead', 0, campaignName],
+      [P, 'activeConditions', [], campaignName],
       [P, 'relentlessRageUses', 1, campaignName],
     ]);
     const successLog = logService.addEntry.mock.calls[1][1];
@@ -780,9 +821,13 @@ describe('reactionSaveHealHandler', () => {
       title: 'success path',
       flow: async () => {
         triggerSaveResult(true);
-        await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+        await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(6));
         expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
           [P, 'currentHitPoints', 10, campaignName],
+          [P, 'deathSaves', [false, false, false], campaignName],
+          [P, 'deathFailures', [false, false, false], campaignName],
+          [P, 'isDead', 0, campaignName],
+          [P, 'activeConditions', [], campaignName],
           [P, 'relentlessRageUses', 1, campaignName],
         ]);
       },

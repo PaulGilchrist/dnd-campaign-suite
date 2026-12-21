@@ -50,10 +50,20 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
     persistAndNotify: vi.fn(),
 }));
 
+// B2-4 charm-immunity-service-law (#34): the modal consults the charm oracle
+// per target on confirm; this lane owns pay-at-confirm, NOT the gate (the base
+// lane's 'charm-immunity gate' describe owns the consultation pins). Mocked
+// wholesale with a false default so the bestiary never loads and the lane's
+// pins stay byte-identical; the beforeEach re-stub prevents leaks.
+vi.mock('../../../../services/rules/features/charmImmunity.js', () => ({
+    isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../../services/rules/spells/spellPreparationService.js';
+import { isCharmedImmune } from '../../../../services/rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -110,6 +120,7 @@ function spellLogs() {
 
 beforeEach(() => {
     vi.resetAllMocks();
+    isCharmedImmune.mockResolvedValue(false);
     getCombatSummary.mockReturnValue(baseCombatSummary);
     addEntry.mockResolvedValue(undefined);
     prepareSpellCast.mockResolvedValue({ modifiedSpell: { level: 6 }, metaCtx: {}, slotConsumed: true });

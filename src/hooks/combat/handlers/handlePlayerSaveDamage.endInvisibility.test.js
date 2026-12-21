@@ -115,8 +115,11 @@ const makeDeps = () => ({
 
 // The two auto-success routes converge on the same applyForcedSuccessSave seam;
 // the table keeps the invisibility assertions identical while each route keeps
-// its own dispatch shape (careful: ally-list gate, characters forwarded;
-// contact patron: self-target only, characters suppressed to null).
+// its own dispatch shape (careful: ally-list gate; contact patron: self-target
+// only). #52: BOTH routes forward the real party list — the patron lane used
+// to suppress characters to null, crashing the engine's player branch
+// (findPlayerStatsForTarget throws on null); a null/empty list is now a loud
+// validate-first refusal (pinned in early-paths.test.js).
 const ROUTES = [
     {
         label: 'careful spell',
@@ -143,7 +146,7 @@ const ROUTES = [
             },
         },
         targetName: 'TestWizard',
-        characters: null,
+        characters: expect.any(Array),
         note: 'contact_patron_damage_roll_before_apply',
         popupFlag: 'contactPatron',
     },

@@ -272,7 +272,9 @@ describe('CharBonusActions - Interactive', () => {
           expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', spentKey, remaining, CAMPAIGN);
         });
         expect(setTempHp).toHaveBeenCalledWith('TestCharacter', 3, CAMPAIGN);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'ability_use', abilityName: 'Bolstering Treat' }));
+        // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the treat
+        // grant rides the dedicated temp_hp row class — canonical stamps.
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'temp_hp', targetName: 'TestCharacter', amount: 3, sourceName: 'Bolstering Treat' }));
       } else {
         expect(setTempHp).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();

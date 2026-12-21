@@ -140,13 +140,19 @@ function countExpertiseFromFeature(feature) {
   // automation {type:'passive_rule', effect:'roving_aim'}) share the name but
   // grant no expertise slots.
   if (namedExpertiseGrantRow(feature)) {
-    // Parse the description for count
-    const match = feature.description?.match(/choose\s+(\d+)/i);
-    if (match) {
-      return parseInt(match[1], 10);
+    // Read the structured die-count the row declares on disk (owner wave-77
+    // ruling): expertise_options.choose, else the sum of proficiency_choices[].
+    // choose. A missing structured count is a loud refusal — never a fabricated
+    // default (no-fallback law).
+    const structuredCount = readExpertiseGrantCount(feature);
+    if (structuredCount === null) {
+      console.error(
+        `expertise.js: named expertise grant row "${feature.name}" declares no structured die-count ` +
+        '(feature_specific.expertise_options.choose or proficiency_choices[].choose); refusing to guess',
+      );
+      return 0;
     }
-    // Default to 2 if not specified
-    return 2;
+    return structuredCount;
   }
 
   // Check for Scholar feature (Wizard 2024) which grants 1 expertise
@@ -191,6 +197,31 @@ function namedExpertiseGrantRow(feature) {
   return Array.isArray(feature.proficiency_choices)
     || Boolean(feature.feature_specific?.expertise_options)
     || feature.type === 'class_feature';
+}
+
+/**
+ * Reads the structured die-count from a named expertise grant row, in
+ * declaration order: feature_specific.expertise_options.choose (the shape the
+ * 9 disk grant rows carry), else the sum of proficiency_choices[].choose (the
+ * canonical proficiency_choices lane). Returns null when neither shape carries
+ * a count — the caller refuses loudly instead of fabricating a default.
+ * @param {object} feature - The feature data object
+ * @returns {number|null}
+ */
+function readExpertiseGrantCount(feature) {
+  const options = feature.feature_specific?.expertise_options;
+  if (typeof options?.choose === 'number') {
+    return options.choose;
+  }
+  if (Array.isArray(feature.proficiency_choices)) {
+    const counts = feature.proficiency_choices
+      .map((choice) => choice?.choose)
+      .filter((count) => typeof count === 'number');
+    if (counts.length > 0) {
+      return counts.reduce((sum, count) => sum + count, 0);
+    }
+  }
+  return null;
 }
 
 /**

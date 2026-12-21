@@ -210,13 +210,14 @@ describe('cantripBonuses — W4 picker wiring: callbacks wired + flow resumed', 
     // → max(0, 7) = 7 on the CHOSEN target.
     expect(srv).toHaveBeenCalledWith('Legolas', 'tempHp', 7, 'test-campaign');
     expect(addEntry).toHaveBeenCalledTimes(1);
+    // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the grant
+    // rides the dedicated temp_hp row class — canonical stamps.
     expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
-      type: 'roll',
-      rollType: 'temp-hp',
-      name: 'Potent Spellcasting',
-      characterName: 'Thorin',
+      type: 'temp_hp',
+      sourceName: 'Potent Spellcasting',
       targetName: 'Legolas',
-      total: 7,
+      amount: 7,
+      description: 'Legolas gains 7 temporary hit points from Potent Spellcasting.',
     }));
     // The picker closes AND the paused pipeline resumes (the damage lands).
     expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
@@ -232,12 +233,13 @@ describe('cantripBonuses — W4 picker wiring: callbacks wired + flow resumed', 
     expect(srv).toHaveBeenCalledTimes(1);
     expect(srv).toHaveBeenCalledWith('Thorin', 'tempHp', 7, 'test-campaign');
     expect(addEntry).toHaveBeenCalledTimes(1);
+    // #7 family conversion: the self-commit rides the dedicated temp_hp row class.
     expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
-      type: 'roll',
-      rollType: 'temp-hp',
-      name: 'Potent Spellcasting',
+      type: 'temp_hp',
+      sourceName: 'Potent Spellcasting',
       targetName: 'Thorin',
-      total: 7,
+      amount: 7,
+      description: 'Thorin gains 7 temporary hit points from Potent Spellcasting.',
     }));
     expect(ctx.setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
     expect(ctx.resumeAttackPipeline).toHaveBeenCalledTimes(1);

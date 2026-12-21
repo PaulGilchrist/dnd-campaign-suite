@@ -139,6 +139,7 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
         campaignName,
         flowTruePolymorph,
         pendingShapechange,
+        handleShapechangeSkip,
         handleTruePolymorphPathSelect,
         handleTruePolymorphSkip,
     } = props;
@@ -171,9 +172,7 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
         // not_shapechanged (a form change at a caster that is not transformed —
         // never the combat claim over that cause) and no_target (the shared
         // not-in-combat copy — the self-target caster missing from the
-        // initiative tracker refuses here). Success keeps the lane's existing
-        // close semantics (this local runner never closed the chooser; the
-        // pendingShapechange machine owns its lifecycle).
+        // initiative tracker refuses here).
         const result = await confirmShapechangeTransform({
             targetName: playerStats.name,
             form,
@@ -193,6 +192,14 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
                     : `${playerStats.name} is not in combat — the transformation was not applied. Add them to the initiative tracker first.`,
             });
         }
+        // B3-4 lifecycle (shapechange-chooser-teardown): the confirm seam is
+        // TERMINAL — the transform attempt has settled (accepted, or refused
+        // with the popup above as the transport), so tear the chooser down:
+        // the flow's handleShapechangeSkip clears the armed 'shapechange'
+        // pending (the same seam cancel/Escape routes through). A THROWN step
+        // above leaves the pending armed — the modal's Escape lane stays the
+        // cancel seam for a retry (the #510–#512 reject law).
+        handleShapechangeSkip();
     };
 
     return (
@@ -209,7 +216,7 @@ const CreatureTargetPopups = function CreatureTargetPopups(props) {
                     allowAnyCreature={true}
                     excludeTypes={['construct', 'undead']}
                     onConfirm={handleShapechangeConfirm}
-                    onCancel={() => {}}
+                    onCancel={handleShapechangeSkip}
                 />
             )}
             {ANIMAL_SHAPES_RENDERERS.map((build) => renderCreaturePopup(build(props), props))}

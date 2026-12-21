@@ -500,6 +500,42 @@ describe('countercharmHandler.handle — uses pool (CLA-064, CLA-027)', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'countercharmUses', 0, 'test-campaign');
     expect(refusalLogs()).toHaveLength(0);
   });
+
+  // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling): the
+  // CLA-027 self-heal above re-arms a corrupt STORED pool to max — but when the
+  // stored bucket is ABSENT the max leg itself (Number(auto.uses ?? 1)) IS the
+  // resolved counter, and a corrupt auto.uses ('abc') coerces to NaN raw.
+  // `NaN <= 0` is FALSE → the zero gate would PASS → the spend would write
+  // NaN−1. The single-operand guard validates the resolved counter REGARDLESS
+  // of stored presence — loud console.error, ZERO writes, no refusal row (the
+  // self-heal contract is untouched for every finite-max face).
+  it('corrupt automation uses + ABSENT stored pool refuses loudly — no NaN−1 spend (wave-77 absent-stored ruling, digest #25)', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    getRuntimeValue.mockImplementation(storedUsesStub(null)); // stored ABSENT
+
+    const result = await handle(makeAction({ uses: 'abc' }), makePlayerStats(), campaignName, mapName);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Countercharm',
+        description: 'Countercharm could not be used — its uses counter is invalid. Nothing was spent.',
+        automation: makeAction({ uses: 'abc' }).automation,
+      },
+    });
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledWith(
+      '[countercharmHandler] Refusing Countercharm spend — countercharmUses is not a finite number (corrupt stored bucket or corrupt uses field):',
+      'TestHero',
+      { stored: null, autoUses: 'abc' },
+    );
+    // ZERO writes + no refusal row (a corrupt pool is NOT an exhaustion face).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(diceRoller.rollD20).not.toHaveBeenCalled();
+    expect(refusalLogs()).toHaveLength(0);
+    consoleError.mockRestore();
+  });
 });
 
 describe('CLA-064 Countercharm Long Rest re-arm', () => {

@@ -2,7 +2,7 @@
 // Celestial Resilience lane of ShortRestModal: when applyShortRest resolves with a
 // celestialResilienceAllies grant (shape { creatureTargets, allyTempHp, selfTempHp,
 // maxTargets } or null), the modal opens an ally picker; confirm dispatches setTempHp
-// per selected ally + ability_use log; skip logs and completes. Class/feature/level
+// per selected ally + a temp_hp log row per ally (#7 family conversion); skip logs and completes. Class/feature/level
 // gating lives in restRules (covered in restRules-shortRest.test.js); this lane gates
 // on the payload's truthiness only. Self temp HP is granted by the PRODUCER
 // (restRules-shortRest.js setTempHp inside applyShortRest), never here — pinned so a
@@ -206,7 +206,7 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(document.querySelector('.fa-shield-hart')).toBeNull();
   });
 
-  it('grants temp HP to exactly the selected allies, logs the ability_use, closes the picker, and completes once', async () => {
+  it('grants temp HP to exactly the selected allies, logs a temp_hp row per ally (#7 family), closes the picker, and completes once', async () => {
     const { onComplete } = renderModal();
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
     const { addEntry } = await import('../../services/ui/logService.js');
@@ -227,17 +227,26 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(setTempHpMock).not.toHaveBeenCalledWith('Thorin', 8, mockCampaignName);
 
     // The commit lands its short_rest row BEFORE the picker opens (celestial
-    // commit-drop fix), so the log carries exactly two rows: the short_rest commit
-    // plus the ability_use grant.
-    expect(addEntry).toHaveBeenCalledTimes(2);
+    // commit-drop fix), so the log carries exactly three rows: the short_rest
+    // commit plus ONE temp_hp row per granted ally (#7 family conversion —
+    // the temp_hp class stamps ONE recipient per row).
+    expect(addEntry).toHaveBeenCalledTimes(3);
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
       type: 'short_rest',
     }));
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
-      type: 'ability_use',
-      characterName: 'Thorin',
-      abilityName: 'Celestial Resilience',
-      description: expect.stringMatching(/grants 7 temporary hit points to Ally1, Ally3/),
+      type: 'temp_hp',
+      targetName: 'Ally1',
+      amount: 7,
+      sourceName: 'Celestial Resilience',
+      description: 'Thorin grants 7 temporary hit points to Ally1.',
+    }));
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+      type: 'temp_hp',
+      targetName: 'Ally3',
+      amount: 7,
+      sourceName: 'Celestial Resilience',
+      description: 'Thorin grants 7 temporary hit points to Ally3.',
     }));
     expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
     expect(onComplete).toHaveBeenCalledTimes(1);
@@ -301,7 +310,7 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(shortRestCall[1].message).toContain('Celestial Resilience (temp HP)');
 
     // The settle handlers keep their unchanged behavior: the ally grant flows exactly,
-    // the ability_use logs, the picker closes, and onComplete fires exactly once.
+    // the temp_hp row logs (#7 family conversion), the picker closes, and onComplete fires exactly once.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
     fireEvent.click(screen.getByRole('button', { name: /Grant Resilience/ }));
     await flush();
@@ -309,9 +318,11 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(setTempHpMock).toHaveBeenCalledTimes(1);
     expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
-      type: 'ability_use',
-      abilityName: 'Celestial Resilience',
-      description: expect.stringMatching(/grants 7 temporary hit points to Ally1/),
+      type: 'temp_hp',
+      targetName: 'Ally1',
+      amount: 7,
+      sourceName: 'Celestial Resilience',
+      description: 'Thorin grants 7 temporary hit points to Ally1.',
     }));
     expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
     expect(onComplete).toHaveBeenCalledTimes(1);
@@ -381,7 +392,8 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(setTempHpMock).toHaveBeenCalledTimes(1);
     expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
     expect(onComplete).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.type === 'ability_use')).toHaveLength(1);
+    // #7 family conversion: the grant audit row is the temp_hp class.
+    expect(vi.mocked(addEntry).mock.calls.filter((c) => c[1]?.type === 'temp_hp')).toHaveLength(1);
   });
 
   // ── Same-tick double-skip regression pin (fixpass#526 — the skip twin of the

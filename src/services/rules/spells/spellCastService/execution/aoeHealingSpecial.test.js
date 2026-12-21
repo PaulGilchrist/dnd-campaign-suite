@@ -342,7 +342,7 @@ const SACRED_FLAME = {
   concentration: false,
   casting_time: '1 action',
   level: 0,
-  attack_type: 'ranged',
+  attack_type: null,
   damage: { damage_type: 'Radiant', damage_at_character_level: { 1: '1d8', 5: '2d8', 11: '3d8', 17: '4d8' } },
   dc: { dc_type: 'DEX', dc_success: 'none' },
   school: 'Evocation',

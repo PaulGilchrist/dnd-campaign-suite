@@ -462,7 +462,6 @@
                 "automation": {
                     "type": "conditional_advantage",
                     "target": "saving_throw",
-                    "condition": "magic",
                     "effect": "advantage",
                     "abilities": [
                         "INT",

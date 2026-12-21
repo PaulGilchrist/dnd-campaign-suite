@@ -80,7 +80,31 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     // genuine 0); the stored read routed through resolveUses' isFinite gate so
     // a non-finite stored value self-heals to max instead of writing NaN.
     const defaultMax = playerStats._trackedResources?.[usesKey]?.max ?? 6;
-    const currentUses = resolveUses(getRuntimeValue(playerName, usesKey, campaignName), defaultMax);
+    const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
+    const currentUses = resolveUses(storedUses, defaultMax);
+
+    // Validate-first guard (SESSION 29 wave-77 absent-stored ruling, digest
+    // #25 residual): the CLA-027 resolveUses contract above re-arms an absent
+    // bucket to max AS STORED — a corrupt _trackedResources max ('abc' survives
+    // the `?? 6` leg) flows into currentUses RAW, `NaN/'abc' <= 0` is FALSE,
+    // and the zero gate below would PASS into the NaN−1 spend. SINGLE-operand
+    // finiteness check on the resolved counter (the healingHandler:626 idiom) —
+    // the resolveUses self-heal contract is untouched for every finite-max
+    // face. Refuse loudly naming the defect, ZERO writes, no no_psionic_energy
+    // refusal row (developer guard — a corrupt pool is NOT an exhaustion
+    // face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error('[protectiveFieldHandler] Refusing Protective Field spend — psionicEnergy is not a finite number (corrupt stored bucket or corrupt tracked max):', playerName, { storedUses, defaultMax });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its Psionic Energy counter is invalid. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     if (currentUses <= 0) {
         // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared

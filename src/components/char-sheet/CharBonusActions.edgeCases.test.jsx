@@ -423,6 +423,38 @@ describe('CharBonusActions - Edge Cases', () => {
       expect(screen.queryByTestId('secondary-target-modal')).not.toBeInTheDocument();
     });
 
+    // W-COND-OA #30 sibling (owner ruling 2026-12-20 — the #884/#891/#894
+    // family): the player's OWN Horde Breaker extra attack carries the
+    // attacker-own condition face into forcedMode (RAW: blinded = disadvantage
+    // on ALL attack rolls, including bonus-action extras). 'normal'/absent fold
+    // to undefined — byte-identical to the pre-fix shape. Shape reference:
+    // useCombatSuperiorityModal.confirm-basic.test.js's fold rows.
+    it.each([
+      { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
+      { mode: 'normal', label: "'normal' folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
+      { mode: undefined, label: 'absent mode folds to undefined (byte-identical to the pre-fix shape)', expected: undefined },
+    ])('Horde Breaker roll — $label', async ({ mode, expected }) => {
+      mockHbRuntime();
+      vi.mocked(getCombatContext).mockResolvedValue({
+        creatures: [{ name: 'Zombie 2', currentHp: 10 }],
+      });
+      vi.mocked(isWithinRange).mockResolvedValue(true);
+      const rollAttack = vi.fn();
+      renderBonusActions({ rollAttack, conditionAttackMode: mode });
+
+      fireEvent.click(screen.getByText('Horde Breaker'));
+      await waitFor(() => expect(screen.getByTestId('secondary-target-modal')).toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Zombie 2' }));
+
+      expect(rollAttack).toHaveBeenCalledWith('Horde Breaker', 5, {
+        targetName: 'Zombie 2',
+        forcedMode: expected,
+        damageType: 'Piercing',
+        autoDamageFormula: '1d6-1',
+        autoDamageName: 'Horde Breaker',
+      });
+    });
+
     it('shows an info popup instead of a modal when no valid secondary target exists', async () => {
       mockHbRuntime();
       vi.mocked(getCombatContext).mockResolvedValue({

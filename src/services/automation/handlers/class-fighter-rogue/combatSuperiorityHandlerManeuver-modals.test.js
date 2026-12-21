@@ -1,13 +1,18 @@
 // @maintained-by-ai 2026-10-15: 2026-10-15
 // executeManeuver.js modals lane — the pending-prompt executor's own
 // builder/response branches: baitAndSwitchChoice + rallyChoice modals and the
-// rally no-allies popup (private buildBaitAndSwitchModal/buildRallyModal in
-// executeManeuver.js — the executeActionManeuvers.js twins are pinned in
-// combatSuperiorityMovementManeuvers + executeActionManeuvers.rally),
+// rally no-allies PRE-ROLL gate refusal (gateRallyAllies — #27 family
+// extension of fixpass#906's gateManeuveringAllies / MN-016's
+// executeActionManeuvers.js twin; private buildBaitAndSwitchModal/
+// buildRallyModal in executeManeuver.js — the executeActionManeuvers.js
+// twins are pinned in combatSuperiorityMovementManeuvers +
+// executeActionManeuvers.rally),
 // damage_reduction text + HP restore (runDamageReduction; the
 // executeReactionManeuver economy lives in executeActionManeuvers.parry.mn013),
-// the Riposte attack_roll envelope + no-attack popup (runRiposte; the reaction
-// gates live in executeActionManeuvers.riposte), the skill_check RUNNER_STEP
+// the Riposte attack_roll envelope + no-attack PRE-ROLL gate refusal
+// (gateRiposteAttack — fixpass#910 census item 1, the runner-lane twin of the
+// executeActionManeuvers.riposte pre-roll no-attack gate; the reaction gates
+// live in executeActionManeuvers.riposte), the skill_check RUNNER_STEP
 // text, and the MN-015 size gate refusing through this executor with NO die
 // expend (the executeAttackRiderManeuver twin lives in executeAttackRider.mn015).
 // grant_attack is NOT re-pinned here — MN-003 funnels it to the gated
@@ -164,6 +169,20 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('baitAndSwitchChoice');
         expect(result.payload.options).toHaveLength(2);
+        // #26 honesty (owner ruling 2026-12-20 W-LOGFAMILY, the #866 precedent
+        // — Class-C family extension of the executeActionManeuvers.js twin,
+        // fixpass#881): the OPEN row carries NO declarative effect claim — the
+        // row flushes while the picker is open, before the maneuver resolves (a
+        // cancelled pick gains nothing and spends nothing). Picker-instruction
+        // wording; the confirm leg's grant row (executeBaitAndSwitchChoice)
+        // records what landed. The payload's description is picker UI copy,
+        // not a flushed row, and keeps the declarative effect text (the
+        // sibling's landed shape).
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0].type).toBe('ability_use');
+        expect(result.logEntries[0].abilityName).toBe('Bait and Switch');
+        expect(result.logEntries[0].description).toBe('Bait and Switch: Rolled d8 for 4. Choose yourself or a willing ally to gain +4 AC until the start of your next turn.');
+        expect(result.payload.description).toBe('Bait and Switch: Rolled d8 for 4. You or an ally gains +4 AC until the start of your next turn.');
         // W10(a) spend-on-confirm (owner ruling 2026-12-20 B4-4): the
         // ac_bonus_and_swap open leg spends NOTHING — the spend intent rides
         // the payload to the picker's confirm leg (spendSuperiorityDieOnConfirm);
@@ -207,7 +226,15 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
     });
 
-    it('handles temp_hp when no allies available', async () => {
+    // #27 family extension (charter Class-C — the runner-lane Rally twin of
+    // fixpass#906's gateManeuveringAllies + MN-016's canonical gateRallyAllies,
+    // pinned at executeActionManeuvers.rally.test.js): the rallyChoice picker's
+    // offer set is ANY non-self creature; with none on the board the lane
+    // refuses BEFORE the roll. The pre-fix face was roll-then-discard: the
+    // executor rolled at the roll site and buildRallyModal's no-allies branch
+    // then discarded the ALREADY-ROLLED die with zero spend and zero log — the
+    // player saw "Rolled d8 for X" then nothing.
+    it('handles temp_hp when no allies available: refusal BEFORE the roll — no roll, no spend, no "Rolled" copy, refusal log entry', async () => {
         const combatContext = {
             creatures: [{ name: 'TestFighter' }],
         };
@@ -221,6 +248,8 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
             return undefined;
         });
 
+        const diceRoller = await import('../../../../services/dice/diceRoller.js');
+
         const result = await executeManeuver(
             { name: 'Rally', automation: { type: 'combat_superiority' } },
             makePlayerStats(),
@@ -229,10 +258,24 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         );
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('No allies available to receive Rally');
-        // W10(a): the no-allies refusal no longer wastes a die — the spend
-        // defers to the picker's confirm leg, and a refusal never opens one.
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'superiorityDice', expect.anything(), expect.anything());
+        expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Rally' });
+        expect(result.payload.description).toBe('Rally: No allies available to receive Rally.');
+        expect(result.payload.description).not.toContain('Rolled');
+        // Gate-at-handle (Rally MN-016 / fixpass#906 shape): nothing rolls,
+        // nothing spends, nothing stamps — the refusal carries its own log row
+        // (flushed by the existing log lane); no dieValue/expendedDie means
+        // the picker and damage-fold gates both decline it.
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.dieValue).toBeUndefined();
+        expect(result.expendedDie).toBeUndefined();
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0]).toMatchObject({
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Rally',
+            description: 'Rally: No allies available to receive Rally.',
+        });
     });
 
     it('handles damage_reduction effect with Parry', async () => {
@@ -311,14 +354,28 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         expect(result.payload.attack).toBeDefined();
         expect(result.context).toBeDefined();
         expect(result.context.superiorityDieValue).toBe(4);
+        // The gate passes the valid path through: melee_attack_reaction ∉
+        // PICKER_EFFECTS, so the die spends at handle time (fixpass#910 census
+        // item 1 — the spend now rides a gate that verified attack presence
+        // first, never a spent-then-discarded die).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'superiorityDice', 3, 'test-campaign');
     });
 
-    it('handles melee_attack_reaction when no attacks available', async () => {
+    // fixpass#910 census item 1 (charter Class-C — mirror the
+    // executeActionManeuvers.js Riposte twin's pre-roll no-attack gate):
+    // melee_attack_reaction ∉ PICKER_EFFECTS, so the runner lane rolls AND
+    // spends at handle time — the no-attack refusal must fire BEFORE the
+    // roll/spend. The pre-fix face rolled + spent at the roll site and
+    // runRiposte's no-attack popup then discarded the ALREADY-SPENT die (the
+    // player wasted a resource for nothing).
+    it('handles melee_attack_reaction when no attacks available: refusal BEFORE the roll — no roll, no spend, refusal log entry', async () => {
         getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
             if (key === 'superiorityDice') return 4;
             if (key === SELECTION_KEY) return ['Riposte'];
             return undefined;
         });
+
+        const diceRoller = await import('../../../../services/dice/diceRoller.js');
 
         const result = await executeManeuver(
             { name: 'Riposte', automation: { type: 'combat_superiority' } },
@@ -328,7 +385,24 @@ describe('executeManeuver — modal/reaction/skill_check effects', () => {
         );
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('No melee attack available');
+        expect(result.payload).toMatchObject({ type: 'automation_info', name: 'Riposte' });
+        expect(result.payload.description).toBe('Riposte: No melee attack available.');
+        expect(result.payload.description).not.toContain('Rolled');
+        // Gate-at-handle (MN-015 size-gate / #27 Rally-gate shape): nothing
+        // rolls, nothing spends, nothing stamps — the refusal carries its own
+        // log row (flushed by the existing log lane); no dieValue/expendedDie
+        // transport.
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(result.dieValue).toBeUndefined();
+        expect(result.expendedDie).toBeUndefined();
+        expect(result.logEntries).toHaveLength(1);
+        expect(result.logEntries[0]).toMatchObject({
+            type: 'ability_use',
+            characterName: 'TestFighter',
+            abilityName: 'Riposte',
+            description: 'Riposte: No melee attack available.',
+        });
     });
 
     it('handles skill_check actionType', async () => {

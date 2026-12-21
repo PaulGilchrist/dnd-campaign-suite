@@ -114,20 +114,46 @@ const DECISIONS = [
     decision: 'confirm',
     // Deliberate subset in click order: proves runtime-store writes are per
     // selected ally, use allyTempHp (not selfTempHp), leave Ally2 inert, and
-    // the log joins names in selection order.
+    // #7 family conversion: ONE temp_hp row PER selected ally in selection
+    // order (the temp_hp class stamps ONE recipient per row).
     selected: ['Ally1', 'Ally3'],
     expectedTempHpWrites: [
       ['Ally1', 10, mockCampaignName],
       ['Ally3', 10, mockCampaignName],
     ],
-    expectedLogDescription: 'TestCharacter grants 10 temporary hit points to Ally1, Ally3.',
+    expectedLogEntries: [
+      {
+        type: 'temp_hp',
+        targetName: 'Ally1',
+        amount: 10,
+        sourceName: 'Celestial Resilience',
+        description: 'TestCharacter grants 10 temporary hit points to Ally1.',
+        timestamp: FIXED_TIMESTAMP,
+      },
+      {
+        type: 'temp_hp',
+        targetName: 'Ally3',
+        amount: 10,
+        sourceName: 'Celestial Resilience',
+        description: 'TestCharacter grants 10 temporary hit points to Ally3.',
+        timestamp: FIXED_TIMESTAMP,
+      },
+    ],
   },
   {
     decision: 'skip',
     selected: [],
     // Skipping must touch the runtime store (or grant self temp HP here) not at all.
     expectedTempHpWrites: [],
-    expectedLogDescription: 'TestCharacter skipped ally selection for Celestial Resilience (long rest).',
+    expectedLogEntries: [
+      {
+        type: 'ability_use',
+        characterName: 'TestCharacter',
+        abilityName: 'Celestial Resilience',
+        description: 'TestCharacter skipped ally selection for Celestial Resilience (long rest).',
+        timestamp: FIXED_TIMESTAMP,
+      },
+    ],
   },
 ];
 
@@ -163,7 +189,7 @@ async function decide({ decision, selected }) {
 
 describe.each(DECISIONS)(
   'Celestial Resilience $decision flow',
-  ({ decision, selected, expectedTempHpWrites, expectedLogDescription }) => {
+  ({ decision, selected, expectedTempHpWrites, expectedLogEntries }) => {
     let nowSpy;
 
     beforeEach(() => {
@@ -189,19 +215,15 @@ describe.each(DECISIONS)(
       expect(onLongRest.mock.calls).toEqual([[]]);
     });
 
-    it('logs exactly one ability_use entry with the full payload', async () => {
+    it('logs the exact expected entries with the full payload', async () => {
       await renderAndOpenModal(vi.fn());
 
       await decide({ decision, selected });
 
       await waitFor(() => {
-        expect(logService.addEntry.mock.calls).toEqual([[mockCampaignName, {
-          type: 'ability_use',
-          characterName: basePlayerStats.name,
-          abilityName: 'Celestial Resilience',
-          description: expectedLogDescription,
-          timestamp: FIXED_TIMESTAMP,
-        }]]);
+        expect(logService.addEntry.mock.calls).toEqual(
+          expectedLogEntries.map((entry) => [mockCampaignName, entry])
+        );
       });
     });
   }
@@ -234,7 +256,8 @@ describe('LongRestButton - Celestial Resilience confirm re-entry', () => {
 
     expect(tempHpService.setTempHp.mock.calls).toEqual([['Ally1', 10, mockCampaignName]]);
     expect(onLongRest.mock.calls).toEqual([[]]);
-    expect(logService.addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(1);
+    // #7 family conversion: the confirm grant audit row is the temp_hp class.
+    expect(logService.addEntry.mock.calls.filter(c => c[1]?.type === 'temp_hp')).toHaveLength(1);
   });
 });
 

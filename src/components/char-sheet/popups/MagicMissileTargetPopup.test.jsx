@@ -201,7 +201,16 @@ describe('MagicMissileTargetPopup', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Cast All Missiles' }));
       });
 
-      expect(screen.getByTestId('mm-unpaid-refusal')).toHaveTextContent(refusal);
+      // #49 (Class-C extension of B6-1): the refusal face carries the single
+      // resource-neutral tail — the slot-flavored "cast again once slots are
+      // available" clause is gone. The HEAD above legitimately names slots (a
+      // slot-only lane: each head names its own resource, the B6-1 law), so
+      // the absence checks target the tail clause only.
+      const face = screen.getByTestId('mm-unpaid-refusal');
+      expect(face).toHaveTextContent(refusal);
+      expect(face.textContent).toContain('Nothing was spent — Cancel, or try again once the resource is available.');
+      expect(face.textContent).not.toContain('cast again');
+      expect(face.textContent).not.toContain('slots are available');
       const cast = screen.getByRole('button', { name: 'Cast All Missiles' });
       // Re-armed — the refusal is NOT a wedge (the #510–#512 law).
       expect(cast).not.toBeDisabled();

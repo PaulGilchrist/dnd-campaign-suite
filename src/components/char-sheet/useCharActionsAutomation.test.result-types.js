@@ -5,7 +5,9 @@
 //   dispatchAutomationResult type routing (popup / notify_buffs_changed)
 //   finalizeAutomationOutcome buffs gate (temp_buff / combat_stance + negatives)
 //   dispatchRollResult (damage payload, contextConfig || {}, non-damage dead leg)
-//   dispatchAttackRollResult (full fields vs || defaults; exact rollAttack pin)
+//   dispatchAttackRollResult (full fields vs || defaults; exact rollAttack pin;
+//     W-COND-OA #30 sibling condition-fold faces — absent/'normal' → undefined
+//     byte-identical, 'disadvantage' folds through)
 //   finalizeAutomationOutcome logEntries (1 / many / empty → campaignName pin)
 //   falsy-result guard :449 (null/undefined, strengthened with reached-guard pin;
 //   jointly cited by .test.early-returns.js #548)
@@ -115,7 +117,9 @@ describe('useCharActionsAutomation — handler result types', () => {
 
     describe('dispatchAttackRollResult', () => {
         // dispatchAttackRollResult: autoDamageFormula || null, autoDamageName || name,
-        // damageType || 'Slashing' — exact full-args pin (forcedMode/isOpportunityAttack fixed).
+        // damageType || 'Slashing' — exact full-args pin (isOpportunityAttack fixed;
+        // forcedMode folds the attacker-own-condition face — prop absent → undefined,
+        // byte-identical to the pre-fix shape; the folded faces are pinned below).
         it.each([
             {
                 label: 'full attack fields pass through',
@@ -135,6 +139,28 @@ describe('useCharActionsAutomation — handler result types', () => {
             await handleAutomationAction({ name: 'TestAction', automation: {} });
 
             expect(hooks.rollAttack).toHaveBeenCalledWith('Test Attack', 6, expectedOpts);
+        });
+
+        // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
+        // OA-roll fold): the attacker-own-condition face FOLDS on this lane too —
+        // a blinded attacker's automation attack rolls at disadvantage (RAW:
+        // conditions apply to ALL attack rolls). The pre-fix `forcedMode:
+        // undefined` pin skipped it; the exact pins above (prop absent) stay
+        // byte-identical with the fold (absent → undefined).
+        it.each([
+            { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
+            { mode: 'normal', label: "normal folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
+        ])('attack_roll result — $label', async ({ mode, expected }) => {
+            const hooks = createHooks({ conditionAttackMode: mode });
+            hooks.executeHandler.mockResolvedValue({ type: 'attack_roll', payload: { attack: { name: 'Test Attack', hitBonus: 6 }, targetName: 'Enemy' } });
+            const { handleAutomationAction } = useCharActionsAutomation(hooks);
+
+            await handleAutomationAction({ name: 'TestAction', automation: {} });
+
+            expect(hooks.rollAttack).toHaveBeenCalledWith('Test Attack', 6, {
+                targetName: 'Enemy', forcedMode: expected, isOpportunityAttack: false,
+                autoDamageFormula: null, autoDamageName: 'Test Attack', damageType: 'Slashing',
+            });
         });
     });
 

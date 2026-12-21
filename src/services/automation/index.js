@@ -216,7 +216,6 @@ import { handle as handleFriends } from './handlers/spells/friendsHandler.js';
 import { handle as handleForesight } from './handlers/spells/foresightHandler.js';
 import { handle as handleCharmPerson } from './handlers/spells/charmPersonHandler.js';
 import { handle as handleCharmMonster } from './handlers/spells/charmMonsterHandler.js';
-import { handle as handleCompulsion } from './handlers/spells/compulsionHandler.js';
 import { applyCompulsionEffect } from '../../services/rules/features/compulsionService.js';
 import { handle as handleCrownOfMadness } from './handlers/spells/crownOfMadnessHandler.js';
 import { triggerCrownOfMadness } from '../../services/rules/features/crownOfMadnessService.js';
@@ -261,7 +260,7 @@ import { handle as handlePrismaticSpray } from './handlers/spells/prismaticSpray
 import { handle as handlePassWithoutTrace } from './handlers/buffs/passWithoutTraceHandler.js';
 import { applyPassWithoutTraceEffect } from '../../services/rules/features/passWithoutTraceService.js';
 import { handle as handleProtectionFromEvilAndGood, applyProtectionFromEvilAndGood, isProtectionFromEvilAndGoodActive, isCreatureWarded } from './handlers/buffs/protectionFromEvilAndGoodHandler.js';
-import { handle as handleResistance, applyResistance as applyResistanceEffect, applyResistanceSaveBonus as applyResistanceSaveBonusEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
+import { applyResistance as applyResistanceEffect, applyResistanceSaveBonus as applyResistanceSaveBonusEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
 import { handle as handleRayOfEnfeeblement } from './handlers/spells/rayOfEnfeeblementHandler.js';
 import { handle as handleCompelledDuel, checkCompelledDuelAttackExpiry } from './handlers/spells/compelledDuelHandler.js';
 import { handle as handleSanctuary, isSanctuaryActive, endSanctuary, getSanctuaryTarget } from './handlers/spells/sanctuaryHandler.js';
@@ -534,7 +533,6 @@ const HANDLER_MAP = {
         foresight: handleForesight,
         charm_person: handleCharmPerson,
         charm_monster: handleCharmMonster,
-        compulsion: handleCompulsion,
         crown_of_madness: handleCrownOfMadness,
         animal_friendship: handleAnimalFriendship,
         dominate_beast: handleDominate,
@@ -582,7 +580,6 @@ const HANDLER_MAP = {
         protection_from_energy: handleProtectionFromEnergy,
         protection_from_evil_and_good: handleProtectionFromEvilAndGood,
         protection_from_poison: handleProtectionFromPoison,
-        resistance: handleResistance,
         boon_of_energy_resistance: handleBoonOfEnergyResistance,
         modify_d20_roll: handleBoonOfFate,
         ray_of_enfeeblement: handleRayOfEnfeeblement,

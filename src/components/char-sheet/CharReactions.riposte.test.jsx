@@ -200,6 +200,30 @@ describe('CharReactions — MN-017 automation handler logEntries flush', () => {
         }));
     });
 
+    // W-COND-OA #30 (owner ruling 2026-12-20): the OA roll lane (automation
+    // attack_roll, isOpportunityAttack) FOLDS the attacker-own-condition face —
+    // a blinded attacker's OA rolls at disadvantage (RAW: conditions apply to
+    // ALL attack rolls, including OAs). The pre-fix `forcedMode: undefined`
+    // pin skipped the fold; the objectContaining pin above stays green with
+    // the prop absent (forcedMode folds to undefined — byte-identical shape).
+    it('blinded attacker (conditionAttackMode=disadvantage): the OA roll lane folds the condition face into forcedMode', async () => {
+        executeHandler.mockResolvedValue({
+            type: 'attack_roll',
+            payload: { attack: basePlayerStats.attacks[0], targetName: 'Thug 1' },
+            logEntries: [],
+        });
+
+        render(<CharReactions {...createProps()} conditionAttackMode="disadvantage" />);
+        fireEvent.click(screen.getByText('Riposte:'));
+
+        await waitFor(() => expect(rollAttack).toHaveBeenCalledTimes(1));
+        expect(rollAttack).toHaveBeenCalledWith('Shortsword', 9, expect.objectContaining({
+            targetName: 'Thug 1',
+            isOpportunityAttack: true,
+            forcedMode: 'disadvantage',
+        }));
+    });
+
     it('popup refusal (ungated click refused): refusal payload reaches the popup, no roll, NO log flush', async () => {
         executeHandler.mockResolvedValue({
             type: 'popup',

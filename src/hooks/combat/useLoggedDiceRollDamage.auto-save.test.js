@@ -129,8 +129,9 @@ import { sendSavePrompt } from '../../services/combat/conditions/savePromptServi
 
 // Contact Other Plane auto-save lane (INT save, psychic, half on "save" per
 // rules data). Owns the createLogDamageAndShow-level contract of the forced
-// success leg in handlePlayerSaveDamage: note, characters:null patron arg,
-// contactPatron popup flag, invisibility end, and no save prompt.
+// success leg in handlePlayerSaveDamage: note, forwarded party-list arg
+// (#52 — was null, which crashed the engine's player branch), contactPatron
+// popup flag, invisibility end, and no save prompt.
 describe('Contact Other Plane auto-save', () => {
     const warlock = { name: 'Warlock1', computedStats: { armorClass: 14 } };
     const contactPassiveStats = {
@@ -187,13 +188,15 @@ describe('Contact Other Plane auto-save', () => {
             })
         );
 
-        // Patron contract: characters:null so damage resolves via the runtime store.
+        // Patron contract (#52): the real party list is forwarded — the engine's
+        // player branch resolves the target's stats from it (null threw there;
+        // a null/empty list is now a loud validate-first refusal upstream).
         expect(applyDamageToTarget).toHaveBeenCalledWith(
             expect.any(Object),
             'Warlock1',
             10,
             ['psychic'],
-            { campaignName: 'test-campaign', characters: null, ignoreResistance: false, attackerName: 'Warlock1', suppressHpLog: false, isSpellDamage: true }
+            { campaignName: 'test-campaign', characters: [warlock], ignoreResistance: false, attackerName: 'Warlock1', suppressHpLog: false, isSpellDamage: true }
         );
 
         expect(deps.setPopupHtml).toHaveBeenCalledWith(

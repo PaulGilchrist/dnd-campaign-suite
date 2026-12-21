@@ -118,9 +118,11 @@ describe('MA-0275 Animal Spirit variant grants (either-outcome, save gates damag
         await resolveSave({ ...spiritContext, animalSpiritVariant: 'fortify' }, false, 8);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(30);
         expect(runtimeStore[`${LORD}.tempHp`]).toBe(20);
-        const failGrant = addEntryLogs.find(e => e.automationType === 'animal_spirit_fortify_granted');
+        // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the Fortify
+        // THP grant rides the dedicated temp_hp row class — canonical stamps.
+        const failGrant = addEntryLogs.find(e => e.type === 'temp_hp');
         expect(failGrant).toBeTruthy();
-        expect(failGrant.characterName).toBe(LORD);
+        expect(failGrant).toMatchObject({ type: 'temp_hp', targetName: LORD, amount: 20 });
         expect(failGrant.description).toMatch(/failed/i);
         expect(failGrant.description).toMatch(/gains 20 Temporary Hit Points/i);
 
@@ -130,7 +132,7 @@ describe('MA-0275 Animal Spirit variant grants (either-outcome, save gates damag
         await resolveSave({ ...spiritContext, animalSpiritVariant: 'fortify' }, true, 24);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(15);
         expect(runtimeStore[`${LORD}.tempHp`]).toBe(20);
-        expect(addEntryLogs.some(e => e.automationType === 'animal_spirit_fortify_granted' && /succeeded/i.test(e.description))).toBe(true);
+        expect(addEntryLogs.some(e => e.type === 'temp_hp' && /succeeded/i.test(e.description))).toBe(true);
     });
 
     it('marked_as_prey (Hunter): te on the LORD with vexTarget, until_start_of_attacker_next_turn + rounds:2 clock + grant log', async () => {

@@ -33,13 +33,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     setTempHp(playerName, amount, campaignName);
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7 — the B3-5 follow-on's owner ruling): temp HP is NEITHER the heal
+    // hp_change family (the B3-5 sign-stamp law governs healing rows) NOR a
+    // bare ability_use — the grant rides the temp_hp class with the family's
+    // canonical stamps (targetName/amount/sourceName/description).
     await addEntry(campaignName, {
-        type: 'hp_change',
+        type: 'temp_hp',
         targetName: playerName,
-        delta: amount,
-        isTempHp: true,
-        sourceName: playerName,
-        note: `False Life (${tempHpExpression})`,
+        amount,
+        sourceName: action.name,
+        description: `${playerName} gains ${amount} temporary hit points from ${action.name} (rolled ${tempHpExpression}).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[falseLifeHandler:log-error]", e); });
 

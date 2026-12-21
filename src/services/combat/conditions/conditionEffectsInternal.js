@@ -427,16 +427,25 @@ const SAVE_EFFECT_APPLIERS = {
   // wardingBondBonusParts MISLABEL fix): every appended token carries its TRUE
   // source (the modifier's feature name) so CharAbilities renders a chip per
   // token source instead of labelling every numeric token [Warding Bond].
-  // Token format only — the appended VALUE (mod.bonusExpression, '0' default)
-  // and the saveBonusAbilities lane are untouched. expression is stringified at
-  // append because the grammar's token field is a string (parses identically).
+  // PER-TOKEN SCOPE (owner ruling #48/#909, 2026-12-20 — B3-12 documented
+  // shape): a SCOPED modifier stamps its ability list ON THE TOKEN (abilities
+  // field present = scoped to exactly those abilities); an unscoped modifier
+  // stamps NO field (= all saves by definition — the same shape the Warding
+  // Bond append in CharSheet.conditionEffects.js emits). The sheet's value
+  // lane skips a token whose abilities list excludes the save's ability —
+  // the flat saveBonusAbilities union gate is RETIRED with this change (it
+  // zeroed unscoped tokens on non-listed abilities and summed scoped tokens
+  // across every listed ability; no consumer remains). expression is
+  // stringified at append because the grammar's token field is a string
+  // (parses identically).
   save_bonus: (effects, mod) => {
-    if (mod.abilities && mod.abilities.length > 0) {
-      effects.saveBonusAbilities = [...(effects.saveBonusAbilities || []), ...mod.abilities];
-    }
     effects.saveBonusExpression = [
       ...(effects.saveBonusExpression || []),
-      { source: mod.source, expression: String(mod.bonusExpression || '0') },
+      {
+        source: mod.source,
+        expression: String(mod.bonusExpression || '0'),
+        ...(mod.abilities && mod.abilities.length > 0 ? { abilities: [...mod.abilities] } : {}),
+      },
     ];
   },
 };

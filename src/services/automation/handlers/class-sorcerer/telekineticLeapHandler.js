@@ -21,19 +21,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const storedUses = getRuntimeValue(playerName, usesKey, campaignName);
         const currentUses = Number(storedUses ?? defaultMax);
 
-        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 5 —
-        // the autoRerollHandler:448-467 twin, same _trackedResources default
-        // shape): a corrupt stored bucket coerces to NaN, and `NaN <= 0` is
-        // FALSE — the zero gate below would PASS and the refresh spend would
-        // write NaN−1 (counter back to "full" = infinite uses). TWO-operand
-        // presence form: the defaultMax leg reads _trackedResources (not
-        // provably finite from this expression), so only a PRESENT non-finite
-        // stored bucket is refused; an absent key keeps the rules-true
-        // defaultMax baseline. Refuse loudly naming the defect, ZERO writes
-        // (the refresh is denied — the active buff is untouched). Finiteness,
-        // not typeof.
-        if (storedUses != null && !Number.isFinite(currentUses)) {
-            console.error('[telekineticLeapHandler] Refusing Telekinetic Leap refresh spend — stored psionicEnergy is not a finite number:', playerName, storedUses);
+        // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 5, the
+        // autoRerollHandler:448-467 twin — SINGLE-operand form per the SESSION
+        // 29 wave-77 absent-stored ruling, digest #25 residual): a corrupt
+        // stored bucket coerces to NaN, AND — the divergent face the TIER-2
+        // two-operand presence form missed (stored absent → first operand
+        // FALSE) — an ABSENT stored bucket flows the corrupt _trackedResources
+        // max into currentUses the same way. `NaN <= 0` is FALSE: the zero gate
+        // below would PASS and the refresh spend would write NaN−1 (counter
+        // back to "full" = infinite uses). The guard validates the resolved
+        // counter's finitude REGARDLESS of stored presence (the
+        // healingHandler:626 / reactionDamageHandler:181 fail-closed idiom).
+        // Refuse loudly naming the defect, ZERO writes (the refresh is denied —
+        // the active buff is untouched). Finiteness, not typeof.
+        if (!Number.isFinite(currentUses)) {
+            console.error('[telekineticLeapHandler] Refusing Telekinetic Leap refresh spend — psionicEnergy is not a finite number (corrupt stored bucket or corrupt tracked max):', playerName, { storedUses, defaultMax });
             return {
                 type: 'popup',
                 payload: {

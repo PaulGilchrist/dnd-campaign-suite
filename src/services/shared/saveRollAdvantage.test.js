@@ -3,7 +3,9 @@
 // save-roll advantage lane (owner ruling, test-maintain-gated.md SESSION 25
 // Wave 15: "REROLLS READ ALL ADVANTAGE SOURCES"). This file pins:
 // - the FULL advantage census (computeSaveAdvantage): every passive source —
-//   saveModifiers (CLA-034 condition key + CLA-324 against_spell), Dodge
+//   saveModifiers (CLA-034 condition key + CLA-324 against_spell + the #22
+//   situation-detection disjuncts: 'magic' / unconditional ability-scoped /
+//   'not_incapacitated'), Dodge
 //   (BA-001 2024 gate, DEX-only), Zealous Presence, Beacon of Hope (SP-014
 //   root te + WIS + target match), Circle of Power, Holy Aura, Holy Nimbus —
 //   plus the census-ORDER law (explicit flag > disadvantage-cancels-passives
@@ -108,6 +110,59 @@ describe('computeSaveAdvantage — the full census (W15(a))', () => {
     expect(computeSaveAdvantage({ ...BASE, saveModifiers })).toBe(false);
   });
 
+  // #22 (digest, owner ruling SESSION 29 wave-77 — "build full situation-
+  // detection"; RAW-backed): the save-advantage producer gap. Each pin pairs
+  // the TRIGGERING situation (grants) with the NON-triggering one (does NOT
+  // grant) — the census disjuncts behind Gnome Cunning / Gnomish Cunning /
+  // Danger Sense (2024).
+  it('Gnome Cunning (2014) grants on magic-origin INT/WIS/CHA saves only', () => {
+    const saveModifiers = [{ target: 'saving_throw', effect: 'advantage', condition: 'magic', abilities: ['INT', 'WIS', 'CHA'] }];
+    // magic-origin via the prompt flag (the CLA-324 channel):
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis', isSpellDamage: true }, saveModifiers })).toBe(true);
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'int', isSpellDamage: true }, saveModifiers })).toBe(true);
+    // magic-origin via a spell-save campaign lastAttack (attacker match):
+    runtimeStore['campaign:lastAttack'] = { rollType: 'spell-save', attackerName: 'Evoker 1' };
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'cha', attackerName: 'Evoker 1' }, saveModifiers })).toBe(true);
+    // ability scope — a CON save against magic grants nothing:
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'con', isSpellDamage: true }, saveModifiers })).toBe(false);
+    // non-magic origin — an unrelated WIS save grants nothing:
+    delete runtimeStore['campaign:lastAttack'];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' }, saveModifiers })).toBe(false);
+  });
+
+  it('Gnomish Cunning (2024 — unconditional) grants on INT/WIS/CHA saves only', () => {
+    // The corrected 2024 disk shape: NO condition + the ability list
+    // (PHB-2024 p.191 — the 2014 "against magic" qualifier is retired).
+    const saveModifiers = [{ target: 'saving_throw', effect: 'advantage', abilities: ['INT', 'WIS', 'CHA'] }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' }, saveModifiers })).toBe(true);
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'cha' }, saveModifiers })).toBe(true);
+    // ability scope — a DEX/CON/STR save grants nothing:
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' }, saveModifiers })).toBe(false);
+    expect(computeSaveAdvantage(BASE)).toBe(false);
+  });
+
+  it('Danger Sense (2024) grants on DEX saves unless the target is Incapacitated', () => {
+    // The corrected 2024 disk shape: 'not_incapacitated' token + DEX scope
+    // (PHB-2024 — "Advantage on Dexterity saving throws unless you have the
+    // Incapacitated condition").
+    const saveModifiers = [{ target: 'saving_throw', effect: 'advantage', condition: 'not_incapacitated', abilities: ['DEX'] }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' }, saveModifiers })).toBe(true);
+    // ability scope — a non-DEX save grants nothing:
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' }, saveModifiers })).toBe(false);
+    // Incapacitated suppression (the save-lane activeConditions idiom):
+    runtimeStore['Hero:activeConditions'] = ['incapacitated'];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' }, saveModifiers })).toBe(false);
+  });
+
+  it('the 2014 visible_effect row stays inert — no visibility producer exists (#22 STOP+REPORT blocker)', () => {
+    // RAW 2014 requires BOTH "effects that you can see" AND not
+    // blinded/deafened/incapacitated; the app has NO visibility signal, so the
+    // census grants NOTHING on the visible_effect token (owner short-list
+    // pending — do not "fix" by dropping the see-leg; that over-grants).
+    const saveModifiers = [{ target: 'saving_throw', effect: 'advantage', condition: 'visible_effect', abilities: ['DEX'] }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex', isSpellDamage: true }, saveModifiers })).toBe(false);
+  });
+
   it('Dodge grants on 5e DEX saves only (BA-001 ruleset gate)', () => {
     getRuntimeValue.mockImplementation((name, key) => (key === 'activeBuffs' ? [{ effect: 'dodge' }] : null));
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' } })).toBe(true);
@@ -134,6 +189,50 @@ describe('computeSaveAdvantage — the full census (W15(a))', () => {
     // cross-target never grants:
     getRuntimeValue.mockImplementation((name, key) => (key === 'targetEffects' ? [{ target: 'Someone Else', effect: 'beacon_of_hope' }] : null));
     expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' } })).toBe(false);
+  });
+
+  // #20(a) Foresight (owner ruling 2026-12-20 — RAW-backed census extension):
+  // "advantage on attack rolls, ability checks, and saving throws" (2014) /
+  // "Advantage on D20 Tests" (2024) — ANY save, root te + target match.
+  it('Foresight grants advantage on ANY save (root te, target match)', () => {
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Hero', effect: 'foresight' }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'dex' } })).toBe(true);
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'wis' } })).toBe(true);
+    // cross-target never grants:
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Someone Else', effect: 'foresight' }];
+    expect(computeSaveAdvantage(BASE)).toBe(false);
+  });
+
+  // #20(b) Empyrean Bolster (owner ruling 2026-12-20 — RAW-backed): "the
+  // empyrean and each ally within 30 feet of it gain Advantage on D20 Tests"
+  // (monsters.json legendary action) — ANY save, root te + target match.
+  it('Empyrean Bolster grants advantage on ANY save (root te, target match)', () => {
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Hero', effect: 'bolster_advantage', source: 'Empyrean 1' }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveType: 'con' } })).toBe(true);
+    // cross-target never grants:
+    runtimeStore['campaign:targetEffects'] = [{ target: 'Someone Else', effect: 'bolster_advantage' }];
+    expect(computeSaveAdvantage(BASE)).toBe(false);
+  });
+
+  // #20(c) Protection from Poison (owner ruling 2026-12-20 — RAW-scoped):
+  // "advantage on saving throws against being poisoned" (2014) / "to avoid or
+  // end the Poisoned condition" (2024) — POISON saves ONLY. The retired
+  // blanket-while-poisoned face (conditionEffects.js) is the false face this
+  // pin falsifies: an unrelated save while the buff stands grants NOTHING.
+  it('Protection from Poison grants on poison saves only (RAW-scoped)', () => {
+    runtimeStore['Hero:activeBuffs'] = [{ name: 'Protection from Poison', saveAdvantageTypes: ['poisoned'] }];
+    // poison-condition save (the CLA-034 channel, both key spellings):
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveConditions: ['poisoned'] } })).toBe(true);
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, condition: 'poison' } })).toBe(true);
+    // an UNRELATED save while the buff stands grants nothing:
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveConditions: ['frightened'] } })).toBe(false);
+    expect(computeSaveAdvantage(BASE)).toBe(false);
+    // buff without the poisoned marker: no grant even on a poison save.
+    runtimeStore['Hero:activeBuffs'] = [{ name: 'Protection from Poison' }];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveConditions: ['poisoned'] } })).toBe(false);
+    // no buff at all:
+    delete runtimeStore['Hero:activeBuffs'];
+    expect(computeSaveAdvantage({ ...BASE, current: { ...PROMPT, saveConditions: ['poisoned'] } })).toBe(false);
   });
 
   it('Circle of Power grants blanket advantage', () => {

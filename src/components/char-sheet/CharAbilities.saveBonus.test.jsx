@@ -121,9 +121,15 @@ describe('CharAbilities save bonus rendering', () => {
         expected: ['+12', '+10', '+9', '+6', '+10', '+8'],
       },
       {
-        name: 'restricts the bonus to abilities listed in saveBonusAbilities',
-        tokens: [{ source: 'Test Feature', expression: '2' }, { source: 'Test Feature', expression: 'wisdom_modifier' }],
-        abilities: ['WIS'],
+        // #909 fence-gap flip: the WIS restriction now rides on PER-TOKEN scope
+        // (each token carries abilities: ['WIS']) instead of the retired flat
+        // saveBonusAbilities union gate — same expected array, so the intent
+        // (the bonus is restricted to WIS-listed abilities) is preserved.
+        name: 'restricts the bonus to abilities listed in the token abilities scope',
+        tokens: [
+          { source: 'Test Feature', expression: '2', abilities: ['WIS'] },
+          { source: 'Test Feature', expression: 'wisdom_modifier', abilities: ['WIS'] },
+        ],
         wisBonus: 4,
         expected: ['+6', '+4', '+3', '+0', '+10', '+2'],
       },

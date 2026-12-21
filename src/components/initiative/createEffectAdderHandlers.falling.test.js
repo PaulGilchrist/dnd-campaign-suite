@@ -41,6 +41,7 @@ vi.mock('../../services/encounters/combatLoggingService.js', () => ({
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    setRuntimeObject: vi.fn(),
 }));
 vi.mock('../../services/combat/fallDamage.js', () => ({
     produceFallDamage: vi.fn().mockResolvedValue(null),
@@ -86,15 +87,25 @@ describe('createEffectAdderHandlers — CLA-315 falling chip', () => {
         expect(setEffectAdderTarget).toHaveBeenCalledWith(null);
     });
 
-    it('non-falling chips take the normal te persist lane, not the producer', async () => {
+    // FLIPPED with the #8A Class-C fix (fixpass#902 census): this witness used
+    // to pin the OLD dodge manual-add behavior (a display-only te row). The
+    // fixed routing writes the cast-lane buff shape into the target's
+    // activeBuffs instead — the full routing regression (sourceCharacter
+    // conditional, no-op re-application, te-leg retirement) lives in
+    // createEffectAdderHandlers.test.jsx ("dodge enforcement-bucket routing");
+    // this row keeps the falling-boundary angle: dodge skips the producer AND
+    // lands on the enforcement bucket, zero te legs.
+    it('non-falling chips skip the producer — the dodge twin (#8A sibling) takes its routed enforcement-bucket lane, not the te persist lane', async () => {
         await handlers.handleApplyEffect('effects', { target: 'Disciplined_Monk', effectKey: 'dodge' });
 
         expect(fallDamage.produceFallDamage).not.toHaveBeenCalled();
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'campaign', 'targetEffects',
-            [{ target: 'Disciplined_Monk', effect: 'dodge' }],
+            'Disciplined_Monk', 'activeBuffs',
+            [{ name: 'Dodge', effect: 'dodge' }],
             'test-campaign',
         );
+        // the display-only te lane is retired for dodge — no te read either
+        expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');
     });
 });

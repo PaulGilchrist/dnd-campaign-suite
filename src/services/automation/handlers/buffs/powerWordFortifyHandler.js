@@ -153,17 +153,17 @@ export async function confirmPowerWordFortify({ action, playerStats, campaignNam
 
         setTempHp(targetName, grantAmount, campaignName);
 
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7): temp HP is neither the heal hp_change family nor a bare
+        // ability_use — the per-target allocation rides temp_hp with the
+        // family's canonical stamps; the pool bytes (rolled expression) ride
+        // the description (the old row's note/formula legs).
         await addEntry(campaignName, {
-            type: 'hp_change',
+            type: 'temp_hp',
             targetName,
-            delta: grantAmount,
-            currentHp: null,
-            maxHp: null,
-            isHealing: false,
-            isTempHp: true,
-            sourceName: playerName,
-            note: POWER_WORD_FORTIFY_NAME,
-            formula: tempHpExpression,
+            amount: grantAmount,
+            sourceName: POWER_WORD_FORTIFY_NAME,
+            description: `${playerName} grants ${grantAmount} temporary hit points to ${targetName} from ${POWER_WORD_FORTIFY_NAME} (pool rolled ${tempHpExpression}).`,
             timestamp: Date.now(),
         }).catch((e) => { console.error('[powerWordFortify] Error:', e); });
 

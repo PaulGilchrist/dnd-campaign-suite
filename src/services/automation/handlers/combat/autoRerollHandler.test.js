@@ -632,14 +632,55 @@ describe('autoRerollHandler', () => {
                 expect(result.payload.name).toBe('Test Auto Reroll');
                 expect(result.payload.description).toBe('Test Auto Reroll could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.');
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                // wave-77 single-operand form: the defect names BOTH legs (the
+                // corrupt stored bucket OR the corrupt tracked max) with the
+                // raw faces for diagnosis.
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[autoRerollHandler] Refusing Psionic Energy spend — stored psionicEnergy is not a finite number:',
-                    'TestHero', corrupt,
+                    '[autoRerollHandler] Refusing Psionic Energy spend — psionicEnergy is not a finite number (corrupt stored bucket or corrupt tracked max):',
+                    'TestHero', { storedUses: corrupt, defaultMax: 6 },
                 );
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 // The guard sits above the die-size evaluation — no roll work.
                 expect(evaluateAutoExpression).not.toHaveBeenCalled();
                 // A corrupt store is NOT a W13=A exhaustion row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the it.each above corrupts the STORED bucket (the two-operand
+        // presence form's first operand is TRUE there). Here the stored bucket
+        // is ABSENT (first operand FALSE) — the corrupt _trackedResources max
+        // ('abc' survives the `?? 6` leg, raw unwrapped) flows into currentUses
+        // the same way → not finite → `NaN/'abc' <= 0` FALSE → the zero-pool
+        // gate would PASS → the spend would write NaN−1. The single-operand
+        // guard validates the resolved counter REGARDLESS of stored presence.
+        it('corrupt tracked max + ABSENT stored psionicEnergy refuses loudly with zero writes (wave-77 absent-stored ruling, digest #25)', async () => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (key === 'lastAttack') return { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false };
+                if (name === 'TestHero' && key === 'psionicEnergy') return null; // stored ABSENT
+                return null;
+            });
+            vi.mocked(evaluateAutoExpression).mockReturnValue(6);
+
+            const stats = makePlayerStats({ level: 1, _trackedResources: { psionicEnergy: { max: 'abc' } } });
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(psionicAction(), stats, 'campaign', 'map');
+
+                expect(result.payload.name).toBe('Test Auto Reroll');
+                expect(result.payload.description).toBe('Test Auto Reroll could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.');
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[autoRerollHandler] Refusing Psionic Energy spend — psionicEnergy is not a finite number (corrupt stored bucket or corrupt tracked max):',
+                    'TestHero', { storedUses: null, defaultMax: 'abc' },
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                // The guard sits above the die-size evaluation — no roll work.
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                // A corrupt pool is NOT a W13=A exhaustion row — no campaign-log row.
                 expect(addEntry).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();

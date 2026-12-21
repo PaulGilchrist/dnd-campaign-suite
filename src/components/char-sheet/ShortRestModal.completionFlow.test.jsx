@@ -432,15 +432,26 @@ describe('ShortRestModal - Completion Flow', () => {
         await act(async () => {});
         // The confirm settle grants the selected ally through the unchanged handler.
         expect(setTempHpMock).toHaveBeenCalledWith('Arrun', 3, mockCampaignName);
+        // #881 (W-LOGFAMILY #7) migrated the grant row OFF ability_use ONTO the
+        // dedicated temp_hp class — per-target row with sourceName attribution
+        // (the sibling celestial lane pins the full copy; this lane pins the
+        // settle-face stamps only).
+        expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+          type: 'temp_hp',
+          targetName: 'Arrun',
+          amount: 3,
+          sourceName: 'Celestial Resilience',
+        }));
       } else {
         fireEvent.click(screen.getByRole('button', { name: 'mock-grant-skip' }));
         await act(async () => {});
         expect(setTempHpMock).not.toHaveBeenCalled();
+        // The skip audit row is NOT a temp-HP grant — it keeps the ability_use class.
+        expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+          type: 'ability_use',
+          abilityName: 'Celestial Resilience',
+        }));
       }
-      expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
-        type: 'ability_use',
-        abilityName: 'Celestial Resilience',
-      }));
 
       // The settle closed the picker and completed the deferred rest — once.
       expect(screen.queryByText('mock-creature-selection')).not.toBeInTheDocument();

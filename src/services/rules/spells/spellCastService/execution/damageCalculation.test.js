@@ -69,7 +69,7 @@ const feats24 = readDisk('public/data/2024/feats.json');
 const classes24 = readDisk('public/data/2024/classes.json');
 
 const PS24 = spellByName(spells24, 'Poison Spray');       // 30 feet, ranged, NO dc — FT-087 eligible
-const SF24 = spellByName(spells24, 'Sacred Flame');        // 60 feet, ranged WITH dc — save spell
+const SF24 = spellByName(spells24, 'Sacred Flame');        // 60 feet, attack_type null (#46), dc DEX — save-only spell
 const TOLL24 = spellByName(spells24, 'Toll the Dead');     // 60 feet, attack_type null, dc WIS
 const CO24 = spellByName(spells24, 'Chromatic Orb');       // lv1, 90 feet, ranged
 const GB24 = spellByName(spells24, 'Guiding Bolt');        // lv1, Radiant, '4d6'
@@ -125,7 +125,7 @@ describe('computeRange — FT-087 Spell Sniper band arithmetic (damageCalculatio
   beforeEach(() => {
     // disk-drift alarms: bytes this lane pins must still match disk.
     expect([PS24.range, PS24.level, PS24.attack_type, 'dc' in PS24]).toEqual(['30 feet', 0, 'ranged', false]);
-    expect([SF24.range, !!SF24.dc]).toEqual(['60 feet', true]);
+    expect([SF24.range, !!SF24.dc, SF24.attack_type]).toEqual(['60 feet', true, null]);
     expect(SNIPER_BONUS).toBe(60);
     getEmpoweredEvocationFeatures.mockReset();
     getEmpoweredEvocationIntModifier.mockReset();
@@ -160,7 +160,7 @@ describe('computeRange — FT-087 Spell Sniper band arithmetic (damageCalculatio
   it('eligibility gates: dc-present, attack_type absent, <10 ft, leveled-vs-cantrip (disk rows)', () => {
     const feat = { spellRangeBonus: SNIPER_BONUS };
     const rows = [
-      // save spells excluded even when attack_type is present (!dc gate): Sacred Flame eff stays 60, bound 120
+      // save spells excluded by the !dc gate (Sacred Flame — #46 nulled its attack_type): eff stays 60, bound 120
       { label: 'dc present (Sacred Flame)', spell: SF24, metaCtx: {}, featEffects: feat, target: at(125), expect: MISS('Out of range (125 ft > 120 ft)') },
       // attack_type null (Toll the Dead): !!null is false -> excluded
       { label: 'attack_type null', spell: TOLL24, metaCtx: {}, featEffects: feat, target: at(125), expect: MISS('Out of range (125 ft > 120 ft)') },

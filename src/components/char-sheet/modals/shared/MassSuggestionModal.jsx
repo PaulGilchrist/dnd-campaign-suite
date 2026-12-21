@@ -9,6 +9,7 @@ import { addExpiration } from '../../../../services/rules/effects/expirations.js
 import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
 import { prepareSpellCast, isFreeCastAuthorized } from '../../../../services/rules/spells/spellPreparationService.js';
 import { normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
+import { isCharmedImmune } from '../../../../services/rules/features/charmImmunity.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
 import Subscriber from '../../../common/Subscriber.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
@@ -129,6 +130,42 @@ function MassSuggestionModal({
         for (const targetName of selectedNames) {
             const target = combatSummary.creatures.find(c => c.name === targetName);
             if (!target) continue;
+
+            // B2-4 charm-immunity-service-law (#34 — MIRRORS the registered
+            // handler's gate, massSuggestionHandler.js: the 5e Mass Suggestion
+            // text "Creatures that can't be charmed are immune to this effect"
+            // is SERVICE-LAW — a charm-immune target in 5e context AUTOMATICALLY
+            // SUCCEEDS (no save, no Charmed). The handler lane had the gate; this
+            // modal resolves saves INLINE on the dominant player-cast path, so the
+            // SAME oracle is consulted here — same check (isCharmedImmune, never a
+            // reimplementation), same auto-success face (null-roll success ledger +
+            // immune save_result row, zero condition writes, no prompt). The
+            // player-side roster is not threaded on this lane's payload (owner
+            // short-list #35 — orchestrator threading is that item's scope): the
+            // oracle's monster face (monsters.json) is the enforced face, and
+            // player-type targets degrade to a normal save exactly as the handler
+            // path does when no roster is supplied (massSuggestionService.js:41).
+            if (await isCharmedImmune(target, null)) {
+                await addTargetResult(campaignName, {
+                    targetName,
+                    saveResult: 'success',
+                    roll: null,
+                    total: null,
+                    conditions: [],
+                    appliedDamage: 0,
+                });
+                await addEntry(campaignName, {
+                    type: 'save_result',
+                    characterName: casterName,
+                    targetName,
+                    saveDc,
+                    saveType,
+                    success: true,
+                    description: `${targetName} automatically succeeds on the save against ${action.name} (immune to being charmed).`,
+                    timestamp: Date.now(),
+                }).catch((e) => { console.error('[MassSuggestionModal] Error logging save result:', e); });
+                continue;
+            }
 
             // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
             // 'player' type takes the player-prompt branch — 'monster'-typed and

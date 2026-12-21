@@ -70,7 +70,7 @@ async function openAndConfirmPrecision({
 
   const onPopupHtml = vi.fn();
   const { result } = renderHook(() =>
-    useCombatSuperiorityModal(playerStats, campaignName, vi.fn(), rollDamage, onPopupHtml)
+    useCombatSuperiorityModal(playerStats, campaignName, vi.fn(), rollDamage, { onPopupHtml })
   );
   act(() => {
     result.current.setCombatSuperiorityModal({ action: { name: 'Precision Attack' } });

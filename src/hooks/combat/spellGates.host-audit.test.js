@@ -282,10 +282,13 @@ async function collectGateProductions() {
 // handle<Token>Confirm / handle<Token>Skip default — each entry names the
 // REAL flow exports carrying that pending's confirm/skip seam.
 const HANDLER_ALIASES = {
-  // Shapechange has no flow runners: the chooser confirm is built LOCALLY in
-  // CreatureTargetPopups.jsx (confirmShapechangeTransform) and the cancel is
-  // a local no-op — pendingShapechange is still flow-exposed and host-rendered.
-  Shapechange: [],
+  // Shapechange's chooser confirm is built LOCALLY in CreatureTargetPopups.jsx
+  // (confirmShapechangeTransform), so the flow exposes only the TEARDOWN seam:
+  // handleShapechangeSkip clears the armed pending — BOTH terminal seams (the
+  // local confirm after the transform settles, and cancel/Escape) route through
+  // it. (B3-4 lifecycle fix — the retired pin here was a no-op cancel that
+  // never tore the chooser down on confirm/cancel.)
+  Shapechange: ['handleShapechangeSkip'],
   AnimalShapes: ['handleAnimalShapesTargetConfirm', 'handleAnimalShapesSkip'],
   TruePolymorph: ['handleTruePolymorphTargetConfirm', 'handleTruePolymorphSkip'],
   Resistance: ['handleResistanceTargetSelect', 'handleResistanceSkip'],

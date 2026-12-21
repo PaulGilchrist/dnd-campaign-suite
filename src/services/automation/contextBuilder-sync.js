@@ -12,7 +12,6 @@ import { endSanctuary } from './handlers/spells/sanctuaryHandler.js';
 import { isActive as isAvengingAngelActive, isAuraTarget } from '../automation/handlers/class-cleric-paladin/avengingAngelHandler.js';
 import { isProtectionFromEvilAndGoodActive, isCreatureWarded } from '../automation/handlers/buffs/protectionFromEvilAndGoodHandler.js';
 import { resolveCreatureType } from '../combat/creatureTypeResolver.js';
-import { isDeathWardActive } from '../automation/handlers/buffs/deathWardHandler.js';
 import { collectWeaponMastery } from '../combat/automation/automationService.js';
 import { selectBrutalStrikeRiders } from '../combat/brutalStrikeSelection.js';
 import { brutalStrikeTeForOption, buildBrutalStrikeGrantEntry } from '../combat/brutalStrikeGrants.js';
@@ -22,6 +21,17 @@ import { addEntry } from '../ui/logService.js';
 import { addExpiration } from '../rules/effects/expirationQueue.js';
 import { boonOfCombatProwessLocked } from '../rules/features/boonOfCombatProwess.js';
 import { writeTargetEffectsBucket } from '../combat/conditions/targetEffectsBucket.js'
+
+// W-COND-OA #30 fold idiom (owner ruling 2026-12-20 — the attacker-own-
+// condition face): the sheet's net condition attack mode folds into forcedMode
+// — 'normal'/absent → undefined (byte-identical to the pre-fix shape). Shared
+// home for the fold: buildAttackContextSync's own lane below + the CharActions
+// automation attack_roll lane (useCharActionsAutomation dispatchAttackRollResult
+// — the #884 sibling). CharReactions.jsx keeps a frozen module-local copy of
+// the same idiom (#884's landed fence); a future pass dedupes it onto this.
+export function foldConditionAttackMode(mode) {
+    return mode !== 'normal' ? mode : undefined;
+}
 
 // Canonical sneak-attack ally clause: the ally must not have the Incapacitated condition.
 function allyIsIncapacitated(c) {
@@ -596,8 +606,10 @@ async function accumulateTargetAdvDis({ adv, dis, playerName, playerStats, targe
         adv += countGrapplerAdvantage(playerStats, targetName, campaignName);
         dis += countDodgeDisadvantage(targetName, campaignName);
         dis += await countProtectionFromEvilAndGoodDisadvantage(playerName, targetName, campaignName);
-        // Death Ward: attackers have disadvantage on attack rolls against the target
-        if (isDeathWardActive(targetName, campaignName)) dis++;
+        // Owner ruling #20(d) (2026-12-20): the Death Ward attacker-Disadvantage
+        // stamp is REMOVED — Death Ward grants NO attack-roll penalty to its
+        // attackers in either edition (its true lane is the 0-HP intercept);
+        // the conflation had no book basis.
     }
     return { adv, dis };
 }
@@ -659,7 +671,7 @@ export async function buildAttackContextSync(attack, playerStats, campaignName, 
 
         const innateSorceryBonus = getInnateSorceryBonus(playerName, campaignName);
 
-        let forcedMode = conditionAttackMode !== 'normal' ? conditionAttackMode : undefined;
+        let forcedMode = foldConditionAttackMode(conditionAttackMode);
         let adv = 0;
         let dis = 0;
         if (forcedMode === undefined) {

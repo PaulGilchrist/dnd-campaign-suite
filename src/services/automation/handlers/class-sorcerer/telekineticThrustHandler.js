@@ -9,17 +9,20 @@ import { addCondition } from '../../../combat/conditions/conditionSaveService.js
 
 // CLA-355 uses gate for the manual Thrust row (fixpass#842 NaN-GATE TIER-2
 // FENCE S lane 6 — extracted as a file-local helper: the complexity ceiling
-// forced the extraction, the guard idiom is unchanged). Returns { refusal }
+// forced the extraction; the guard is the SINGLE-operand form per the SESSION
+// 29 wave-77 absent-stored ruling, digest #25 residual). Returns { refusal }
 // when the row may not fire, or { thrustUses } when it may:
-//  - corrupt stored bucket: loud console.error naming the defect, ZERO
-//    writes, NO telekinetic_thrust_refused row (developer guard — a corrupt
-//    store is NOT an exhaustion face). TWO-operand presence form: the
-//    thrustMax leg reads _trackedResources (not provably finite from this
-//    expression — the autoRerollHandler:448-467 twin uses the same form for
-//    the same default shape), so only a PRESENT non-finite stored bucket is
-//    refused; an absent key keeps the rules-true default (re-armed).
-//    `NaN <= 0` is FALSE — without this guard the zero gate would PASS and
-//    the spend would write NaN−1 (counter back to "full" = infinite uses).
+//  - corrupt pool: loud console.error naming the defect, ZERO writes, NO
+//    telekinetic_thrust_refused row (developer guard — a corrupt pool is NOT
+//    an exhaustion face). A corrupt stored bucket coerces to NaN through
+//    Number(), AND — the divergent face the TIER-2 two-operand presence form
+//    missed (stored absent → first operand FALSE) — an ABSENT stored bucket
+//    flows the corrupt _trackedResources thrustMax into thrustUses the same
+//    way. `NaN <= 0` is FALSE: without this guard the zero gate would PASS
+//    and the spend would write NaN−1 (counter back to "full" = infinite
+//    uses). The guard validates the resolved counter's finitude REGARDLESS
+//    of stored presence (the healingHandler:626 / reactionDamageHandler:181
+//    fail-closed idiom).
 //  - zero uses: the telekinetic_thrust_refused row (byte-identical copy),
 //    then the refusal popup. Finiteness, not typeof.
 async function gateThrustRowUses({ action, playerStats, campaignName }) {
@@ -27,8 +30,8 @@ async function gateThrustRowUses({ action, playerStats, campaignName }) {
     const thrustMax = playerStats._trackedResources?.telekineticThrustUses?.max ?? 1;
     const storedThrustUses = getRuntimeValue(playerStats.name, 'telekineticThrustUses', campaignName);
     const thrustUses = Number(storedThrustUses ?? thrustMax);
-    if (storedThrustUses != null && !Number.isFinite(thrustUses)) {
-        console.error('[telekineticThrustHandler] Refusing Telekinetic Thrust spend — stored telekineticThrustUses is not a finite number:', playerStats.name, storedThrustUses);
+    if (!Number.isFinite(thrustUses)) {
+        console.error('[telekineticThrustHandler] Refusing Telekinetic Thrust spend — telekineticThrustUses is not a finite number (corrupt stored bucket or corrupt tracked max):', playerStats.name, { storedThrustUses, thrustMax });
         return {
             refusal: {
                 type: 'popup',

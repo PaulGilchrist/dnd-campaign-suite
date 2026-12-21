@@ -178,8 +178,16 @@ describe('MA-0694 Bolster press path — real tempHpService, one merged clock, z
     expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     expect(deps.store.logs.some(l => l.type === 'ability_use')).toBe(false);
 
-    // Ordered logs with exact transport copy.
-    expect(deps.store.logs.map(l => l.automationType)).toEqual(['bolstered_granted', 'bolster_temp_hp_granted', 'bolster_advantage_granted']);
+    // Ordered logs with exact transport copy. The temp-HP grant rides the
+    // dedicated temp_hp row class (#7 family conversion — the
+    // automationType discriminator is retired with the automation row shape).
+    expect(deps.store.logs.map(l => l.type)).toEqual(['automation', 'temp_hp', 'automation']);
+    expect(deps.store.logs[1]).toEqual(expect.objectContaining({
+      type: 'temp_hp',
+      targetName: 'Empyrean 1',
+      amount: 10,
+      sourceName: 'Bolster',
+    }));
     expect(deps.store.logs[1].description).toBe('Empyrean 1 Bolster: 10 Temporary Hit Points granted via tempHpService (replace-if-larger — 10 THP standing).');
     expect(deps.store.logs[0].description).toMatch(/armed on itself for 2 rounds/);
     expect(deps.store.logs[0].description).toMatch(/and allies within 30 ft/);

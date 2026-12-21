@@ -463,7 +463,7 @@ describe('confirmMantleOfInspiration', () => {
     });
   });
 
-  it('logs an ability_use row with the roll, die size, temp HP, and targets', async () => {
+  it('logs a temp_hp row per target with the roll, die size, and temp HP (#7 family conversion)', async () => {
     await confirmMantleOfInspiration({
       action: makeMantleAction(),
       playerStats: makeBardStats(),
@@ -472,17 +472,17 @@ describe('confirmMantleOfInspiration', () => {
       dieRoll: 5, bardicDieSize: 8, tempHp: 10,
     });
 
+    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET temp_hp rows — the
+    // temp_hp class stamps ONE recipient per row; the event's roll details ride
+    // each row's description.
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'Bard',
-      abilityName: 'Mantle of Inspiration',
-      description: expect.stringContaining('Ally1'),
+      type: 'temp_hp',
+      targetName: 'Ally1',
+      amount: 10,
+      sourceName: 'Mantle of Inspiration',
+      description: 'Bard grants 10 temporary hit points to Ally1 from Mantle of Inspiration (rolled 5 on 1d8).',
     });
-    const description = logService.addEntry.mock.calls[0][1].description;
-    expect(description).toContain('rolled 5');
-    expect(description).toContain('1d8');
-    expect(description).toContain('10 temp HP');
   });
 
   it.each([

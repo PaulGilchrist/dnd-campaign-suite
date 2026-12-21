@@ -196,6 +196,19 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // W-COND-OA #33 (owner ruling 2026-12-20 — the te-key SPLIT): the
+    // DEFENDER-SIDE denial — the creature cannot make Opportunity Attacks.
+    // The OA engine (opportunityTrigger.defenderBlockedReason) reads ONLY
+    // this key to block a defender's trigger; the mover-side "movement
+    // doesn't provoke" denial is no_opportunity_attacks (Disengage family).
+    effect: 'cannot_make_opportunity_attacks',
+    label: 'Cannot Make Opportunity Attacks',
+    description: 'The creature cannot make Opportunity Attacks.',
+    icon: 'fa-ban',
+    cls: 'effect-cannot-act',
+    group: 'Defensive',
+  },
+  {
     // MA-1842: Apep Constrict ongoing grapple-damage rider te (granted by
     // the MA-0010 hit-clause producer in handlePlainDamage when the row
     // authors grapple_ongoing_damage + grappled lands). Recurring tick
@@ -306,9 +319,18 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // W-COND-OA #33 (owner ruling 2026-12-20 — the te-key SPLIT): this key is
+    // the MOVER-SIDE denial — the Disengage family (Disengage action, Cunning
+    // Action, Step of the Wind, Patient Defense, Escape Artist, Tactical
+    // Shift, Evasive Footwork, Withdraw) stamps it ON THE MOVER: the
+    // creature's movement doesn't provoke Opportunity Attacks. It NEVER
+    // blocks the holder's own OAs when they later defend — the DEFENDER-SIDE
+    // denial is the separate cannot_make_opportunity_attacks key below (the
+    // OA engine's defenderBlockedReason reads only that key). The pre-split
+    // overloading made every disengager's self-row block their own OA trigger.
     effect: 'no_opportunity_attacks',
     label: 'No Opportunity Attacks',
-    description: 'The creature cannot make Opportunity Attacks.',
+    description: 'The creature\'s movement doesn\'t provoke Opportunity Attacks (the Disengage action and effects that grant it). This does not prevent the creature from making its own Opportunity Attacks.',
     icon: 'fa-ban',
     cls: 'effect-cannot-act',
     group: 'Defensive',
@@ -478,20 +500,13 @@ const TARGET_EFFECT_DEFINITIONS = [
     cls: 'effect-disadvantage',
     group: 'Saves & Checks',
   },
-  {
-    // #1373(b): Heroism companion te — heroismService stamps it alongside the
-    // 'heroism' marker te (RAW: "advantage on saving throws against being
-    // frightened", folded as WIS save advantage by the LIVE consumer
-    // conditionEffects.js LATE_TARGET_EFFECT_HANDLERS wisdom_save_advantage).
-    // Cleanup filters (heroismService, clearExpirationEffects) cover both keys.
-    effect: 'wisdom_save_advantage',
-    label: 'WIS Save Adv',
-    description: 'Advantage on Wisdom saving throws.',
-    icon: 'fa-shield',
-    cls: 'effect-buff',
-    group: 'Saves & Checks',
-    fields: ['source'],
-  },
+  // Owner ruling #21 (2026-12-20): the 'wisdom_save_advantage' key is
+  // RETIRED from this registry — it existed solely as the Heroism companion
+  // te, a grant neither edition's Heroism makes (temp HP + Frightened
+  // immunity only; public/data/spells.json + public/data/2024/spells.json
+  // agree). The stamp, its census handler and the entry are removed
+  // together; do not re-add. GM-adjudicated save advantage rides the
+  // generic 'advantage_saves' key; RAW-backed spell faces have their own.
   {
     effect: 'disadvantage_perception_checks',
     label: 'Perception Disadv',
@@ -704,9 +719,14 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // #8B (owner ruling, SESSION 29 handoff :2096): edition-neutral floor
+    // copy — the runtime resolves the floor from the CASTER's rules field
+    // (resolveBarkskinAcFloor: 16 in 2014/5e, 17 in 2024); the registry
+    // carries no ruleset signal, so the description never re-asserts one
+    // edition's number as THE value.
     effect: 'barkskin',
     label: 'Barkskin',
-    description: 'Target\'s AC becomes 17. Expires on concentration loss, initiative roll, short rest, or long rest.',
+    description: 'Target\'s AC can\'t be lowered below Barkskin\'s floor — 16 in 2014, 17 in 2024. Expires on concentration loss, initiative roll, short rest, or long rest.',
     icon: 'fa-tree',
     cls: 'effect-buff',
     group: 'Spells',

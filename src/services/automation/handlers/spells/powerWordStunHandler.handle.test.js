@@ -24,6 +24,12 @@
  * Added 2026-12-18 (10 → 11): speed_zero non-array coercion twin (backlog :721 —
  * mirrors the handler's :11-12 Array.isArray guard onto the speed_zero path;
  * string input would spread char-by-char unguarded).
+ * Migrated 2026-12-21 (#925 Class-D, B2-3 no-save-no-claim): the cast-time
+ * save_result row (success:false, rollType 'save-power-word-stun') is REMOVED —
+ * Power Word Stun rolls no save at cast in either edition; the honest rows are
+ * the per-band condition-applied entry + the counterspell ledger. Both band
+ * tests now pin the ABSENCE of any save_result row (strongest form: filter all
+ * addEntry calls), and the Stunned path pins its condition-applied row.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -148,7 +154,7 @@ describe('powerWordStunHandler.handle - target with 150 HP or fewer (Stunned)', 
     addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should apply Stunned + CON-save meta, log save_result, and report the HP band', async () => {
+  it('should apply Stunned + CON-save meta, log NO save_result (B2-3 saveless), and report the HP band', async () => {
     setupMocks({ context: lowHpContext, targetName: 'Goblin' });
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -172,13 +178,15 @@ describe('powerWordStunHandler.handle - target with 150 HP or fewer (Stunned)', 
       { stunned: { dc: 15, ability: 'con' } },
       campaignName,
     );
+    // B2-3 no-save-no-claim (#925 Class-D): the cast rolls no save in either
+    // edition (the CON save is the end-of-turn repeat, pinned via the meta
+    // above), so NO save_result row may exist in the log.
+    expect(addEntry.mock.calls.filter(c => c[1]?.type === 'save_result')).toHaveLength(0);
     expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'save_result',
-      rollType: 'save-power-word-stun',
-      targetName: 'Goblin',
-      saveDc: 15,
-      saveType: 'CON',
-      success: false,
+      type: 'condition',
+      action: 'applied',
+      characterName: 'Goblin',
+      condition: 'Stunned',
     }));
     expect(result.payload.description).toContain('Stunned');
     expect(result.payload.description).toContain('5 HP');
@@ -235,6 +243,9 @@ describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)',
       characterName: 'Dragon',
       condition: 'Speed 0',
     }));
+    // B2-3 (#925 Class-D): the former shared cast-time save_result row is gone
+    // for this band too — no save is rolled at cast in either edition.
+    expect(addEntry.mock.calls.filter(c => c[1]?.type === 'save_result')).toHaveLength(0);
     expect(result.payload.description).toContain('Speed is 0');
     expect(result.payload.description).toContain('more than 150');
     expect(result.payload.description).toContain('300 HP');

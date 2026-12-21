@@ -868,14 +868,19 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
             const ally = creatureTargets.find(a => a.name === allyName);
             if (!ally) continue;
             setTempHp(ally.name, allyTempHp, campaignName);
+            // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+            // digest #7): PER-TARGET grant rows — the temp_hp class stamps ONE
+            // recipient per row (the summary-row shape can't carry the family's
+            // stamps).
+            addEntry(campaignName, {
+                type: 'temp_hp',
+                targetName: ally.name,
+                amount: allyTempHp,
+                sourceName: 'Celestial Resilience',
+                description: `${playerStats.name} grants ${allyTempHp} temporary hit points to ${ally.name}.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         }
-        addEntry(campaignName, {
-            type: 'ability_use',
-            characterName: playerStats.name,
-            abilityName: 'Celestial Resilience',
-            description: `${playerStats.name} grants ${allyTempHp} temporary hit points to ${selectedAllies.join(', ')}.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         setCelestialResilienceModal(null);
         onComplete && onComplete();
         restInFlightRef.current = false; // the modal settle releases the latch

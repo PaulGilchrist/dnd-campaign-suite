@@ -120,13 +120,37 @@ function getAllyHitDieSize(playerStats) {
 // dice_count is always 1 on disk and the expression authors the count (the
 // Deflect Missiles '1d[martial_arts_die] + DEX modifier'). Pre-fix, the read
 // took ONLY the flat 2024 field, so every 5e monk fell through to the default
-// — a flat d4 at EVERY level (the #872 token gap). The no-data default (4) is
-// the pinned pre-existing contract (a character with no martial-arts row).
+// — a flat d4 at EVERY level (the #872 token gap).
+//
+// No-fallback law (B5-13 / charter Class A — A15; the B6-8 #3 psionic-token
+// precedent, same file): the no-data `return 4` is DELETED — it was never a
+// rules-true baseline. Both disk ladders author the die on EVERY monk level
+// (web-verified: 2014 d4→d10, 2024 d6→d12 — the pins below), so an absent
+// face means a NON-MONK (the token is never legitimately consumed by their
+// features — inert) or a monk entry that lost its die (data defect); a
+// fabricated d4 is silent value-fabrication either way. Validate-first, the
+// psionic shape: an AUTHORED face (key present on either shape — undefined
+// means absent; an authored null is corrupt, JSON cannot express undefined)
+// is Number()-normalized and finite-and-positive or refused LOUDLY
+// (console.error + null — this is the ONE site that sees the raw value). An
+// absent face returns null SILENTLY: this builder runs EAGERLY for every
+// character's every expression resolution (buildClassFeatureDiceTokens), so a
+// log here would fire for every non-monk — the loud site is the consumer that
+// knows the expression. buildDiceTokenPairs then emits NO pair (the
+// psionic/healerKit/spellLevel idiom): the token survives verbatim and the
+// consumer's loud refusal fires (canRollExpression gate / evaluateAutoExpression
+// warn / resolveNumericExpression console.error). Never a fabricated value.
 function resolveMartialArtsDie(currentEntry) {
-    if (currentEntry.martial_arts_die) return currentEntry.martial_arts_die
+    const flat = currentEntry.martial_arts_die
     const diceValue = currentEntry.class_specific?.martial_arts?.dice_value
-    if (diceValue) return diceValue
-    return 4
+    if (flat !== undefined || diceValue !== undefined) {
+        const raw = flat !== undefined ? flat : diceValue
+        const dieSize = Number(raw)
+        if (Number.isFinite(dieSize) && dieSize > 0) return dieSize
+        console.error('[automationExpressions] class martial-arts die is missing or corrupt — refusing to fabricate a die:', flat, diceValue)
+        return null
+    }
+    return null
 }
 
 function pickClassLevelEntry(classLevels, playerStats) {
@@ -217,8 +241,13 @@ function buildDiceTokenPairs(v) {
         // rollExpression AND the crit doubled roll). The bare-token arithmetic
         // face (2024 'monk_level + martial_arts_die') carries no brackets —
         // it falls through to the pair below, byte-unchanged.
-        [/\[martial_arts_die\]/g, v.martialArtsDie],
-        [/martial_arts_die/g, v.martialArtsDie],
+        // No-fallback law (B5-13 family): a REFUSED (null) martial-arts die
+        // emits NO pair — the token survives verbatim and the consumer's loud
+        // refusal fires (psionic/healerKit/spellLevel idiom); never a
+        // fabricated value.
+        ...(Number.isFinite(v.martialArtsDie) && v.martialArtsDie > 0
+            ? [[/\[martial_arts_die\]/g, v.martialArtsDie], [/martial_arts_die/g, v.martialArtsDie]]
+            : []),
         [/favored_enemy/gi, v.favoredEnemy],
         [/ally_hit_die/g, v.allyHitDie],
         // healer_kit (5e Healer feat, public/data/feats.json

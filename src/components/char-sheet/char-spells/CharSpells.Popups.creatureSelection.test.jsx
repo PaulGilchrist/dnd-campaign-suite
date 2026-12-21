@@ -12,11 +12,20 @@
  * 2026-12-19, :1123 sibling extension of the #696/#813 idiom) — one test per
  * refusal reason, copy byte-identical with the CharSheet.jsx landed twin.
  *
+ * B3-4 lifecycle pin (shapechange-chooser-teardown): the flow mock is
+ * STATEFUL — pendingShapechange lives in a closure cell and the flow's
+ * handleShapechangeSkip clears it + re-renders the host exactly as the real
+ * cfClearPending does — so the chooser's teardown on BOTH terminal seams
+ * (confirm after the transform settles, cancel) is asserted end-to-end: the
+ * pending flag is cleared and the modal unmounts. (The old pin was a no-op
+ * onCancel that never tore the chooser down.)
+ *
  * Not re-tested here (covered elsewhere):
  * - Modal internals (CR parsing, search, exclusion UI, empty state): modals/PolymorphSelectionModal*.test.jsx
  * - CharSheet-level popup routing: CharSheet.modalConfirmHandlers.test.jsx
  * - Other creature/target popups: sibling CharSpells.Popups.*.test.jsx files
  */
+import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSpells from './CharSpells.jsx';
@@ -126,18 +135,39 @@ const SHAPECHANGE_LEVEL_3_CHARACTER = { ...mockPlayerStats, level: 3 };
 // test's mockReturnValue never leaks.
 const setPopupHtmlMock = vi.fn();
 
+// B3-4 lifecycle pin: the flow mock is STATEFUL — pendingShapechange lives in
+// a closure cell and handleShapechangeSkip clears it + re-renders the host
+// (the harness tick), mirroring the real hook's cfClearPending → re-render.
+// The chooser's teardown on both terminal seams is thereby observable.
 function renderShapechangeFlow({ monsters = CREATURE_FORMS, combat = { creatures: [] }, playerStats = SHAPECHANGE_LEVEL_3_CHARACTER } = {}) {
   vi.mocked(loadMonsters).mockResolvedValue(monsters);
   vi.mocked(getCombatSummary).mockReturnValue(combat);
-  vi.mocked(useSpellMetamagicFlow).mockReturnValue({
-    pendingShapechange: { spell: SHAPECHANGE_SPELL, spellLevel: 9 },
-  });
-  return render(<CharSpells playerStats={playerStats} campaignName="test-campaign" />);
+  const pendingCell = { value: { spell: SHAPECHANGE_SPELL, spellLevel: 9 } };
+  let rerenderHost = null;
+  vi.mocked(useSpellMetamagicFlow).mockImplementation(() => ({
+    pendingShapechange: pendingCell.value,
+    handleShapechangeSkip: () => {
+      pendingCell.value = null;
+      if (rerenderHost) rerenderHost();
+    },
+  }));
+  function ShapechangeHost({ playerStats }) {
+    const [, setTick] = useState(0);
+    rerenderHost = () => setTick(t => t + 1);
+    return <CharSpells playerStats={playerStats} campaignName="test-campaign" />;
+  }
+  return render(<ShapechangeHost playerStats={playerStats} />);
 }
 
 async function selectForm(name) {
   await waitFor(() => expect(screen.getByText(name)).toBeInTheDocument());
   fireEvent.click(screen.getByText(name));
+}
+
+// B3-4: the chooser is gone — the pending flag was cleared and the modal
+// unmounted (the terminal seam ran).
+async function expectChooserTornDown() {
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Shapechange' })).not.toBeInTheDocument());
 }
 
 describe('CharSpells - Shapechange creature selection', () => {
@@ -197,6 +227,10 @@ describe('CharSpells - Shapechange creature selection', () => {
     }));
     // An accepted transform surfaces nothing — no popup on the success path.
     expect(setPopupHtmlMock).not.toHaveBeenCalled();
+    // B3-4: confirm is a TERMINAL seam — the transform attempt settled, so the
+    // pending flag is cleared and the chooser tears down (it never did before:
+    // the local confirm runner had no clear leg).
+    await expectChooserTornDown();
   });
 
   it('surfaces an honest refusal popup when the caster is not in combat (no_target)', async () => {
@@ -259,5 +293,9 @@ describe('CharSpells - Shapechange creature selection', () => {
 
     expect(prepareSpellCast).not.toHaveBeenCalled();
     expect(confirmShapechangeTransform).not.toHaveBeenCalled();
+    // B3-4: cancel is the OTHER TERMINAL seam — the pending flag is cleared
+    // and the chooser tears down (the old pin was a no-op onCancel that left
+    // the modal mounted forever).
+    await expectChooserTornDown();
   });
 });

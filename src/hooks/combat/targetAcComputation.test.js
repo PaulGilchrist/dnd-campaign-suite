@@ -5,7 +5,9 @@
 // following the CASTER's rules field — floor semantics, NOT an additive
 // buff), and the L5-003 half-cover +2 stamp stacking ON TOP of the floor.
 // Channel stamp read/write/matching lives in coverService.test.js;
-// buff application in barkskinHandler.test.js; display pinning in
+// buff application in barkskinHandler.test.js; the GM manual-add routing
+// (#8A — createEffectAdderHandlers writes this bucket shape) in
+// createEffectAdderHandlers.test.jsx; display pinning in
 // CharSummary-BadgesAndAC.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -86,6 +88,17 @@ describe('computeTargetAc', () => {
             expect(computeTargetAc(ATTACK, { name: 'PaladinTarget', type: 'player' }, characters, CAMPAIGN)).toBe(20);
             // EB-joined (non-player) combatants floor too
             expect(computeTargetAc(ATTACK, { name: 'Goblin 1', type: 'npc', ac: 15 }, characters, CAMPAIGN)).toBe(17);
+        });
+
+        it('#8A: a GM manual-added barkskin without a source floors at the rules-absent 5e default', () => {
+            // createEffectAdderHandlers routes the manual add into this exact
+            // bucket shape (no duration — the no-fallback law stamps no clock);
+            // with no sourceCharacter no caster resolves, so the rules-absent
+            // defaults-to-5e canonical applies (16), never a fabricated floor.
+            // The write-side bytes are pinned in createEffectAdderHandlers.test.jsx.
+            store['DruidTarget.activeBuffs'] = [{ name: 'Barkskin', effect: 'barkskin' }];
+            const characters = [{ name: 'DruidTarget', computedStats: { armorClass: 9 } }];
+            expect(computeTargetAc(ATTACK, { name: 'DruidTarget', type: 'player' }, characters, CAMPAIGN)).toBe(16);
         });
 
         it('is name-keyed: an un-buffeted target is never floored', () => {

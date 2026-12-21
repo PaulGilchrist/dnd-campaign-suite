@@ -295,13 +295,22 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
       const getSaveBonus = useCallback((abilityName) => {
          if (!conditionEffects?.saveBonusExpression) return 0;
          const abbr = abilityName.substring(0, 3).toUpperCase();
-         if (conditionEffects.saveBonusAbilities && !conditionEffects.saveBonusAbilities.includes(abbr)) return 0;
-         // Tagged-token grammar (owner ruling 2026-12-18 SESSION 25 Wave 6):
-         // saveBonusExpression is an array of { source, expression } tokens;
-         // each token's expression parses exactly like the old flat append did
-         // (split on '+', wisdom_modifier resolves against WIS, numbers fold).
+         // Tagged-token grammar (owner ruling 2026-12-18 SESSION 25 Wave 6) +
+         // PER-TOKEN SCOPE (owner ruling #48/#909 — B3-12 documented shape):
+         // saveBonusExpression is an array of { source, expression } tokens,
+         // optionally scoped by an `abilities` list — field present = scoped
+         // (skip the token when the list excludes this save's ability), field
+         // absent = unscoped = applies to ALL saves (the Warding Bond append
+         // shape). The old flat saveBonusAbilities union gate is replaced by
+         // this per-token skip: it zeroed unscoped tokens on non-listed
+         // abilities (a bond's +1 vanished from a WIS-only cell) and summed
+         // scoped tokens across every listed ability (a CON cell summed a
+         // WIS-only token). Each token's expression parses exactly like the
+         // old flat append did (split on '+', wisdom_modifier resolves
+         // against WIS, numbers fold).
          let total = 0;
          for (const token of conditionEffects.saveBonusExpression) {
+             if (token.abilities && !token.abilities.includes(abbr)) continue;
              for (const part of token.expression.split('+')) {
                  const trimmed = part.trim();
                  if (trimmed.includes('wisdom_modifier')) {
@@ -314,7 +323,7 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
              }
          }
          return total;
-      }, [playerStats?.abilities, conditionEffects?.saveBonusExpression, conditionEffects?.saveBonusAbilities]);
+      }, [playerStats?.abilities, conditionEffects?.saveBonusExpression]);
 
         const getSkillBonus = useCallback((skill) => {
             let bonus = skill.bonus - exhaustionPenalty;

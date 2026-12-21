@@ -119,8 +119,12 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
                     )}
                 </div>
                 <div className="sp-actions">
+                    {/* #39 copy alignment (B1-1 rename 2026-12-20 follow-through):
+                        the Apply face derives its copy from the SAME featureName
+                        prop the header renders — the hardcoded 'Soulstitch'
+                        misnomer was the last un-renamed live face. */}
                     <button className="sp-roll-btn" onClick={handleApply} disabled={selected.length === 0 || dispatched}>
-                        <i className="fa-solid fa-shield-halved"></i> Apply Soulstitch ({selected.length} chosen)
+                        <i className="fa-solid fa-shield-halved"></i> Apply {featureName} ({selected.length} chosen)
                     </button>
                     <button className="sp-dismiss-btn" onClick={handleClose} disabled={dispatched}>Cancel</button>
                 </div>

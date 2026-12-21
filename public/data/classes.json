@@ -3389,7 +3389,16 @@
                 "name": "Blessing of the Trickster",
                 "level": 1,
                 "prerequisites": [],
-                "description": "You can use your action to touch a willing creature other than yourself to give it advantage on Dexterity (Stealth) checks. This blessing lasts for 1 hour or until you use this feature again."
+                "description": "You can use your action to touch a willing creature other than yourself to give it advantage on Dexterity (Stealth) checks. This blessing lasts for 1 hour or until you use this feature again.",
+                "automation": {
+                  "type": "temp_buff",
+                  "effect": "advantage_on_stealth",
+                  "action": "action",
+                  "range": "Touch",
+                  "target": "willing_creature",
+                  "duration": "1 hour",
+                  "casting_time": "1 action"
+                }
               }
             ]
           },
@@ -5573,6 +5582,7 @@
             "automation": {
               "type": "extra_action",
               "uses": 1,
+              "resourceKey": "actionSurgeUses",
               "recharge": "short_rest",
               "oncePerTurn": true,
               "casting_time": "1 action"
@@ -5803,6 +5813,7 @@
             "automation": {
               "type": "extra_action",
               "uses": 2,
+              "resourceKey": "actionSurgeUses",
               "recharge": "short_rest",
               "oncePerTurn": true,
               "casting_time": "1 action"
@@ -8152,9 +8163,7 @@
                   "target": "allies_in_range",
                   "range_expression": "10_ft",
                   "resistances": [
-                    "Necrotic",
-                    "Psychic",
-                    "Radiant"
+                    "Spell"
                   ],
                   "casting_time": "passive"
                 }
@@ -9765,6 +9774,7 @@
                 "automation": {
                   "type": "extra_action",
                   "uses": 1,
+                  "resourceKey": "thiefsReflexesUses",
                   "recharge": "long_rest",
                   "oncePerCombat": true,
                   "firstRoundOnly": true,

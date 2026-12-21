@@ -5,31 +5,37 @@
 // "repeat the save" text is GM-adjudicated downstream (useInitiativeEffects.js 'Compulsion'→
 // 'compulsion' concentration clearing, own lane, concentrationClearing2.test.js).
 //
-// Lane status (grep re-verified 2026-12-13): registry-live — automation/index.js imports this
-// handle and registers `compulsion: handleCompulsion` in HANDLER_MAP (executeHandler dispatches
-// on automation.type) — but NO in-repo producer of a type-'compulsion' envelope remains (the
-// former compulsionService.triggerCompulsion dead export was deleted in #1348; it stamped
-// app-fabricated automation.advantage — disk prose grants none, so the straight-save stamp
-// advantage:false/disadvantage:false is the disk-honest shape). The REAL spell rows
+// Lane status (grep re-verified 2026-12-13; registration REMOVED 2026-12-21 #932 Class-E):
+// automation/index.js NO LONGER imports this handle — the `compulsion: handleCompulsion`
+// HANDLER_MAP entry was DELETED as a dead twin (zero in-repo producers of a type-'compulsion'
+// envelope: the former compulsionService.triggerCompulsion dead export was deleted in #1348;
+// it stamped app-fabricated automation.advantage — disk prose grants none, so the straight-save
+// stamp advantage:false/disadvantage:false is the disk-honest shape). The REAL spell rows
 // (public/data/spells.json, 2024/spells.json) carry NO automation.type (mirrored in
 // triggerSpells.test.js), so the live sheet cast runs spellGates.gateCompulsion →
 // pendingCompulsion → handleCompulsionConfirm → applyCompulsionEffect — that multi-target
 // confirm lane NEVER enters this file (pinned in compulsionEffect.test.js /
-// confirm-payloads.test.js). Tests below pin the handler contract of a registry-live,
-// currently-unproduced lane.
+// confirm-payloads.test.js). Tests below pin the handler contract of an UNREGISTERED,
+// currently-unproduced lane — handle is imported directly here (the dispatch seam is gone);
+// a future data row authoring automation.type 'compulsion' would need re-registration.
 //
 // Distinctness vs siblings: compelledDuel owns the compelled_duel targetEffect lane; the charm
 // pair #1884/#1885 covers charmSpellUtils internals only. UNIQUE here: per-creature
 // activeConditions 'charmed' write (dedup + case-fold + preserve), rollType 'save-compulsion'
 // logs, rollNpcCompulsionSave (creature positional passthrough + no-creature fallback: bare d20,
-// bonus 0, advantage keeps HIGH, >= dc boundary), and the prompt-free NPC lane
+// bonus 0, disadvantage keeps LOW / advantage keeps HIGH — the charmSpellUtils.rollNpcSave mode
+// resolution — >= dc boundary), and the prompt-free NPC lane
 // (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-after-auto-resolve):
 // createAutoResolvedSave receives (campaignName, saveConfig, roll); createSaveListener/
 // sendSaveResult/window 'save-result' dispatch NEVER fire for an auto-rolled save. The
 // concentration backstop expiration runs through the REAL clauseDurationClock (unmocked):
 // 'Up to 1 minute' → {rounds:10, until:'combat'}.
-// Heightened (metaCtx.metamagicHeighten) transports prompt disadvantage ONLY — the NPC auto-roll
-// leg consumes saveAdvantage alone (disadvantage=false positional); asymmetry pinned as-is.
+// Heightened (metaCtx.metamagicHeighten) transports to EVERYTHING — the prompt disadvantage
+// AND the NPC auto-roll dice (#23 Heightened forwarding, fixpass#907's landed shape —
+// CLA-219 "every save lane honours the disadvantage"; the old prompt-only asymmetry was
+// deliberately flipped): rollNpcCompulsionSave carries the disadvantage onto
+// rollSaveForCreature's 4th positional, and the restore-balance consume seam
+// (compulsionHandler.restore-balance.test.js) gates on EITHER flag, clearing BOTH.
 // DC: buildSaveDc stubbed to 16 (≠ automation.saveDc 15) so every downstream pin proves the DC
 // source. The log-service .catch arms all share the '[compulsion] Error:' prefix; two rows below
 // cover both terminal functions (applyCompulsionSaveSuccess + the handle() failure leg) — the
@@ -232,7 +238,9 @@ describe('compulsionHandler.handle', () => {
         condition: 'charmed',
       }, { roll: 8, total: 10, bonus: 2, success: false, rawRolls: [8, 12] });
 
-      // Heightened asymmetry: the NPC auto-roll leg consumes saveAdvantage alone.
+      // #907 shape: BOTH flags ride the dice — the advantage-only cast here
+      // keeps disadvantage:false (the Heightened transport is pinned in the
+      // restore-balance lane + the fallback table below).
       await handle(makeAction({ automation: { advantage: true } }), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).toHaveBeenLastCalledWith(
@@ -245,12 +253,15 @@ describe('compulsionHandler.handle', () => {
       dispatchEventSpy.mockRestore();
     });
 
-    // No-creature fallback: bare d20, bonus 0, advantage keeps HIGH, >= dc boundary.
-    // Dice [8,16] make the two legs distinguishable (8 < 16 fail vs 16 = DC success).
+    // No-creature fallback: bare d20, bonus 0, mode resolution mirrors
+    // charmSpellUtils.rollNpcSave (disadvantage keeps LOW, advantage keeps
+    // HIGH), >= dc boundary. Dice [8,16] make the legs distinguishable
+    // (8 < 16 fail vs 16 = DC success).
     it.each([
-      { label: 'plain keeps r1', advantage: false, roll: 8, success: false },
-      { label: 'advantage keeps high (>= dc)', advantage: true, roll: 16, success: true },
-    ])('fallback roll when creature missing from summary ($label)', async ({ advantage, roll, success }) => {
+      { label: 'plain keeps r1', automation: { advantage: false }, metaCtx: undefined, roll: 8, success: false },
+      { label: 'advantage keeps high (>= dc)', automation: { advantage: true }, metaCtx: undefined, roll: 16, success: true },
+      { label: 'Heightened disadvantage keeps low (CLA-219)', automation: { advantage: false }, metaCtx: { metamagicHeighten: true }, roll: 8, success: false },
+    ])('fallback roll when creature missing from summary ($label)', async ({ automation, metaCtx, roll, success }) => {
       resolveTarget.mockResolvedValue({ target: { name: 'Goblin', type: 'npc' }, cs: { creatures: [] } });
       buildSaveDc.mockReturnValue(DC);
       createAutoResolvedSave.mockReturnValue({
@@ -259,7 +270,7 @@ describe('compulsionHandler.handle', () => {
       });
       rollD20.mockReturnValueOnce(8).mockReturnValueOnce(16);
 
-      await handle(makeAction({ automation: { advantage } }), makePlayerStats(), campaignName, null);
+      await handle(makeAction({ automation, metaCtx }), makePlayerStats(), campaignName, null);
 
       expect(rollSaveForCreature).not.toHaveBeenCalled();
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, expect.anything(), {

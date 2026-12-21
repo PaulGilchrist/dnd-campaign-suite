@@ -3,6 +3,10 @@
 // parseClassExpertiseSkillList colon-pool parsing, the classExpertiseSkillLists
 // restricted-list gate of getExpertiseLimits, and the grant-shape gate that
 // keeps automation-only "Infiltration Expertise" rows from inflating counts.
+// Structured die-count lane (#14, owner wave-77 ruling): the 9 disk grant rows
+// declare feature_specific.expertise_options.choose and the code reads it; a
+// missing structured count is a loud refusal — the prose digit parse and the
+// "Default to 2" fabrication retire.
 // Cited homes, never re-pinned here: façade class totals/denial messages,
 // subclass-container wiring, and the majors feature-level + major-name gates
 // (pinned on the unrestricted lane through the same consume code) →
@@ -33,6 +37,9 @@ const disk5e = JSON.parse(readFileSync('public/data/classes.json', 'utf8'));
 const diskClass = (name) => disk2024.find((c) => c.name === name);
 const diskFeature = (className, level, featName) =>
   diskClass(className).class_levels.find((l) => l.level === level)
+    .features.find((f) => f.name === featName);
+const diskFeature5e = (className, level, featName) =>
+  disk5e.find((c) => c.name === className).class_levels.find((l) => l.level === level)
     .features.find((f) => f.name === featName);
 
 // Verbatim disk rows (no invented feature shapes).
@@ -165,5 +172,80 @@ describe('getExpertiseLimits classExpertiseSkillLists gate', () => {
       { rules: '2024', class: { name: 'Rogue', subclass: { name: 'Assassin' } }, level: 9 }, [],
     );
     expect(result).toMatchObject({ classCount: 1 });
+  });
+});
+
+describe('getExpertiseLimits structured die-count reads (#14)', () => {
+  // Owner wave-77 ruling: the 9 grant rows declare a structured die-count field
+  // (the number of skill proficiencies Expertise applies to, RAW-verified = 2
+  // for every row); the code reads it; the prose digit parse + the "Default to
+  // 2" fabrication retire. The 4 5e rows already shipped the field; the 5 2024
+  // rows carry it as of #14 — one canonical shape across all 9.
+  const GRANT_ROWS = [
+    { rules: '5e', className: 'Bard', level: 3 },
+    { rules: '5e', className: 'Bard', level: 10 },
+    { rules: '5e', className: 'Rogue', level: 1 },
+    { rules: '5e', className: 'Rogue', level: 6 },
+    { rules: '2024', className: 'Bard', level: 2 },
+    { rules: '2024', className: 'Bard', level: 9 },
+    { rules: '2024', className: 'Ranger', level: 9 },
+    { rules: '2024', className: 'Rogue', level: 1 },
+    { rules: '2024', className: 'Rogue', level: 6 },
+  ];
+
+  it('all 9 disk grant rows declare expertise_options.choose = 2 and count exactly 2 hosted alone', async () => {
+    for (const { rules, className, level } of GRANT_ROWS) {
+      const row = rules === '2024'
+        ? diskFeature(className, level, 'Expertise')
+        : diskFeature5e(className, level, 'Expertise');
+      const label = `${rules} ${className} lv${level}`;
+      // Data pin: the structured field the code now reads (verbatim disk row).
+      expect(row.feature_specific?.expertise_options?.choose, label).toBe(2);
+      // Behavior pin: host the verbatim disk row alone → exactly 2 slots.
+      fetchClassData.mockResolvedValue({ class_levels: [{ level: 1, features: [row] }] });
+      const result = await getExpertiseLimits({ rules, class: { name: className }, level: 1 }, []);
+      expect(result, `${label} hosted alone`).toMatchObject({
+        allowed: true, count: 2, classCount: 2, featCount: 0,
+      });
+    }
+  });
+
+  it('missing structured count → loud refusal: 0 slots + console.error; prose digits no longer count', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Synthetic class_feature row with a DIGIT prose count and NO structured
+    // field: the retired prose parser would have credited 3; the no-fallback
+    // law refuses (0) instead of fabricating, loudly.
+    fetchClassData.mockResolvedValue({
+      class_levels: [{
+        level: 1,
+        features: [{
+          name: 'Expertise', level: 1, type: 'class_feature',
+          description: 'You gain Expertise in 3 of your skill proficiencies of your choice.',
+        }],
+      }],
+    });
+    const result = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
+    expect(result).toMatchObject({ allowed: false, count: 0, classCount: 0 });
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(String(errorSpy.mock.calls[0][0])).toContain('Expertise');
+    errorSpy.mockRestore();
+  });
+
+  it('a future "choose three"-WORD row counts from its structured field, not prose', async () => {
+    // Future-proofing pinned: word prose ("three") never matched the retired
+    // digit parser (it would have fabricated the old default of 2); the
+    // structured count wins — the row declares 3, the code reads 3.
+    fetchClassData.mockResolvedValue({
+      class_levels: [{
+        level: 1,
+        features: [{
+          name: 'Expertise', level: 1, type: 'class_feature',
+          description: 'You may choose three of your skill proficiencies to gain Expertise.',
+          feature_specific: { expertise_options: { choose: 3 } },
+        }],
+      }],
+    });
+    const result = await getExpertiseLimits({ rules: '2024', class: { name: 'Rogue' }, level: 1 }, []);
+    expect(result).toMatchObject({ allowed: true, count: 3, classCount: 3 });
   });
 });

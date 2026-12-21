@@ -87,7 +87,6 @@ function findAberrantCompanion(cs) {
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
-    const playerName = playerStats.name;
     const featureName = action.name || 'Create Thrall';
 
     // Check if the feature is available (Warlock level 14+)
@@ -146,10 +145,15 @@ export async function handle(action, playerStats, campaignName) {
         return null;
     }
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+    // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+    // the companion grant rides temp_hp with the family's canonical stamps
+    // (targetName/amount/sourceName/description).
     await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
+        type: 'temp_hp',
+        targetName: companion.name,
+        amount: finalAmount,
+        sourceName: featureName,
         description: `${featureName}: ${companion.name} gains ${finalAmount} Temporary Hit Points.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[createThrallTempHp] Error:", e); });

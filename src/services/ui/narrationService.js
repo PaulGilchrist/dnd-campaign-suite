@@ -62,7 +62,6 @@ function damageOrHealingDescriptor(entry) {
         const heal = { type: 'healing', targetName, amount: delta };
         const sourceName = trimmedName(entry.sourceName);
         if (sourceName) heal.sourceName = sourceName;
-        if (entry.isTempHp === true) heal.temporary = true;
         return heal;
     }
     // delta === 0: narratable ONLY when temp HP ate a hit — a fully absorbed

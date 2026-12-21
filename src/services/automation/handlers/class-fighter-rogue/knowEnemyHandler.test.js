@@ -126,8 +126,8 @@ describe('knowEnemyHandler', () => {
                 });
                 expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
                 expect(consoleErrorSpy).toHaveBeenCalledWith(
-                    '[knowEnemyHandler] Refusing Superiority Dice spend — stored bucket is not a finite number:',
-                    'TestFighter', 'superiorityDice', corrupt,
+                    '[knowEnemyHandler] Refusing Superiority Dice spend — bucket is not a finite number (corrupt stored bucket or corrupt uses_max):',
+                    'TestFighter', { usesKey: 'superiorityDice', storedUses: corrupt, defaultMax: 4 },
                 );
                 expect(setRuntimeValue).not.toHaveBeenCalled();
                 expect(rollExpression).not.toHaveBeenCalled();
@@ -135,6 +135,52 @@ describe('knowEnemyHandler', () => {
                 // The guard short-circuits before the combat-context read.
                 expect(getCombatContext).not.toHaveBeenCalled();
                 // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
+
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the it.each above corrupts the STORED bucket (the two-operand
+        // presence form's first operand is TRUE there). Here the stored bucket
+        // is ABSENT (first operand FALSE) — the corrupt defaultMax leg
+        // (auto.uses_max || 4, raw unwrapped — 'abc' survives the `||`) flows
+        // into currentUses the same way → not finite → `NaN/'abc' <= 0` FALSE
+        // → the gate would PASS → spendSuperiorityOrRelentless would write NaN
+        // into the runtime store. The single-operand guard validates the
+        // resolved counter REGARDLESS of stored presence.
+        it('corrupt uses_max + ABSENT stored bucket refuses loudly with zero writes (wave-77 absent-stored ruling, digest #25)', async () => {
+            getRuntimeValue.mockReturnValue(null); // stored ABSENT
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ automation: { uses_max: 'abc' } }),
+                    makePlayerStats(),
+                    'test-campaign',
+                    null,
+                );
+
+                expect(result).toEqual({
+                    type: 'popup',
+                    payload: {
+                        type: 'automation_info',
+                        name: 'Know Enemy',
+                        description: 'Know Enemy: No Superiority Dice remaining. Recharges on a Short or Long Rest.',
+                        automation: makeAction({ automation: { uses_max: 'abc' } }).automation,
+                    },
+                });
+                expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[knowEnemyHandler] Refusing Superiority Dice spend — bucket is not a finite number (corrupt stored bucket or corrupt uses_max):',
+                    'TestFighter', { usesKey: 'superiorityDice', storedUses: null, defaultMax: 'abc' },
+                );
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(rollExpression).not.toHaveBeenCalled();
+                expect(evaluateAutoExpression).not.toHaveBeenCalled();
+                // The guard short-circuits before the combat-context read.
+                expect(getCombatContext).not.toHaveBeenCalled();
+                // A corrupt pool is NOT a W13 refusal row — no campaign-log row.
                 expect(addEntry).not.toHaveBeenCalled();
             } finally {
                 consoleErrorSpy.mockRestore();
@@ -510,7 +556,16 @@ describe('knowEnemyHandler', () => {
 
             expect(evaluateAutoExpression).toHaveBeenCalledWith('1d4', expect.any(Object));
             expect(rollExpression).toHaveBeenCalledWith('1d4');
-            expect(result.payload.description).toContain('Rolled d3 for 3');
+            // #29 (owner ruling 2026-12-20 W-LOGFAMILY): die-size slot = the
+            // actual die (d4 — the evaluated face), value slot = the roll (3).
+            // The pre-fix bytes put the roll value in BOTH slots ("Rolled d3 for 3").
+            expect(result.payload.description).toContain('Rolled d4 for 3');
+            // The LOG copy site rides the same law (the campaign-log twin of the
+            // popup face — previously unpinned): "free d4 die", never "free d3 die".
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'ability_use',
+                description: expect.stringContaining('(Relentless - free d4 die)'),
+            }));
         });
 
         it('falls back to superiority_die when no dieExpression for relentless', async () => {
@@ -526,7 +581,9 @@ describe('knowEnemyHandler', () => {
 
             expect(evaluateAutoExpression).toHaveBeenCalledWith('superiority_die', expect.any(Object));
             expect(rollExpression).toHaveBeenCalledWith('1d4');
-            expect(result.payload.description).toContain('Rolled d2 for 2');
+            // #29: die-size slot = the actual die (d4 — the resolved
+            // 'superiority_die' face), value slot = the roll (2).
+            expect(result.payload.description).toContain('Rolled d4 for 2');
         });
 
         // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual

@@ -140,7 +140,7 @@ describe('celestialResilienceHandler.handle', () => {
     });
 
     describe('logging', () => {
-        it('logs ability_use with custom action name', async () => {
+        it('logs a temp_hp entry with custom action name (#7 family conversion)', async () => {
             evaluateAutoExpression.mockReturnValue(7);
             loadMapData.mockResolvedValue({ players: [] });
 
@@ -148,12 +148,17 @@ describe('celestialResilienceHandler.handle', () => {
 
             await handle(customAction, makeCelestialStats(), CAMPAIGN, MAP);
 
+            // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides
+            // the dedicated temp_hp row class — canonical stamps
+            // targetName/amount/sourceName (temp HP is neither the heal
+            // hp_change family nor a bare ability_use).
             expect(addEntry).toHaveBeenCalledWith(
                 CAMPAIGN,
                 expect.objectContaining({
-                    type: 'ability_use',
-                    characterName: 'TestHero',
-                    abilityName: 'Custom Celestial Resilience',
+                    type: 'temp_hp',
+                    targetName: 'TestHero',
+                    amount: 7,
+                    sourceName: 'Custom Celestial Resilience',
                     description: expect.stringContaining('7 temporary hit points'),
                 }),
             );

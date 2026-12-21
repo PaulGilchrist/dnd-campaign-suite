@@ -198,6 +198,11 @@ function applyPostComputeModifiers({ conditionEffects, activeBuffs, playerSummar
     // untouched — the VALUE selection is the MAX ruling of the same day
     // (gated addendum 11: "The highest AC is used from any single warding
     // bond"); concurrent bonds do not stack.
+    // PER-TOKEN SCOPE (owner ruling #48/#909 — B3-12 documented shape): this
+    // append deliberately carries NO abilities field — unscoped = ALL saves
+    // by definition. The save_bonus producer's scoped tokens carry one; the
+    // sheet's per-token-skip value lane applies field-absent tokens to every
+    // ability. Do NOT add an abilities list here.
     if (wardingBondSaveBonus) {
         conditionEffects.saveBonusExpression = [
             ...(conditionEffects.saveBonusExpression || []),

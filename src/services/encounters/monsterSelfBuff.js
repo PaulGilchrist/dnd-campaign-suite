@@ -284,11 +284,15 @@ export function doublePrimaryDiceCount(formula) {
 }
 
 export function buildBolsterTempHpLog({ monsterName, action, amount, held }) {
+  // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+  // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+  // the Bolster self-THP grant rides temp_hp with the family's canonical
+  // stamps (targetName/amount/sourceName/description).
   return {
-    type: 'automation',
-    automationType: 'bolster_temp_hp_granted',
-    characterName: monsterName,
-    abilityName: action?.name || 'Bolster',
+    type: 'temp_hp',
+    targetName: monsterName,
+    amount,
+    sourceName: action?.name || 'Bolster',
     description: `${monsterName} Bolster: ${amount} Temporary Hit Points granted via tempHpService (replace-if-larger — ${held} THP standing).`,
     timestamp: Date.now(),
   };

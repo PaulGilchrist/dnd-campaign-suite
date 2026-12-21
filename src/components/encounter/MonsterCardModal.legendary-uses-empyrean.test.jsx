@@ -212,7 +212,10 @@ describe('MA-0694 MonsterCardModal empyrean gated legendary seam', () => {
     expect(clock.effects.map(e => e.effectKey)).toEqual(['bolstered', 'bolster_advantage']);
     const entries = addEntry.mock.calls.map(c => c[1]);
     expect(entries.some(e => e.type === 'ability_use' && /expends a legendary use for Bolster/.test(e.description))).toBe(true);
-    expect(entries.some(e => e.automationType === 'bolster_temp_hp_granted')).toBe(true);
+    // #7 family conversion (owner ruling 2026-12-20 W-LOGFAMILY): the THP grant
+    // rides the dedicated temp_hp row class — the automationType discriminator
+    // is retired with the automation row shape.
+    expect(entries.some(e => e.type === 'temp_hp' && e.targetName === 'Empyrean 1' && e.amount === 10)).toBe(true);
     expect(entries.some(e => e.automationType === 'bolstered_granted')).toBe(true);
     expect(entries.some(e => e.automationType === 'bolster_advantage_granted' && /Bandit 1, Bandit 2/.test(e.description))).toBe(true);
 

@@ -306,6 +306,49 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestMonk', 'tempHp', 12, campaignName);
     });
+
+    // No-fallback law (B5-13 / charter Class A — the automationExpressions
+    // resolveMartialArtsDie template): the fabricated `|| 4` temp-HP die default
+    // is retired — an absent or corrupt martial-arts die REFUSES loudly with
+    // zero writes (no FP spend, no Dodge buff, no temp HP, no log row), never a
+    // silent 2×d4 temp HP.
+    it.each([
+      ['the die is absent', { level: 10, focus_points: 2 }],
+      ['the die is 0', { level: 10, focus_points: 2, martial_arts_die: 0 }],
+      ['the die is a non-numeric string', { level: 10, focus_points: 2, martial_arts_die: 'abc' }],
+    ])('refuses loudly with zero writes when %s', async (_label, classLevelEntry) => {
+        setupRuntimeMocks({
+            'TestMonk:focusPoints:test-campaign': 2,
+            'TestMonk:tempHp:test-campaign': 0,
+        });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const result = await handle(
+                makeAction({ name: 'Heightened Patient Defense' }),
+                { name: 'TestMonk', level: 10, class: { class_levels: [classLevelEntry] } },
+                campaignName
+            );
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Heightened Patient Defense');
+            expect(result.payload.description).toBe(
+                'Heightened Patient Defense: the stored martial arts die is missing or corrupt — the temporary hit points could not be rolled. Nothing was spent.'
+            );
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[patientDefenseHandler] Refusing Heightened Patient Defense — martial arts die is missing or corrupt:',
+                'TestMonk', classLevelEntry.martial_arts_die,
+            );
+            // ZERO writes — the guard precedes the first write (the FP spend).
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(targetEffectsBucket.writeTargetEffectsBucket).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
 });
 
 // ── CLA-247: handler is the sole FP writer ─────────────────────

@@ -503,7 +503,7 @@ describe('confirmBolsteringPerformance', () => {
     expect(grantedNames).toEqual(expected);
   });
 
-  it('logs to campaign log with correct metadata', async () => {
+  it('logs a temp_hp row per target with correct metadata (#7 family conversion)', async () => {
     const action = makeAction({
       type: 'temp_hp_buff',
       targets: 6,
@@ -514,11 +514,15 @@ describe('confirmBolsteringPerformance', () => {
       action, ps, campaignName, ['Ally1'], 10,
     );
 
+    // #7 (owner ruling 2026-12-20 W-LOGFAMILY): PER-TARGET temp_hp rows — the
+    // temp_hp class stamps ONE recipient per row (canonical stamps
+    // targetName/amount/sourceName/description).
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      type: 'ability_use',
-      characterName: 'Leader',
-      abilityName: 'Second Wind',
-      description: expect.stringContaining('10 temporary hit points'),
+      type: 'temp_hp',
+      targetName: 'Ally1',
+      amount: 10,
+      sourceName: 'Second Wind',
+      description: 'Leader grants 10 temporary hit points to Ally1.',
     }));
   });
 

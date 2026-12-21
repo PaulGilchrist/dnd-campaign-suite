@@ -106,7 +106,7 @@
               "type": "conditional_advantage",
               "target": "saving_throw",
               "saveType": "DEX",
-              "condition": "visible_effect",
+              "condition": "not_incapacitated",
               "effect": "advantage",
               "casting_time": "passive"
             }
@@ -1280,7 +1280,12 @@
             "name": "Expertise",
             "description": "You gain Expertise in two of your skill proficiencies of your choice. Performance and Persuasion are recommended if you have proficiency in them. At Bard level 9, you gain Expertise in two more of your skill proficiencies of your choice.",
             "level": 2,
-            "type": "class_feature"
+            "type": "class_feature",
+            "feature_specific": {
+              "expertise_options": {
+                "choose": 2
+              }
+            }
           },
           {
             "name": "Jack of All Trades",
@@ -1509,7 +1514,12 @@
             "name": "Expertise",
             "description": "You gain Expertise in two more of your skill proficiencies of your choice.",
             "level": 9,
-            "type": "class_feature"
+            "type": "class_feature",
+            "feature_specific": {
+              "expertise_options": {
+                "choose": 2
+              }
+            }
           }
         ],
         "spellcasting": {
@@ -3076,6 +3086,7 @@
               "type": "bonus_action_attack",
               "action": "bonus_action",
               "uses_expression": "WIS modifier_min_1",
+              "resourceKey": "warPriestUses",
               "recharge": "short_rest",
               "casting_time": "1 bonus action"
             }
@@ -4549,6 +4560,7 @@
             "automation": {
               "type": "extra_action",
               "uses": 1,
+              "resourceKey": "actionSurgeUses",
               "recharge": "short_rest",
               "oncePerTurn": true,
               "casting_time": "1 action"
@@ -5090,6 +5102,7 @@
             "automation": {
               "type": "extra_action",
               "uses": 2,
+              "resourceKey": "actionSurgeUses",
               "recharge": "short_rest",
               "oncePerTurn": true,
               "casting_time": "1 action"
@@ -8284,7 +8297,12 @@
             "name": "Expertise",
             "description": "Choose two of your skill proficiencies with which you lack Expertise. You gain Expertise in those skills.",
             "level": 9,
-            "type": "class_feature"
+            "type": "class_feature",
+            "feature_specific": {
+              "expertise_options": {
+                "choose": 2
+              }
+            }
           }
         ],
         "spellcasting": {
@@ -9099,7 +9117,12 @@
             "name": "Expertise",
             "description": "You gain Expertise in two of your skill proficiencies of your choice. Sleight of Hand and Stealth are recommended if you have proficiency in them. At Rogue level 6, you gain Expertise in two more of your skill proficiencies of your choice.",
             "level": 1,
-            "type": "class_feature"
+            "type": "class_feature",
+            "feature_specific": {
+              "expertise_options": {
+                "choose": 2
+              }
+            }
           },
           {
             "name": "Sneak Attack",
@@ -9361,7 +9384,12 @@
             "name": "Expertise",
             "description": "You gain Expertise in two more of your skill proficiencies of your choice.",
             "level": 6,
-            "type": "class_feature"
+            "type": "class_feature",
+            "feature_specific": {
+              "expertise_options": {
+                "choose": 2
+              }
+            }
           }
         ],
         "spellcasting": {
@@ -10301,6 +10329,7 @@
             "automation": {
               "type": "extra_action",
               "uses": 1,
+              "resourceKey": "thiefsReflexesUses",
               "recharge": "long_rest",
               "oncePerCombat": true,
               "firstRoundOnly": true,

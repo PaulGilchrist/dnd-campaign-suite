@@ -66,14 +66,16 @@ async function grantCantripTempHp(ctx, ps, thp) {
     let skipInFlight = false;
     const commitTempHp = (targetName) => {
       setTempHp(targetName, thp, ctx.campaignName);
+      // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+      // digest #7): temp HP is neither the heal hp_change family nor a bare
+      // ability_use — the grant rides temp_hp with the family's canonical
+      // stamps (targetName/amount/sourceName/description).
       addEntry(ctx.campaignName, {
-        type: 'roll',
-        characterName: ps.name,
-        rollType: 'temp-hp',
-        name: 'Potent Spellcasting',
+        type: 'temp_hp',
         targetName,
-        note: `Gained ${thp} temporary hit points from Potent Spellcasting`,
-        total: thp,
+        amount: thp,
+        sourceName: 'Potent Spellcasting',
+        description: `${targetName} gains ${thp} temporary hit points from Potent Spellcasting.`,
       }).catch((e) => { console.error('[cantripBonuses:log-error]', e); });
     };
     const closeAndResume = async () => {

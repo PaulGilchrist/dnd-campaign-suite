@@ -5,8 +5,11 @@
  * hostile creature's reach (was within 5 ft at the START cell, is outside it
  * at the END cell), the engine:
  *   1. identifies every hostile defender it just left,
- *   2. honours the existing no-OA truths (`no_opportunity_attacks` te,
- *      per-blocker reasons) and the Speedy passive (disadvantage note),
+ *   2. honours the defender-side no-OA truths
+ *      (`cannot_make_opportunity_attacks` te, per-blocker reasons — the
+ *      W-COND-OA #33 split: the mover-side `no_opportunity_attacks` te
+ *      NEVER blocks here; see defenderBlockedReason) and the Speedy passive
+ *      (disadvantage note),
  *   3. charges each defender's REACTION budget via the Phase 1 economy
  *      (denied when the reaction is already spent — audit logged),
  *   4. surfaces an advisory popup + campaign log entry so the defender
@@ -64,9 +67,17 @@ export function findOpportunityDefenders({ mapData, moverName, moverIsPlayer, fr
     }).map(({ t }) => t);
 }
 
-/** Blocked-by-state check against the existing targetEffect truths. */
+/** Blocked-by-state check against the existing targetEffect truths. W-COND-OA
+ *  #33 (owner ruling 2026-12-20 — the te-key SPLIT): this is the DEFENDER-SIDE
+ *  read — it reads ONLY `cannot_make_opportunity_attacks` ("the holder cannot
+ *  make OAs"). The mover-side `no_opportunity_attacks` key (the Disengage
+ *  family's self-row — "your movement doesn't provoke") must NEVER block here:
+ *  Disengage governs the disengager's movement, not their later OAs — the
+ *  pre-split overloading blocked a disengager's own OA trigger when they later
+ *  defended (RAW-wrong). The mover-side reader is CharReactions'
+ *  buildProtectedRefusal (the OA press's protected-target refusal). */
 function defenderBlockedReason(defenderName, targetEffects) {
-    const te = (targetEffects || []).find((e) => e && e.target === defenderName && e.effect === 'no_opportunity_attacks');
+    const te = (targetEffects || []).find((e) => e && e.target === defenderName && e.effect === 'cannot_make_opportunity_attacks');
     return te ? (te.reason || 'A condition prevents opportunity attacks.') : null;
 }
 

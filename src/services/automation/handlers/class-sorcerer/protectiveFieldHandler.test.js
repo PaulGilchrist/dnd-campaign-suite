@@ -375,6 +375,34 @@ describe('protectiveFieldHandler', () => {
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 2, campaignName);
             expect(result.payload.description).toContain('Psionic Energy: 2/6');
         });
+
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the CLA-027 resolveUses contract above re-arms an ABSENT bucket to
+        // max AS STORED — a corrupt _trackedResources max ('abc' survives the
+        // `?? 6` leg) flows into currentUses RAW, `'abc' <= 0` is FALSE, and
+        // the zero gate would PASS into the NaN−1 spend. The single-operand
+        // guard refuses REGARDLESS of stored presence (the resolveUses
+        // self-heal contract stays untouched for every finite-max face).
+        it('corrupt tracked max + ABSENT stored pool refuses loudly — no NaN−1 spend (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            runtimeState.getRuntimeValue.mockReturnValue(null);
+            const playerStats = makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } });
+
+            const result = await handle(makeAction(), playerStats, campaignName);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Protective Field',
+                    description: 'Protective Field could not be used — its Psionic Energy counter is invalid. Nothing was spent.',
+                    automation: { type: 'protective_field' },
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            consoleError.mockRestore();
+        });
     });
 
     describe('error handling', () => {

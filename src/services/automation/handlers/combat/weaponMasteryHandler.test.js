@@ -279,6 +279,14 @@ describe('weaponMasteryHandler', () => {
         // ── Generic paths: Vex / Sap / Topple ────────────────────────
 
         it('Vex writes a self-targeted te carrying vexTarget/appliedRound, arms a 2-round expiration, returns mastery_rider popup', async () => {
+            // B5-11 flip (#889 — the Vex/Sap family completion of #881's #13):
+            // the appliedRound stamp is the CAMPAIGN-THREADED read. The
+            // argument-aware mock mirrors production exactly: threaded → round
+            // 3; unthreaded → the constant-1 fallback (combatData.js:80/:113 —
+            // getCombatSummary(undefined) is null). Pre-fix the unthreaded
+            // stamp resolved 1 and both pins below fail honestly.
+            vi.mocked(combatData.getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
+
             const result = await applyMasteryEffect('Vex', playerStats, campaignName, 'Goblin');
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
@@ -289,8 +297,9 @@ describe('weaponMasteryHandler', () => {
                 value: 5,
                 duration: 'until_start_of_next_turn',
                 vexTarget: 'Goblin',
-                appliedRound: 1,
+                appliedRound: 3,
             }], campaignName);
+            expect(combatData.getCurrentCombatRound).toHaveBeenCalledWith(campaignName); // never ()
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: 'TestHero',
                 targetName: 'Goblin',
@@ -302,6 +311,11 @@ describe('weaponMasteryHandler', () => {
         });
 
         it('Sap writes disadvantage te stamped with appliedRound, arms an expire-on-attacker expiration, returns mastery_rider popup', async () => {
+            // B5-11 flip (#889 family, same shape as the Vex leg above):
+            // argument-aware mock — threaded → round 3, unthreaded → the
+            // constant-1 fallback. Pre-fix the unthreaded stamp resolved 1.
+            vi.mocked(combatData.getCurrentCombatRound).mockImplementation((cn) => (cn ? 3 : 1));
+
             const result = await applyMasteryEffect('Sap', playerStats, campaignName, 'Goblin');
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
@@ -311,8 +325,9 @@ describe('weaponMasteryHandler', () => {
                 effect: 'disadvantage_next_attack',
                 value: null,
                 duration: 'until_start_of_next_turn',
-                appliedRound: 1,
+                appliedRound: 3,
             }], campaignName);
+            expect(combatData.getCurrentCombatRound).toHaveBeenCalledWith(campaignName); // never ()
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: 'TestHero',
                 targetName: 'Goblin',
@@ -324,9 +339,16 @@ describe('weaponMasteryHandler', () => {
             expect(result).toEqual(masteryPopup('Sap', 'Goblin'));
         });
 
-        it('Topple writes a passive topple te with no expiration, returns mastery_rider popup', async () => {
+        it('Topple writes a passive topple te with the appliedRound producer stamp (#13) and no expiration, returns mastery_rider popup', async () => {
             const result = await applyMasteryEffect('Topple', playerStats, campaignName, 'Goblin');
 
+            // #13 (owner ruling 2026-12-20 W-LOGFAMILY): the topple te row carries
+            // appliedRound — the stamp toppleCleanup.js:10-11 reads (the producer
+            // gap the B7-A #39 trace exposed; unstamped, the cleanup lane's
+            // early-return always fired and zombie rows accumulated). The mock
+            // returns round 1 (beforeEach) — the Topple stamp is already
+            // threaded (#881), so the exact-value pin rides the default stub;
+            // the Vex/Sap legs above carry the #889 argument-aware upgrade.
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
                 target: 'Goblin',
                 source: 'Topple',
@@ -334,6 +356,7 @@ describe('weaponMasteryHandler', () => {
                 effect: 'topple',
                 value: null,
                 duration: 'until_start_of_next_turn',
+                appliedRound: 1,
             }], campaignName);
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(result).toEqual(masteryPopup('Topple', 'Goblin'));

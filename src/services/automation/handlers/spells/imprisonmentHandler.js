@@ -40,8 +40,14 @@ export function isImprisonmentBlocked(attackerName, targetName, _campaignName) {
     return true;
 }
 
-function rollNpcImprisonmentSave(targetCreature, dc) {
-    return rollSaveForCreature(targetCreature, 'WIS', dc, false, false);
+// CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
+// Heightened disadvantage transports to the NPC dice — rollSaveForCreature's
+// 4th positional is the disadvantage — like every other spell's save lane.
+// This lane has NO Restore Balance consume seam (it never consulted one —
+// no advantage lane exists here either), so the flag is the raw cast-time
+// flag on both the dice and the honest saveConfig.
+function rollNpcImprisonmentSave(targetCreature, dc, saveDisadvantage) {
+    return rollSaveForCreature(targetCreature, 'WIS', dc, saveDisadvantage, false);
 }
 
 async function applyImprisonmentEffect({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {
@@ -172,17 +178,24 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         attackScope: 'single',
     });
 
+    // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): derive
+    // the Heightened disadvantage ONCE — it rides BOTH legs: the NPC dice
+    // (rollNpcImprisonmentSave → rollSaveForCreature's disadvantage positional)
+    // and the honest saveConfig row (the prompt leg).
+    const saveDisadvantage = !!action.metaCtx?.metamagicHeighten;
+
     const saveConfig = {
         targetName,
         saveType: 'WIS',
         saveDc: dc,
         dcSuccess: 'none',
-        disadvantage: !!action.metaCtx?.metamagicHeighten,
+        disadvantage: saveDisadvantage,
     };
 
     // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
-    // a save this handler rolls itself never arms a prompt.
-    const npcSave = isTargetNpc ? rollNpcImprisonmentSave(targetCreature, dc) : null;
+    // a save this handler rolls itself never arms a prompt. #907: the
+    // Heightened disadvantage rides the dice (CLA-219 transport).
+    const npcSave = isTargetNpc ? rollNpcImprisonmentSave(targetCreature, dc, saveDisadvantage) : null;
 
     const { promptId, promise } = isTargetNpc
         ? createAutoResolvedSave(campaignName, saveConfig, npcSave)

@@ -6161,7 +6161,8 @@
               },
               "bonuses": {
                      "ac_bonus": "Dexterity modifier (when not wearing armor)",
-                     "spell_attack_bonus": 2
+                     "spell_attack_bonus": 2,
+                     "spell_save_dc_bonus": 2
               }
        },
        {
@@ -6326,8 +6327,8 @@
               "type": "Rod",
               "attunement_requirements": "by a Warlock",
               "bonuses": {
-                     "spell_attack_bonus": "varies by rarity (1-3)",
-                     "spell_save_dc_bonus": "varies by rarity (1-3)"
+                     "spell_attack_bonus": 1,
+                     "spell_save_dc_bonus": 1
               },
               "action_types": [
                      "Action"
@@ -7068,7 +7069,8 @@
                      "ac_bonus": 2,
                      "saving_throw_bonus": 2,
                      "attack_bonus": 2,
-                     "damage_bonus": 2
+                     "damage_bonus": 2,
+                     "spell_attack_bonus": 2
               },
               "damage": {
                      "damage_dice": "16x charges / 4x charges",

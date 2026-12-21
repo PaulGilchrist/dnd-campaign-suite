@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-10-16
-// interceptionHandler sextet — lane: LOGGING (interceptionHandler.js L85-101, the two
-// addEntry ability_use calls).
+// interceptionHandler sextet — lane: LOGGING (interceptionHandler.js, the one
+// addEntry ability_use call on the success path — #10 removed the second).
 //
 // Six-lane seam map (each lane owns what it pins; do not duplicate across lanes):
 //  - consumption:     isReactionSpent gate, stampInterceptionRound mark, latch release,
@@ -9,12 +9,15 @@
 //                              applyHealingToTarget amounts and skip paths, numeric popup pins.
 //  - .description.test.js:  baseDescription + attackDetails popup text templates (full-line
 //                              rendering incl. the heal note there — log vs popup split).
-//  - .logging.test.js (THIS file): addEntry ability_use entries — strict full-object tables
-//                              for BOTH log lines including in-log amounts ('reduce damage by
-//                              11', 'healed 8 HP') and the second 'Disadvantage imposed…'
-//                              duration line, custom feature name in both lines, and
-//                              addEntry rejection handling (this file's own popup is only
-//                              checked as "did not throw", envelope belongs to returnValue).
+//  - .logging.test.js (THIS file): addEntry ability_use entries — strict full-object table
+//                              for the ONE success log row including in-log amounts
+//                              ('reduce damage by 11', 'healed 8 HP'), custom feature
+//                              name in the row, and addEntry rejection handling (this
+//                              file's own popup is only checked as "did not throw",
+//                              envelope belongs to returnValue). #10 (owner ruling
+//                              2026-12-20 — W-REACTION): the second 'Disadvantage
+//                              imposed…' duration row was REMOVED with the te grant —
+//                              the exactly-one-row census below pins the removal.
 //  - .returnValue.test.js:    popup envelope shape and automation pass-through every path.
 //  - .test.js (main):         early-return gates — no recent attack, shield/weapon, range.
 //
@@ -143,18 +146,12 @@ function mainLogEntry(featureName = 'Interception') {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} (Reaction) to impose Disadvantage and reduce damage by ${REDUCTION} on ${attackerName}'s attack against ${defenderName}. ${defenderName} healed ${HEAL} HP.`,
-        targetName: defenderName,
-        timestamp: expect.any(Number),
-    };
-}
-
-function disadvantageLogEntry(featureName = 'Interception') {
-    return {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
-        description: `${featureName}: Disadvantage imposed on attack rolls against ${defenderName} until the start of ${playerName}'s next turn.`,
+        // #10 (owner ruling 2026-12-20 — W-REACTION): "impose Disadvantage and"
+        // is gone with the te grant — the row claims only what the lane does
+        // (damage reduction + heal). The second 'Disadvantage imposed…' row was
+        // REMOVED with the grant (the log-row honesty family: no row may claim
+        // an effect the handler no longer applies).
+        description: `${playerName} used ${featureName} (Reaction) to reduce damage by ${REDUCTION} on ${attackerName}'s attack against ${defenderName}. ${defenderName} healed ${HEAL} HP.`,
         targetName: defenderName,
         timestamp: expect.any(Number),
     };
@@ -190,10 +187,10 @@ describe('interceptionHandler logging', () => {
     });
 
     describe('logging', () => {
-        it('logs the main ability_use entry with exact shape and in-log amounts', async () => {
+        it('logs the main ability_use entry with exact shape and in-log amounts — exactly ONE row (#10 removed the second)', async () => {
             await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-            expect(logService.addEntry).toHaveBeenCalledTimes(2);
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenNthCalledWith(
                 1,
                 campaignName,
@@ -201,39 +198,33 @@ describe('interceptionHandler logging', () => {
             );
         });
 
-        it('logs the Disadvantage duration entry as the second line', async () => {
+        it('logs no Disadvantage row — the #10 removal left no second line', async () => {
             await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-            expect(logService.addEntry).toHaveBeenNthCalledWith(
-                2,
-                campaignName,
-                disadvantageLogEntry()
-            );
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            const onlyRow = logService.addEntry.mock.calls[0][1];
+            expect(onlyRow.description).not.toContain('Disadvantage');
         });
 
-        it('uses the custom feature name in both log lines', async () => {
+        it('uses the custom feature name in the log line', async () => {
             await handle(makeAction({ name: 'CustomIntercept' }), makePlayerStats(), campaignName, mapName);
 
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(logService.addEntry).toHaveBeenNthCalledWith(
                 1,
                 campaignName,
                 mainLogEntry('CustomIntercept')
             );
-            expect(logService.addEntry).toHaveBeenNthCalledWith(
-                2,
-                campaignName,
-                disadvantageLogEntry('CustomIntercept')
-            );
         });
 
         it('completes without throwing when logService.addEntry rejects', async () => {
             const logError = new Error('Log service unavailable');
-            logService.addEntry.mockRejectedValueOnce(logError).mockRejectedValueOnce(logError);
+            logService.addEntry.mockRejectedValueOnce(logError);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
 
-            // Both log lines were attempted; the .catch guards absorbed the rejections.
-            expect(logService.addEntry).toHaveBeenCalledTimes(2);
+            // The single log row was attempted; the .catch guard absorbed the rejection.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
             expect(result.type).toBe('popup');
         });
     });

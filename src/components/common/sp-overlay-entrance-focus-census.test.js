@@ -27,6 +27,9 @@ const SKIP_LIST = [
     // Test-harness fixture rendering sp-overlay chrome for SaveAttackAoeModal
     // specs; adopting the focus tier here would perturb other tests' focus.
     'src/components/char-sheet/modals/shared/SaveAttackAoeModal.test-utils.jsx',
+    // B4-8 ReactionModals choosers — player-driven divineFury/damageType
+    // pickers with Skip; never externally cleared → entrance-focus N/A.
+    'src/components/char-sheet/CharReactions.jsx',
 ];
 
 function walk(dir, out = []) {

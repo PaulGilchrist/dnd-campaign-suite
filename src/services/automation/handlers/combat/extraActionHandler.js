@@ -129,7 +129,19 @@ function logSurgeSpend(action, playerStats, campaignName, usesLeft) {
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
     const usesMax = auto.uses || 1;
-    const resourceKey = auto.resourceKey || 'actionSurgeUses';
+    // #17 W-RESKEY (owner ruling 2026-12-20): the `|| 'actionSurgeUses'`
+    // fallback is RETIRED (no-fallback law) — every extra_action disk row now
+    // DECLARES its resourceKey (classes.json Action Surge ×2 + Thief's
+    // Reflexes; 2024/classes.json same). A row that declares none is a data
+    // defect: validate-first LOUD refusal BEFORE every gate (the turn gate
+    // stamps a latch — zero writes on the defect face), no
+    // action_surge_refused row (a developer guard is NOT an already-used
+    // row), never a fabricated key.
+    const resourceKey = auto.resourceKey;
+    if (!resourceKey) {
+        console.error('[extraActionHandler] Refusing ' + action.name + ' — its automation declares no resourceKey:', playerStats.name);
+        return extraActionPopup(action, auto, `${action.name} could not be used — its automation declares no resource key. Nothing was spent.`);
+    }
 
     const combatRefusal = await gateOncePerCombat(action, auto, playerStats.name, campaignName);
     if (combatRefusal) return combatRefusal;

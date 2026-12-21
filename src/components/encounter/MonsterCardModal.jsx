@@ -319,22 +319,29 @@ function sleepStagingForAction(spellInfo, action) {
 // shape: Incapacitated → turn-END repeat save → Paralyzed, repeating each
 // turn until a repeat save succeeds). OWNER DURATION LAW (AGENTS.md restated
 // 2026-11-29 — 1 round = 6 seconds): the disk authors paralyzed_minutes:1 and
-// this producer NEVER counts rounds — it transports the combat-duration
-// verdict { until: 'combat', paralyzedMinutes } verbatim (the lenient
-// `|| 1` default above is the rules-defined 1-minute display fallback the
-// consumer re-validates loudly via stagedAuthoredMinutes). The ladder
-// matures only at initiative seams (turn-END repeat saves); downstream,
-// SaveAttackAoeModal reads paralyzedMinutes/until for its transport + display
-// copy and paralyzingBreathService arms the FINITE count (authored minutes ×
-// 10 = 10 rounds) carrying the until:'combat' sweep marker
-// (expirationQueue.js:7-22 — maturity OR sweep, whichever hits first;
+// this transport NEVER counts rounds here. Canonical combat-duration verdict
+// { until: 'combat', paralyzedMinutes } mirrors the sleepStagingForAction
+// twin above — the authored minutes ride VERBATIM as display copy + the
+// marker byte (the lenient `|| 1` default is DELETED: no-fallbacks law — A15/
+// B5-13, the B6-8 #3 family — a missing/invalid paralyzed_minutes byte rides
+// as NaN and the SaveAttackAoeModal consumer's stagedAuthoredMinutes throws
+// LOUD rather than inventing a clock; the `|| 1` silently laundered the
+// corrupt face into the book-true 1, defeating that refusal — paralyzing-
+// BreathService's contract is "a producer that loses the transport bytes
+// mid-flight still throws LOUD"). Book-true disk rows (paralyzed_minutes: 1)
+// are byte-identical. The ladder matures only at initiative seams (turn-END
+// repeat saves); downstream, SaveAttackAoeModal reads paralyzedMinutes/until
+// for its transport + display copy and paralyzingBreathService arms the FINITE
+// count (authored minutes × 10 = 10 rounds) carrying the until:'combat' sweep
+// marker (expirationQueue.js:7-22 — maturity OR sweep, whichever hits first;
 // `rounds: Infinity` RETIRED). This producer never manufactures a clock.
 // NOT sleep staging — paralysis never wakes on
 // damage, so it rides its own paralyzing_staged te (paralyzingBreathService,
 // MA-0102 sibling shape). Byte-inert flag default.
-function stagedParalysisForAction(spellInfo, action) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function stagedParalysisForAction(spellInfo, action) {
   if (spellInfo || !action?.staged_paralysis) return null;
-  return { until: 'combat', paralyzedMinutes: Number(action.staged_paralysis.paralyzed_minutes) || 1 };
+  return { until: 'combat', paralyzedMinutes: Number(action.staged_paralysis.paralyzed_minutes) };
 }
 
 // MA-0079: authored push clause (Adult Bronze Dragon Repulsion Breath —

@@ -52,7 +52,6 @@ vi.mock('../../../ui/storage.js', () => ({
 // ── Imports ──────────────────────────────────────────────────────
 
 import {
-  handle,
   applyResistance,
   applyResistanceSaveBonus,
   consumeResistanceSaveBonus,
@@ -74,11 +73,6 @@ import storage from '../../../ui/storage.js';
 // ── Constants & Helpers ──────────────────────────────────────────
 
 const CAMPAIGN_NAME = 'TestCampaign';
-
-const DAMAGE_TYPES = [
-  'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-  'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
-];
 
 function makeAction(automation = {}) {
   return {
@@ -108,54 +102,6 @@ function makeCombatSummary(creatureNames = []) {
 describe('resistanceHandler', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('handle', () => {
-    it('returns resistance target selection popup with full combat roster (caster included)', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatSummary(['Cleric', 'Goblin', 'Orc'])
-      );
-
-      const result = await handle(action, { name: 'Cleric' }, CAMPAIGN_NAME, null);
-
-      expect(combatData.getCombatSummary).toHaveBeenCalledWith(CAMPAIGN_NAME);
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'resistance_target_selection',
-          name: 'Resistance',
-          creatureTargets: ['Cleric', 'Goblin', 'Orc'],
-          damageTypes: DAMAGE_TYPES,
-          automation: action.automation,
-        },
-      });
-    });
-
-    it('defaults payload automation to {} when the action has none', async () => {
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Goblin']));
-
-      const result = await handle({ name: 'Resistance' }, { name: 'Cleric' }, CAMPAIGN_NAME, null);
-
-      expect(result.payload.automation).toEqual({});
-    });
-
-    it('returns error popup with descriptive message when no combat context', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(null);
-
-      const result = await handle(action, { name: 'Cleric' }, CAMPAIGN_NAME, null);
-
-      expect(result).toEqual({
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Resistance',
-          description: 'No combat context found. Cannot apply Resistance.',
-          automation: action.automation,
-        },
-      });
-    });
   });
 
   describe('applyResistance', () => {

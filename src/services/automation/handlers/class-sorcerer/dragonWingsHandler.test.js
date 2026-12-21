@@ -242,4 +242,81 @@ describe('CLA-099 dragonWingsHandler', () => {
             }));
         });
     });
+
+    // Digest #25 corrupt-max family (SESSION 29 wave-77 absent-stored ruling) —
+    // the dragonWings sibling face. The TIER-2 two-operand presence pins do NOT
+    // cover the ABSENT-stored leg: stored absent → the corrupt automation-data
+    // max ('abc' survives `?? 1`) flows into the resolved counter → `'abc' <= 0`
+    // FAILS OPEN → activateWings would stamp Math.max(0, NaN) = NaN into the
+    // bucket (the #458 floor misses NaN; NaN → JSON null → re-arm = infinite
+    // uses). The single-operand finitude guard refuses REGARDLESS of stored
+    // presence — loud console.error, ZERO writes, no refusal row (a corrupt
+    // pool is NOT an exhaustion face).
+    describe('corrupt uses bucket — absent-stored divergent face', () => {
+        it('corrupt automation uses max + ABSENT stored bucket refuses activation: loud console.error, zero writes, no refusal row (wave-77 absent-stored ruling)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            // stored dragonWingsUses ABSENT (null) — the corrupt max leg flows RAW.
+            mockRuntimeGet({ activeBuffs: [] });
+
+            const result = await handle(makeAction({ automation: { uses: 'abc' } }), makePlayerStats(), campaignName, null);
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Dragon Wings',
+                    description: 'Dragon Wings could not be used — its stored dragonWingsUses counter is invalid. Nothing was spent.',
+                    automation: {
+                        type: 'dragon_wings',
+                        action: 'bonus_action',
+                        duration: '1_hour',
+                        flySpeed: 60,
+                        hover: true,
+                        uses: 'abc',
+                        recharge: 'long_rest',
+                        resourceCost: 'sorcery_points',
+                        restoreCost: 3,
+                    },
+                },
+            });
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(errorSpy).toHaveBeenCalledWith(
+                expect.stringContaining('dragonWingsUses is not a finite number'),
+                playerName,
+                { storedUses: null, usesMax: 'abc' },
+            );
+            // Zero writes: no use stamp, no active flag, no buff, no clock, no SP, no rows.
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirationQueue.addExpiration).not.toHaveBeenCalled();
+            expect(metamagic.spendSorceryPoints).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('corrupt STORED bucket with a finite max refuses too — the family-consistent face (NaN resolved counter)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            mockRuntimeGet({ [usesKey]: 'abc', activeBuffs: [] });
+
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+            expect(result.payload.description).toBe('Dragon Wings could not be used — its stored dragonWingsUses counter is invalid. Nothing was spent.');
+            expect(errorSpy).toHaveBeenCalledTimes(1);
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirationQueue.addExpiration).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('numeric-string max ("5") passes the guard — behavior preserved (the resolver coerces, not rejects; writes 4)', async () => {
+            // Mutant-discriminating for the family-canonical resolver shape
+            // Number(stored ?? max): a bare isFinite on the OLD RAW absent leg
+            // would REFUSE '5' (Number.isFinite('5') === false) — a working-face
+            // regression. The coerced resolver keeps finiteness, not typeof.
+            mockRuntimeGet({ activeBuffs: [] });
+
+            const result = await handle(makeAction({ automation: { uses: '5' } }), makePlayerStats(), campaignName, null);
+
+            expect(result.payload.description).toContain('Dragon Wings activated');
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, usesKey, 4, campaignName);
+        });
+    });
 });

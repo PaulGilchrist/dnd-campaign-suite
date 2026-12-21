@@ -3,7 +3,7 @@
 // wiring — activeBuffs-derived flags, strict-=== true runtime flags, the elder champion
 // attacker self-guard, campaign.targetEffects filtering for the target, rider and
 // ability-scoped save-disadvantage tes (per targetEffectDefinitions.js registry), and
-// Death Ward save advantage on the pending prompt / save prompt.
+// the #20(d) Death-Ward no-save-advantage regression (owner ruling 2026-12-20).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -343,15 +343,20 @@ describe('handlePlayerSaveDamage - targetEffects and buff flags', () => {
         });
     });
 
-    describe('Death Ward grants advantage on saves', () => {
-        it('sets advantage on the save prompt', async () => {
+    // Owner ruling #20(d) (2026-12-20): Death Ward grants NO save advantage in
+    // either edition (its true lane is the 0-HP intercept) — the prompt-lane
+    // advantage conflation is REMOVED. The witness mock arms Death Ward as
+    // active; the prompt must carry NO advantage from it (a re-added disjunct
+    // would flip this back to true and fail the row).
+    describe('Death Ward grants NO advantage on saves (#20d)', () => {
+        it('does not set advantage on the save prompt while Death Ward is active', async () => {
             isDeathWardActive.mockReturnValue(true);
 
             await runSave();
 
             expect(sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 promptId: 'test-guid-1234',
-                advantage: true,
+                advantage: false,
             }));
         });
     });

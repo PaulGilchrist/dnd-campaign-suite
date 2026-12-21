@@ -367,20 +367,31 @@ describe('attackRiderHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith('TestHero', '_Cunning_Strike_option', expect.anything(), 'campaign');
         });
 
-        // PP173/#402 Wave 19: the Withdraw face (the no-OA movement option —
-        // `effect: 'no_opportunity_attacks'` + `movement`) grants the
-        // Disengage action's effect, so it stamps the Disengage-action EVENT
-        // alongside the te write (the te STAYS — OA enforcement consumes it;
-        // the event is the 2024 Sentinel Guardian disjunct's own read path,
-        // common/disengageEvent.js).
-        it('Withdraw stamps the Disengage-action EVENT alongside the te — the disengager is the rider USER, not the attack target', async () => {
+        // W-COND-OA #31 (owner ruling 2026-12-20): the Withdraw face is the
+        // MOVER'S OWN Disengage-family protection — its te rides the USER as a
+        // self-target row (the verified grantDisengage family shape: self te +
+        // the single until_start_of_next_turn expiry clock) + the
+        // Disengage-action EVENT stamp (the 2024 Sentinel Guardian disjunct's
+        // own read path, common/disengageEvent.js). The pre-#31 misdirected
+        // write landed the no-OA movement-denial te on the ATTACK TARGET —
+        // the mover's protection on the wrong creature.
+        it('Withdraw writes the SELF-target no_opportunity_attacks te + expiry clock + EVENT — the disengager is the rider USER, not the attack target', async () => {
             mockTargetEffects();
             const result = await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', ['Withdraw']);
 
             expect(result.type).toBe('popup');
-            // The te STAYS (pre-existing buildRiderEffect shape — target is
-            // the attack's target).
+            // The te rides the USER (self-target row — the verified
+            // Disengage-family shape), NOT the attack's target.
             expect(teWrites()).toHaveLength(1);
+            expect(teWrites()[0][2]).toEqual([
+                { target: 'TestHero', source: 'Withdraw', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+            ]);
+            // The single until-start-of-next-turn expiry clock, scoped to the user.
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'TestHero', targetName: 'TestHero',
+                effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Withdraw', target: 'TestHero' }],
+                campaignName: 'campaign', rounds: undefined, expireOnCreatureName: 'TestHero',
+            });
             // The EVENT: creatureName is the rider USER (the creature that
             // moves without provoking — RAW Withdraw), NOT the attack's
             // target; sourceName is the feature row; real combatData cache is

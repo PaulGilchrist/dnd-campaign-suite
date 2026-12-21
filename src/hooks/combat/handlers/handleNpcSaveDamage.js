@@ -397,7 +397,7 @@ function buildSecondTargetPopupPatch(secondTarget, applyResult) {
     };
 }
 
-async function applyMultiTargetPlainDamage({ name, modifier, context, combatSummary, multiTarget, campaignName, characterName, damageType, total, formula, rolls, setPopupHtml, logEntry }) {
+async function applyMultiTargetPlainDamage({ name, modifier, context, combatSummary, multiTarget, campaignName, characterName, characters, damageType, total, formula, rolls, setPopupHtml, logEntry }) {
     const ignoreResistance = resolveIgnoreResistanceFor(context?.playerStats, damageType);
 
     const isCrit = context?.isAutoCrit || false;
@@ -424,7 +424,7 @@ async function applyMultiTargetPlainDamage({ name, modifier, context, combatSumm
         isCrit,
     });
 
-    const multiApplyResult = await applyDamageToTarget(combatSummary, multiTarget.name, total, [damageType], { campaignName, characters: null, ignoreResistance: ignoreResistance, attackerName: characterName });
+    const multiApplyResult = await applyDamageToTarget(combatSummary, multiTarget.name, total, [damageType], { campaignName, characters, ignoreResistance: ignoreResistance, attackerName: characterName });
 
     if (multiApplyResult && multiApplyResult.finalDamage > 0) {
         endInvisibilityOnHostileAction(characterName, campaignName);
@@ -465,8 +465,28 @@ async function handleMultiSaveTarget({ name, modifier, context, combatSummary, t
     const multiTarget = combatSummary?.creatures?.find(c => c.name === context.multiTarget);
     if (!multiTarget || multiTarget.name === target.name) return;
 
+    // #52 family (Class-C — the fixpass#897 Contact Patron template): BOTH
+    // multi-target faces below hardcoded `characters: null` into the engine —
+    // a player multiTarget crashes at findPlayerStatsForTarget (applyDamage.js
+    // :1467 → :1360 `characters.find`; the Power Word modal offers EVERY
+    // creature, so a player second target is reachable on both faces) and an
+    // NPC multiTarget crashes at the unconditional aura leg (resolveCreature-
+    // Defenses :1178 → computeAuraComboEffects for-of, auraComboEffects.js:53
+    // — the first raw consumption on the NPC face; the concentrating-NPC
+    // breaker face at :1014 sits behind it). The twin sibling (:364) already
+    // forwards the real list — this leg now does too: the lane's canonical
+    // deps input, validated BEFORE any write of the leg (no disadvantage-
+    // stamp consume, no save roll, no log row, no engine call, no popup
+    // patch). A loud refusal stops the second-target leg — the primary
+    // adjudication above is already committed, multiTarget takes zero damage;
+    // never a fabricated list or a silent default.
+    if (!Array.isArray(characters) || characters.length === 0) {
+        console.error(`[handleNpcSaveDamage] Multi-target leg REFUSED for ${characterName} — no character list to resolve ${multiTarget.name}'s stats against (the engine's player and aura legs require the party list): zero writes, no damage applied to the second target.`);
+        return;
+    }
+
     if (!saveType || !saveDc) {
-        await applyMultiTargetPlainDamage({ name, modifier, context, combatSummary, multiTarget, campaignName, characterName, damageType, total, formula, rolls, setPopupHtml, logEntry });
+        await applyMultiTargetPlainDamage({ name, modifier, context, combatSummary, multiTarget, campaignName, characterName, characters, damageType, total, formula, rolls, setPopupHtml, logEntry });
         return;
     }
 
@@ -477,7 +497,15 @@ async function handleMultiSaveTarget({ name, modifier, context, combatSummary, t
     const multiFinalDamage = applyPotentCantripHalfDamage(computeDamageAfterSave(adjustedTotal, multiSaveResult.success, dcSuccess), { isSoulstitchProtected: false, hasPotentFlag, isCantripFlag, saveSuccess: multiSaveResult.success, dcSuccess, adjustedTotal });
     logEntry(buildMultiSaveLogData({ characterName, name, modifier, context, multiTarget, saveType, saveDc, multiSaveResult, damageType, adjustedTotal, displayRolls, formula, gwfBaseRolls, gwfDisplayRolls }));
 
-    const multiApplyResult = await applyDamageToTarget(combatSummary, multiTarget.name, multiFinalDamage, [damageType], { campaignName, characters: null });
+    // #52 family (Class-C): the real party list is forwarded (the leg-entry
+    // guard above proved it) — the engine's player/aura legs require it.
+    // REPORTED (not changed here): this face omits attackerName, so a
+    // concentrating multi-target's CON save never consults the attacker's
+    // concentration_breaker (attackerHasConcentrationBreaker early-returns on
+    // a falsy attackerName) — the twin sibling (:364) forwards it. Adding it
+    // is an adjudication behavior change (breakers would start applying) →
+    // owner short-list, not this crash-family fix.
+    const multiApplyResult = await applyDamageToTarget(combatSummary, multiTarget.name, multiFinalDamage, [damageType], { campaignName, characters });
 
     setPopupHtml(prev => ({ ...prev, ...buildSecondTargetPopupPatch(multiTarget, multiApplyResult) }));
 }

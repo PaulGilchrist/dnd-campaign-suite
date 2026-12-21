@@ -239,7 +239,29 @@ async function handleUncannyMetabolism(action, auto, playerStats, campaignName) 
             }
 
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    const martialArtsDie = classLevel?.martial_arts_die || 4;
+    // No-fallback law (B5-13 / charter Class A — the automationExpressions
+    // resolveMartialArtsDie template): the Uncanny Metabolism heal die is
+    // VALIDATE-FIRST — the fabricated `|| 4` default silently healed 1d4+level
+    // for a monk entry that lost its die (data defect — the 2024 disk ladder
+    // authors the die on every monk level). FAIL CLOSED: loud console.error +
+    // defect-naming popup, ZERO writes (no HP write, no focusPoints write, no
+    // used-latch, no log row — a missing/corrupt die is NOT a feature row),
+    // before the roll and the first write below. The #710 HP guard further down
+    // is the same shape, one face earlier. Finiteness, not typeof.
+    const rawDie = classLevel?.martial_arts_die;
+    const martialArtsDie = Number(rawDie);
+    if (rawDie === undefined || !Number.isFinite(martialArtsDie) || martialArtsDie <= 0) {
+        console.error('[initiativeHandler] Refusing Uncanny Metabolism heal — martial arts die is missing or corrupt:', playerStats.name, rawDie);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: the stored martial arts die is missing or corrupt — the healing could not be applied. Nothing changed.`,
+            },
+        };
+    }
     const monkLevel = playerStats.level;
 
     const rollResult = rollExpression(`1d${martialArtsDie}`);

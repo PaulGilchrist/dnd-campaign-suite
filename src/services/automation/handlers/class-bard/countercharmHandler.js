@@ -206,6 +206,22 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const stored = await getRuntimeValue(playerName, USES_KEY, campaignName);
     const currentUses = resolveUses(stored, auto);
+
+    // Validate-first guard (SESSION 29 wave-77 absent-stored ruling, digest
+    // #25 residual): resolveUses' max leg is Number(auto.uses ?? 1) — a
+    // corrupt auto.uses coerces to NaN, and with the stored bucket ABSENT the
+    // CLA-027 re-arm leg returns that NaN raw; `NaN <= 0` is FALSE, the zero
+    // gate below would PASS, and the spend would write NaN−1. SINGLE-operand
+    // finiteness check on the resolved counter (the healingHandler:626
+    // idiom) — the resolveUses self-heal contract is untouched for every
+    // finite-max face. Refuse loudly naming the defect, ZERO writes, NO
+    // uses_exhausted refusal row (developer guard — a corrupt pool is NOT an
+    // exhaustion face). Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[countercharmHandler] Refusing ${featureName} spend — ${USES_KEY} is not a finite number (corrupt stored bucket or corrupt uses field):`, playerName, { stored, autoUses: auto.uses });
+        return infoPopup(featureName, `${featureName} could not be used — its uses counter is invalid. Nothing was spent.`, auto);
+    }
+
     if (currentUses <= 0) {
         return refuseCountercharm({ campaignName, playerName, featureName, auto, reason: 'uses_exhausted', targetName: qualifying.targetName, rangeFt });
     }

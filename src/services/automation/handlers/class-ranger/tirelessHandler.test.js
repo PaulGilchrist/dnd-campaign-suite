@@ -34,15 +34,21 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
+// Fixture factory: defaults + overrides. The automation override MERGES into
+// the default automation (the old `...overrides` tail spread REPLACED it,
+// silently dropping the declared resourceKey — masked while the handler's
+// `|| 'tirelessUses'` fallback lived; #17 W-RESKEY retired that fallback, so
+// the fixture must carry the production shape: the disk row DECLARES its key).
 function makeAction(overrides = {}) {
+    const { automation: autoOverrides, ...rest } = overrides;
     return {
         name: 'Tireless',
+        ...rest,
         automation: {
             type: 'tireless',
             resourceKey: 'tirelessUses',
-            ...overrides.automation,
+            ...autoOverrides,
         },
-        ...overrides,
     };
 }
 
@@ -108,6 +114,35 @@ describe('tirelessHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
             // A corrupt store is NOT a W13 refusal row — no campaign-log row.
+            expect(addEntry).not.toHaveBeenCalled();
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
+    // ── Missing declared resourceKey (#17 W-RESKEY, owner ruling 2026-12-20 (a)) ───
+    // The `|| 'tirelessUses'` default is RETIRED — it mirrored the disk-declared
+    // key exactly (dead correct-key launder; 2024/classes.json Ranger lv10
+    // declares resourceKey: "tirelessUses"). Validate-first LOUD refusal:
+    // console.error + honest popup, ZERO writes, no refusal-log row (a data
+    // defect is NOT a W13 exhaustion row).
+    it('refuses loudly with zero writes when the row declares no resourceKey', async () => {
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = { name: 'Tireless', automation: { type: 'tireless' } };
+            const result = await handle(action, makePlayerStats(), 'test-campaign', null);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Tireless');
+            expect(result.payload.description).toBe('Tireless could not be used — its automation declares no resource key. Nothing was spent.');
+            expect(consoleErrorSpy).toHaveBeenCalledWith(
+                '[tirelessHandler] Refusing uses spend — automation declares no resourceKey:',
+                'RangerGirl', 'Tireless',
+            );
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(rollExpression).not.toHaveBeenCalled();
+            // A data defect is NOT a W13 refusal row — no campaign-log row.
             expect(addEntry).not.toHaveBeenCalled();
         } finally {
             consoleErrorSpy.mockRestore();
@@ -203,17 +238,22 @@ describe('tirelessHandler', () => {
         });
     });
 
-    it('success: rolls the default expression, stores tempHp, logs ability_use, and returns the composed popup', async () => {
+    it('success: rolls the default expression, stores tempHp, logs a temp_hp row (#7 family), and returns the composed popup', async () => {
         const action = makeAction();
 
         const result = await handle(action, makePlayerStats(), 'test-campaign', null);
 
         expect(rollExpression).toHaveBeenCalledWith('1d8 + WIS modifier');
         expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'tempHp', 5, 'test-campaign');
+        // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the temp-HP grant rides the
+        // dedicated temp_hp row class — canonical stamps targetName/amount/
+        // sourceName (temp HP is neither the heal hp_change family nor a bare
+        // ability_use); the uses-remaining detail rides the description.
         expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-            type: 'ability_use',
-            characterName: 'RangerGirl',
-            abilityName: 'Tireless',
+            type: 'temp_hp',
+            targetName: 'RangerGirl',
+            amount: 5,
+            sourceName: 'Tireless',
             description: 'RangerGirl used Tireless — gained 5 temporary hit points. Uses remaining: 2.',
         });
         expect(result.type).toBe('popup');
@@ -233,7 +273,7 @@ describe('tirelessHandler', () => {
             '<b>Enduring Stride</b><br/><br/>You push beyond your limits, gaining 5 temporary hit points.<br/><br/>Uses remaining: 2'
         );
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            abilityName: 'Enduring Stride',
+            sourceName: 'Enduring Stride',
         }));
     });
 });

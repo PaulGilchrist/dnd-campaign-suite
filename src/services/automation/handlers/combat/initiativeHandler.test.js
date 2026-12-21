@@ -878,19 +878,45 @@ describe('initiativeHandler.handle', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('falls back to a d4 and the raw level when class data is absent', async () => {
-      const ps = makeMonkStats({ level: 99 });
-      ps.class.class_levels = [];
+    // No-fallback law (B5-13 / charter Class A): the fabricated `|| 4` die
+    // default is retired — an absent or corrupt martial-arts die REFUSES loudly
+    // with zero writes, never a silent 1d4+level heal. (Was: "falls back to a
+    // d4 and the raw level when class data is absent" — the bare behavioral pin
+    // of the deleted fallback, migrated per the no-legacy policy.)
+    it.each([
+      ['class data is absent', { level: 99, class: { name: 'Monk', class_levels: [] } }, undefined],
+      ['the die is 0', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 0 }] } }, 0],
+      ['the die is a non-numeric string', { class: { name: 'Monk', class_levels: [{ level: 3, martial_arts_die: 'abc' }] } }, 'abc'],
+    ])('refuses loudly with zero writes when the martial-arts die — %s', async (_label, overrides, expectedRawDie) => {
+      const ps = makeMonkStats(overrides);
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
         'Bard:uncannyMetabolismUsed:TestCampaign': false,
         'Bard:currentHitPoints:TestCampaign': 10,
       });
-      diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.formula).toBe('1d4 + 99');
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Tandem Footwork',
+            automationType: 'initiative',
+            description: 'Tandem Footwork: the stored martial arts die is missing or corrupt — the healing could not be applied. Nothing changed.',
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Refusing Uncanny Metabolism heal — martial arts die is missing or corrupt:',
+          'Bard', expectedRawDie,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 

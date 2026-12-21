@@ -21,13 +21,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: action.name,
-        description: `${action.name} used against ${targetName}`,
-    }).catch((e) => { console.error("[sentinelGuardianHandler:log-error]", e); });
-
     const meleeAttacks = (playerStats.attacks || []).filter(
         a => a.type === 'Action' && a.range === 'melee'
     );
@@ -44,6 +37,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     }
+
+    // Class-D log honesty (#925): the use row is stamped only once the handler
+    // commits to the attack — a refusal (no attack available) never claims a
+    // use, mirroring the no-target path above (which logs nothing). The attack
+    // itself resolves in the pipeline after attack_roll returns.
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: action.name,
+        description: `${action.name} used against ${targetName}`,
+    }).catch((e) => { console.error("[sentinelGuardianHandler:log-error]", e); });
 
     return {
         type: 'attack_roll',

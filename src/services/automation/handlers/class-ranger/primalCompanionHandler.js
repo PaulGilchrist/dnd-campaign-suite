@@ -742,6 +742,13 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
     // action"), not the ranger who commanded it. This is the lane's commit
     // seam (the modal is the chooser; "the row is the commit" — the modal's
     // own #481-family comment), stamped alongside the command row below.
+    // W-COND-OA #32 (owner ruling 2026-12-20): the stamp carries the BOARD
+    // NAME — `Primal Companion (<type>)`, the exact name the summon lane
+    // gives the combatSummary creature (:328/:416) and the 'summoned' te
+    // target. The pre-#32 bare-type stamp ("Beast of the Land") matched no
+    // board creature, so the Guardian disjunct's isWithinRange resolved the
+    // unplaced name FALSE on tokened maps (the Guardian never fired on a
+    // companion Disengage) / TRUE gridless (fired regardless of proximity).
     // Owner-rider B4-7b trace verdict (2026-12-20, Charter Class-C AUTO-WAVE
     // follow-on #2): the no_opportunity_attacks te is deliberately NOT written
     // here — the companion exists only as a combatSummary creature (never a map
@@ -754,7 +761,7 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
     // te row would have no honest reader — do NOT force one (an inert-state
     // fabrication); the event stamp is this lane's only runtime write.
     if (selectedAction === 'Disengage') {
-        stampDisengageActionEvent({ creatureName: companionType, sourceName: action.name, campaignName });
+        stampDisengageActionEvent({ creatureName: `Primal Companion (${companionType})`, sourceName: action.name, campaignName });
     }
 
     // Every-automation-logs: the applied command (chosen in the modal) commits

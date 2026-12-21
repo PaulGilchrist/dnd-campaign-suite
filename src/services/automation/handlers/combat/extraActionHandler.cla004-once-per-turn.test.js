@@ -37,10 +37,13 @@ import { loadCombatSummary } from '../../../../services/encounters/combatData.js
 import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'test-campaign';
+// Post-#17-W-RESKEY production shape: the extra_action disk row DECLARES its
+// resourceKey (the handler's 'actionSurgeUses' fallback is retired — a missing
+// key is a loud refusal, owned by extraActionHandler.test.js).
 const action = {
   name: 'Action Surge',
   description: 'You can push yourself beyond your normal limits for a moment.',
-  automation: { type: 'extra_action', uses: 2, recharge: 'short_rest', oncePerTurn: true },
+  automation: { type: 'extra_action', uses: 2, resourceKey: 'actionSurgeUses', recharge: 'short_rest', oncePerTurn: true },
 };
 const playerStats = { name: 'EvasiveFighter', level: 18 };
 

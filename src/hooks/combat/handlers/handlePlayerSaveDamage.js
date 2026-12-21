@@ -8,7 +8,6 @@ import { getElderChampionSaveDisadvantage } from '../../../services/combat/auras
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { computeConditionEffects } from '../../../services/combat/conditions/conditionEffects.js';
 import { isCircleOfPowerActive } from '../../../services/automation/handlers/buffs/circleOfPowerHandler.js';
-import { isDeathWardActive } from '../../../services/automation/handlers/buffs/deathWardHandler.js';
 import { hasBuffEffect } from '../../../services/automation/common/buffToggle.js';
 // LANE GZ (GX4=C 2026-11-30): shared see-invisible/truesight predicate.
 import { buffGrantsSeeInvisible } from '../../../services/combat/buffs/sightBuffs.js';
@@ -129,6 +128,32 @@ async function applyForcedSuccessSave({ context, combatSummary, target, characte
     return true;
 }
 
+// #52 family (Class-C — the fixpass#897 Contact Patron template): the Careful
+// Spell forced-success lane, extracted BEHAVIOR-PRESERVING as the complexity-
+// ratchet offset (the applyDamage.js buildDamageResult / handleNpcSaveDamage
+// applyStagedPetrifyNpcLeg family-split precedent — playbook §5; the handler's
+// ceiling is 15 and the inline guard pushed it to 16). The lane used to
+// forward deps.characters UNGUARDED — if a mount omits options.characters
+// (useLoggedDiceRoll.js:15 destructures it from the mount options), the
+// engine's player branch (findPlayerStatsForTarget, applyDamage.js:1467 →
+// :1360 `characters.find`) TypeErrors on undefined — the identical crash face
+// #897 closed for Contact Patron (the hunk directly in the handler below,
+// deliberately left inline and untouched). Validate-first, #897's exact
+// shape: refuse loudly, zero writes, no engine call, never a fabricated list
+// or a silent default. The truthy return stops the lane — a falsy return
+// would fall through the wrapper to plainDamageHandler (unadjudicated damage,
+// a write). The ally bail-out keeps the handler's pinned undefined return
+// (early-paths: a careful spell on a non-ally falls through to plain damage).
+async function applyCarefulSpellForcedSuccess({ context, combatSummary, target, characters, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry }) {
+    const allyList = getAllyList(characterName);
+    if (!allyList.includes(target.name)) return undefined;
+    if (!Array.isArray(characters) || characters.length === 0) {
+        console.error(`[handlePlayerSaveDamage] Careful Spell forced-success REFUSED for ${characterName} — no character list to resolve ${target.name}'s stats against (the engine's player branch requires the party list): zero writes, no damage applied.`);
+        return true;
+    }
+    return await applyForcedSuccessSave({ context, combatSummary, target, characters, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry, note: 'careful_spell_damage_roll_before_apply', popupFlag: 'carefulSpell' });
+}
+
 async function resolvePlayerSaveDisadvantage({ context, target, campaignName, characterName, targetEffects, saveType }) {
     // CLA-063: awaited — the util is async; un-awaited it was always undefined.
     // 2026-11-04 range fix: no skipRangeCheck — the util measures the 60 ft
@@ -153,10 +178,13 @@ async function resolvePlayerSaveDisadvantage({ context, target, campaignName, ch
 
 function computePlayerSaveAdvantage({ targetConditionEffects, saveType, target, campaignName }) {
     // CLA-394: Zealous Presence buff (advantage_attacks_and_saves) grants blanket save advantage.
+    // Owner ruling #20(d) (2026-12-20): the Death Ward disjunct is REMOVED — Death
+    // Ward grants NO save advantage in either edition (its true lane is the
+    // 0-HP intercept, deathWardService — modeled correctly there); the prompt
+    // lane's advantage OR had no book basis.
     return !!(targetConditionEffects.saveAdvantageCount > 0 ||
         (targetConditionEffects.saveAdvantageAbilities && targetConditionEffects.saveAdvantageAbilities.includes((saveType || '').substring(0, 3).toUpperCase())) ||
         isCircleOfPowerActive(target.name, campaignName) ||
-        isDeathWardActive(target.name, campaignName) ||
         hasBuffEffect(target.name, 'advantage_attacks_and_saves', campaignName));
 }
 
@@ -319,13 +347,30 @@ export function createPlayerSaveDamageHandler(deps) {
         const { targetEffects, targetConditionEffects, autoRerollForSaves, autoRerollBonus } = resolveTargetSaveContext({ charactersRef, campaignName, target, attackerName, characterName });
 
         if (context?.metamagicCareful) {
-            const allyList = getAllyList(characterName);
-            if (!allyList.includes(target.name)) return;
-            return await applyForcedSuccessSave({ context, combatSummary, target, characters, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry, note: 'careful_spell_damage_roll_before_apply', popupFlag: 'carefulSpell' });
+            // #52 family (Class-C — the #897 Contact Patron template): the lane
+            // (ally gate + validate-first guard + forced-success apply) lives in
+            // applyCarefulSpellForcedSuccess above — the complexity-ratchet
+            // extraction; the guard mirrors #897's hunk below exactly.
+            return await applyCarefulSpellForcedSuccess({ context, combatSummary, target, characters, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry });
         }
 
         if (hasContactPatronAutoSave(context) && name === 'Contact Other Plane' && target.name === characterName) {
-            return await applyForcedSuccessSave({ context, combatSummary, target, characters: null, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry, note: 'contact_patron_damage_roll_before_apply', popupFlag: 'contactPatron' });
+            // #52 (owner-adjudicated — Class-A no-fallback shape): the engine's
+            // player branch resolves the target's stats from the party list
+            // (applyDamageToTarget → findPlayerStatsForTarget); a null/empty
+            // list there is a TypeError crash, not a silent no-op — this lane
+            // used to hardcode `characters: null` into it (masked in tests by
+            // the engine mock). Forward the real deps list — the Careful Spell
+            // sibling's dispatch shape — and refuse loudly if even THAT is
+            // absent: zero writes, no engine call, never a fabricated list or
+            // a silent default. The truthy return stops the lane (a falsy
+            // return would fall through to plainDamageHandler — unadjudicated
+            // damage, a write).
+            if (!Array.isArray(characters) || characters.length === 0) {
+                console.error(`[handlePlayerSaveDamage] Contact Patron forced-success REFUSED for ${characterName} — no character list to resolve ${target.name}'s stats against (the engine's player branch requires the party list): zero writes, no damage applied.`);
+                return true;
+            }
+            return await applyForcedSuccessSave({ context, combatSummary, target, characters, campaignName, characterName, name, formula, modifier, adjustedTotal, displayRolls, saveDc, saveType, dcSuccess, damageType, targetMaxHp, gwfBaseRolls, gwfDisplayRolls, setPopupHtml, logEntry, note: 'contact_patron_damage_roll_before_apply', popupFlag: 'contactPatron' });
         }
 
         const promptId = utils.guid();

@@ -51,11 +51,6 @@ describe('narrateEventFromLogEntry — hp_change', () => {
             .toEqual({ type: 'healing', targetName: 'Goblin', amount: 7 });
     });
 
-    it('temporary HP gain is flagged temporary', () => {
-        expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'Thorin', delta: 5, isTempHp: true }))
-            .toEqual({ type: 'healing', targetName: 'Thorin', amount: 5, temporary: true });
-    });
-
     it('partially absorbed hits disclose both legs (delta = real HP movement, logService law)', () => {
         expect(narrateEventFromLogEntry({ type: 'hp_change', targetName: 'HexWarlock', delta: -3, tempHpAbsorbed: 5, tempHpBefore: 20, tempHpAfter: 15 }))
             .toMatchObject({ type: 'damage', amount: 3, tempHpAbsorbed: 5 });

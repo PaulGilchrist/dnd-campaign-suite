@@ -4,6 +4,7 @@ import { setRuntimeValue, getRuntimeValue } from '../../hooks/runtime/useRuntime
 import { addEntry } from '../../services/ui/logService.js';
 import { rollExpression } from '../../services/dice/diceRoller.js';
 import { executeManeuver, onCombatSuperioritySelected } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
+import { foldConditionAttackMode } from '../../services/automation/contextBuilder-sync.js';
 
 const CHOICE_MODAL_EVENTS = {
     baitAndSwitchChoice: 'bait-and-switch-modal-show',
@@ -40,16 +41,22 @@ function showResultPopup(payload, showPopup) {
     showPopup(buildResultPopupHtml(payload));
 }
 
-function dispatchAttackRollResult(result, rollAttack, extraOptions) {
+function dispatchAttackRollResult(result, rollAttack, conditionAttackMode, extraOptions) {
     if (result?.type !== 'attack_roll' || !rollAttack) return;
     const { attack, targetName } = result.payload;
     const superiorityDieValue = result.context?.superiorityDieValue || 0;
     const totalHitBonus = attack.hitBonus + superiorityDieValue;
     const baseFormula = result.context?.baseDamageFormula || attack.damageFormula;
     const combinedFormula = superiorityDieValue > 0 && baseFormula ? `${baseFormula} + ${superiorityDieValue} [Superiority]` : (baseFormula || null);
+    // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
+    // OA-roll fold, #891's automation-lane fold): the attacker-own-condition
+    // face FOLDS on the Riposte superiority-die roll lane too
+    // (foldConditionAttackMode — a blinded attacker's Riposte rolls at
+    // disadvantage, RAW: conditions apply to ALL attack rolls, including OAs).
+    // The pre-fix `forcedMode: undefined` pin skipped it.
     rollAttack(attack.name, totalHitBonus, {
         targetName,
-        forcedMode: undefined,
+        forcedMode: foldConditionAttackMode(conditionAttackMode),
         isOpportunityAttack: true,
         autoDamageFormula: combinedFormula,
         autoDamageName: `${attack.name} (Riposte)`,
@@ -130,7 +137,11 @@ async function handlePrecisionAttack({ result, playerStats, campaignName, rollAt
     return true;
 }
 
-export function useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, onPopupHtml) {
+// W-COND-OA #30 sibling threading: the sheet's net condition attack mode rides
+// the options bag next to onPopupHtml (max-params law — new flags ride ONE
+// object param, the SaveAttackAoeModal.jsx:1375 idiom; the first four
+// positional args stay stable, and 2-arg calls survive via the default).
+export function useCombatSuperiorityModal(playerStats, campaignName, rollAttack, rollDamage, { onPopupHtml, conditionAttackMode } = {}) {
     const [combatSuperiorityModal, setCombatSuperiorityModal] = useState(null);
     const popupHtmlRef = useRef(null);
 
@@ -151,7 +162,7 @@ export function useCombatSuperiorityModal(playerStats, campaignName, rollAttack,
             if (dispatchChoiceModal(result, SINGLE_USE_CHOICE_MODALS)) return;
             if (await handlePrecisionAttack({ result, playerStats, campaignName, rollAttack, rollDamage, showPopup })) return;
             if (result?.type === 'popup') showResultPopup(result.payload, showPopup);
-            dispatchAttackRollResult(result, rollAttack, { ripostePopup: result.popup });
+            dispatchAttackRollResult(result, rollAttack, conditionAttackMode, { ripostePopup: result.popup });
             return;
         }
 
@@ -160,8 +171,8 @@ export function useCombatSuperiorityModal(playerStats, campaignName, rollAttack,
         if (dispatchChoiceModal(result, MULTI_USE_CHOICE_MODALS)) return;
         if (result?.type === 'popup') showResultPopup(result.payload, showPopup);
         if (result?.popup) showResultPopup(result.popup, showPopup);
-        dispatchAttackRollResult(result, rollAttack, {});
-    }, [combatSuperiorityModal, playerStats, campaignName, rollAttack, rollDamage, showPopup]);
+        dispatchAttackRollResult(result, rollAttack, conditionAttackMode, {});
+    }, [combatSuperiorityModal, playerStats, campaignName, rollAttack, rollDamage, showPopup, conditionAttackMode]);
 
     const handleCombatSuperiorityReopenSelection = useCallback(async () => {
         if (!combatSuperiorityModal || !combatSuperiorityModal.action) return;

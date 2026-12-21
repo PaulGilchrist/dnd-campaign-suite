@@ -1,4 +1,5 @@
-import { toggleBuff } from '../../services/automation/common/buffToggle.js'
+import { toggleBuff, isBuffActive } from '../../services/automation/common/buffToggle.js'
+import { armTricksterBlessingClock } from '../../services/automation/common/tricksterBlessingClock.js'
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js'
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../services/ui/logService.js'
@@ -472,6 +473,17 @@ export default function useCharActionsModalHandlers({
         for (const targetName of targetNames) {
             const amount = distribution[targetName];
             setTempHp(targetName, amount, cn);
+            // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+            // digest #7): PER-TARGET grant rows — the temp_hp class stamps ONE
+            // recipient per row (the summary-row shape can't carry the family's
+            // stamps). The popup keeps the distribution summary.
+            addEntry(cn, {
+                type: 'temp_hp',
+                targetName,
+                amount,
+                sourceName: action.name,
+                description: `${playerName} grants ${amount} temporary hit points to ${targetName}.`,
+            }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
         }
 
         setRuntimeValue(playerName, 'channelDivinityCharges', channelDivinityCharges - 1, cn);
@@ -482,12 +494,6 @@ export default function useCharActionsModalHandlers({
         await setRuntimeValue(playerName, 'inspiringSmiteUsedToken', castToken ?? Date.now(), cn);
 
         const totalDistributed = Object.values(distribution).reduce((sum, v) => sum + v, 0);
-        addEntry(cn, {
-            type: 'ability_use',
-            characterName: playerName,
-            abilityName: action.name,
-            description: `${playerName} used ${action.name} (${totalDistributed} temp HP). Distribution: ${targetNames.map(n => `${n}=${distribution[n]}`).join(', ')}`,
-        }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
 
         const distributionStr = targetNames.map(n => `${n} (${distribution[n]} HP)`).join(', ');
         const html = `<b>${action.name}</b><br/>Granted ${totalDistributed} temporary hit points: ${distributionStr}.`;
@@ -518,20 +524,59 @@ export default function useCharActionsModalHandlers({
 
         const resolvedTarget = targetName || playerStats.name;
 
-        const { wasActive } = toggleBuff(
-            resolvedTarget,
-            featureName,
-            auto,
-            evtCampaignName,
-            resolvedTarget
-        );
+        // Owner ruling #45 (digest #45 rec — "fix the bucket read + rule re-use
+        // = re-grant (not toggle-off) per RAW"; wave 77 "all as recommended"):
+        // the "already active" bucket read is the TARGET's (where the blessing
+        // lives — the retired caster-bucket guard in buffHandler.handleTricksterBlessing
+        // never fired for ally targets). Re-use on an already-blessed target
+        // RE-GRANTS (the buff persists) — it never toggles OFF. RAW: "or until
+        // you use this feature again" reads as re-grant, not revoke.
+        const alreadyBlessed = isBuffActive(resolvedTarget, featureName, evtCampaignName);
 
-        if (!wasActive) {
+        if (!alreadyBlessed) {
+            // Grant leg — toggleBuff ADDS the buff row (the target holds no such
+            // buff per the bucket read above). W-MONK #44 duration law (AGENTS.md
+            // 2026-11-29 ladder): the 5e row's authored '1 hour' arms the
+            // canonical FINITE 600-round clock + 'rest' sweep marker (a short OR
+            // long rest drains it early; count maturity ends it at 1 hour; an
+            // initiative roll never does). The 2024 row's 'long_rest' parses to
+            // NO clock (manual seam — the long-rest wipe is its ender), so the
+            // disk duration byte drives this ruleset-neutrally.
+            toggleBuff(
+                resolvedTarget,
+                featureName,
+                auto,
+                evtCampaignName,
+                resolvedTarget
+            );
+            armTricksterBlessingClock({
+                casterName: playerStats.name,
+                targetName: resolvedTarget,
+                buffName: featureName,
+                durationText: auto?.duration,
+                campaignName: evtCampaignName,
+            });
             addEntry(evtCampaignName, {
                 type: 'ability_use',
                 characterName: playerStats.name,
                 abilityName: featureName,
                 description: `Blessing granted to ${resolvedTarget} with advantage on Stealth checks.`,
+            }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
+        } else {
+            // Re-grant leg — the blessing is ALREADY on the target; this use
+            // re-grants it: the buff row persists (toggleBuff is NOT called — its
+            // wasActive leg would REMOVE the buff, which the ruling bars). The
+            // duration clock is deliberately NOT re-armed: addExpiration STACKS
+            // entries (expirationQueue.js — no per-target/buff dedupe), so a
+            // second clock would leave the ORIGINAL (earlier-firing) expiration
+            // as the effective ender — a stale early-removal, not a refresh. The
+            // existing clock (or the 2024 long-rest wipe) remains the ender. The
+            // audit row records the re-grant (every automation logs).
+            addEntry(evtCampaignName, {
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: featureName,
+                description: `Blessing re-granted to ${resolvedTarget} with advantage on Stealth checks.`,
             }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
         }
 
@@ -539,8 +584,8 @@ export default function useCharActionsModalHandlers({
             type: 'automation_info',
             name: featureName,
             automationType: auto?.type,
-            description: wasActive
-                ? `${featureName} toggled OFF`
+            description: alreadyBlessed
+                ? `${featureName} re-granted to ${resolvedTarget === playerStats.name ? 'yourself' : resolvedTarget} — already active; the blessing persists.`
                 : `${featureName} activated on ${resolvedTarget === playerStats.name ? 'yourself' : resolvedTarget} (${auto?.duration || '1 hour'})`,
             automation: auto,
         });

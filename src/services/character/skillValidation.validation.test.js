@@ -131,10 +131,18 @@ describe('validateSkills — warning messages', () => {
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
       skill_proficiencies: 'Choose 1 from Arcana', // synthetic parse-shape
       class_levels: [
-        // Live grant shape (2024 class_feature row → namedExpertiseGrantRow, default 2);
-        // the old feature_specific.expertise.count fixture pinned a branch deleted as
-        // dead vs disk (#2059 census: key is container-only).
-        { level: 2, features: [{ name: 'Expertise', type: 'class_feature' }] },
+        // Live grant shape: a 2024 class_feature row carrying the structured die-count
+        // feature_specific.expertise_options.choose (the shape #14 gave the 9 disk grant
+        // rows); readExpertiseGrantCount reads it. A row missing that count is refused
+        // loudly (0 slots) — the old "default 2" fabrication is retired (no-fallback law).
+        {
+          level: 2,
+          features: [{
+            name: 'Expertise',
+            type: 'class_feature',
+            feature_specific: { expertise_options: { choose: 2 } },
+          }],
+        },
       ],
     });
 

@@ -503,6 +503,34 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
   })
 
   // ------------------------------------------------------------------
+  // #56 disk-token pin (owner ruling — data-micros wave-85): the 5e
+  // Resistance row's automation type. The 2014 book mechanic is a SAVE
+  // BONUS ("the target can roll a d4 and add the number rolled to one
+  // saving throw of its choice ... then the spell ends" — web-verified
+  // 8+ sources 2026-12-20; matches the row description byte-for-byte),
+  // NOT the 2024 damage reduction. The row mirrors B1-3's inline-
+  // synthesis token ({ type: 'resistance_save_bonus' } — the
+  // useTwoStageHandlers save_bonus lane + the resistance_save_bonus
+  // registry key); the 2024 damage_reduction block stays on the 2024
+  // row only. The degenerate no-target face (the :710 generic hijack →
+  // HANDLER_MAP) dispatches on this token — the pre-fix 2024 shape fired
+  // the damage-reduction handler on a 2014 save-bonus spell.
+  // ------------------------------------------------------------------
+  it('5e Resistance row dispatches the 2014 save-bonus token; the damage-reduction block stays 2024-only (#56)', () => {
+    const row5e = diskRow('5e', 'Resistance')
+    expect(row5e.automation.type).toBe('resistance_save_bonus')
+    expect(row5e.automation.casting_time).toBe('1 action')
+    // The 2024 damage-reduction fields must NOT ride the 5e row.
+    expect(row5e.automation.reductionExpression).toBeUndefined()
+    expect(row5e.automation.trigger).toBeUndefined()
+    expect(row5e.automation.damageTypes).toBeUndefined()
+    // Contrast: the 2024 row keeps its (book-correct) damage-reduction block.
+    const row2024 = diskRow('2024', 'Resistance')
+    expect(row2024.automation.type).toBe('damage_reduction')
+    expect(row2024.automation.trigger).toBe('damage_taken_of_chosen_resistance_type')
+  })
+
+  // ------------------------------------------------------------------
   // S2 — RAW-disk hijack census (dead-twin scan, programmatic). Every
   // 'strip' name is intercepted EARLIER (:710) on raw disk bytes.
   // fix#121(a): the :712 return MERGES the post-cast block — surge +

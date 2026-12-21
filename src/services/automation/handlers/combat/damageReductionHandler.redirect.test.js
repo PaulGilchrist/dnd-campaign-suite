@@ -902,6 +902,12 @@ describe('damageReductionHandler - redirect flow', () => {
         primaryDamageType: 'Piercing',
       });
       damageUtils.getCombatContext.mockResolvedValue(goblinContext());
+      // #51 (wave 77): the display copy folds the row's raw bracketed
+      // martial-arts-die token to the character's resolved die. The fixture
+      // Monk 5 resolves to d6 (the 5e ladder L5-10); the resolver's own
+      // behavior is pinned in automationExpressions.test.js — here the
+      // handler's display fold is the unit under test.
+      automationService.resolveDiceExpression.mockReturnValue('6');
 
       const action = { name: 'Deflect Missiles', automation: deflectMissiles5e.automation };
       const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
@@ -911,9 +917,13 @@ describe('damageReductionHandler - redirect flow', () => {
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('deflectRedirect');
       expect(result.payload.title).toBe('Deflect Missiles — Throw Missile');
+      // #51 (wave 77): the RESOLVED copy — the raw '[martial_arts_die]' token
+      // is folded to the character's die (1d6), never surfaced raw in
+      // player-facing copy.
       expect(result.payload.featureDescription).toBe(
-        'Ranged attack with the caught missile — normal range 20 ft, long range 60 ft — dealing 1d[martial_arts_die] + DEX modifier Piercing damage on a hit.',
+        'Ranged attack with the caught missile — normal range 20 ft, long range 60 ft — dealing 1d6 + DEX modifier Piercing damage on a hit.',
       );
+      expect(result.payload.featureDescription).not.toContain('[martial_arts_die]');
       // W10(a) spend-on-confirm: the OPEN face spends nothing, and the decline
       // use-row no longer fires (the leg defers its ability_use row to the
       // modal's resolution — the missile-throw lane pins it there).

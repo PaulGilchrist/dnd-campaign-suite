@@ -31,6 +31,8 @@
 //   automation→AutomationEntry        save_result→SaveResultEntry
 //   psionic_sorcery→PsionicSorceryEntry  summons→SummonsEntry
 //   spell_effect→SpellEffectEntry     buff→BuffEntry   music→MusicEntry
+//   temp_hp→TempHpEntry .log-hp-change+.log-temp-hp+i.fa-shield (the dedicated
+//     temp-HP grant row class — owner ruling 2026-12-20 W-LOGFAMILY, digest #7)
 //
 // old->new map: "reverse chronological order" folded into batch order pins (#864:
 // authored order, test never re-sorts); "skips unknown" → generic fallback row pin
@@ -86,6 +88,10 @@ describe('Log container dispatch', () => {
       spellEffect({ id: 'd-spell-effect' }),
       buff({ id: 'd-buff' }),
       { id: 'd-music', type: 'music', mood: 'calm', timestamp: 1700000000000 },
+      // temp_hp — the dedicated temp-HP grant row class (owner ruling
+      // 2026-12-20 W-LOGFAMILY, digest #7); newest type → authored last.
+      { id: 'd-temp-hp', type: 'temp_hp', targetName: 'Frodo', amount: 8,
+        sourceName: 'False Life', description: 'Frodo gains 8 temporary hit points from False Life.', timestamp: 1700000000000 },
     ];
 
     // Registry-coverage law: every ENTRY_COMPONENTS key not owned by a named
@@ -98,6 +104,7 @@ describe('Log container dispatch', () => {
     // Authored pin: expected leaf roots in rendered order (newest first — pins
     // reverse-order rendering too). [root className, distinguishing marker or null]
     const expected = [
+      ['log-entry log-hp-change log-temp-hp', 'i.fa-shield'],
       ['log-entry log-music', null],
       ['log-entry log-buff log-buff-added', null],
       ['log-entry log-spell-effect', null],

@@ -350,10 +350,14 @@ async function grantCelestialResilienceOnShortRest(name, playerStats, campaignNa
   if (selfTempHp == null) return null
 
   const tempHp = setTempHp(name, selfTempHp, campaignName)
+  // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY, digest
+  // #7): temp HP is neither the heal hp_change family nor a bare ability_use —
+  // the grant rides temp_hp with the family's canonical stamps.
   addEntry(campaignName, {
-    type: 'ability_use',
-    characterName: name,
-    abilityName: 'Celestial Resilience',
+    type: 'temp_hp',
+    targetName: name,
+    amount: selfTempHp,
+    sourceName: 'Celestial Resilience',
     description: `${name} gains ${selfTempHp} temporary hit points from Celestial Resilience (short rest).`,
     timestamp: Date.now(),
   }).catch((e) => { console.error('[celestialResilience] Error:', e); });

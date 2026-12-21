@@ -71,16 +71,14 @@ function HeaderNote({ note }) {
   );
 }
 
-function SignChangeName({ entry, isDamage, isZero, isTemp, absorb }) {
+function SignChangeName({ entry, isDamage, isZero, absorb }) {
   const label = isZero && absorb
     ? 'Damage Absorbed by Temp HP'
     : isDamage
       ? (entry.sourceName ? `Takes Damage (${entry.sourceName})` : 'Takes Damage')
       : isZero
         ? (entry.sourceName ? `No HP Change (${entry.sourceName})` : 'No HP Change')
-        : isTemp
-          ? 'Temporary Hit Points'
-          : (entry.sourceName ? `Healed (${entry.sourceName})` : 'Healed');
+        : (entry.sourceName ? `Healed (${entry.sourceName})` : 'Healed');
   return (
     <>
       {entry.isUnconscious && (entry.isPlayer ? 'Knocked Unconscious — ' : 'Defeated — ')}
@@ -121,7 +119,7 @@ function BonusHealing({ details }) {
   );
 }
 
-function PlayerHpDetails({ entry, isDamage, isTemp, absorb }) {
+function PlayerHpDetails({ entry, isDamage, absorb }) {
   return (
     <>
       {entry.damageBreakdown && entry.damageBreakdown.length > 0 ? (
@@ -130,7 +128,7 @@ function PlayerHpDetails({ entry, isDamage, isTemp, absorb }) {
         <span className="log-hp-delta">{formatHpDelta(entry.delta)} HP</span>
       )}
       {absorb && <AbsorbNote absorb={absorb} />}
-      {!isTemp && <span className="log-hp-current"> {entry.currentHp}/{entry.maxHp} remaining</span>}
+      <span className="log-hp-current"> {entry.currentHp}/{entry.maxHp} remaining</span>
       {entry.rollInfo && !isDamage && <span className="log-roll-info"> ({entry.rollInfo})</span>}
       {entry.formula && !isDamage && <span className="log-dice-formula">{entry.formula}</span>}
       {entry.bonusDetails && entry.bonusDetails.length > 0 && !isDamage && <BonusHealing details={entry.bonusDetails} />}
@@ -142,16 +140,16 @@ function PlayerHpDetails({ entry, isDamage, isTemp, absorb }) {
 // (#880/#877 house shape) — zero delta is neither red damage nor green healing;
 // a fully THP-absorbed hit rides the temp-hp shield chrome; resurrection keeps
 // the dove. Rows without the absorb stamp keep the legacy bytes verbatim.
-function hpChangeChrome({ isDamage, isZero, isTemp, isResurrection, isFullAbsorb }) {
+function hpChangeChrome({ isDamage, isZero, isResurrection, isFullAbsorb }) {
   const polarityCls = isFullAbsorb ? 'log-temp-hp'
     : isDamage ? 'log-hp-damage'
       : isZero ? 'log-hp-neutral'
-        : isTemp ? 'log-temp-hp' : 'log-healing';
+        : 'log-healing';
   const iconCls = isResurrection ? 'fa-dove'
     : isDamage ? 'fa-heart-crack'
       : isFullAbsorb ? 'fa-shield'
         : isZero ? 'fa-circle-info'
-          : isTemp ? 'fa-shield' : 'fa-heart';
+          : 'fa-heart';
   return { polarityCls, iconCls };
 }
 
@@ -167,13 +165,12 @@ export function HpChangeEntry({ entry }) {
   // every other row rides the sign-labeled face. Neither face is type-blind any
   // more — the dead/downed legs split monster vs player off entry.isPlayer.
   const isThresholdRow = !!entry.threshold;
-  const isTemp = entry.isTempHp;
   // Resurrection face (2026-11-14 resurrection log-family split): HoUoM moved
   // from type:'healing' into this family, retaining its resurrection:true
   // discriminator — carry the 'Brought Back to Life' chrome (dove icon + badge,
   // reuse of the HealingEntry classes) the old rows rendered.
   const isResurrection = entry.resurrection === true;
-  const { polarityCls, iconCls } = hpChangeChrome({ isDamage, isZero, isTemp, isResurrection, isFullAbsorb });
+  const { polarityCls, iconCls } = hpChangeChrome({ isDamage, isZero, isResurrection, isFullAbsorb });
   return (
     <div className={`log-entry log-hp-change ${polarityCls}${isResurrection ? ' log-resurrection' : ''}`}>
       <div className="log-entry-header">
@@ -187,7 +184,7 @@ export function HpChangeEntry({ entry }) {
           ) : isResurrection ? (
             <>Brought Back to Life{entry.note && <HeaderNote note={entry.note} />}</>
           ) : (
-            <SignChangeName entry={entry} isDamage={isDamage} isZero={isZero} isTemp={isTemp} absorb={absorbInfo} />
+            <SignChangeName entry={entry} isDamage={isDamage} isZero={isZero} absorb={absorbInfo} />
           )}
         </span>
         {isResurrection && <span className="log-resurrection-badge">Resurrection</span>}
@@ -202,7 +199,7 @@ export function HpChangeEntry({ entry }) {
         ) : isFullAbsorb ? (
           <TempHpAbsorbDetails absorb={absorbInfo} />
         ) : (
-          <PlayerHpDetails entry={entry} isDamage={isDamage} isTemp={isTemp} absorb={absorbInfo} />
+          <PlayerHpDetails entry={entry} isDamage={isDamage} absorb={absorbInfo} />
         )}
       </div>
     </div>

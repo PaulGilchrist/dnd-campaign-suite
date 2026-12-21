@@ -426,9 +426,14 @@ describe('executeRallyChoice', () => {
         expect(tempHpService.setTempHp).toHaveBeenCalledWith('Ally1', 8, 'test-campaign');
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestFighter', targetName: 'Ally1', effects: expect.arrayContaining([{ type: 'rally_clear' }]), campaignName: 'test-campaign', rounds: undefined, expireOnCreatureName: 'TestFighter' });
         expect(result.logEntries).toHaveLength(1);
-        expect(result.logEntries[0].type).toBe('ability_use');
-        expect(result.logEntries[0].characterName).toBe('TestFighter');
-        expect(result.logEntries[0].abilityName).toBe('Rally');
+        // #7 (owner ruling 2026-12-20 W-LOGFAMILY): the Rally grant rides the
+        // dedicated temp_hp row class — canonical stamps targetName/amount/
+        // sourceName (temp HP is neither the heal hp_change family nor a bare
+        // ability_use); the die face stays as the row's event detail.
+        expect(result.logEntries[0].type).toBe('temp_hp');
+        expect(result.logEntries[0].targetName).toBe('Ally1');
+        expect(result.logEntries[0].amount).toBe(8);
+        expect(result.logEntries[0].sourceName).toBe('Rally');
         expect(result.logEntries[0].description).toContain('gains 8 temporary hit points');
         expect(result.logEntries[0].d10Roll).toBe(4);
     });

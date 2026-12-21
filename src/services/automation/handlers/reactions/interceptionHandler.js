@@ -7,9 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
-import { addExpiration } from '../../../rules/effects/expirations.js';
 import { parseMagicItemName } from '../../../rules/core/attackWeaponUtils.js';
-import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 const USED_ROUND_KEY = 'interceptionUsedRound';
 
@@ -101,9 +99,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // the hit creature is NOT the holder — 5e public/data/fighting-
         // styles.json:24 "attacks a target other than you"; 2024
         // rules-fightingStyles.js:94 "hits another creature". Placement per
-        // the SESSION-9 fence: AFTER the isReactionSpent latch, BEFORE
-        // upsertProtectionEffect — the refusal precedes EVERY write (zero te
-        // upsert, zero addExpiration, zero heal, zero round-latch spend).
+        // the SESSION-9 fence: AFTER the isReactionSpent latch, BEFORE the
+        // damage-reduction computation — the refusal precedes EVERY write
+        // (zero heal, zero round-latch spend, zero log rows). #10 (owner
+        // ruling 2026-12-20 — W-REACTION): the 2014 Protection-style
+        // Disadvantage te grant this lane used to write here is REMOVED —
+        // the VERIFIED 2024 and 2014 Interception texts are
+        // damage-reduction-only; the Protection fighting style's own
+        // book-backed grant lives in reactionDebuffHandler (type
+        // 'reaction_debuff'), untouched.
         // Token 'self_is_target' REUSED (PP34 mint — the gate-code direction
         // matches exactly: defenderName === playerName, the TARGET direction
         // that mint note reserves it for; cross-direction reuse of
@@ -113,15 +117,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return makePopup(featureName, auto, `${featureName} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`);
     }
 
-    // Campaign-scoped targetEffects: consumers (MonsterCardModal → conditionEffects
-    // targetDisadvantageCount) only read campaign-level targetEffects.
-    await upsertProtectionEffect(defenderName, playerName, campaignName);
-
-    if (defenderName) {
-        addExpiration({ attackerName: playerName, targetName: defenderName, effects: [
-            { type: 'remove_target_effect', effectKey: 'protection', source: playerName, target: defenderName }
-        ], campaignName, rounds: 1 });
-    }
+    // #10 (owner ruling 2026-12-20 — W-REACTION, option (a) REMOVE): the
+    // campaign-scoped 'protection' targetEffects upsert + its rounds:1
+    // remove_target_effect expiration are GONE — the VERIFIED 2024 and 2014
+    // Interception texts are damage-reduction-only (the grant had no book
+    // basis in either edition; the shared-lane ripple was ruled: the
+    // Protection fighting style keeps ITS OWN grant in reactionDebuffHandler
+    // 'reaction_debuff', which this removal leaves byte-intact). What remains
+    // below is the damage-reduction lane, byte-intact.
 
     const originalDamage = attackResult.totalDamage || 0;
 
@@ -149,16 +152,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName} (Reaction) to impose Disadvantage and reduce damage by ${reductionAmount} on ${attackerName}'s attack against ${defenderName}. ${defenderName} healed ${actualHeal} HP.`,
-        targetName: defenderName,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[interception] Error:", e); });
-
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
-        description: `${featureName}: Disadvantage imposed on attack rolls against ${defenderName} until the start of ${playerName}'s next turn.`,
+        description: `${playerName} used ${featureName} (Reaction) to reduce damage by ${reductionAmount} on ${attackerName}'s attack against ${defenderName}. ${defenderName} healed ${actualHeal} HP.`,
         targetName: defenderName,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[interception] Error:", e); });
@@ -193,7 +187,8 @@ async function checkInterceptionRange({ auto, playerName, attackerName, featureN
     // press (CharReactions.handleReactionClick → handleAutomationReaction →
     // executeHandler → setPopupHtml — nothing returned is discarded) = Face-D;
     // row before the unchanged popup. The file has NO refusal helper (its only
-    // addEntry rows are the success ability_use pair), so the row routes
+    // addEntry row is the success ability_use line — #10 removed the second
+    // Disadvantage row with the grant), so the row routes
     // through the fleet refusalLog canon. Token 'out_of_range' REUSED (fleet
     // reaction-family range token — the bardic sibling lane bardicRangeRefusal
     // + reactionDamageHandler :176 twins).
@@ -209,25 +204,12 @@ async function checkInterceptionRange({ auto, playerName, attackerName, featureN
     };
 }
 
-async function upsertProtectionEffect(defenderName, playerName, campaignName) {
-    const storedEffects = [...getRuntimeValue('campaign', 'targetEffects') || []];
-    const protectionEffect = {
-        effect: 'protection',
-        target: defenderName,
-        source: playerName,
-        duration: 'until_start_of_next_turn',
-        timestamp: Date.now(),
-    };
-    const existingIndex = storedEffects.findIndex(
-        te => te.effect === 'protection' && te.target === defenderName
-    );
-    if (existingIndex === -1) {
-        storedEffects.push(protectionEffect);
-    } else {
-        storedEffects[existingIndex] = protectionEffect;
-    }
-    await writeTargetEffectsBucket(storedEffects, campaignName);
-}
+// #10 (owner ruling 2026-12-20 — W-REACTION, option (a) REMOVE): the
+// upsertProtectionEffect function (the 2014 Protection-style Disadvantage te
+// write + its campaign targetEffects bucket read) is DELETED — the VERIFIED
+// 2024 and 2014 Interception texts are damage-reduction-only. The Protection
+// fighting style's own book-backed grant lives in reactionDebuffHandler
+// ('reaction_debuff' → handleAttacksVsAlly), untouched by this removal.
 
 // Round-latch gate — fixpass#849 census F2 ROUND-LATCH FAMILY FIX WAVE BATCH B:
 // the corrupt-latch NaN gate + the spent-latch refusal as ONE file-local gate
@@ -324,7 +306,11 @@ function makePopup(featureName, automation, description) {
 }
 
 function baseDescription(featureName, attackerName, defenderName) {
-    return `<b>${featureName}</b><br/>You interpose yourself between ${attackerName} and ${defenderName}. ${attackerName} and all other creatures have Disadvantage on attack rolls against ${defenderName} until the start of your next turn.`;
+    // #10 (owner ruling 2026-12-20 — W-REACTION): the 2014 Protection-style
+    // "Disadvantage on attack rolls" clause is REMOVED with the te grant —
+    // the VERIFIED 2024 and 2014 Interception texts are damage-reduction-
+    // only; the reduction detail rides attackDetails below (byte-intact).
+    return `<b>${featureName}</b><br/>You interpose yourself between ${attackerName} and ${defenderName}.`;
 }
 
 function attackDetails({ attackEvent, originalDamage, damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal }) {

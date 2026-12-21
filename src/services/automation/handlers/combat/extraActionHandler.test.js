@@ -3,9 +3,10 @@
 // dispatched via automation/index.js `extra_action: handleExtraAction` and
 // fed by thiefsReflexesService-style extra_action infos. Owns: oncePerCombat,
 // firstRoundOnly, uses-limit (default uses, custom recharge label, custom
-// resourceKey, decrement, oncePerCombat force-to-zero), the fresh-round
-// fallback when no combat summary is loaded, gate precedence between the
-// flags, and the unmocked automationInfoPopup success shape.
+// resourceKey, missing-resourceKey refusal — #17 W-RESKEY retired the
+// 'actionSurgeUses' fallback, decrement, oncePerCombat force-to-zero), the
+// fresh-round fallback when no combat summary is loaded, gate precedence
+// between the flags, and the unmocked automationInfoPopup success shape.
 //
 // The oncePerTurn latch seam (actionSurgeUsedThisRound round threading,
 // CLA-004) is owned by extraActionHandler.cla004-once-per-turn.test.js with
@@ -38,6 +39,7 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle } from './extraActionHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../../../services/encounters/combatData.js';
+import { addEntry } from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -45,11 +47,16 @@ const campaignName = 'TestCampaign';
 const playerStats = { name: 'TestHero' };
 const ACTION_NAME = 'Action Surge';
 
+// Post-#17-W-RESKEY production shape: every extra_action disk row DECLARES
+// its resourceKey (the handler's `|| 'actionSurgeUses'` fallback is retired —
+// a missing key is a loud refusal, pinned in the uses-limit lane below). The
+// helper carries the declared key as its default; the defect face overrides
+// it with undefined.
 function makeAction(automation = {}) {
   return {
     name: ACTION_NAME,
     description: 'Instantly take another action',
-    automation: { ...automation },
+    automation: { resourceKey: 'actionSurgeUses', ...automation },
   };
 }
 
@@ -175,13 +182,43 @@ describe('extraActionHandler.handle', () => {
       expectUsesSet('customUses', 2);
     });
 
-    it('defaults uses to 1 and resourceKey to actionSurgeUses when missing', async () => {
+    it('defaults uses to 1 when missing, spending the declared key', async () => {
       seedStore({ actionSurgeUses: 1 });
 
       const result = await handle(makeAction({}), playerStats, campaignName);
 
       expectSuccess(result);
       expectUsesSet('actionSurgeUses', 0);
+    });
+
+    // #17 W-RESKEY (owner ruling 2026-12-20): the `|| 'actionSurgeUses'`
+    // fallback is RETIRED — every extra_action disk row declares its key.
+    // A row declaring none is a data defect: validate-first LOUD refusal
+    // BEFORE every gate (the turn gate stamps a latch — zero writes on the
+    // defect face), no action_surge_refused row (developer guard — NOT an
+    // already-used row), never a fabricated key.
+    it('refuses loudly with zero writes when the row declares no resourceKey', async () => {
+      seedStore({ actionSurgeUses: 1 });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(makeAction({ resourceKey: undefined }), playerStats, campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe(ACTION_NAME);
+        expect(result.payload.description).toBe('Action Surge could not be used — its automation declares no resource key. Nothing was spent.');
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[extraActionHandler] Refusing Action Surge — its automation declares no resourceKey:',
+          'TestHero',
+        );
+        // Validate-first: BEFORE every gate — zero writes, zero log rows,
+        // zero combat reads (the refusal precedes gateOncePerCombat).
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(loadCombatSummary).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 
@@ -227,7 +264,7 @@ describe('extraActionHandler.handle', () => {
 
   describe('success popup payload', () => {
     it('returns the full automationInfoPopup shape including automationType', async () => {
-      const auto = { type: 'action_surge', uses: 1 };
+      const auto = { type: 'action_surge', uses: 1, resourceKey: 'actionSurgeUses' };
       seedStore({ actionSurgeUses: 1 });
 
       const result = await handle(makeAction(auto), playerStats, campaignName);

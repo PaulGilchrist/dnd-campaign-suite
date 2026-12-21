@@ -18,7 +18,8 @@
  *        honestly tested here rather than in separate lanes):
  *        resolveBanishmentTargets precedence chain L143-170 (metaCtx > automation.targetName
  *        > action.targetName > resolveTarget success leg) + missing-automation `|| {}` L204;
- *        save-lane options L248-254 (dcSuccess:'none', metamagicHeighten → disadvantage);
+ *        save-lane options L248-254 (dcSuccess:'none', metamagicHeighten → disadvantage on
+ *        BOTH the config and the NPC dice — CLA-219, #907 shape);
  *        NPC-auto-roll vs player-listener dispatch gate L246/L258-262; second
  *        getCombatContext null concentration guard L234-237; banishFailingTarget falsy and
  *        non-array condition reads + incap dedupe L68-71; meta merge-not-replace L74-82;
@@ -254,7 +255,7 @@ describe('banishmentHandler.handle edge cases', () => {
       });
     });
 
-    it('flags disadvantage when metaCtx.metamagicHeighten is set', async () => {
+    it('flags disadvantage when metaCtx.metamagicHeighten is set — and it RIDES the NPC dice (CLA-219, #907 shape)', async () => {
       const action = makeBanishmentAction({
         automation: { targetName: 'Goblin' },
         metaCtx: { metamagicHeighten: true },
@@ -264,10 +265,15 @@ describe('banishmentHandler.handle edge cases', () => {
 
       // NPC target (primeDefaults boards goblinNpc): the prompt-free auto
       // lane carries the same config (bug-animal-friendship-npc-saveroll-
-      // prompt-mounts-stale-after-auto-resolve).
+      // prompt-mounts-stale-after-auto-resolve)...
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: true,
       }, expect.anything());
+      // ...and the Heightened disadvantage transports onto the NPC dice
+      // (rollSaveForCreature's 4th positional — disadvantage), like every
+      // other spell's save lane (this lane has no Restore Balance consume
+      // seam — the raw cast-time flag rides both legs).
+      expect(rollSaveForCreature).toHaveBeenCalledWith(goblinNpc(), 'CHA', DC, true, false);
       expect(createSaveListener).not.toHaveBeenCalled();
     });
 

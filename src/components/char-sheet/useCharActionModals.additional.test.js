@@ -79,6 +79,11 @@ const makeArgs = () => ({
   playerStats: { name: 'TestCharacter', class: { name: 'Fighter' } },
   campaignName: 'test-campaign',
   mapName: null,
+  // W-COND-OA #30 sibling threading: CharActions.jsx:348 passes the sheet's
+  // net condition attack mode into this hook; the positional pin below proves
+  // it is forwarded to useCombatSuperiorityModal's options bag (the Riposte
+  // fold lane).
+  conditionAttackMode: 'disadvantage',
   popupHtml: null,
   setPopupHtml: vi.fn(),
   rollDamage: vi.fn(),
@@ -122,8 +127,13 @@ describe('useCharActionModals — seam invariants', () => {
 
     const { result } = renderHook(() => useCharActionModals(args));
 
+    // W-COND-OA #30 sibling: the hook's 5th arg is the options bag — the
+    // sheet's net condition attack mode rides it so the Riposte
+    // superiority-die roll lane can fold a blinded attacker's conditions
+    // into forcedMode (max-params law — one object param, not a 6th arg).
     expect(useCombatSuperiorityModal).toHaveBeenCalledWith(
-      args.playerStats, args.campaignName, args.rollAttack, args.rollDamage, args.setPopupHtml,
+      args.playerStats, args.campaignName, args.rollAttack, args.rollDamage,
+      { onPopupHtml: args.setPopupHtml, conditionAttackMode: args.conditionAttackMode },
     );
     expect(result.current.combatSuperiorityModal).toBe(superiority.combatSuperiorityModal);
     expect(result.current.setCombatSuperiorityModal).toBe(superiority.setCombatSuperiorityModal);

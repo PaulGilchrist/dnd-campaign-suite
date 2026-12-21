@@ -209,4 +209,33 @@ describe('restoreBalanceHandler.handle', () => {
         expect(armRestoreBalance.mock.calls).toEqual([]);
         expect(addEntry.mock.calls).toEqual([]);
     });
+
+    // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+    // the lane-7 pin above corrupts the STORED bucket. Here the stored bucket
+    // is ABSENT — the corrupt usesMax leg (CHA-modifier arithmetic over
+    // playerStats: bonus 'abc' → Math.max(1, 'abc') = NaN) flows into
+    // currentUses the same way → `NaN <= 0` FALSE → the zero gate would PASS
+    // → the spend would write NaN−1. The single-operand guard validates the
+    // resolved counter REGARDLESS of stored presence.
+    it('corrupt uses max (CHA-modifier arithmetic) + ABSENT stored uses refuses loudly with zero writes and never consults armed state (wave-77 absent-stored ruling, digest #25)', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        mockRuntime({ uses: null }); // stored ABSENT
+
+        const result = await handle(
+            action,
+            makePlayerStats({ abilities: [{ name: 'Charisma', bonus: 'abc' }] }),
+            campaignName
+        );
+
+        expect(result).toEqual(armedPopup(
+            'Restore Balance could not be used — its stored restoreBalanceUses counter is invalid. Nothing was spent.'
+        ));
+        expect(consoleError).toHaveBeenCalledTimes(1);
+        // Zero-spend census: nothing written, armed, or logged — the guard
+        // sits above the armed check (like the corrupt-stored face).
+        expect(isRestoreBalanceArmed).not.toHaveBeenCalled();
+        expect(setRuntimeValue.mock.calls).toEqual([]);
+        expect(armRestoreBalance.mock.calls).toEqual([]);
+        expect(addEntry.mock.calls).toEqual([]);
+    });
 });

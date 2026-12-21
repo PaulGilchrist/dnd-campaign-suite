@@ -16,20 +16,22 @@ export async function handle(action, playerStats, campaignName) {
     const storedUses = getRuntimeValue(playerName, usesKey);
     const currentUses = Number(storedUses ?? usesMax);
 
-    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 7 — the
-    // autoRerollHandler:315-334 twin): a corrupt stored bucket coerces to NaN,
-    // and `NaN <= 0` is FALSE — the zero gate below would PASS and the spend
-    // would write NaN−1 (counter back to "full" = infinite uses). TWO-operand
-    // presence form: the usesMax leg is CHA-modifier arithmetic over
-    // playerStats (not provably finite from this expression — the landed
-    // proficiency-default twin uses the same form), so only a PRESENT
-    // non-finite stored bucket is refused; an absent key keeps the rules-true
-    // usesMax baseline. The guard sits ABOVE the armed check (a corrupt
-    // counter never consults armed state, matching the zero-uses face).
-    // Refuse loudly naming the defect, ZERO writes (no spend, no arm), no
-    // refusal row. Finiteness, not typeof.
-    if (storedUses != null && !Number.isFinite(currentUses)) {
-        console.error(`[restoreBalanceHandler] Refusing Restore Balance spend — stored ${usesKey} is not a finite number:`, playerName, storedUses);
+    // Validate-first guard (fixpass#842 NaN-GATE TIER-2 FENCE S lane 7, the
+    // autoRerollHandler:315-334 twin — SINGLE-operand form per the SESSION 29
+    // wave-77 absent-stored ruling, digest #25 residual): a corrupt stored
+    // bucket coerces to NaN, AND — the divergent face the TIER-2 two-operand
+    // presence form missed (stored absent → first operand FALSE) — an ABSENT
+    // stored bucket flows the non-finite usesMax leg (CHA-modifier arithmetic
+    // over playerStats — not provably finite) into currentUses the same way.
+    // `NaN <= 0` is FALSE: the zero gate below would PASS and the spend would
+    // write NaN−1 (counter back to "full" = infinite uses). The guard validates
+    // the resolved counter's finitude REGARDLESS of stored presence (the
+    // healingHandler:626 / reactionDamageHandler:181 fail-closed idiom). The
+    // guard sits ABOVE the armed check (a corrupt counter never consults armed
+    // state, matching the zero-uses face). Refuse loudly naming the defect,
+    // ZERO writes (no spend, no arm), no refusal row. Finiteness, not typeof.
+    if (!Number.isFinite(currentUses)) {
+        console.error(`[restoreBalanceHandler] Refusing Restore Balance spend — ${usesKey} is not a finite number (corrupt stored bucket or corrupt uses max):`, playerName, { storedUses, usesMax });
         return {
             type: 'popup',
             payload: {

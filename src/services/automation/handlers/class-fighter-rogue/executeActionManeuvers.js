@@ -219,7 +219,13 @@ const BONUS_EFFECT_APPLIERS = {
     advantage_and_damage: async ({ maneuver, playerStats, campaignName, dieValue, targetName }) => {
         await setRuntimeValue(playerStats.name, 'feintingAttackDieValue', dieValue, campaignName);
         const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-        const currentRound = getCurrentCombatRound();
+        // B5-11 canonical read (#889 family completion — the Feinting-Attack
+        // twin of the weaponMasteryHandler Vex/Sap stamps; sibling copy of
+        // executeManeuver.js applyAdvantageAndDamage): threaded campaignName.
+        // The unthreaded read resolved the constant 1 (combatData.js:80/:113 —
+        // getCombatSummary(undefined) is null) and persisted a wrong
+        // appliedRound into the te row from round 2 onward.
+        const currentRound = getCurrentCombatRound(campaignName);
         const newEffect = {
             target: playerStats.name,
             source: maneuver.name,
@@ -495,6 +501,9 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
         await expendSuperiorityDie(playerStats, campaignName, expendedDie, superiorityDice);
     }
 
+    // Popup-fallback open row (no-picker movement effects — the die is spent AT
+    // handle time above, so the declarative wording is not "before resolution"
+    // here). The picker branch below builds its OWN honest row (#26).
     const logEntry = {
         type: 'ability_use',
         characterName: playerStats.name,
@@ -528,7 +537,21 @@ export async function executeMovementManeuver(action, playerStats, campaignName,
                 options,
                 description,
             },
-            logEntries: [logEntry],
+            // #26 honesty (owner ruling 2026-12-20 W-LOGFAMILY, the #866
+            // precedent): NO declarative effect claim on the OPEN row — the row
+            // flushes while the picker is open, BEFORE the maneuver resolves (a
+            // cancelled pick gains nothing and spends nothing). The
+            // picker-instruction wording mirrors the Commander's Strike open row
+            // above; the confirm leg's grant row (executeBaitAndSwitchChoice,
+            // combatSuperiorityUtils.js) records what landed. The popup fallback
+            // below spends at handle time (no picker, no cancel face) and keeps
+            // the declarative wording — the claim is not "before resolution" there.
+            logEntries: [{
+                type: 'ability_use',
+                characterName: playerStats.name,
+                abilityName: maneuver.name,
+                description: `Used ${maneuver.name}. ${dieDescription} Choose yourself or a willing ally to gain +${dieValue} AC until the start of your next turn.`,
+            }],
         };
     }
 

@@ -404,6 +404,41 @@ describe('psionicStrikeHandler', () => {
             expect(addEntry).not.toHaveBeenCalled();
         });
 
+        // Digest #25 absent-stored DIVERGENT face (SESSION 29 wave-77 ruling):
+        // the lane-4 pin above corrupts the STORED bucket. Here the stored
+        // bucket is ABSENT — the corrupt _trackedResources max ('abc' survives
+        // the `?? 6` leg) flows into currentUses RAW → Number('abc') = NaN →
+        // `NaN <= 0` FALSE → the zero gate would PASS → the strike commit's
+        // spend would write NaN−1 (counter back to "full" = infinite uses).
+        // The single-operand guard validates the resolved counter REGARDLESS
+        // of stored presence.
+        it('corrupt tracked max + ABSENT stored psionicEnergy refuses loudly with zero writes and no refusal row (wave-77 absent-stored ruling, digest #25)', async () => {
+            const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+            getRuntimeValue.mockImplementation((player, key) => {
+                if (key === 'psionicEnergy') return null;
+                return null;
+            });
+
+            const result = await handle(makeAction(), makePlayerStats({ _trackedResources: { psionicEnergy: { max: 'abc' } } }), 'test-campaign');
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Psionic Strike',
+                    description: 'Psionic Strike could not be used — its stored psionicEnergy counter is invalid. Nothing was spent.',
+                    automation: DEFAULT_ACTION.automation,
+                },
+            });
+            expect(consoleError).toHaveBeenCalledTimes(1);
+            expect(rollExpression).not.toHaveBeenCalled();
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            // Developer guard: a corrupt pool is NOT an exhaustion face — no row.
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
         it('unset stored psionicEnergy flows the defaultMax baseline — fresh creature spends from the max (NaN-GATE FENCE S lane 4 unset pin)', async () => {
             // Fresh creature: the key is absent — the rules-true defaultMax
             // flows (6 with no tracked resources) and the strike spends from it.

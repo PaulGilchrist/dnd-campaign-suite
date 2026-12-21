@@ -60,6 +60,14 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     // action-stealing condition is active; siblings still fold.
     ['visible_effect suppressed when incapacitated, sibling survives', { conditions: ['incapacitated'], saveModifiers: [adv({ condition: 'visible_effect' }), adv()] }, { cannotAct: true, concentrationBroken: true, saveAdvantageCount: 1 }],
     ['visible_effect applies when not incapacitated', { saveModifiers: [adv({ condition: 'visible_effect' })] }, { saveAdvantageCount: 1 }],
+    // #22 Danger Sense (2024): the not_incapacitated token shares the
+    // visible_effect suppression family (sheet badge parity with the census
+    // saveRollAdvantage.js isTargetIncapacitated).
+    ['not_incapacitated suppressed when incapacitated, sibling survives', { conditions: ['incapacitated'], saveModifiers: [adv({ condition: 'not_incapacitated', abilities: ['DEX'] }), adv()] }, { cannotAct: true, concentrationBroken: true, saveAdvantageCount: 1 }],
+    ['not_incapacitated applies when not incapacitated (abilities tracked, not count)', { saveModifiers: [adv({ condition: 'not_incapacitated', abilities: ['DEX'] })] }, { saveAdvantageAbilities: ['DEX'] }],
+    // #22 Gnomish Cunning (2024 corrected disk shape — NO condition + the
+    // ability list, PHB-2024 p.191): the abilities channel tracks per-ability.
+    ['unconditional ability-tagged save advantage tracks abilities, not count', { saveModifiers: [adv({ abilities: ['INT', 'WIS', 'CHA'] })] }, { saveAdvantageAbilities: ['INT', 'WIS', 'CHA'] }],
     // Plain + attack-target counts
     ['plain save advantage bumps count only', { saveModifiers: [adv()] }, { saveAdvantageCount: 1 }],
     ['plain save disadvantage bumps count only', { saveModifiers: [dis()] }, { saveDisadvantageCount: 1 }],
@@ -84,11 +92,14 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     ['pass_without_trace default bonus 10', { saveModifiers: [{ target: 'saving_throw', effect: 'pass_without_trace' }] }, { passWithoutTraceBonus: '10' }],
     ['pass_without_trace explicit bonus', { saveModifiers: [{ target: 'saving_throw', effect: 'pass_without_trace', bonusExpression: '+5' }] }, { passWithoutTraceBonus: '+5' }],
     // save_bonus TAGGED-TOKEN grammar (owner ruling 2026-12-18 SESSION 25 Wave
-    // 6): the appended token carries the modifier's TRUE source so the sheet
-    // chips name it; expression stringifies the bonus (token format only —
-    // value selection unchanged).
-    ['save_bonus appends a token tagged with the modifier source', { saveModifiers: [{ source: 'Racial Shifting', target: 'saving_throw', effect: 'save_bonus', bonusExpression: 'wisdom_modifier' }] }, { saveBonusExpression: [{ source: 'Racial Shifting', expression: 'wisdom_modifier' }] }],
-    ['save_bonus defaults the expression to 0 and tracks abilities', { saveModifiers: [{ source: 'Test Feature', target: 'saving_throw', effect: 'save_bonus', abilities: ['CON'] }] }, { saveBonusAbilities: ['CON'], saveBonusExpression: [{ source: 'Test Feature', expression: '0' }] }],
+    // 6) + PER-TOKEN SCOPE (owner ruling #48/#909 — B3-12 documented shape):
+    // the appended token carries the modifier's TRUE source so the sheet chips
+    // name it; a SCOPED modifier stamps its ability list on the token itself
+    // (abilities present = scoped); an unscoped modifier stamps NO field
+    // (= all saves by definition — the flat saveBonusAbilities union gate is
+    // retired). expression stringifies the bonus.
+    ['save_bonus appends an unscoped token tagged with the modifier source (no abilities field = all saves)', { saveModifiers: [{ source: 'Racial Shifting', target: 'saving_throw', effect: 'save_bonus', bonusExpression: 'wisdom_modifier' }] }, { saveBonusExpression: [{ source: 'Racial Shifting', expression: 'wisdom_modifier' }] }],
+    ['save_bonus defaults the expression to 0 and stamps the scoped abilities on the token (per-token scope; the union lane is retired)', { saveModifiers: [{ source: 'Test Feature', target: 'saving_throw', effect: 'save_bonus', abilities: ['CON'] }] }, { saveBonusExpression: [{ source: 'Test Feature', expression: '0', abilities: ['CON'] }] }],
     ['str_check_disadvantage', { saveModifiers: [{ target: 'check', effect: 'str_check_disadvantage' }] }, { strCheckDisadvantage: true }],
     ['ray_of_enfeeble_damage_reduction', { saveModifiers: [{ target: 'saving_throw', effect: 'ray_of_enfeeble_damage_reduction' }] }, { rayOfEnfeebleDamageReduction: true }],
     // Single-flag specialEffects table (owned here per #998) — one row each
@@ -149,9 +160,6 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     // but addUniqueReason skips the undefined ability.
     hex_ability_check_disadvantage: { abilityCheckDisadvantageAbilities: [] },
     dex_save_disadvantage: { slowDexSaveDisadvantage: true, saveDisadvantage: ['dex'] },
-    // #1373(b): newly registered Heroism companion te — bare fold pushes WIS +
-    // count, reason falls back to 'Heroism' when the te carries no source.
-    wisdom_save_advantage: { saveAdvantageAbilities: ['WIS'], saveAdvantageCount: 1, saveAdvantageReasons: ['Heroism'] },
     disadvantage_perception_checks: { abilityCheckDisadvantage: true },
     // Same empty-list footgun as the hex sibling (:528 creates before guard).
     enhance_ability: { abilityCheckAdvantageAbilities: [] },
@@ -226,5 +234,30 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['MA-1531 attached stamps attachedBy from source', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, { attachedBy: 'Darkmantle 1' }],
   ])('%s', (_name, options, expected) => {
     expect(folded(options)).toEqual(expected);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Owner ruling #20(c) (2026-12-20) — the blanket-while-poisoned Protection
+// from Poison face is RETIRED (RAW scopes the grant to "saving throws against
+// being poisoned" / "to avoid or end the Poisoned condition"; the scoped faces
+// live in saveRollAdvantage.js isProtectionFromPoisonSaveAdvantage +
+// conditionSaveService.js hasProtectionFromPoisonAdvantage). Owner ruling #21
+// (2026-12-20) — the Heroism wisdom_save_advantage companion te is RETIRED
+// (neither edition's Heroism grants a save advantage): stamp + handler +
+// registry entry removed together; the key is now inert like any unknown key.
+// Exact-diff pins: the retired faces move ZERO bytes.
+// ---------------------------------------------------------------------------
+
+describe('computeConditionEffects — retired faces move zero bytes (#20c/#21)', () => {
+  it('PfP active + poisoned condition: no blanket save advantage (condition bytes only)', () => {
+    expect(folded({ conditions: ['poisoned'], isProtectionFromPoisonActive: true })).toEqual({
+      attackDisadvantageCount: 1,
+      abilityCheckDisadvantage: true,
+    });
+  });
+
+  it('the retired wisdom_save_advantage key is inert — no fold, no crash (#21)', () => {
+    expect(folded({ targetEffects: [{ effect: 'wisdom_save_advantage', source: 'Heroism' }] })).toEqual({});
   });
 });

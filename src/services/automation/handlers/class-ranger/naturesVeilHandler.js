@@ -8,7 +8,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || "Nature's Veil";
-    const resourceKey = auto.resourceKey || 'naturesVeilUses';
+    // #17 W-RESKEY (owner ruling 2026-12-20, sub-question (a)): the
+    // `|| 'naturesVeilUses'` default is RETIRED — it mirrored the disk-declared
+    // key exactly (2024/classes.json Ranger lv14 declares
+    // resourceKey: "naturesVeilUses"), so it was a dead correct-key launder.
+    // Validate-first LOUD refusal: console.error + honest popup, ZERO writes,
+    // no refusal-log row (a data defect is NOT a W13 exhaustion row).
+    const resourceKey = auto.resourceKey;
+    if (!resourceKey) {
+        console.error('[naturesVeilHandler] Refusing uses spend — automation declares no resourceKey:', playerName, featureName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName} could not be used — its automation declares no resource key. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
 
     const storedUses = getRuntimeValue(playerName, resourceKey, campaignName);
     const trackedMax = playerStats._trackedResources?.[resourceKey]?.current;

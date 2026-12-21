@@ -1,34 +1,45 @@
-// @maintained-by-ai 2026-10-19
-// interceptionHandler companion lane: UPSERT PROTECTION EFFECT (upsertProtectionEffect,
-// interceptionHandler.js L141-159) — the campaign-scoped targetEffects store write bytes.
+// @maintained-by-ai 2026-12-20
+// interceptionHandler companion lane: the #10 REMOVAL (owner ruling 2026-12-20
+// — W-REACTION, option (a)) — the success path writes ZERO campaign
+// targetEffects and ZERO expirations. The pre-ruling upsertProtectionEffect
+// (the 2014 Protection-style Disadvantage te write + its rounds:1
+// remove_target_effect expiration) is DELETED: the VERIFIED 2024 and 2014
+// Interception texts are damage-reduction-only. The Protection fighting
+// style's own book-backed grant lives in reactionDebuffHandler ('reaction_
+// debuff' → handleAttacksVsAlly) and is NOT this file's lane.
 //
 // Reactions family map (interceptionHandler tests; each lane owns what it pins):
 //  - .test.js (main):        early-return gates (no attack, shield/weapon, range).
 //  - .consumption.test.js:   isReactionSpent latch, stampInterceptionRound mark,
-//                            blocked-path no-writes, rounds:1 addExpiration (owns the ONLY
-//                            addExpiration pin — not pinned here; barrel mocked for isolation).
+//                            blocked-path no-writes (owns the addExpiration-never
+//                            pins after the #10 removal).
 //  - .damage.test.js:        reduction math, damage bonus resolution, heal amounts.
 //  - .description.test.js:   popup text templates.
-//  - .logging.test.js:       addEntry ability_use bytes.
+//  - .logging.test.js:       addEntry ability_use bytes (the single success row).
 //  - .returnValue.test.js:   popup envelope shape every path.
-//  - THIS file:            the positive targetEffects write — push vs in-place-replace
-//                          branches of upsertProtectionEffect, exact stored-array bytes,
-//                          duration + refreshed timestamp, unrelated-effect survival.
+//  - THIS file:            the #10 absence census — zero te bucket read/write,
+//                          zero expiration, a foreign protection te for the SAME
+//                          defender surviving byte-intact (the sharpest
+//                          falsifier: the removal must not clobber anyone
+//                          else's grant), and the damage-reduction lane proving
+//                          byte-intact alongside it.
 //
 // te-ownership split: generic te-removal semantics live at the target-effect-removal lane
 // (#831); the registry golden-once for 'protection' lives in targetEffectDefinitions.test.js
 // (#820) — keys here are sourced FROM the registry, never hand-typed.
-// Filter defect watch (#871 class): upsert filter is `te.effect === 'protection' &&
-// te.target === defenderName`. Fixtures co-locate (a) a same-target different-effect te and
-// (b) a same-source same-target different-effect te so any target-only / effect-only /
-// source+target-without-effect filter over-removes or clobbers and is CAUGHT here.
-// Current handler filter verified: no over-removal defect.
 //
-// Old -> new map:
-//  'pushes new protection effect when none exists'  -> test 1 (exact bytes, preserved survivors)
-//  'updates existing protection effect …'            -> test 2 (exact bytes, refreshed ts)
-//  'does not add protection effect for different defender' (title lied — it asserted an ADD)
-//                                                    -> consolidated into test 1 (target falsifier)
+// Old -> new map (the pre-#10 upsert pins, flipped per the ruling — never deleted):
+//  'pushes the exact protection effect while preserving every unrelated stored effect'
+//                                                    -> test 1 (ZERO te writes; the
+//                                                       stored array — including a
+//                                                       protection te for the SAME
+//                                                       defender — survives byte-intact)
+//  'replaces an existing protection for the same defender in place …'
+//                                                    -> test 2 (the stale same-defender
+//                                                       protection is NOT replaced —
+//                                                       nothing is written; the
+//                                                       damage-reduction lane stays
+//                                                       byte-intact)
 //
 // Deterministic: handler unmocked (#791); runtime store faithful keyed by
 // (characterKey, propertyName) (#934); explicit combat-context defaults (#872); fixed
@@ -77,6 +88,7 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 // ── Imports ─────────────────────────────────────────────────────
 
 import { handle } from './interceptionHandler.js';
+import * as expirations from '../../../rules/effects/expirations.js';
 
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
@@ -131,7 +143,7 @@ function withStoredEffects(effects) {
 
 // ── Tests ───────────────────────────────────────────────────────
 
-describe('interceptionHandler upsertProtectionEffect (campaign targetEffects write)', () => {
+describe('interceptionHandler #10 removal (zero targetEffects writes)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         withStoredEffects(null);
@@ -153,54 +165,47 @@ describe('interceptionHandler upsertProtectionEffect (campaign targetEffects wri
         useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
     });
 
-    it('pushes the exact protection effect while preserving every unrelated stored effect', async () => {
-        // Two distinct falsifiers for the upsert filter (#871 over-removal class):
-        // a target-only filter would clobber the first; an effect-only filter the second.
+    it('the success path writes ZERO campaign targetEffects — a stored protection te for the SAME defender survives byte-intact', async () => {
+        // The sharpest falsifier for the removal: the stored bucket carries a
+        // protection te for the very defender Interception protects (e.g. a
+        // Protection fighting style's own grant) plus two near-miss effects.
+        // The pre-#10 handler upserted over the same-defender slot; the fixed
+        // handler must leave the WHOLE array untouched — zero writes, zero
+        // bucket reads (the lane no longer consults it at all).
+        const sameDefenderProtection = { effect: PROTECTION, target: defenderName, source: 'GuardianFighter', duration: 'until_start_of_next_turn', timestamp: 100 };
         const nearMissSameTarget = { effect: NEAR_MISS, target: defenderName, source: 'Archmage', duration: '1_round', timestamp: 300 };
-        const protectionOtherDefender = { effect: PROTECTION, target: 'OtherDefender', source: 'OldSource', duration: 'until_start_of_next_turn', timestamp: 100 };
-        withStoredEffects([nearMissSameTarget, protectionOtherDefender]);
+        const protectionOtherDefender = { effect: PROTECTION, target: 'OtherDefender', source: 'OldSource', duration: 'until_start_of_next_turn', timestamp: 200 };
+        withStoredEffects([sameDefenderProtection, nearMissSameTarget, protectionOtherDefender]);
 
-        await handle(action, playerStats, campaignName, mapName);
+        const result = await handle(action, playerStats, campaignName, mapName);
 
-        expect(teWrites()).toHaveLength(1);
-        expect(teWrites()[0]).toEqual([
-            'campaign',
-            'targetEffects',
-            [
-                nearMissSameTarget, // exact bytes — untouched
-                protectionOtherDefender, // exact bytes — untouched
-                {
-                    effect: PROTECTION,
-                    target: defenderName,
-                    source: playerName,
-                    duration: 'until_start_of_next_turn',
-                    timestamp: expect.any(Number),
-                },
-            ],
-            campaignName,
-        ]);
+        // The success face still renders (the damage-reduction lane is intact).
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('interpose yourself');
+        // Zero te bucket traffic in BOTH directions.
+        expect(teWrites()).toHaveLength(0);
+        expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');
+        // Zero expiration (the rounds:1 remove_target_effect went with the grant).
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        // The ONLY runtime-store write left on the success path is the round
+        // latch (the consumption lane — untouched by the ruling).
+        const charWrites = useRuntimeState.setRuntimeValue.mock.calls.filter(
+            ([characterKey]) => characterKey !== 'campaign'
+        );
+        expect(charWrites).toEqual([[playerName, 'interceptionUsedRound', { round: 1, activeCreature: attackerName, lastAttackTimestamp: 1000 }, campaignName]]);
     });
 
-    it('replaces an existing protection for the same defender in place, refreshing source and timestamp, without clobbering a same-source different-effect effect', async () => {
-        // Same-source+same-target foreign te: a source&&target filter missing the effect-key
-        // check would replace THIS (#871 defect) instead of the stale protection slot.
-        const staleProtection = { effect: PROTECTION, target: defenderName, source: 'OldSource', duration: 'until_start_of_next_turn', timestamp: 100 };
-        const sameSourceForeign = { effect: NEAR_MISS, target: defenderName, source: playerName, duration: '1_round', timestamp: 300 };
-        withStoredEffects([staleProtection, sameSourceForeign]);
+    it('the removal leaves the damage-reduction lane byte-intact — reduction rolls, heal applies, popup composes', async () => {
+        diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8], modifier: 0 });
+        damageUtils.getCombatContext.mockResolvedValue({ round: 1, activeCreatureName: attackerName, creatures: [] });
 
-        await handle(action, playerStats, campaignName, mapName);
+        const result = await handle(action, playerStats, campaignName, mapName);
 
-        expect(teWrites()).toHaveLength(1);
-        const [, , written] = teWrites()[0];
-        expect(written).toHaveLength(2); // replaced in place — no duplicate pushed
-        expect(written[0]).toEqual({
-            effect: PROTECTION,
-            target: defenderName,
-            source: playerName, // stale 'OldSource' replaced
-            duration: 'until_start_of_next_turn',
-            timestamp: expect.any(Number),
-        });
-        expect(written[0].timestamp).toBeGreaterThan(100); // refreshed, not merged in
-        expect(written[1]).toEqual(sameSourceForeign); // exact bytes — survives
+        // The reduction math ran with the authored expression (1d10 + prof 3).
+        expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10');
+        expect(result.payload.description).toContain('Interception damage reduction: 1d10(8) + 3 = <b>11</b>');
+        expect(result.payload.description).toContain('Reduced damage: <b>1</b>');
+        // The no-book-basis Disadvantage claims are gone from the popup.
+        expect(result.payload.description).not.toContain('Disadvantage');
     });
 });

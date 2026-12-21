@@ -513,6 +513,7 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
         campaignName,
         mapName,
         characters,
+        conditionAttackMode,
         getRuntimeValue,
         setRuntimeValue,
         setPopupHtml,
@@ -917,7 +918,6 @@ const CharActions = function CharActions({ playerStats, campaignName, exhaustion
                 cannotAct={cannotAct}
                 mapName={mapName}
                 onAttackClick={handleAttackClick}
-                onResolveAttackDamage={resolveAttackDamage}
                 onResolveSpellDamage={resolveSpellDamage}
                 onAutomationAction={handleAutomationAction}
                 getWeaponMastery={getWeaponMastery}

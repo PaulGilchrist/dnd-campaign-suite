@@ -37,10 +37,13 @@ const mockRollAttack = vi.fn();
 const mockRollDamage = vi.fn();
 const mockOnPopupHtml = vi.fn();
 
-// Opens the modal and confirms — the exact seam every test drives.
-async function openAndConfirm(modalPayload, selected = [], singleUseManeuverName) {
+// Opens the modal and confirms — the exact seam every test drives. The
+// options bag's conditionAttackMode is the sheet's net condition attack mode
+// (W-COND-OA #30 sibling threading); existing callers omit it → undefined →
+// byte-identical shape.
+async function openAndConfirm(modalPayload, selected = [], singleUseManeuverName, conditionAttackMode) {
   const { result } = renderHook(() =>
-    useCombatSuperiorityModal(mockPlayerStats, mockCampaignName, mockRollAttack, mockRollDamage, mockOnPopupHtml)
+    useCombatSuperiorityModal(mockPlayerStats, mockCampaignName, mockRollAttack, mockRollDamage, { onPopupHtml: mockOnPopupHtml, conditionAttackMode })
   );
   act(() => {
     result.current.setCombatSuperiorityModal(modalPayload);
@@ -188,6 +191,32 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
         })
       );
     });
+
+    // W-COND-OA #30 sibling — the multi-selection lane's dispatchAttackRollResult
+    // call site threads the mode through the SAME shared fold as the single-use
+    // Riposte lane; the exact pins above stay green with the mode absent
+    // (foldConditionAttackMode(undefined) → undefined — byte-identical).
+    it('blinded attacker (conditionAttackMode=disadvantage): the multi-selection attack_roll lane folds the condition face into forcedMode', async () => {
+      onCombatSuperioritySelected.mockResolvedValue(attackRollResult({
+        attack: { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' },
+        targetName: 'Troll',
+        dieValue: 2,
+        baseDamageFormula: '1d6 + 3',
+      }));
+
+      await openAndConfirm(selectionModal, ['Riposte'], undefined, 'disadvantage');
+
+      expect(mockRollAttack).toHaveBeenCalledWith('Riposte', 8, {
+        targetName: 'Troll',
+        forcedMode: 'disadvantage',
+        isOpportunityAttack: true,
+        autoDamageFormula: '1d6 + 3 + 2 [Superiority]',
+        autoDamageName: 'Riposte (Riposte)',
+        damageType: 'Slashing',
+        autoDamageRollResult: null,
+        superiorityDieValue: 2,
+      });
+    });
   });
 
   describe('single-use maneuver path', () => {
@@ -282,6 +311,40 @@ describe('useCombatSuperiorityModal - handleCombatSuperiorityConfirm', () => {
           superiorityDieValue: 3,
         })
       );
+    });
+
+    // W-COND-OA #30 sibling (owner ruling 2026-12-20 — #884's CharReactions
+    // OA-roll fold, #891's automation-lane fold): the attacker-own-condition
+    // face FOLDS on the Riposte superiority-die roll lane too — a blinded
+    // attacker's Riposte rolls at disadvantage (RAW: conditions apply to ALL
+    // attack rolls, including OAs/Riposte). The pre-fix `forcedMode:
+    // undefined` pin skipped it; the 'normal'/absent rows stay byte-identical
+    // with the fold (foldConditionAttackMode → undefined).
+    it.each([
+      { mode: 'disadvantage', label: 'blinded attacker folds to disadvantage', expected: 'disadvantage' },
+      { mode: 'normal', label: "'normal' folds to undefined (byte-identical to the pre-fix shape)", expected: undefined },
+      { mode: undefined, label: 'absent mode folds to undefined (byte-identical to the pre-fix shape)', expected: undefined },
+    ])('attack_roll result — $label', async ({ mode, expected }) => {
+      executeManeuver.mockResolvedValue(attackRollResult({
+        attack: { name: 'Riposte', hitBonus: 6, damageFormula: '1d6 + 3', damageType: 'Slashing' },
+        targetName: 'Troll',
+        dieValue: 2,
+        baseDamageFormula: '1d6 + 3',
+      }));
+
+      await openAndConfirm(singleUseModal, [], 'Riposte', mode);
+
+      expect(mockRollAttack).toHaveBeenCalledWith('Riposte', 8, {
+        targetName: 'Troll',
+        forcedMode: expected,
+        isOpportunityAttack: true,
+        autoDamageFormula: '1d6 + 3 + 2 [Superiority]',
+        autoDamageName: 'Riposte (Riposte)',
+        damageType: 'Slashing',
+        autoDamageRollResult: null,
+        superiorityDieValue: 2,
+        ripostePopup: undefined,
+      });
     });
 
     it('should keep the base damage formula without superiority suffix when the die value is zero', async () => {

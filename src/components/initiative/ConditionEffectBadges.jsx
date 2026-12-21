@@ -7,6 +7,8 @@ import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/co
 import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
 import { manualEndHpMaxReduce } from '../../services/rules/features/hpMaxReduceManualEnd.js'
+import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../services/rules/features/blindnessDeafnessService.js'
+import { HOLD_REPEAT_SAVE_MARKER } from '../../services/automation/handlers/spells/holdMonsterHandler.js'
 import CreatureBadge from '../common/CreatureBadge.jsx'
 
 function getEffectDescription(label) {
@@ -132,34 +134,77 @@ function buildBaneBadge(ctx) {
     return { label: displayLabel, cls: isSelf ? 'effect-buff' : 'effect-debuff', icon: 'fa-shield-halved', removable: true, removeAction: 'target_effect', effectType: 'bane_penalty', tooltip: `${displayLabel} from ${casterName}: -1d4 on attack rolls and saving throws` }
 }
 
+// fixpass B6-4 idiom mirror (owner ruling W-COND-OA #9b): the Hold lane marks
+// its OWN condition meta (activeConditionMeta.paralyzed.holdRepeatSave —
+// holdMonsterHandler owns the constant, single source), so this face family
+// must recognize it beside the B/D 'repeatSave' marker or a marked save
+// dispatched from a TE-badge reroll face bypasses the landed cadence gate.
+// SAME SHAPE as the service's hasRepeatSaveMarker (case-insensitive condition
+// lookup, null-safe read).
+function hasHoldRepeatSaveMarker(conditionMeta, conditionKey) {
+    const meta = conditionMeta?.[String(conditionKey ?? '').toLowerCase()]
+    return !!(meta && typeof meta === 'object' && meta[HOLD_REPEAT_SAVE_MARKER])
+}
+
+// B6-4 consistency (owner ruling W-COND-OA #9b — "extend marker recognition"):
+// the TE-badge reroll faces are the THIRD repeat-save dispatch family — the two
+// condition-badge faces (CreatureCard.ConditionBadgeRow / CharConditions) ride
+// dispatchGatedRepeatSaveClick; this family recognized NO repeat-save marker
+// at all (pre-existing, whole face family). A save whose condition key carries
+// a repeat-save marker (B/D 'repeatSave' OR Hold 'holdRepeatSave') routes
+// through the SAME landed gate — active-turn check + once-per-turn round latch
+// + honest refusal row, featureName DERIVED from the gating marker (the B6-4
+// derivation idiom; an incomplete marker ⇒ undefined ⇒ the service refuses the
+// click loudly, never a fabricated name). An unmarked save keeps its raw
+// dispatch byte-identical.
+function dispatchBadgeRepeatSave(ctx, save) {
+    const meta = ctx.creatureName && ctx.campaignName
+        ? getRuntimeValue(ctx.creatureName, 'activeConditionMeta', ctx.campaignName)
+        : null
+    if (!hasRepeatSaveMarker(meta, save.key) && !hasHoldRepeatSaveMarker(meta, save.key)) {
+        ctx.onRollConditionSave(ctx.creatureName, save)
+        return
+    }
+    const metaEntry = meta?.[String(save.key ?? '').toLowerCase()]
+    const featureName = metaEntry?.[BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER]?.featureName
+        ?? metaEntry?.[HOLD_REPEAT_SAVE_MARKER]?.featureName
+    dispatchGatedRepeatSaveClick({
+        creatureName: ctx.creatureName,
+        conditionKey: save.key,
+        campaignName: ctx.campaignName,
+        featureName,
+        dispatch: () => ctx.onRollConditionSave(ctx.creatureName, save),
+    })
+}
+
 function buildEnfeebleBadge(ctx) {
     const rayDc = ctx.te?.dc || 0
-    return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks. Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` }
+    return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks. Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` }
 }
 
 function buildProtectionFromPoisonBadge(ctx) {
     const poisonDc = ctx.te.dc || 0
-    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'poisoned', label: 'Poisoned', dc: poisonDc, ability: 'con' }) : undefined, tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration` }
+    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'poisoned', label: 'Poisoned', dc: poisonDc, ability: 'con' }) : undefined, tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration` }
 }
 
 function buildOttoDanceBadge(ctx) {
     const danceDc = ctx.te.dc || 0
-    return { label: "Otto's Irresistible Dance", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'ottos_irresistible_dance', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'charmed', label: 'Charmed', dc: danceDc, ability: 'wis' }) : undefined, tooltip: `Otto's Irresistible Dance from ${ctx.te.source || 'unknown'}: Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC ${danceDc}); a success ends the spell.` }
+    return { label: "Otto's Irresistible Dance", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'ottos_irresistible_dance', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'charmed', label: 'Charmed', dc: danceDc, ability: 'wis' }) : undefined, tooltip: `Otto's Irresistible Dance from ${ctx.te.source || 'unknown'}: Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC ${danceDc}); a success ends the spell.` }
 }
 
 function buildTashasLaughterBadge(ctx) {
     const laughterDc = ctx.te.dc || 0
-    return { label: "Tasha's Hideous Laughter", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'tashas_hideous_laughter', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'prone', label: 'Prone', dc: laughterDc, ability: 'wis' }) : undefined, tooltip: `Tasha's Hideous Laughter from ${ctx.te.source || 'unknown'}: Prone and Incapacitated. Click to reroll the WIS save (DC ${laughterDc}); a success ends the spell.` }
+    return { label: "Tasha's Hideous Laughter", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'tashas_hideous_laughter', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'prone', label: 'Prone', dc: laughterDc, ability: 'wis' }) : undefined, tooltip: `Tasha's Hideous Laughter from ${ctx.te.source || 'unknown'}: Prone and Incapacitated. Click to reroll the WIS save (DC ${laughterDc}); a success ends the spell.` }
 }
 
 function buildMazeBadge(ctx) {
     const mazeDc = ctx.te.dc || 20
-    return { label: 'Mazed', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'maze', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'incapacitated', label: 'Incapacitated', dc: mazeDc, ability: 'int' }) : undefined, tooltip: `Mazed by ${ctx.te.source || 'unknown'}: Incapacitated in a labyrinthine demiplane. No one can attack or be attacked. On its turn the creature can use its action to Study — a DC ${mazeDc} INT (Investigation) check — to try to escape; the maze also ends when the caster's concentration ends or the 10-minute duration expires. Click to take that check.` }
+    return { label: 'Mazed', cls: 'effect-debuff', icon: 'fa-dungeon', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'maze', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'incapacitated', label: 'Incapacitated', dc: mazeDc, ability: 'int' }) : undefined, tooltip: `Mazed by ${ctx.te.source || 'unknown'}: Incapacitated in a labyrinthine demiplane. No one can attack or be attacked. On its turn the creature can use its action to Study — a DC ${mazeDc} INT (Investigation) check — to try to escape; the maze also ends when the caster's concentration ends or the 10-minute duration expires. Click to take that check.` }
 }
 
 function buildConfusionBadge(ctx) {
     const confusionDc = ctx.te.dc || 0
-    return { label: 'Confused', cls: 'effect-debuff', icon: 'fa-circle-notch', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'confusion', onClick: ctx.onRollConditionSave ? () => ctx.onRollConditionSave(ctx.creatureName, { key: 'confused', label: 'Confused', dc: confusionDc, ability: 'wis' }) : undefined, tooltip: `Confused by ${ctx.te.source || 'unknown'}: can't take Bonus Actions or Reactions. At start of turn rolls 1d10 behavior (1: move random direction; 2-6: does nothing; 7-8: Attack action vs random creature within reach; 9-10: chooses behavior). End of turn, repeats WIS save (DC ${confusionDc}); success ends the spell. Click to roll the WIS save.` }
+    return { label: 'Confused', cls: 'effect-debuff', icon: 'fa-circle-notch', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'confusion', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'confused', label: 'Confused', dc: confusionDc, ability: 'wis' }) : undefined, tooltip: `Confused by ${ctx.te.source || 'unknown'}: can't take Bonus Actions or Reactions. At start of turn rolls 1d10 behavior (1: move random direction; 2-6: does nothing; 7-8: Attack action vs random creature within reach; 9-10: chooses behavior). End of turn, repeats WIS save (DC ${confusionDc}); success ends the spell. Click to roll the WIS save.` }
 }
 
 function buildForcecageBadge(ctx) {

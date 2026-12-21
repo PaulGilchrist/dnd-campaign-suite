@@ -53,6 +53,14 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
     evaluateAutoExpression: vi.fn(),
 }));
 
+// #57: the consumer seam is mocked — the once-then-ends lifecycle (roll the
+// d4, strip the te, end the caster's Resistance concentration, log) is owned
+// by resistanceHandler.test.js; the quick-roll seam pins the wiring only.
+const consumeResistanceSaveBonus = vi.fn(() => ({ bonus: 0, applied: false }));
+vi.mock('../../services/automation/handlers/buffs/resistanceHandler.js', () => ({
+    consumeResistanceSaveBonus: (...args) => consumeResistanceSaveBonus(...args),
+}));
+
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { computeDamageAfterEvasion, rollSaveForCreature, applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';
 import { sendSaveResult } from '../../services/combat/conditions/savePromptService.js';
@@ -79,6 +87,9 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
         loadCombatSummary.mockResolvedValue(null);
         getRuntimeValue.mockImplementation(() => null);
         setRuntimeValue.mockReturnValue(undefined);
+        // #57: clearAllMocks RETAINS implementations (vitest 4) — re-seed the
+        // unarmed default so an armed face in one test never leaks onward.
+        consumeResistanceSaveBonus.mockReturnValue({ bonus: 0, applied: false });
         rollSaveForCreature.mockReturnValue({ success: true, roll: 15, total: 18, bonus: 3 });
         computeDamageAfterEvasion.mockReturnValue(10);
         applyDamageToTarget.mockReturnValue({ finalDamage: 10, newHp: 5, damageReduced: false });
@@ -226,6 +237,41 @@ describe('createSaves (useLoggedDiceRollSaves) - Core', () => {
             expect(deps.setPopupHtml).toHaveBeenLastCalledWith(expect.objectContaining({
                 targetCurrentHp: 5,
                 targetMaxHp: 13,
+            }));
+        });
+    });
+
+    // #57 (owner ruling 2026-12-20 — B1-3 parity): the 2014 Resistance armed
+    // d4-to-one-save folds at the quick-roll seam too — Bless folds here; the
+    // armed d4 now parallels it (the once-then-ends lifecycle is owned by
+    // resistanceHandler.test.js — these pins own the seam wiring).
+    describe('quickRollPlayerSave - Resistance d4 fold (#57)', () => {
+        it('the armed d4 folds into the save total — consumed with the target + normalized save type', async () => {
+            consumeResistanceSaveBonus.mockReturnValue({ bonus: 3, applied: true });
+            deps.pendingSaves['prompt-1'] = makePending();
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
+
+            expect(consumeResistanceSaveBonus).toHaveBeenCalledWith('Goblin', 'test-campaign', { saveType: 'DEX' });
+            expect(sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin', expect.objectContaining({
+                promptId: 'prompt-1',
+                total: 21, // the queued 18 + the armed d4 3
+            }));
+        });
+
+        it('unarmed: byte-inert zero — the total is untouched', async () => {
+            deps.pendingSaves['prompt-1'] = makePending();
+            mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
+            const { quickRollPlayerSave } = createSaves(deps);
+
+            await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
+
+            expect(consumeResistanceSaveBonus).toHaveBeenCalledTimes(1);
+            expect(sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin', expect.objectContaining({
+                promptId: 'prompt-1',
+                total: 18,
             }));
         });
     });

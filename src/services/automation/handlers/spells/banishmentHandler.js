@@ -168,8 +168,14 @@ async function resolveBanishmentTargets(action, auto, campaignName, casterName) 
     return { targetNames: [targetName], popup: null };
 }
 
-function npcBanishmentSaveResult(targetCreature, dc) {
-    return rollSaveForCreature(targetCreature, 'CHA', dc, false, false);
+// CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
+// Heightened disadvantage transports to the NPC dice — rollSaveForCreature's
+// 4th positional is the disadvantage — like every other spell's save lane.
+// This lane has NO Restore Balance consume seam (it never consulted one —
+// no advantage lane exists here either), so the flag is the raw cast-time
+// flag on both the dice and the honest saveConfig.
+function npcBanishmentSaveResult(targetCreature, dc, saveDisadvantage) {
+    return rollSaveForCreature(targetCreature, 'CHA', dc, saveDisadvantage, false);
 }
 
 async function banishmentSavedLeg({ campaignName, casterName, action, targetName, dc, saveResult }) {
@@ -211,6 +217,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const casterName = playerStats.name;
 
+    // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): derive
+    // the Heightened disadvantage ONCE at cast time — it rides BOTH legs: the
+    // NPC dice (npcBanishmentSaveResult → rollSaveForCreature's disadvantage
+    // positional) and the honest saveConfig row (the prompt leg).
+    const saveDisadvantage = !!action.metaCtx?.metamagicHeighten;
+
     // Get target names from metaCtx (multi-target) or single targetName
     const { targetNames, popup: targetPopup } = await resolveBanishmentTargets(action, auto, campaignName, casterName);
     if (targetPopup) return targetPopup;
@@ -243,12 +255,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             saveType: 'CHA',
             saveDc: dc,
             dcSuccess: 'none',
-            disadvantage: !!action.metaCtx?.metamagicHeighten,
+            disadvantage: saveDisadvantage,
         };
 
         // NPC target auto-resolves at cast time (Blindness/Deafness isNpc
-        // law): a save this handler rolls itself never arms a prompt.
-        const npcSave = isTargetNpc ? npcBanishmentSaveResult(targetCreature, dc) : null;
+        // law): a save this handler rolls itself never arms a prompt. #907:
+        // the Heightened disadvantage rides the dice (CLA-219 transport).
+        const npcSave = isTargetNpc ? npcBanishmentSaveResult(targetCreature, dc, saveDisadvantage) : null;
 
         const { promptId, promise } = isTargetNpc
             ? createAutoResolvedSave(campaignName, saveConfig, npcSave)

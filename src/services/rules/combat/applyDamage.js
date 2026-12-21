@@ -522,12 +522,52 @@ function markChosenResistanceUsed(playerComputed, creatureName, campaignName) {
   }
 }
 
+// Owner ruling #16 (2026-12-20 — "honor the flag", parallel to the resistance
+// lane's adjudicated CLA-023 behavior): the 5e Heavy Armor Master reduces B/P/S
+// "from nonmagical weapons" (public/data/feats.json benefit text); the 2024 row
+// carries NO nonmagical qualifier (any attack hit while wearing Heavy armor).
+// The GM-declared attacker flag `magicalWeaponAttacks` — the SAME canonical key
+// suppressDeclaredMagicalWeaponResistances reads — suppresses the HAM reduction
+// for that attack: 5e holders ONLY (the holder's `rules` provenance
+// discriminates, the CLA-023 gate idiom); default-off = byte-identical.
+function declaredMagicalWeaponAttack({ playerStats, attackerName, campaignName }) {
+  if (!attackerName) return false;
+  if (!getRuntimeValue(attackerName, 'magicalWeaponAttacks', campaignName)) return false;
+  return playerStats?.rules === '5e';
+}
+
+// Strip ONLY the HAM row's contribution (the FT-045 identity markers:
+// type damage_reduction + condition wearing_heavy_armor) — a co-existing
+// reduction row (e.g. the chosen-resistance trigger) survives the suppression,
+// mirroring the resistance lane's filter that removes only the flagged
+// passive's types.
+function stripHeavyArmorMasterReduction(playerComputed) {
+  const automation = playerComputed?.automation;
+  if (!automation) return playerComputed;
+  const isHamRow = a => a && a.type === 'damage_reduction' && (a.condition || '') === 'wearing_heavy_armor';
+  const strip = arr => Array.isArray(arr) ? arr.filter(a => !isHamRow(a)) : arr;
+  return {
+    ...playerComputed,
+    automation: {
+      ...automation,
+      passives: strip(automation.passives),
+      reactions: strip(automation.reactions),
+      specialActions: strip(automation.specialActions),
+    },
+  };
+}
+
 // Apply damage reduction from features (e.g., Heavy Armor Master)
-function applyFeatureDamageReduction({ creature, playerComputed, playerStats, damageTypes, finalDamage, campaignName }) {
+function applyFeatureDamageReduction({ creature, playerComputed, playerStats, damageTypes, finalDamage, campaignName, attackerName = null }) {
   const isWearingHeavyArmor = isTargetWearingHeavyArmor(playerComputed, playerStats);
-  const { total: totalReduction, sources } = getDamageReductionDetails(playerComputed, damageTypes[0], isWearingHeavyArmor);
-  const reduction = totalReduction || 0;
   const ham = findHeavyArmorMasterPassive(playerComputed, playerStats);
+  // #16: a GM-declared magical weapon attack suppresses the 5e HAM reduction
+  // (RAW: "from nonmagical weapons"). The strip is surgical — only the HAM row
+  // leaves the envelope; other reduction rows still fold.
+  const magicalWeapon = !!ham && declaredMagicalWeaponAttack({ playerStats, attackerName, campaignName });
+  const reductionStats = magicalWeapon ? stripHeavyArmorMasterReduction(playerComputed) : playerComputed;
+  const { total: totalReduction, sources } = getDamageReductionDetails(reductionStats, damageTypes[0], isWearingHeavyArmor);
+  const reduction = totalReduction || 0;
   if (reduction > 0) {
     const rawBeforeReduction = finalDamage;
     finalDamage = Math.max(0, finalDamage - reduction);
@@ -555,7 +595,14 @@ function applyFeatureDamageReduction({ creature, playerComputed, playerStats, da
     return { finalDamage, damageReducedByFeature: appliedReduction, featureReduction };
   }
   if (ham && finalDamage > 0) {
-    const reason = isWearingHeavyArmor ? 'non_bp_s_damage' : 'not_wearing_heavy_armor';
+    // #16 reason precedence: armor first (existing), then damage-type coverage
+    // (existing), then the magical-weapon suppression — the only true reason
+    // when the row WOULD otherwise have applied.
+    const hamCoversDamageType = (ham.damageTypes || []).some(dt => dt.toLowerCase() === String(damageTypes[0]).toLowerCase());
+    const reason = !isWearingHeavyArmor ? 'not_wearing_heavy_armor'
+      : !hamCoversDamageType ? 'non_bp_s_damage'
+      : magicalWeapon ? 'magical_weapon_attack'
+      : 'non_bp_s_damage';
     logHeavyArmorMasterRefused({ creature, reason, damageType: damageTypes[0], campaignName });
   }
   return { finalDamage, damageReducedByFeature: 0, featureReduction: null };
@@ -1209,11 +1256,11 @@ function handlePlayerZeroHpAndConcentration({ creature, characters, playerComput
 }
 
 // Feature damage reduction → Arcane Ward → Temp HP absorption, in order.
-function absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage, campaignName }) {
+function absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage, campaignName, attackerName }) {
   let damageReducedByFeature = 0;
   let featureReduction = null;
   if (isPlayer) {
-    ({ finalDamage, damageReducedByFeature, featureReduction } = applyFeatureDamageReduction({ creature, playerComputed, playerStats, damageTypes, finalDamage, campaignName }));
+    ({ finalDamage, damageReducedByFeature, featureReduction } = applyFeatureDamageReduction({ creature, playerComputed, playerStats, damageTypes, finalDamage, campaignName, attackerName }));
   }
   // Arcane Ward: absorb damage before it hits HP
   let wardDamage = finalDamage;
@@ -1437,7 +1484,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   // and consumes on save damage too — the engine never re-halves there.
   await consumeElementalAbsorptionOnApply({ creature, rawDamage, finalDamage: resResult.finalDamage, damageTypes, resistanceDetails: resResult.typeDetails, campaignName, preResistanceRawDamage });
 
-  const absorbed = absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage: resResult.finalDamage, campaignName });
+  const absorbed = absorbThroughFeaturesAndWards({ creature, isPlayer, playerComputed, playerStats, damageTypes, finalDamage: resResult.finalDamage, campaignName, attackerName });
   const { finalDamage, damageReducedByFeature, featureReduction, wardDamage, damageAfterTempHp, tempHpAbsorb } = absorbed;
 
   await revertPolymorphIfBufferDepleted(creature, campaignName);

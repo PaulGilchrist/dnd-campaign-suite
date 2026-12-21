@@ -182,6 +182,33 @@ export function buildMonkAttacks(opts) {
 }
 
 /**
+ * W-MONK #43 (2014 PHB Martial Arts die swap): while the canonical Martial
+ * Arts gate is open, the MA die replaces the normal damage die of every
+ * monk-weapon attack row — "You can roll a d4 in place of the normal damage
+ * of your unarmed strike or monk weapon. This die changes as you gain monk
+ * levels, as shown in the Martial Arts column of the Monk table." The 2014
+ * ladder (d4@1-4, d6@5-10, d8@11-16, d10@17-20 — CAPS at d10; Perfect Self
+ * does not raise it) lives in the disk class_specific.martial_arts rows
+ * (public/data/classes.json, pinned by classRules.test.js getMonkFeatures).
+ * Twin of attackCalc2024.js's applyMartialArtsDie (CLA-225) — same shape:
+ * unarmed rows are skipped (buildMonkAttacks already carries the MA die),
+ * rows without the Monk property are untouched, and the formula's leading
+ * dice run is swapped in place.
+ * @param {Object[]} attacks
+ * @param {string} diceStr e.g. '1d6'
+ */
+function applyMartialArtsDie(attacks, diceStr) {
+    for (const attack of attacks) {
+        if (attack.weaponType === 'unarmed') continue;
+        if (!(attack.properties || []).some(p => String(p).toLowerCase() === 'monk')) continue;
+        const diceMatch = String(attack.damage || '').match(/^\d+d\d+/);
+        if (!diceMatch) continue;
+        attack.damage = diceStr + attack.damage.slice(diceMatch[0].length);
+        attack.damageFormula = String(attack.damageFormula || '').replace(diceMatch[0], diceStr);
+    }
+}
+
+/**
  * Build an Action attack for a ranged weapon with Archery / Thrown Weapon Fighting bonuses.
  * @param {Object} weapon
  * @param {string} weaponName
@@ -534,9 +561,10 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
 
     // B2-5: the canonical Martial Arts gate (shared with the 2024 lane —
     // attackWeaponUtils.canUseMartialArts) drives the monk-weapon ability
-    // substitution below. NOTE: the 5e unarmed rows below remain UNGATED
-    // (pre-existing lane behavior, reported as a follow-on) — this gate feeds
-    // the weapon-row substitution only.
+    // substitution in the melee rows AND the W-MONK #42/#43 MA block below
+    // (die swap + DEX unarmed rows — the 2014 PHB gates every Martial Arts
+    // benefit on the same "unarmed or wielding only monk weapons and you
+    // aren't wearing armor or wielding a shield" conditions).
     const martialArtsOpen = canUseMartialArts(playerStats, allEquipment);
 
     const ctx = {
@@ -559,12 +587,20 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
         ...buildMeleeAttacks(ctx),
     ];
 
-    // Monk unarmed strikes
-    if (playerStats.class?.name === 'Monk') {
+    // W-MONK #42/#43: the canonical gate opens BOTH 2014 Martial Arts
+    // benefits — the monk-weapon die swap ("You can roll a d4 in place of
+    // the normal damage of your unarmed strike or monk weapon") and the DEX
+    // unarmed rows. An armored/shielded/non-monk-weapon Monk gets neither
+    // (the fallback STR row below still covers the no-weapon case). The 2014
+    // ladder (d4@1 → d10@17, capped at d10) rides the disk
+    // class_specific.martial_arts rows. 2024 twin shape: the CLA-225 block
+    // in attackCalc2024.js.
+    if (martialArtsOpen) {
         const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
         const martialArts = classLevel?.class_specific?.martial_arts;
         if (martialArts) {
             const diceStr = `${martialArts.dice_count}d${martialArts.dice_value}`;
+            applyMartialArtsDie(attacks, diceStr);
             attacks.push(...buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }));
         }
     }

@@ -104,12 +104,14 @@ describe('useCharActionsEventListeners - potent-spellcasting skip latch (fixpass
     expect(setTempHp).toHaveBeenCalledTimes(1);
     expect(setTempHp).toHaveBeenCalledWith('TestCharacter', 5, CAMPAIGN);
     expect(addEntry).toHaveBeenCalledTimes(1);
+    // #7 family conversion: the self-commit audit row is the dedicated temp_hp
+    // row class — canonical stamps.
     expect(addEntry.mock.calls[0][1]).toEqual(expect.objectContaining({
-      type: 'roll',
-      rollType: 'temp-hp',
-      name: 'Potent Spellcasting',
+      type: 'temp_hp',
+      sourceName: 'Potent Spellcasting',
       targetName: 'TestCharacter',
-      total: 5,
+      amount: 5,
+      description: 'TestCharacter gains 5 temporary hit points from Potent Spellcasting.',
     }));
   });
 

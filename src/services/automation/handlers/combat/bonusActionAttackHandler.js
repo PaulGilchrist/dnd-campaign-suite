@@ -358,7 +358,19 @@ export async function handle(action, playerStats, campaignName, _mapName, _allEq
     // unlimited popup-only row. Resolve the expression here (mirrors the verified
     // bardicInspiration/stepsOfTheFey pattern).
     const usesMax = resolveUsesMax(auto, playerStats);
-    const usesKey = auto.resourceKey || 'warPriestUses';
+    // #17 W-RESKEY (owner ruling 2026-12-20): the `|| 'warPriestUses'`
+    // fallback is RETIRED (no-fallback law) — the uses-bearing
+    // bonus_action_attack disk row (2024/classes.json War Priest) DECLARES
+    // its resourceKey. A row WITH a uses economy but WITHOUT a declared key
+    // is a data defect: validate-first LOUD refusal, ZERO writes, no
+    // refusal-log row (a developer guard is NOT a uses-exhausted row). Rows
+    // without a uses economy (Pole Strike / Battle Magic / disengage —
+    // usesMax 0) never read the key and are NOT refused (no over-refusal).
+    const usesKey = auto.resourceKey;
+    if (!usesKey && usesMax > 0) {
+        console.error('[bonusActionAttackHandler] Refusing uses spend — automation declares no resourceKey but the row carries a uses economy:', playerStats.name, action.name);
+        return refusal(`${action.name} could not be used — its automation declares no resource key. Nothing was spent.`);
+    }
 
     if (isPolearm || auto?.weaponRequirement === 'quarterstaff_spear_heavy_reach') {
         const invalid = await checkPolearmRequirement(action, playerStats, campaignName, logRefusal);
