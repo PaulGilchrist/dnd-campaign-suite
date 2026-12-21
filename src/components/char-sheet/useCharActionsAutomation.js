@@ -358,6 +358,9 @@ export default function useCharActionsAutomation({
             setCondition: simpleModal('setConditionModal'),
             blindnessDeafness: simpleModal('blindnessDeafnessModal'),
             eyebiteEffect: simpleModal('eyebiteEffectModal'),
+            // THEME 3 (owner ruling 2026-12-21 — Symbol build): the
+            // automation-lane twin of the cast lane's symbolGlyph routing.
+            symbolGlyph: simpleModal('symbolGlyphModal'),
             attackRider: simpleModal('attackRiderModal'),
             openHandTechnique: simpleModal('openHandTechniqueModal'),
             shieldBash: simpleModal('shieldBashModal'),

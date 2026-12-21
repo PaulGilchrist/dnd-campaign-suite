@@ -172,12 +172,12 @@ function applyCantripAbilityOverride(spellAbilities, feature) {
 function resolveLineageName(playerStats, playerSummary) {
     const raceName = playerSummary?.race?.name;
     const subraceName = playerSummary?.race?.subrace?.name;
-    // CLA-139: Tiefling subrace is the authoritative legacy channel (races.json:9);
-    // the sheet-chooser runtime selection refines when no subrace is set (CLA-118 shape).
+    // Ruling 5.5(1): the Tiefling subrace name IS the fiendish-legacy option name
+    // (exact match — no suffix stripping); the sheet-chooser runtime selection
+    // refines when no subrace is set (CLA-118 shape).
     if (raceName === 'Tiefling') {
         return subraceName
-            ? subraceName.replace(' Tiefling', '')
-            : getRuntimeValue(playerStats?.name, '_fiendishLegacySelection', playerSummary?.campaignName);
+            || getRuntimeValue(playerStats?.name, '_fiendishLegacySelection', playerSummary?.campaignName);
     }
     if (!subraceName) return null;
     return subraceName;

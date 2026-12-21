@@ -196,8 +196,24 @@ const classRules = {
                 // honest 0.
                 const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
                 const classSpecific = classLevel?.class_specific;
+                // fixpass#947 (F14, Class A/C — family completion of #935
+                // THEME 1.3): the `|| 0` die fabrication is DELETED. The 5e
+                // disk authors dice_value on every Monk row (20/20 census
+                // 2026-12-21 — the default was dead via disk), but the
+                // no-fallback law bars the shape regardless. Validate-first,
+                // contract-identical to the 2024 twin (classRules2024.
+                // getMartialArtsDie): Number()-normalized, finite-and-positive
+                // or loud console.error + null — consumers refuse honestly
+                // (healingHandler, CharClassFeatures). The movement/focus
+                // `|| 0` faces stay (honest floors, not ruled — #935).
+                const rawDie = classSpecific?.martial_arts?.dice_value;
+                const die = Number(rawDie);
+                const validDie = Number.isFinite(die) && die > 0;
+                if (!validDie) {
+                    console.error('[classRules] getMonkFeatures: refusing to fabricate a Martial Arts die — the level-matching class_levels row has no valid class_specific.martial_arts.dice_value (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', rawDie, ')');
+                }
                 return {
-                    martialArtsDie: classSpecific?.martial_arts?.dice_value || 0,
+                    martialArtsDie: validDie ? die : null,
                     unarmoredMovementIncrease: classSpecific?.unarmored_movement || 0,
                     maxFocusPoints: classSpecific?.ki_points || 0,
                     wisdomBonus: 0

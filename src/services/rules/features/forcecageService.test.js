@@ -47,8 +47,8 @@ const stats2024 = { ...playerStats, rules: '2024' };
 
 // Per-ruleset divergent automation fields, each byte-identical to its disk row
 // (cross-checked against spells5e/spells2024 in the disk-canon test below):
-//   5e   public/data/spells.json          Forcecage.automation (:4348-4356)
-//   2024 public/data/2024/spells.json    Forcecage.automation (:5862-5870)
+//   5e   public/data/spells.json          Forcecage.automation (:4633-4641)
+//   2024 public/data/2024/spells.json    Forcecage.automation (:5881-5889)
 const AUTO = {
     '5e': {
         type: 'forcecage',

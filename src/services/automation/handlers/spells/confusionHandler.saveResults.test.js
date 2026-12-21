@@ -6,8 +6,9 @@
  *        recordConfusionSaveSuccess and applyConfusionFailure.
  *        Owns: save_result log + addTargetResult shape on SUCCESS (incl. the ?? 0
  *        roll/total fallback, the success no-write guard, and the addEntry .catch
- *        resilience), and on FAILURE: the charmed+speed_zero condition write
- *        (case-insensitive dedupe, survivor order/casing, append-at-end, exact
+ *        resilience), and on FAILURE: the incapacitated+speed_zero condition
+ *        write (owner ruling 4.3 re-model — a confused creature is NOT
+ *        charmed; case-insensitive dedupe, survivor order/casing, append-at-end, exact
  *        4-arg call), the own-composition 'condition applied' log string, the
  *        strict 3-effect addExpiration tuple, and the campaign targetEffects te
  *        write. The te write routes through the REAL writeTargetEffectsBucket
@@ -34,7 +35,7 @@
  *        ({target, effect:'confusion', source, dc, conditions, duration:
  *        'concentration'}) is the input handleConfusionTurnStart reads (te.dc)
  *        and the same te createRollConditionSaveHandler.handleConfusionSuccess
- *        uses to remove charmed+speed_zero + te on the initiative-reroll WIS save.
+ *        uses to remove incapacitated+speed_zero + te on the initiative-reroll WIS save.
  *        #1891, your dc/source pins should agree with the shape pinned here.
  *
  * Overlap flags for later lanes (exact test names):
@@ -55,9 +56,11 @@
  *        into one test (two output surfaces of one helper, one cast).
  *  - Merged the three activeConditions-order tests (empty seed / rich seed /
  *        all-confusion seed) into ONE exact 4-arg pin with a mixed-case seed:
- *        'CHARMED' dedupes case-insensitively, 'Blinded' survives with casing,
- *        both confusion conditions append at the end. The all-confusion seed was
- *        a strict subset of the same filter logic the rich seed exercises.
+ *        'INCAPACITATED' dedupes case-insensitively, 'Blinded' survives with
+ *        casing, a foreign 'Charmed' survives untouched (4.3: confusion is not
+ *        a charm), both confusion conditions append at the end. The
+ *        all-confusion seed was a strict subset of the same filter logic the
+ *        rich seed exercises.
  *  - Merged the two malformed-activeConditions resilience tests into one it.each
  *        (non-array vs undefined — the `|| []` and Array.isArray guard branches
  *        are still each exercised once per run).
@@ -319,30 +322,55 @@ describe('confusionHandler - save results', () => {
   });
 
   describe('on failed save', () => {
-    it('writes charmed + speed_zero after surviving conditions — deduped case-insensitively, order and casing preserved — with the exact 4-arg call', async () => {
+    it('writes incapacitated + speed_zero after surviving conditions — deduped case-insensitively, order and casing preserved, a foreign Charmed untouched — with the exact 4-arg call', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
       getCombatContext.mockResolvedValue(ctx);
       buildSaveDc.mockReturnValue(10);
-      mockRuntime({ activeConditions: ['CHARMED', 'frightened', 'speed_zero', 'Blinded'] });
+      // 4.3 re-model negative face baked in: a 'Charmed' from ANOTHER source
+      // survives untouched — confusion neither strips nor adds charmed.
+      mockRuntime({ activeConditions: ['Charmed', 'INCAPACITATED', 'frightened', 'speed_zero', 'Blinded'] });
       createSaveListener.mockReturnValue(failSaveListener());
 
       await handle(action, ps, campaignName, null);
 
-      // 'CHARMED' dedupes case-insensitively, 'Blinded' survives with its
-      // casing, and both confusion conditions append at the end.
+      // 'INCAPACITATED' dedupes case-insensitively, 'Blinded' survives with its
+      // casing, 'Charmed' survives (confusion is not a charm), and both
+      // confusion conditions append at the end.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'Goblin', 'activeConditions',
-        ['frightened', 'Blinded', 'charmed', 'speed_zero'],
+        ['Charmed', 'frightened', 'Blinded', 'incapacitated', 'speed_zero'],
         campaignName,
       );
+    });
+
+    it('4.3 negative face: a confused creature is NOT charmed — no condition-bearing write carries a charmed claim', async () => {
+      const ps = makePlayerStats();
+      const action = makeAction();
+      const ctx = makeCombatContext([{ name: 'Goblin' }]);
+      getCombatContext.mockResolvedValue(ctx);
+      buildSaveDc.mockReturnValue(10);
+      mockRuntime();
+      createSaveListener.mockReturnValue(failSaveListener());
+
+      await handle(action, ps, campaignName, null);
+
+      // The lie family, killed at the root: scan EVERY condition-bearing write
+      // (activeConditions, the addTargetResult rollback record, the te row) —
+      // no 'charmed' string in ANY field of ANY failure-path write.
+      const writes = [
+        ...setRuntimeValue.mock.calls.map(c => c[2]),
+        addTargetResult.mock.calls.map(c => c[1]),
+      ];
+      expect(writes.length).toBeGreaterThan(0);
+      expect(JSON.stringify(writes)).not.toMatch(/charmed/i);
     });
 
     it.each([
       ['a non-array value', 'not-an-array'],
       ['undefined', undefined],
-    ])('still writes charmed + speed_zero when stored activeConditions is %s', async (_label, stored) => {
+    ])('still writes incapacitated + speed_zero when stored activeConditions is %s', async (_label, stored) => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
@@ -357,7 +385,7 @@ describe('confusionHandler - save results', () => {
       await handle(action, ps, campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName,
+        'Goblin', 'activeConditions', ['incapacitated', 'speed_zero'], campaignName,
       );
     });
 
@@ -379,7 +407,7 @@ describe('confusionHandler - save results', () => {
         target: 'Goblin',
         effect: 'confusion',
         source: casterName,
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         dc: 10,
         duration: 'concentration',
       }], campaignName);
@@ -409,7 +437,7 @@ describe('confusionHandler - save results', () => {
         target: 'Goblin',
         effect: 'confusion',
         source: casterName,
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         dc: 10,
         duration: 'concentration',
       }, orcEffect]);
@@ -453,7 +481,7 @@ describe('confusionHandler - save results', () => {
         characterName: 'Goblin',
         condition: 'Confused',
         reason: 'Confusion spell',
-        note: "Goblin is Confused. Can't take Bonus Actions or Reactions. At start of each turn, rolls 1d10 for behavior. End of turn: repeat WIS save (DC 10) to end effect.",
+        note: "Goblin is Confused: Incapacitated and Speed 0. The GM adjudicates its behavior each turn (1d10 at the start of each turn). End of turn: repeat WIS save (DC 10) to end effect.",
         timestamp: expect.any(Number),
       });
     });
@@ -473,14 +501,16 @@ describe('confusionHandler - save results', () => {
       // matchers AND doubles as the behavior-roll stopper — the clock's drain
       // removes the confusion te that confusionTurnStartHandler gates on
       // (#1891), so no separate expiration leg is armed for the turn-start
-      // lane. rounds/until come from the REAL clauseDurationClock parse of the
-      // 'Up to 1 minute' backstop (owner duration law: 1 minute → 10 rounds,
-      // 'combat' sweep class).
+      // lane. 4.3: the incapacitated leg rides the generic 'condition' type
+      // (the tashasLaughter/HP_TUPLE idiom); the typed 'charmed' leg is
+      // retired with the re-model. rounds/until come from the REAL
+      // clauseDurationClock parse of the 'Up to 1 minute' backstop (owner
+      // duration law: 1 minute → 10 rounds, 'combat' sweep class).
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: casterName,
         targetName: 'Goblin',
         effects: [
-          { type: 'charmed', condition: 'charmed' },
+          { type: 'condition', condition: 'incapacitated' },
           { type: 'speed_zero', condition: 'speed_zero' },
           { type: 'remove_target_effect', effectKey: 'confusion', target: 'Goblin', source: casterName },
         ],
@@ -506,7 +536,7 @@ describe('confusionHandler - save results', () => {
         saveResult: 'failure',
         roll: 5,
         total: 7,
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         appliedDamage: 0,
       });
     });

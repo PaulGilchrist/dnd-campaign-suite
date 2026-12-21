@@ -850,20 +850,48 @@ function maybeApplyRamProne({ context, target, applyResult, campaignName, logEnt
 // Protection from Evil and Good ward (or any static/feature immunity) suppresses
 // a Charmed/Frightened-on-hit rider from a warded attacker. Blocked conditions land
 // an `automation blocked` refusal; the byte-identical path holds when nothing is
-// immune (and when the attacker has no resolvable type).
+// immune (and when the attacker has no resolvable type). Returns whether the ward
+// refusal was logged, so resolveHitClauseApplicableConditions can give every NON-ward
+// immunity basis its honest suppression row instead of a silent skip (F-5.7-C
+// family) — the ward case keeps exactly ONE row (this refusal), never a double trace.
 function logWardedHitClauseBlock({ target, attackerName, sourceCreatureType, conditionKey, hitClause, campaignName, logEntry }) {
-    if (!sourceCreatureType) return;
-    if (conditionKey !== 'charmed' && conditionKey !== 'frightened') return;
+    if (!sourceCreatureType) return false;
+    if (conditionKey !== 'charmed' && conditionKey !== 'frightened') return false;
     const pfegActive = (getRuntimeValue(target.name, 'activeBuffs', campaignName) || []).some(b => b.effect === 'protection_from_evil_and_good');
-    if (!pfegActive) return;
+    if (!pfegActive) return false;
     const wardedTypes = getRuntimeValue(target.name, 'protectionFromEvilAndGoodWardedTypes', campaignName) || [];
-    if (!wardedTypes.some(t => String(t).toLowerCase() === String(sourceCreatureType).toLowerCase())) return;
+    if (!wardedTypes.some(t => String(t).toLowerCase() === String(sourceCreatureType).toLowerCase())) return false;
     logEntry({
         type: 'automation blocked',
         characterName: target.name,
         sourceName: attackerName,
         abilityName: hitClause.attackName,
         description: `${target.name} can't be ${conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1)} by ${attackerName} (${sourceCreatureType}) — Protection from Evil and Good.`,
+        timestamp: Date.now(),
+    });
+    return true;
+}
+
+// F-5.7-C family (Class D log honesty — the hit-clause twin of #996's landed
+// saveProcessing suppression row): a playerIsImmuneToCondition suppression whose
+// basis is NOT the PFEG ward (static race / feature automation / active buff —
+// indistinguishable at the boolean verdict without duplicating its formula,
+// which would fabricate the basis) leaves the fleet's established suppression
+// trace — the ward row's sibling shape ("X is immune to Y (…) — condition not
+// applied.", type 'automation', automationType 'condition_immunity', the
+// generic sibling of 'condition_immunity_aura') — instead of a silent skip.
+// Same attribution as the sibling ward row (sourceName = attacker,
+// abilityName = the hit clause's action name). Suppression BEHAVIOR unchanged
+// (edition-neutral).
+function logConditionImmunitySuppression({ target, attackerName, conditionKey, hitClause, logEntry }) {
+    const label = conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1);
+    logEntry({
+        type: 'automation',
+        automationType: 'condition_immunity',
+        characterName: target.name,
+        sourceName: attackerName,
+        abilityName: hitClause.attackName,
+        description: `${target.name} is immune to ${label} — condition not applied.`,
         timestamp: Date.now(),
     });
 }
@@ -877,7 +905,10 @@ function resolveHitClauseApplicableConditions({ hitClause, target, characters, c
     const applicable = [];
     for (const cond of hitClause.conditions) {
         if (targetStats && playerIsImmuneToCondition({ conditionKey: cond, playerStats: targetStats, getRuntimeValue, campaignName, sourceCreatureType })) {
-            logWardedHitClauseBlock({ target, attackerName, sourceCreatureType, conditionKey: cond, hitClause, campaignName, logEntry });
+            const wardedLogged = logWardedHitClauseBlock({ target, attackerName, sourceCreatureType, conditionKey: cond, hitClause, campaignName, logEntry });
+            if (!wardedLogged) {
+                logConditionImmunitySuppression({ target, attackerName, conditionKey: cond, hitClause, logEntry });
+            }
             continue;
         }
         applicable.push(cond);

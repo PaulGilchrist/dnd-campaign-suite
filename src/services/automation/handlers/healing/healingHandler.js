@@ -404,6 +404,25 @@ async function gateMonkHealCommit({ action, playerStats, campaignName, targetNam
     return { currentFP };
 }
 
+// fixpass#935 (owner ruling 2026-12-21 THEME 1.3/1.4 — Class A / B5-13): the
+// validate-first die gate — B1-2 family shape (automationExpressions.js:143):
+// Number()-normalized, finite-and-positive or refused (null). The
+// `martialArtsDie || 4` fabrication is DELETED — an absent/corrupt die (the
+// 2024 validate-first refusal null, the 5e classRules twin's `|| 0` laundered
+// face, or a non-monk row reaching this lane) is a data defect, never a
+// rules-true baseline. The caller refuses LOUDLY on null.
+function resolveMonkHealDie(martialArtsDieRaw) {
+    const die = Number(martialArtsDieRaw);
+    if (!Number.isFinite(die) || die <= 0) return null;
+    return die;
+}
+
+// fixpass#935 (complexity ratchet — #295-law extraction): the rules-aware
+// Focus/ki point label, moved verbatim out of performMonkHeal.
+function focusPointLabel(rules) {
+    return rules === '2024' ? 'Focus Point' : 'ki point';
+}
+
 // CLA-159: standalone Hand of Healing heals a CHOSEN target (armed initiative-card
 // target honored, CLA-160 lane; picker otherwise, CLA-163 seam) via the canonical
 // applyHealingToTarget choke (CLA-092), and logs the Focus Point spend (§5).
@@ -411,7 +430,20 @@ async function gateMonkHealCommit({ action, playerStats, campaignName, targetNam
 // a target at max HP (bucket-first live read) is refused BEFORE the spend with
 // a zero-side-effect popup, mirroring the Healing-Light noHealCapacity gate.
 async function performMonkHeal({ action, playerStats, campaignName, targetName, cs, slotLevel }) {
-    const focusLabel = playerStats.rules === '2024' ? 'Focus Point' : 'ki point';
+    const focusLabel = focusPointLabel(playerStats.rules);
+
+    // fixpass#935 (THEME 1.3/1.4): validate-first BEFORE the Focus spend
+    // (gateMonkHealCommit's spend is this lane's first and only write): an
+    // absent/corrupt die refuses with loud console.error + the lane's infoPopup,
+    // ZERO Focus spent, zero roll, zero heal, no ability_use row. The picker's
+    // confirmHeal transport surfaces the popup as an inline refusal note (the
+    // existing zero-spend refusal idiom).
+    const monkFeatures = getClassFeatures(playerStats);
+    const martialArtsDie = resolveMonkHealDie(monkFeatures?.martialArtsDie);
+    if (martialArtsDie == null) {
+        console.error(`[healingHandler] ${action.name}: refusing monk heal — the Martial Arts die is missing or corrupt (got ${monkFeatures?.martialArtsDie}); ZERO Focus spent.`);
+        return infoPopup(action, `${action.name}: Martial Arts die unavailable — no ${focusLabel} spent.`);
+    }
 
     // Refuse-before-spend (gateMonkHealCommit): a full-HP target or an
     // exhausted pool returns an automation_info popup with ZERO Focus spent,
@@ -420,8 +452,6 @@ async function performMonkHeal({ action, playerStats, campaignName, targetName, 
     const commit = await gateMonkHealCommit({ action, playerStats, campaignName, targetName, cs });
     if (commit.refusal) return commit.refusal;
 
-    const monkFeatures = getClassFeatures(playerStats);
-    const martialArtsDie = monkFeatures?.martialArtsDie || 4;
     const wisdom = playerStats.abilities?.find(a => a.name === 'Wisdom');
     const wisModifier = wisdom?.bonus || 0;
 

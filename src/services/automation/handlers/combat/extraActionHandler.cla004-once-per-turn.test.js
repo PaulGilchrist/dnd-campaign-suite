@@ -179,7 +179,10 @@ describe('CLA-004 logging', () => {
     expect(spend[0].characterName).toBe('EvasiveFighter');
     expect(spend[0].abilityName).toBe('Action Surge');
     expect(spend[0].description).toBe(
-      'EvasiveFighter uses Action Surge to take one additional action this turn. 1 use(s) remain until your next short_rest.'
+      // fixpass#961 (hygiene batch 6): the fixture carries the DISK token
+      // 'short_rest' — the spend log must show human copy, never the raw
+      // token (pre-fix pin asserted the raw 'short_rest').
+      'EvasiveFighter uses Action Surge to take one additional action this turn. 1 use(s) remain until your next Short Rest.'
     );
   });
 

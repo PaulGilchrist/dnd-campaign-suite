@@ -205,7 +205,11 @@ function refundDispelSpellBreakerSlot({ spellBreaker, spell, metaCtx, playerStat
 // consumers, and on failure refunds the spent slot via Spell Breaker slot
 // retention keyed by the ACTUAL cast slot level.
 async function triggerDispelMagic(metaCtx, spell, playerStats, campaignName, _mapName) {
-    const profBonus = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification (owner ruling 2026-12-21): read the TRUNK
+    // proficiency — rules.js folds magic-item bonuses.proficiency_bonus (Ioun
+    // Stone of Mastery +1) into playerStats.proficiency. COUPLED to the 2.6
+    // cast-lane hook (same spellCastService/execution lane — landed together).
+    const profBonus = playerStats.proficiency;
     const { spellBreaker, totalCheckBonus } = resolveDispelCheckBonus(spell, playerStats, metaCtx, profBonus);
 
     const targetName = metaCtx?.targetName || 'unknown target';

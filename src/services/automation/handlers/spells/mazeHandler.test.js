@@ -182,12 +182,14 @@ describe('mazeHandler.handle - activation telemetry', () => {
       conditions: {},
       conditionMeta: {},
       mazeData: {},
+      lastAttack: null,
     };
     runtimeState.getRuntimeValue.mockImplementation((creatureName, key, _campaign) => {
       if (key === 'targetEffects') return store.targetEffects;
       if (key === 'activeConditions') return store.conditions[creatureName] || [];
       if (key === 'activeConditionMeta') return store.conditionMeta[creatureName] || {};
       if (key === 'mazeData') return store.mazeData[creatureName] || null;
+      if (key === 'lastAttack') return store.lastAttack;
       return null;
     });
     runtimeState.setRuntimeValue.mockImplementation((creatureName, key, value, _campaign) => {
@@ -195,6 +197,7 @@ describe('mazeHandler.handle - activation telemetry', () => {
       if (key === 'mazeData') store.mazeData[creatureName] = value;
       if (key === 'activeConditions') store.conditions[creatureName] = value;
       if (key === 'activeConditionMeta') store.conditionMeta[creatureName] = value;
+      if (key === 'lastAttack') store.lastAttack = value;
     });
     return store;
   }
@@ -304,6 +307,51 @@ describe('mazeHandler.handle - activation telemetry', () => {
     // outcome at the badge seam (save-maze-escape), pinned in
     // createRollConditionSaveHandler.test.jsx.
     expect(logService.addEntry).toHaveBeenCalledTimes(2);
+    expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+    }));
+  });
+
+  // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed) — the
+  // Counterspell-vs-Maze rollback gap. Maze was the LAST storeSpellLastAttack
+  // lane with no target face: the stamp carried affectedTargets: [] and
+  // Counterspell's rollbackSpellEffects undid NOTHING while the log claimed
+  // the spell was countered. The target now rides the fleet's
+  // saveless-application ledger (addTargetResult — the powerWordStun / Otto
+  // 5e precedent shape): the recomputed stamp carries the target + the
+  // applied effect, which is exactly what the rollback reads to undo it.
+  it('records the target in the stamp as an EFFECT record for Counterspell rollback — saveless-application ledger shape, NO save claim (owner ruling 5.1)', async () => {
+    damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
+    const store = setupActivationStore();
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    // The FINAL lastAttack write is the ledger's recomputed stamp — the
+    // target face Counterspell's rollbackSpellEffects reads. The entry's
+    // payload IS the effect (Maze imprisons: incapacitated); roll/total 0 —
+    // no roll exists at cast time.
+    expect(store.lastAttack).toEqual(expect.objectContaining({
+      attackerName: 'TestCaster',
+      attackName: 'Maze',
+      rollType: 'spell-save',
+      saveType: null,
+      saveDc: 0,
+      affectedTargets: ['Goblin'],
+      statusEffects: ['incapacitated'],
+      targetResults: [
+        expect.objectContaining({
+          targetName: 'Goblin',
+          conditions: ['incapacitated'],
+          appliedDamage: 0,
+          roll: 0,
+          total: 0,
+        }),
+      ],
+    }));
+    // B2-3 no-save-no-claim: the cast logs ZERO save_result rows (the two
+    // cast rows are pinned in the activation test above); the ledger entry's
+    // saveResult field never reaches a log line.
     expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'save_result',
     }));

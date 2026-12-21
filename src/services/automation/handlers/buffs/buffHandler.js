@@ -350,6 +350,20 @@ async function applyGenericBuffSideEffects({ action, auto, playerStats, targetNa
         const amount = resolveNumericExpression(auto.tempHpExpression, playerStats);
         if (typeof amount === 'number' && amount > 0) {
             setTempHp(playerStats.name, amount, campaignName);
+            // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+            // digest #7; ruling 4.5 conversion): temp HP is neither the heal
+            // hp_change family nor a bare ability_use — a buff side-effect
+            // grant rides temp_hp with the family's canonical stamps. (Census:
+            // no disk row routes here today — every tempHpExpression row takes
+            // a dedicated lane — the row keeps the face honest if one ever does.)
+            addEntry(campaignName, {
+                type: 'temp_hp',
+                targetName: playerStats.name,
+                amount,
+                sourceName: action.name,
+                description: `${playerStats.name} gains ${amount} temporary hit points from ${action.name}.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[buffHandler:log-error]', e); });
         }
     }
 
@@ -825,6 +839,20 @@ async function handleBonusActionDash(action, playerStats, campaignName, _mapName
         abilityName: featureName,
         description: `${featureName}: Dash as a Bonus Action.${tempHpDesc} (${newUses} use${newUses !== 1 ? 's' : ''} remaining).`,
     }).catch((e) => { console.error("[buffHandler:log-error]", e); });
+
+    if (tempHpAmount > 0) {
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7; ruling 4.5 conversion — composite split): the dash grant
+        // rides temp_hp with the family's canonical stamps; the ability_use
+        // row above keeps the Dash event (sibling row — no context lost).
+        addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName: playerName,
+            amount: tempHpAmount,
+            sourceName: featureName,
+            description: `${playerName} gains ${tempHpAmount} temporary hit points from ${featureName} (Dash as a Bonus Action).`,
+        }).catch((e) => { console.error("[buffHandler:log-error]", e); });
+    }
 
     return {
         type: 'popup',

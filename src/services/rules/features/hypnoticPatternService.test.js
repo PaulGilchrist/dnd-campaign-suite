@@ -338,15 +338,16 @@ describe('breakHypnoticPatternOnDamage (SP-069 damage-break internals)', () => {
         expect(consoleSpy).toHaveBeenCalledTimes(0);
     });
 
-    // B2 fingerprint refusal + store-shape guards (:16-21): partial trios (Confusion charms
-    // WITHOUT incapacitated — its own repeat-save lane owns those; domination rides its own
+    // B2 fingerprint refusal + store-shape guards (:16-21): partial trios (Confusion stamps
+    // Incapacitated+Speed 0 WITHOUT charmed — owner ruling 4.3; Otto's 2024 charms WITHOUT
+    // incapacitated — its own repeat-save lane owns those; domination rides its own
     // lane), empty/non-array stores, and unshakeable case variants return false with a
     // ZERO write/log budget.
     it('refuses non-hypno shapes and guards null/undefined/non-array stores with zero writes', () => {
         const refusals = [
-            ['charmed', 'speed_zero'],      // Confusion shape (no incapacitated)
+            ['charmed', 'speed_zero'],      // Otto's 2024 shape (no incapacitated)
             ['charmed'],                    // plain Charm Person
-            ['incapacitated', 'speed_zero'], // trio minus charmed
+            ['incapacitated', 'speed_zero'], // Confusion shape (4.3) — trio minus charmed
             [],                             // empty store
             null,                           // `|| []` fallback (:16)
             undefined,

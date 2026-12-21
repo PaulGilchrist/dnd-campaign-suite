@@ -16,7 +16,9 @@
 // spent-reaction(exact bytes, no joined advisory) · cannot_make_opportunity_attacks(it.each
 // incl. default reason — the W-COND-OA #33 defender-side key) + mover-side
 // no_opportunity_attacks non-block(the split's core: the Disengage family self-row never
-// blocks the holder's own trigger) · te-other-creature falsifier · multi-defender loop +
+// blocks the holder's own trigger) · noOpportunityAttacks boolean-field block +
+// false/other-creature negatives(owner ruling 4.7c — the rider-lane defender-side
+// denial enforces beside the registry key) · te-other-creature falsifier · multi-defender loop +
 // joined toast · join phrasing(3-name / economy-off / mixed-denials) · pendingOAs arm seam ·
 // betrayal ally-list flip. Trimmed 2026-11-28: all-denied leg (its no-join branch is pinned by
 // the spent-reaction test, per-defender denial popups by mixed-faces) and the marker-preservation
@@ -249,6 +251,47 @@ describe('onTokenMoveLanded', () => {
     // not their later OAs. The pre-split overloading denied here (RAW-wrong).
     it('a mover-side no_opportunity_attacks row on the DEFENDER does not block their own trigger (the #33 split)', async () => {
         mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'no_opportunity_attacks', source: 'Disengage', duration: 'until_start_of_next_turn' }]);
+        await onTokenMoveLanded(base);
+        expect(chargeSlot).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(loggedEntries()[0].type).toBe('enforcement_triggered');
+    });
+
+    // Owner ruling 4.7(c) (2026-12-21): the rider-lane defender-side denial —
+    // the `noOpportunityAttacks` boolean field (Open Hand Addle both editions;
+    // Improved Brutal Strike Staggering Blow — book-verbatim "can't make
+    // Opportunity Attacks") ENFORCES at the block-check beside the registry
+    // key. The SAME strict predicate lights the 'No OA' badge (the
+    // conditionEffects fold) — display matches enforcement, no lie either way.
+    it('a defender carrying a noOpportunityAttacks:true rider row is blocked — no charge, exact denied log + board advisory (4.7c)', async () => {
+        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'addled', source: 'Open Hand Technique', option: 'Addle', noOpportunityAttacks: true, duration: 'until_start_of_next_turn' }]);
+        const setPopupHtml = vi.fn();
+        await onTokenMoveLanded({ ...base, setPopupHtml });
+        expect(chargeSlot).not.toHaveBeenCalled();
+        expect(setPopupHtml).toHaveBeenCalledTimes(1);
+        expect(setPopupHtml).toHaveBeenCalledWith("Hero left Goblin 1's reach — A condition prevents opportunity attacks.", { sticky: true });
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'enforcement_denied',
+            creature: 'Goblin 1',
+            target: 'Hero',
+            bucket: 'opportunityAttack',
+            rule: 'opportunityAttack',
+            source: 'token-move',
+            reason: "Hero left Goblin 1's reach — A condition prevents opportunity attacks.",
+        });
+    });
+
+    it('a noOpportunityAttacks:false rider row never blocks (strict-predicate negative face)', async () => {
+        mockCampaignStore(ON, [{ target: 'Goblin 1', effect: 'addled', noOpportunityAttacks: false }]);
+        await onTokenMoveLanded(base);
+        expect(chargeSlot).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(loggedEntries()[0].type).toBe('enforcement_triggered');
+    });
+
+    it('a noOpportunityAttacks:true rider row on ANOTHER creature does not block the defender', async () => {
+        mockCampaignStore(ON, [{ target: 'Somebody Else', effect: 'addled', noOpportunityAttacks: true }]);
         await onTokenMoveLanded(base);
         expect(chargeSlot).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledTimes(1);

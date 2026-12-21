@@ -132,9 +132,12 @@ function requireCombatScopedParalysis(options) {
 
 // Escalation-clock minutes: the te's AUTHORED paralyzedMinutes counted at
 // 1 round = 6 seconds. A sparse GM-added te (registry adder fields are
-// ['source','dc']-sparse) falls back to the RULES-DEFINED 1 minute — both
-// staged_paralysis disk rows author paralyzed_minutes: 1 — the same
-// rules-defined-default pattern as the turn-END dc ?? 24 / label fallbacks.
+// ['source','dc']-sparse) falls back to the RULES-DEFINED 1 minute — BOTH
+// staged_paralysis disk rows author paralyzed_minutes: 1 (Ancient Silver
+// Dragon + Silver Dragon Wyrmling), so the fallback is book-true for every
+// row this lane can meet. (F25 census 2026-12-21: the former "dc ?? 24"
+// sibling was NOT rules-defined — the two rows author DC 24 vs 13 — and was
+// replaced by the validate-first refusal at the turn-END consumer below.)
 const RULES_PARALYZED_MINUTES = 1;
 
 function authoredParalyzedMinutes(te) {
@@ -312,7 +315,18 @@ export async function applyParalyzingBreathTurnEnd(campaignName, targetName, opt
             console.error(`[paralyzingBreathService] sourceless ${PARALYZING_STAGED_TE} te on ${targetName} — refusing to adjudicate its ladder`);
             continue;
         }
-        const saveDc = stagedEffect.dc ?? 24;
+        // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 24` was a
+        // FABRICATION on this MULTI-monster lane — the two staged_paralysis
+        // disk rows author per-monster statblock DCs (Silver Dragon Wyrmling
+        // 13 / Ancient Silver Dragon 24, both book-verified); 24 was wrong for
+        // the wyrmling. A dc-less te is a data hole: REFUSE that ladder
+        // (sourceless-shape mirror above), zero writes, loud log — the GM must
+        // stamp the te's dc.
+        if (stagedEffect.dc == null) {
+            console.error(`[paralyzingBreathService] ${PARALYZING_STAGED_TE} te on ${targetName} (source ${casterName}) carries NO dc — refusing to adjudicate its ladder: no fabricated save DC (the retired ?? 24 was wrong for the Silver Dragon Wyrmling's 13; the GM must stamp the te's dc)`);
+            continue;
+        }
+        const saveDc = stagedEffect.dc;
         const label = stagedEffect.label || 'Paralyzing Breath';
         const stage = derivedStage(stagedEffect);
         const paralyzedMinutes = authoredParalyzedMinutes(stagedEffect);

@@ -6,7 +6,11 @@ export { getCarryingCapacity } from './carryingCapacity.js';
 export async function getAbilities(playerStats) {
     const skills = await loadSkills();
     return playerStats.abilities.map((ability) => {
-        const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+        // THEME 2.5 unification (owner ruling 2026-12-21): read the TRUNK
+        // proficiency — the single source. rules.js folds magic-item
+        // bonuses.proficiency_bonus (Ioun Stone of Mastery +1) into
+        // playerStats.proficiency, so the stone raises saves + skills here.
+        const proficiency = playerStats.proficiency;
         const newAbility = { ...ability };
         newAbility.totalScore = Math.min(
             ability.baseScore + ability.featIncrease + ability.backgroundIncrease + ability.miscIncrease + raceRules.getRacialBonus(playerStats, ability.name),

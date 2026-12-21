@@ -136,10 +136,9 @@
               "type": "Amulet",
               "weight_capacity": 1,
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Constitution",
-                            "amount": 19,
-                            "maximum": 20
+                            "score": 19
                      }
               }
        },
@@ -364,7 +363,10 @@
                      "ability_score_increase": {
                             "ability": "Constitution",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               },
               "damage": {
@@ -632,7 +634,10 @@
                      "ability_score_increase": {
                             "ability": "Constitution",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               },
               "darkvision": 60,
@@ -650,17 +655,72 @@
               ]
        },
        {
-              "index": "belt_of_giant_strength",
-              "name": "Belt of Giant Strength",
-              "description": "<p>Wondrous Item, Rarity Varies (Requires Attunement)</p><p>While wearing this belt, your Strength changes to a score granted by the belt. The type of giant determines the score (see the table below). The item has no effect on you if your Strength without the belt is equal to or greater than the belt's score.</p><h3>Table: Belt of Giant Strength</h3><table class='table table-condensed table-striped table-hover'><tr><td>Belt Type</td><td>Strength Score</td><td>Rarity</td></tr><tr><td>Hill</td><td>21</td><td>Rare</td></tr><tr><td>Frost or Stone</td><td>23</td><td>Very Rare</td></tr><tr><td>Fire</td><td>25</td><td>Very Rare</td></tr><tr><td>Cloud</td><td>27</td><td>Legendary</td></tr><tr><td>Storm</td><td>29</td><td>Legendary</td></tr></table>",
-              "rarity": "varies",
+              "index": "belt_of_giant_strength_cloud",
+              "name": "Belt of Giant Strength (cloud)",
+              "description": "<p>Wondrous Item, Legendary (Requires Attunement)</p><p>While wearing this belt, your Strength score becomes 27. The item has no effect on you if your Strength without the belt is equal to or greater than 27.</p>",
+              "rarity": "legendary",
               "requiresAttunement": true,
               "type": "Wondrous Item",
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Strength",
-                            "amount": "varies by belt type",
-                            "maximum": 29
+                            "score": 27
+                     }
+              }
+       },
+       {
+              "index": "belt_of_giant_strength_fire",
+              "name": "Belt of Giant Strength (fire)",
+              "description": "<p>Wondrous Item, Very rare (Requires Attunement)</p><p>While wearing this belt, your Strength score becomes 25. The item has no effect on you if your Strength without the belt is equal to or greater than 25.</p>",
+              "rarity": "very rare",
+              "requiresAttunement": true,
+              "type": "Wondrous Item",
+              "bonuses": {
+                     "ability_score_set": {
+                            "ability": "Strength",
+                            "score": 25
+                     }
+              }
+       },
+       {
+              "index": "belt_of_giant_strength_frost_or_stone",
+              "name": "Belt of Giant Strength (frost or stone)",
+              "description": "<p>Wondrous Item, Very rare (Requires Attunement)</p><p>While wearing this belt, your Strength score becomes 23. The item has no effect on you if your Strength without the belt is equal to or greater than 23.</p>",
+              "rarity": "very rare",
+              "requiresAttunement": true,
+              "type": "Wondrous Item",
+              "bonuses": {
+                     "ability_score_set": {
+                            "ability": "Strength",
+                            "score": 23
+                     }
+              }
+       },
+       {
+              "index": "belt_of_giant_strength_hill",
+              "name": "Belt of Giant Strength (hill)",
+              "description": "<p>Wondrous Item, Rare (Requires Attunement)</p><p>While wearing this belt, your Strength score becomes 21. The item has no effect on you if your Strength without the belt is equal to or greater than 21.</p>",
+              "rarity": "rare",
+              "requiresAttunement": true,
+              "type": "Wondrous Item",
+              "bonuses": {
+                     "ability_score_set": {
+                            "ability": "Strength",
+                            "score": 21
+                     }
+              }
+       },
+       {
+              "index": "belt_of_giant_strength_storm",
+              "name": "Belt of Giant Strength (storm)",
+              "description": "<p>Wondrous Item, Legendary (Requires Attunement)</p><p>While wearing this belt, your Strength score becomes 29. The item has no effect on you if your Strength without the belt is equal to or greater than 29.</p>",
+              "rarity": "legendary",
+              "requiresAttunement": true,
+              "type": "Wondrous Item",
+              "bonuses": {
+                     "ability_score_set": {
+                            "ability": "Strength",
+                            "score": 29
                      }
               }
        },
@@ -771,7 +831,10 @@
                      "ability_score_increase": {
                             "ability": "Wisdom",
                             "amount": 2,
-                            "maximum": 24
+                            "maximum": {
+                                   "5e": 24,
+                                   "2024": 24
+                            }
                      }
               },
               "light_properties": {
@@ -826,13 +889,6 @@
                             "effect_on_success": "half damage"
                      }
               ],
-              "bonuses": {
-                     "ability_score_increase": {
-                            "ability": "varies",
-                            "amount": 2,
-                            "maximum": 24
-                     }
-              },
               "immunities": [
                      "Exhaustion"
               ],
@@ -1731,13 +1787,6 @@
               "rarity": "legendary",
               "requiresAttunement": false,
               "type": "Wondrous Item",
-              "bonuses": {
-                     "ability_score_increase": {
-                            "ability": "varies",
-                            "amount": 2,
-                            "maximum": 22
-                     }
-              },
               "advantage_disadvantage": {
                      "advantage_on": [
                             "Death Saving Throws for 1 year"
@@ -2940,10 +2989,9 @@
               "requiresAttunement": true,
               "type": "Wondrous Item",
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Strength",
-                            "amount": 19,
-                            "maximum": 20
+                            "score": 19
                      }
               }
        },
@@ -3224,10 +3272,9 @@
               "type": "Wondrous Item",
               "alignment": "Neutral Evil",
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Strength",
-                            "amount": 20,
-                            "maximum": 20
+                            "score": 20
                      }
               },
               "damage": {
@@ -3370,10 +3417,9 @@
               "requiresAttunement": true,
               "type": "Wondrous Item",
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Intelligence",
-                            "amount": 19,
-                            "maximum": 20
+                            "score": 19
                      }
               }
        },
@@ -3771,7 +3817,10 @@
                      "ability_score_increase": {
                             "ability": "Dexterity",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -3800,7 +3849,10 @@
                      "ability_score_increase": {
                             "ability": "Constitution",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -3826,7 +3878,10 @@
                      "ability_score_increase": {
                             "ability": "Wisdom",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -3841,7 +3896,10 @@
                      "ability_score_increase": {
                             "ability": "Intelligence",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -3856,7 +3914,10 @@
                      "ability_score_increase": {
                             "ability": "Charisma",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -3916,7 +3977,10 @@
                      "ability_score_increase": {
                             "ability": "Strength",
                             "amount": 2,
-                            "maximum": 20
+                            "maximum": {
+                                   "5e": 20,
+                                   "2024": 20
+                            }
                      }
               }
        },
@@ -4372,7 +4436,11 @@
               "bonuses": {
                      "ability_score_increase": {
                             "ability": "Constitution",
-                            "amount": 2
+                            "amount": 2,
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },
@@ -4387,7 +4455,10 @@
                      "ability_score_increase": {
                             "ability": "Strength",
                             "amount": 2,
-                            "maximum": 30
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },
@@ -4440,7 +4511,11 @@
               "bonuses": {
                      "ability_score_increase": {
                             "ability": "Dexterity",
-                            "amount": 2
+                            "amount": 2,
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },
@@ -5319,13 +5394,6 @@
               "rarity": "varies",
               "requiresAttunement": false,
               "type": "Potion",
-              "bonuses": {
-                     "ability_score_increase": {
-                            "ability": "Strength",
-                            "amount": "varies by potion type",
-                            "maximum": 29
-                     }
-              },
               "duration": "1 hour"
        },
        {
@@ -7269,7 +7337,6 @@
                      ]
               },
               "bonuses": {
-                     "ac_bonus": 2,
                      "attack_bonus": 2,
                      "damage_bonus": 2,
                      "spell_attack_bonus": 2
@@ -7903,9 +7970,9 @@
               "type": "Weapon",
               "subtype": "Greatclub",
               "bonuses": {
-                     "ability_score_increase": {
+                     "ability_score_set": {
                             "ability": "Strength",
-                            "amount": 20
+                            "score": 20
                      }
               },
               "damage": {
@@ -7952,7 +8019,11 @@
               "bonuses": {
                      "ability_score_increase": {
                             "ability": "Intelligence",
-                            "amount": 2
+                            "amount": 2,
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },
@@ -7966,7 +8037,11 @@
               "bonuses": {
                      "ability_score_increase": {
                             "ability": "Charisma",
-                            "amount": 2
+                            "amount": 2,
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },
@@ -7992,7 +8067,11 @@
               "bonuses": {
                      "ability_score_increase": {
                             "ability": "Wisdom",
-                            "amount": 2
+                            "amount": 2,
+                            "maximum": {
+                                   "5e": 22,
+                                   "2024": 30
+                            }
                      }
               }
        },

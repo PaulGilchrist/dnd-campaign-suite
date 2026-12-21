@@ -11,6 +11,10 @@
  *  - #1874 banishmentHandler.isBanishmentBlocked.test.js — canonical home for the gate
  *        (live consumers: hooks/combat/attackBlockers.js, blockChecks.js,
  *        attackRollHousekeeping.js).
+ *  - #959 banishmentHandler.restore-balance.test.js — owns the Restore Balance
+ *        consume seam (owner ruling 6.1 2026-12-21, #911 observation; mirrors
+ *        compulsionHandler.restore-balance.test.js): armed/unarmed consult
+ *        faces, the two-flag gate, the per-target reaction economy.
  *  - #1875 RETIRED 2026-11-30 (owner ruling W7=A): dead-export trapped-check lane
  *        deleted together with the export isCreatureTrappedInBanishment.
  *  - THIS LANE (edge-cases) — defensive/edge branches of handle() NOT pinned by #1872,
@@ -19,7 +23,9 @@
  *        resolveBanishmentTargets precedence chain L143-170 (metaCtx > automation.targetName
  *        > action.targetName > resolveTarget success leg) + missing-automation `|| {}` L204;
  *        save-lane options L248-254 (dcSuccess:'none', metamagicHeighten → disadvantage on
- *        BOTH the config and the NPC dice — CLA-219, #907 shape);
+ *        BOTH the config and the NPC dice — CLA-219, #907 shape; the two-flag
+ *        advantage/disadvantage config shape is ruling 6.1/#959, consume faces
+ *        owned by the restore-balance lane above);
  *        NPC-auto-roll vs player-listener dispatch gate L246/L258-262; second
  *        getCombatContext null concentration guard L234-237; banishFailingTarget falsy and
  *        non-array condition reads + incap dedupe L68-71; meta merge-not-replace L74-82;
@@ -241,7 +247,7 @@ describe('banishmentHandler.handle edge cases', () => {
 
       expect(buildSaveDc).toHaveBeenCalledWith(action.automation, stats);
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: false,
+        targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', advantage: false, disadvantage: false,
       }, expect.anything());
       expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
         casterName: 'TestCaster', spellName: 'Banishment', saveType: 'CHA', saveDc: DC, attackScope: 'single',
@@ -267,12 +273,15 @@ describe('banishmentHandler.handle edge cases', () => {
       // lane carries the same config (bug-animal-friendship-npc-saveroll-
       // prompt-mounts-stale-after-auto-resolve)...
       expect(createAutoResolvedSave).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', disadvantage: true,
+        targetName: 'Goblin', saveType: 'CHA', saveDc: DC, dcSuccess: 'none', advantage: false, disadvantage: true,
       }, expect.anything());
       // ...and the Heightened disadvantage transports onto the NPC dice
       // (rollSaveForCreature's 4th positional — disadvantage), like every
-      // other spell's save lane (this lane has no Restore Balance consume
-      // seam — the raw cast-time flag rides both legs).
+      // other spell's save lane. Ruling 6.1 (#959): the lane now consults
+      // Restore Balance per target — no armed holder under primeDefaults'
+      // store router, so the EFFECTIVE flags equal the cast-time flags and
+      // ride both legs (the consume faces are owned by
+      // banishmentHandler.restore-balance.test.js).
       expect(rollSaveForCreature).toHaveBeenCalledWith(goblinNpc(), 'CHA', DC, true, false);
       expect(createSaveListener).not.toHaveBeenCalled();
     });

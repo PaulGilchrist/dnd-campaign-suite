@@ -17,7 +17,7 @@
 //
 // All class rows below are verbatim public/data/classes.json (5e home path).
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import classRules from './classRules.js';
 import classes5e from '../../../public/data/classes.json';
 
@@ -432,19 +432,38 @@ describe('classRules (5e)', () => {
       expect(classRules.getMonkFeatures(monkStats(level))).toEqual({ ...expected, wisdomBonus: 0 });
     });
 
-    it('returns zero defaults when no disk row matches (honest empty, not a fabricated d4)', () => {
+    // fixpass#947 (F14, Class A/C — family completion of #935 THEME 1.3 —
+    // FLIPPED): the `|| 0` die fabrication is DELETED — contract-identical to
+    // the 2024 twin's validate-first refusal (classRules2024.test.js
+    // getMartialArtsDie). The 5e disk authors dice_value on every Monk row
+    // (20/20 census 2026-12-21 — the default was dead via disk), but an absent
+    // row or an absent/corrupt dice_value is a data defect: null + one loud
+    // console.error per call. The movement/focus `|| 0` faces stay (honest
+    // floors, not ruled — #935).
+    it('validate-first refusal: an absent row or an absent/corrupt dice_value returns null + a loud console.error (the || 0 die default is DELETED)', () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // no class_levels at all
       expect(classRules.getMonkFeatures({ class: { name: 'Monk' }, level: 5 })).toEqual({
-        martialArtsDie: 0,
+        martialArtsDie: null,
         unarmoredMovementIncrease: 0,
         maxFocusPoints: 0,
         wisdomBonus: 0,
       });
+      // no class at all
       expect(classRules.getMonkFeatures({})).toEqual({
-        martialArtsDie: 0,
+        martialArtsDie: null,
         unarmoredMovementIncrease: 0,
         maxFocusPoints: 0,
         wisdomBonus: 0,
       });
+      // no level match (L10 row vs a level-5 character)
+      expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 10, class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } }] }, level: 5 }).martialArtsDie).toBeNull();
+      // corrupt 0-byte die (no d0 exists in RAW)
+      expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 0 } } }] }, level: 5 }).martialArtsDie).toBeNull();
+      // corrupt non-numeric die
+      expect(classRules.getMonkFeatures({ class: { class_levels: [{ level: 5, class_specific: { martial_arts: { dice_count: 1, dice_value: 'abc' } } }] }, level: 5 }).martialArtsDie).toBeNull();
+      expect(errSpy).toHaveBeenCalledTimes(5);
+      errSpy.mockRestore();
     });
   });
 

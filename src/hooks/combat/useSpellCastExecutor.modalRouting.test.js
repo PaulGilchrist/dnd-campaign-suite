@@ -41,6 +41,7 @@ const MODAL_ROUTE_MAP = [
   ['blindnessDeafness', 'blindnessDeafnessModal'],
   ['silenceTargetSelection', 'silenceModal'],
   ['eyebiteEffect', 'eyebiteEffectModal'],
+  ['symbolGlyph', 'symbolGlyphModal'], // THEME 3 (owner ruling 2026-12-21 — Symbol build)
   ['wildMagicSurge', 'wildMagicSurgeModal'],
   ['feignDeathTargetSelection', 'feignDeathModal'],
   ['tashasLaughter', 'tashasLaughterModal'],

@@ -205,12 +205,12 @@ describe('useCharacterWizard', () => {
     expect(stampFiendishLegacyRuntime).not.toHaveBeenCalled();
 
     act(() => {
-      result.current.handleEditCharacter({ name: 'TieflingTest', race: { name: 'Tiefling', subrace: { name: 'Abyssal Tiefling' } } });
+      result.current.handleEditCharacter({ name: 'TieflingTest', race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } });
     });
     await act(async () => {
-      await result.current.handleEditWizardComplete({ name: 'TieflingTest', race: { name: 'Tiefling', subrace: { name: 'Infernal Tiefling' } } });
+      await result.current.handleEditWizardComplete({ name: 'TieflingTest', race: { name: 'Tiefling', subrace: { name: 'Infernal' } } });
     });
-    expect(stampFiendishLegacyRuntime).toHaveBeenCalledWith('TieflingTest', 'Infernal Tiefling', 'test-campaign');
+    expect(stampFiendishLegacyRuntime).toHaveBeenCalledWith('TieflingTest', 'Infernal', 'test-campaign');
     expect(stampElfishLineageRuntime).toHaveBeenCalledTimes(1);
   });
 

@@ -9,7 +9,8 @@ import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
 // ── Mocked modules ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 20, rolls: [20], modifier: 0, formula: '8d6' })),
   rollExpressionMaximized: vi.fn(() => ({ total: 20, rolls: [20], modifier: 0, formula: '8d6', maximized: true })),
 }));

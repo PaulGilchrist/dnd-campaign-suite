@@ -25,6 +25,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 // Proficiency ladder floor((level-1)/4)+2: lv2 → +2, lv5/lv6 → +3.
 const char = ({ level = 5, str = 3, dex = 3, int, cls = { name: 'Fighter' }, passives = [] } = {}) => ({
   level,
+  proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
   abilities: [
     { name: 'Strength', bonus: str },
     { name: 'Dexterity', bonus: dex },
@@ -134,6 +135,37 @@ describe('attackCalc2024 - class features', () => {
       expect(dance.every(a => a.hitBonus === hitBonus)).toBe(true);
       expect(dance[0].damageFormula).toBe(`Damage Formula = Bardic Inspiration Die (${dice}) + Dexterity Bonus (4)`);
       expect(dance[0].hitBonusFormula).toBe(`To Hit Bonus Formula = Dexterity Bonus (4) + Proficiency (${hitBonus - 4})`);
+    });
+
+    // Owner ruling 1.5 (2026-12-21, Theme-1 die family — NEW): the `|| 6`
+    // default is DELETED. A level-3+ College of Dance Bard whose class data
+    // lost or corrupted the die refuses the footwork rows LOUDLY (the #1243
+    // gate's own idiom: console.error + no rows — honest absence), never a
+    // fabricated 1d6 strike. The 2024 disk authors the die on every Bard row,
+    // so no disk arm reaches this face.
+    it.each([
+      ['the level-matching entry has no die key', [{ level: 3 }], undefined],
+      ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
+      ['the die is a non-numeric string', [{ level: 3, bardic_die: 'abc' }], 'abc'],
+    ])('Dazzling Footwork refuses loudly when %s', async (_label, classLevels, rawDie) => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = getAttacks([], [], char({
+          level: 3,
+          dex: 4,
+          cls: {
+            name: 'Bard',
+            subclass: { name: 'College of Dance' },
+            class_levels: classLevels,
+          },
+        }));
+
+        expect(result.map(r => r.name)).not.toContain('Unarmed Strike (Dance)');
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('refusing College of Dance footwork rows'))).toBe(true);
+        expect(errSpy.mock.calls.some(c => c[1] === rawDie)).toBe(true);
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 

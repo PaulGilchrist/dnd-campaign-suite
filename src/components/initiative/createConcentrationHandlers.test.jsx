@@ -2,8 +2,12 @@
 // Lane split for createConcentrationHandlers.js (this file is the CANONICAL base lane):
 //  - THIS lane — handleRollConcentrationSave ONLY: no-op early returns, exact success/
 //    failure persist-popup-log bytes, static concentration_breaker disadvantage incl.
-//    resolveSaveMode breaker-over-advantage precedence, and roller advantage-source
-//    modes flattened as it.each rows. te-driven disadvantage is NOT here.
+//    resolveSaveMode breaker-over-advantage precedence, and the #969/6.2 advantage
+//    census as it.each rows: the unconditional concentration_saving_throws face
+//    THREADS to the dice (advantage:true on the roll), the 2014
+//    concentration_spell_damage token is NOT collected (the GM tracker is
+//    trigger-agnostic — stop-collecting per the ruling), and non-advantage effects
+//    are ignored. te-driven disadvantage is NOT here.
 //  - createConcentrationHandlers-2.test.jsx — handleBreakConcentration payloads/counts + SP-114.
 //  - createConcentrationHandlers.te-disadvantage.test.jsx — MA-0038 concentration_disadvantage
 //    te face (addEntry attribution + `|| !!te` breaker); pinned OFF here via mocks so the
@@ -149,6 +153,7 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
             mapName: 'test-map',
             getName: expect.any(Function),
             disadvantage: false,
+            advantage: false,
         });
         expect(storage.set).toHaveBeenCalledTimes(1);
         expect(storage.set).toHaveBeenCalledWith('combatSummary', combatSummary, 'test-campaign');
@@ -212,6 +217,9 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
     // resolveSaveMode precedence owner (#834): static concentration_breaker on the
     // last attacker outranks the roller's own advantage sources; the static breaker
     // never writes a te attribution entry (that is MA-0038-only, te lane).
+    // #969/6.2 census doctrine (saveRollAdvantage.js computeSaveAdvantage): an
+    // effective disadvantage cancels the passive advantage sources — the dice
+    // carry disadvantage ONLY (advantage:false), never both.
     it('static concentration_breaker on last attacker: disadvantage:true beats roller advantage, mode disadvantage, no te attribution', async () => {
         giveAliceConcentration();
         getRuntimeValue.mockImplementation((_scope, key) =>
@@ -226,7 +234,7 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
         await createHandlers().handleRollConcentrationSave('Alice');
 
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
-        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true }));
+        expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: true, advantage: false }));
         expect(logConcentrationSave).toHaveBeenCalledTimes(1);
         expect(logConcentrationSave).toHaveBeenCalledWith({
             campaignName: 'test-campaign', creatureName: 'Alice', roll: 15, bonus: 2,
@@ -235,37 +243,45 @@ describe('createConcentrationHandlers — handleRollConcentrationSave', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    // Roller advantage sources (no breaker: lastAttack pinned null in beforeEach).
-    describe('advantage-source modes', () => {
+    // #969/6.2 (owner ruling 2026-12-21): the advantage census as threaded. The
+    // unconditional concentration_saving_throws face reaches the DICE; the 2014
+    // concentration_spell_damage token is NOT collected in this trigger-agnostic
+    // lane (stop-collecting — no damage-trigger context exists on the GM tracker
+    // roll); non-advantage effects never count as advantage sources.
+    describe('advantage-source census (#969/6.2 threading)', () => {
         it.each([
             {
-                name: 'concentration_saving_throws modifier',
+                name: 'concentration_saving_throws modifier (2024 War Caster face) threads to the dice',
                 saveModifiers: [{ source: 'Bard', target: 'concentration_saving_throws', condition: 'bless', effect: 'advantage' }],
                 mode: 'advantage',
+                advantage: true,
             },
             {
-                name: 'Constitution concentration_spell_damage modifier',
+                name: '2014 Constitution concentration_spell_damage token NOT collected — tracker cannot represent damage-triggered',
                 saveModifiers: [{ source: 'Paladin', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
-                mode: 'advantage',
+                mode: 'normal',
+                advantage: false,
             },
             {
-                name: 'non-Concentration concentration_spell_damage ignored',
-                saveModifiers: [{ source: 'Paladin', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Strength'] }],
+                name: 'non-advantage concentration_saving_throws effect ignored',
+                saveModifiers: [{ source: 'Bard', target: 'concentration_saving_throws', condition: 'bless', effect: 'disadvantage' }],
                 mode: 'normal',
+                advantage: false,
             },
             {
                 name: 'missing saveModifiers defaults to normal',
                 saveModifiers: undefined,
                 mode: 'normal',
+                advantage: false,
             },
-        ])('$name → mode: $mode', async ({ saveModifiers, mode }) => {
+        ])('$name → mode: $mode, dice advantage: $advantage', async ({ saveModifiers, mode, advantage }) => {
             giveAliceConcentration();
             characters[0].saveModifiers = saveModifiers;
 
             await createHandlers().handleRollConcentrationSave('Alice');
 
             expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
-            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false }));
+            expect(rollConcentrationSave).toHaveBeenCalledWith(expect.objectContaining({ disadvantage: false, advantage }));
             expect(logConcentrationSave).toHaveBeenCalledTimes(1);
             expect(logConcentrationSave).toHaveBeenCalledWith({
                 campaignName: 'test-campaign', creatureName: 'Alice', roll: 15, bonus: 2,

@@ -69,6 +69,17 @@ vi.mock('../../../ui/storage.js', () => ({
   default: { set: vi.fn(() => Promise.resolve()) },
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this file owns the handler's
+// CONSULTATION of the per-target gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical (the gate stays dark unless a test resolves it true).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './fearHandler.js';
@@ -81,6 +92,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js';
 import storage from '../../../ui/storage.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -464,6 +476,62 @@ describe('fearHandler.handle', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
       expect(consoleSpy).toHaveBeenCalledTimes(4);
       expect(consoleSpy).toHaveBeenCalledWith('[fear] Error:', expect.any(Error));
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Fear carries NO per-spell immunity clause in
+  // either edition, so the 2024 gate STANDS ALONE. PER-TARGET: a mixed-immunity
+  // face skips only the immune targets.
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Frightened-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO frightened writes, counts as saved', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      const ctx = makeCombatContext('Goblin', casterName);
+      stubCast(ctx, failedAll);
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The oracle is consulted PER-TARGET with the cs row + roster + the condition.
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'frightened');
+      // No save prompt is armed for an immune target.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      // Auto-success ledger (roll/total null — no roll occurred).
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-fear',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Fear (immune to the Frightened condition).',
+      }));
+      // ZERO frightened condition write, NO expiration.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      // The immune target counts as saved in the summary.
+      expect(result.payload.description).toContain('1 creature(s) saved');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, frightened on fail)', async () => {
+      const ctx = makeCombatContext('Goblin', casterName);
+      stubCast(ctx, failedAll);
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'frightened');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened'], campaignName);
     });
   });
 });

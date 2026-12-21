@@ -3,9 +3,10 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -18,6 +19,46 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     });
 
     const targetName = auto.targetName || 'Unknown';
+
+    // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+    // rule (2024 PHB p.28): a 2024 creature immune to the Charmed condition
+    // AUTOMATICALLY SUCCEEDS on effects imposing it, REGARDLESS of spell text.
+    // Friends carries NO per-spell immunity clause in either edition (the B2-4
+    // charm clause covers Compulsion/Enthrall/Irresistible Dance/Mass
+    // Suggestion/Suggestion only), so this 2024 gate STANDS ALONE (no 5e clause
+    // precedes it). Auto-success face mirrors suggestionHandler's landed 5.7
+    // gate: save_result success + null-roll ledger, immune popup, ZERO condition
+    // writes, no prompt — and the active-Friends tracking key is never set for a
+    // suppressed target (the spell has no effect on it).
+    if (await isConditionImmune2024({ name: targetName }, characters, 'charmed')) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: playerStats.name,
+            rollType: 'save-friends',
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds on the save against Friends (immune to the Charmed condition).`,
+        }).catch((e) => { console.error("[friends] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Friends',
+                description: `${targetName} is immune to the Charmed condition — Friends has no effect.`,
+            },
+        };
+    }
 
     // Track active Friends for early-end conditions
     const activeKey = `_activeFriends_${playerStats.name}`;

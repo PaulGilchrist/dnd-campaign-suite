@@ -38,6 +38,7 @@ function makeMercyMonk() {
   const summary = {
     name: 'MercyMonk',
     level: 17,
+    proficiency: 6, // THEME 2.5: trunk PB for level 17 (floor((17-1)/4+2))
     rules: '2024',
     class: { name: 'Monk', subclass: { name: 'Warrior of Mercy' } },
     background: 'Acolyte',

@@ -16,6 +16,12 @@
 //   host's derivation from the action payload; the positive case rides on
 //   the collision test below since the winning spell-side payload is the
 //   moonlight one).
+// - Flurry-of-Blows props mapping (F32, fixpass#978): the host's
+//   numAttacks → totalAttacks pass-through into FlurryOfBlowsTargetPopup
+//   (mounted from CharActionModals.SecondaryModals.jsx). fixpass#975/F31
+//   deleted the old `|| 3` fabrication tail, so the mapping is total; the
+//   mocked popup echoes totalAttacks to pin it. The popup's own "2 Attacks"
+//   pluralization is covered by FlurryOfBlowsTargetPopup.test.jsx.
 //
 // Close, handler, selection, and resume behaviors are covered by the other
 // CharActionModals.*.test.jsx files (see their headers for the coverage map).
@@ -40,6 +46,15 @@ vi.mock('./modals/TeleportModal.jsx', () => ({
     return <div data-testid="teleport-modal">isMoonlightStep={String(isMoonlightStep)}</div>;
   },
 }));
+// Flurry popup: default-export-only module (sibling idiom:
+// CharActionModals.target-selection-handlers.test.jsx /
+// CharActionModals.async-confirm-handlers.test.jsx) — this echo factory
+// renders the host's props-mapping face only.
+vi.mock('./popups/FlurryOfBlowsTargetPopup.jsx', () => ({
+  default: function TestModal({ totalAttacks }) {
+    return <div data-testid="flurry-of-blows-popup">totalAttacks={String(totalAttacks)}</div>;
+  },
+}));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getStore: vi.fn(() => new Map()),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
@@ -58,6 +73,9 @@ const moonlightTeleport = {
   action: { name: 'Moonlight Step', automation: { type: 'teleport', effect: 'moonlight_step_teleport' } },
 };
 const surgePayload = { surgeTable: [], mode: 'roll' };
+// Real producer shape (bonusAttacksHandler.handle — the SOLE writer of this
+// modal payload): positive-integer numAttacks + the target list.
+const flurryPayload = { numAttacks: 2, creatureTargets: ['Goblin'], currentTargetName: 'Goblin' };
 
 // ── Tests ──
 
@@ -95,5 +113,18 @@ describe('CharActionModals', () => {
     />);
 
     expect(screen.getByTestId('teleport-modal')).toHaveTextContent('isMoonlightStep=false');
+  });
+
+  it('maps flurryOfBlowsModal.numAttacks through to the Flurry popup totalAttacks', () => {
+    render(<CharActionModals
+      {...createBaseProps()}
+      modalState={{ flurryOfBlowsModal: flurryPayload }}
+    />);
+
+    // F32 pin: the `|| 3` fabrication tail is gone (fixpass#975/F31, behind
+    // #973's validate-first guard) — numAttacks: 2 must arrive at the popup
+    // as totalAttacks=2; a re-fabricated or mis-keyed mapping would echo a
+    // different value (or undefined).
+    expect(screen.getByTestId('flurry-of-blows-popup')).toHaveTextContent('totalAttacks=2');
   });
 });

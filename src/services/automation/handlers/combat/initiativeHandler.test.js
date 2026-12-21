@@ -356,11 +356,16 @@ describe('initiativeHandler.handle', () => {
       expect(storage.set).not.toHaveBeenCalled();
     });
 
-    it('treats missing runtime uses as max (proficiency fallback) when class data is absent', async () => {
+    // Owner ruling 1.5 migration (2026-12-21): the fixture previously relied on
+    // the DELETED `|| 6` die default (empty class_levels). The pinned leg is
+    // the uses-max proficiency fallback (`?? bardicMax`), which is orthogonal
+    // to the die read — the fixture now carries a valid level-matching die so
+    // the die gate resolves and the uses-max leg stays pinned on its own terms.
+    it('treats missing runtime uses as max (proficiency fallback)', async () => {
       const ps = makePlayerStats({
         level: 3,
         proficiency: 3,
-        class: { name: 'Other', class_levels: [] },
+        class: { name: 'Other', class_levels: [{ level: 3, bardic_die: 6 }] },
       });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
@@ -381,19 +386,70 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('falls back to a d6 when the class-level entry has no bardic_die', async () => {
-      const ps = makePlayerStats({ level: 99 });
-      ps.class.class_levels = [];
+    // Owner ruling 1.5 (2026-12-21, #926 Face-1 — FLIPPED): the `|| 6` die
+    // default is DELETED. An absent or corrupt Bardic Inspiration die is a data
+    // defect: validate-first refusal — loud console.error + defect-naming popup,
+    // ZERO writes (no BI spend, no log row — a missing/corrupt die is NOT a
+    // feature row), no roll. (Was: "falls back to a d6 when the class-level
+    // entry has no bardic_die" — the bare behavioral pin of the deleted
+    // fallback, migrated per the no-legacy policy. The 2024 disk authors the
+    // die on every Bard row, so no disk arm reaches this face.)
+    it.each([
+      ['the level-matching entry has no die keys', { level: 99, class: { name: 'Bard', class_levels: [] } }, undefined],
+      ['the flat bardic_die is a corrupt 0', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 0 }] } }, 0],
+      ['the 5e class_specific die is a non-numeric string', { class: { name: 'Bard', class_levels: [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }] } }, 'abc'],
+    ])('refuses loudly with zero writes when the Bardic Inspiration die — %s', async (_label, overrides, expectedRawDie) => {
+      const ps = makePlayerStats(overrides);
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
         'Bard:bardicInspirationUses:TestCampaign': 2,
       });
-      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Tandem Footwork',
+            automationType: 'initiative',
+            description: 'Tandem Footwork: the stored Bardic Inspiration die is missing or corrupt — the bonus could not be rolled. Nothing changed.',
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[initiativeHandler] Refusing bonus-initiative roll — Bardic Inspiration die is missing or corrupt:',
+          'Bard', expectedRawDie,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    // Dual-key positive pins (owner ruling 1.5): the roll uses the DATA's die
+    // byte-exact from the ruleset-correct key — 2024 flat `bardic_die`, 5e
+    // `class_specific.bardic_inspiration_die`. Never a code-side ladder.
+    it.each([
+      ['the 2024 flat bardic_die', { class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 8 }] } }, '1d8'],
+      ['the 5e class_specific bardic_inspiration_die', { class: { name: 'Bard', class_levels: [{ level: 3, class_specific: { bardic_inspiration_die: 10 } }] } }, '1d10'],
+    ])('rolls the data\'s die byte-exact from the ruleset key — %s', async (_label, overrides, formula) => {
+      const ps = makePlayerStats(overrides);
+      const action = makeAction({ effect: 'bonus_initiative_allies' });
+      setupRuntimeMocks({
+        'Bard:activeConditions:TestCampaign': [],
+        'Bard:bardicInspirationUses:TestCampaign': 2,
+      });
+      diceRoller.rollExpression.mockReturnValue({ total: 7, rolls: [7] });
+      damageUtils.getCombatContext.mockResolvedValue(null);
 
       const result = await handle(action, ps, campaignName, null);
 
-      expect(result.payload.formula).toBe('1d6');
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith(formula);
+      expect(result.payload.formula).toBe(formula);
+      expect(result.payload.type).toBe('initiative_buff');
     });
 
     // B7-B #23 regression: the roll resolves BEFORE the BI spend, so an

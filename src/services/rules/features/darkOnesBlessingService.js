@@ -86,6 +86,19 @@ function grantDarkOnesBlessing(charStats, creature, campaignName) {
     const existingTempHp = Number(getRuntimeValue(charName, 'tempHp', campaignName) || 0);
     setRuntimeValue(charName, 'tempHp', Math.max(existingTempHp, amount), campaignName);
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion — composite split): the kill-grant rides
+    // temp_hp with the family's canonical stamps; the ability_use row below
+    // keeps the kill event (sibling row — no context lost).
+    addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: charName,
+        amount,
+        sourceName: "Dark One's Blessing",
+        description: `${charName} gained ${amount} temporary hit points from Dark One's Blessing when ${creature.name} was reduced to 0 HP.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[darkOnesBlessing] Error logging:", e); });
+
     addEntry(campaignName, {
         type: 'ability_use',
         characterName: charName,

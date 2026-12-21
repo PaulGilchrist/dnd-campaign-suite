@@ -91,6 +91,13 @@ const mapName = 'test-map';
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestMonk',
+    // Ruling 4.6 (#883 residual): the ability_use row fires ONLY when the RAW
+    // gate (canUseMartialArts — #42/B2-5 template) holds. The base fixture is
+    // the RAW-true UNARMED face: a Monk with nothing equipped (equipped: [] —
+    // no armor/shield lookups, every() vacuous). Tests that need the gate
+    // CLOSED override class/inventory/equipment (see the ruling-4.6 describe).
+    class: { name: 'Monk' },
+    inventory: { equipped: [] },
     attacks: [{ hitBonus: 6, damage: '1d6+3', damageType: 'Bludgeoning' }],
     ...overrides,
   };
@@ -194,6 +201,36 @@ describe('bonusAttacksHandler', () => {
       const result = await handle(action, playerStats, campaignName, mapName);
       expect(result.payload.action).toBe(action);
       expect(result.payload.playerStats).toBe(playerStats);
+    });
+
+    // F29 (fixpass#973 — charter Class A) regression faces: the old
+    // `auto.attacks || 3` tail FABRICATED three strikes (the 2024 lv10
+    // Heightened Flurry count) for any row omitting the count. Every book
+    // producer authors a positive integer (2014/2024 Flurry of Blows: 2;
+    // 2024 Heightened Flurry: 3), so absence/zero is a defect row — refuse
+    // loudly and validate-first (before any campaign lookup), never fabricate.
+    it('refuses with a popup when the automation authors no attack count — never fabricates 3 (F29)', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const noCountAction = { name: 'Broken Flurry', automation: { type: 'bonus_attacks', attackType: 'unarmed_strike' } };
+      const result = await handle(noCountAction, makePlayerStats(), campaignName, mapName);
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.description).toContain('No attack count found');
+      expect(result.payload.automation).toBe(noCountAction.automation);
+      expect(getCombatSummary).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('refuses attacks: 0 — zero is not a book attack count, never fabricates 3 (F29)', async () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const zeroAction = { name: 'Zero Flurry', automation: { type: 'bonus_attacks', attacks: 0 } };
+      const result = await handle(zeroAction, makePlayerStats(), campaignName, mapName);
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('No attack count found');
+      expect(getCombatSummary).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalled();
+      consoleErrorSpy.mockRestore();
     });
   });
 
@@ -624,7 +661,7 @@ describe('bonusAttacksHandler', () => {
       const playerStats = makePlayerStats({
         level: 11,
         abilities: [{ name: 'Wisdom', bonus: 3 }],
-        class: { class_levels: [{ level: 11, martial_arts_die: 6 }] },
+        class: { name: 'Monk', class_levels: [{ level: 11, martial_arts_die: 6 }] },
         specialActions: [
           { name: 'Flurry of Healing and Harm' },
           {
@@ -666,6 +703,79 @@ describe('bonusAttacksHandler', () => {
       window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'switch-prompt', success: true } }));
       await vi.waitFor(() => expect(removeSpy).toHaveBeenCalledWith('save-result', expect.any(Function)));
       removeSpy.mockRestore();
+    });
+  });
+
+  // Ruling 4.6 (#883 residual — owner-adjudicated 2026-12-21): the MA
+  // bonus-action ability_use row fires ONLY when the RAW conditions hold —
+  // the #42/B2-5 template gate (attackWeaponUtils.canUseMartialArts). The
+  // firing site (applyFlurryOfBlows) is SHARED by both editions (every Flurry
+  // producer — 2014 Flurry of Blows + 2024 Flurry/Heightened Flurry —
+  // dispatches through this one handler), and the template gate is edition-
+  // agnostic by construction: ONE gate, both books' Martial Arts texts cited
+  // in its doc (2014: "unarmed or wielding only monk weapons and you aren't
+  // wearing armor or wielding a shield" / 2024: "unarmed or wielding only
+  // Monk weapons and not wearing armor or wielding a Shield") — so the gate
+  // evaluates the same RAW truth per edition with no branching. LOG ROW ONLY:
+  // when the conditions fail the flurry still resolves (spend/modal economy =
+  // #973's guarded face + the picker/success lanes, untouched) and the ledger
+  // simply never claims the use.
+  describe('ruling 4.6 — MA bonus-action row RAW gate', () => {
+    const action = { name: 'Flurry of Blows', automation: { type: 'bonus_attacks', attacks: 1, attackType: 'unarmed_strike' } };
+    const combatSummary = makeCombatSummary([
+      makeCreature('TestMonk', 20, 12),
+      makeCreature('Goblin', 7, 15),
+    ]);
+
+    beforeEach(() => {
+      getCombatSummary.mockReturnValue(combatSummary);
+      vi.mocked(rollD20).mockReturnValue(18);
+      applyDamageToTarget.mockReturnValue({ finalDamage: 4, newHp: 6 });
+    });
+
+    function abilityUseEntries() {
+      return addEntry.mock.calls.filter(call => call[1].type === 'ability_use');
+    }
+
+    // Positive face: the RAW-true UNARMED monk (base fixture) — the row fires
+    // with the exact ledger content. rolled == applied (4) so the CLA-143
+    // clamp note stays out of the pinned bytes.
+    it('fires the row with exact content when the RAW conditions hold (unarmed monk)', async () => {
+      rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0 });
+      const result = await applyFlurryOfBlows({ action, playerStats: makePlayerStats(), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+      expect(result.type).toBe('popup');
+      const entries = abilityUseEntries();
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toEqual([campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'TestMonk',
+        abilityName: 'Flurry of Blows',
+        description: 'TestMonk used Flurry of Blows, making 1 unarmed strikes. Total damage dealt: 4.',
+      })]);
+    });
+
+    // Negative faces — each RAW-condition dimension of the template gate
+    // closed. Catalog rows mirror public/data/equipment.json (read-only census
+    // 2026-12-21): Plate Armor = Armor/Heavy · Shield = Shield category ·
+    // Longsword = Weapon, ['Versatile'] (NO Monk).
+    it.each([
+      ['wearing armor', { inventory: { equipped: ['Plate Armor'] }, equipment: [{ name: 'Plate Armor', equipment_category: 'Armor', armor_category: 'Heavy' }] }],
+      ['wielding a shield', { inventory: { equipped: ['Shield'] }, equipment: [{ name: 'Shield', equipment_category: 'Shield', armor_category: 'Shield' }] }],
+      ['wielding a non-monk weapon', { inventory: { equipped: ['Longsword'] }, equipment: [{ name: 'Longsword', equipment_category: 'Weapon', properties: ['Versatile'] }] }],
+      ['not a Monk', { class: { name: 'Fighter' } }],
+    ])('omits the row when the RAW conditions fail — %s — while the flurry still resolves (row-only scope)', async (_label, overrides) => {
+      const result = await applyFlurryOfBlows({ action, playerStats: makePlayerStats(overrides), campaignName, _mapName: mapName, distribution: { Goblin: 1 }, numAttacks: 1 });
+      // The row is ABSENT — the ledger never claims a Martial Arts use the
+      // RAW conditions forbid (the positive pin above proves the exact-content
+      // fire when they hold).
+      expect(abilityUseEntries()).toHaveLength(0);
+      // ...but the LOG-ROW-ONLY scope holds: the strike still rolls, damage
+      // still applies, the popup still returns (#973's guarded face + the
+      // picker/success lanes untouched).
+      expect(rollD20).toHaveBeenCalledTimes(1);
+      expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('1/1 hits');
     });
   });
 });

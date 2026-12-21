@@ -39,8 +39,8 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
                 sceneRef.current = scene;
                 setReady(true);
             } catch (e) {
-                console.error('[Map3D] Failed to initialize WebGL:', e);
-                if (!disposed) setInitError('WebGL is not available in this browser.');
+                console.error('[Map3D] Failed to initialize 3D view:', e);
+                if (!disposed) setInitError('The 3D view could not be initialized.');
             }
         })();
         return () => {

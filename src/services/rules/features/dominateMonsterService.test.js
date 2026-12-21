@@ -139,10 +139,34 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
         stats,
         campaignName,
         'Map1',
+        // #1002: 5th arg = metaCtx?.characters (roster transport — the handler's
+        // immunity-gate input); these rows carry no roster → undefined, no fabrication.
+        undefined,
       );
       // metaCtx.targetName short-circuits the attacker lookup.
       expect(getTargetFromAttacker).toHaveBeenCalledTimes('attacker' in row ? 1 : 0);
     }
+  });
+
+  // #1002 roster transport: metaCtx.characters rides through to executeHandler's
+  // 5th arg — the dominateHandler charmed immunity-gate input (handleStinkingCloud
+  // lane precedent, mirrored byte-shape). No roster → the 5th arg stays undefined
+  // (never fabricated).
+  it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+    const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['charmed'] } }]);
+    reseed();
+    getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', currentHp: 10, maxHp: 10 }] });
+
+    await triggerDominateMonster(makeSpell(), { targetName: 'Goblin', characters: roster }, makePlayerStats(), campaignName, 'Map1');
+
+    expect(executeHandler).toHaveBeenCalledTimes(1);
+    // Same-reference roster transport.
+    expect(executeHandler.mock.calls[0][4]).toBe(roster);
+
+    // No-roster face: undefined 5th arg, never a fabricated empty roster.
+    await triggerDominateMonster(makeSpell(), { targetName: 'Goblin' }, makePlayerStats(), campaignName, 'Map1');
+    expect(executeHandler).toHaveBeenCalledTimes(2);
+    expect(executeHandler.mock.calls[1][4]).toBeUndefined();
   });
 
   it('producer tier tables: saveDc and slot each resolve metaCtx > spell > derived default', async () => {
@@ -171,6 +195,8 @@ describe('dominateMonsterService.triggerDominateMonster', () => {
         row.stats,
         campaignName,
         null,
+        // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
+        undefined,
       );
     }
   });

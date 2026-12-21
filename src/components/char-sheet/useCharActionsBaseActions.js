@@ -27,7 +27,8 @@ function jackOfAllTradesStealthAdjust(playerStats) {
     const isJackOfAllTrades = playerStats?.automation?.passives?.some(p => p.type === 'jack_of_all_trades');
     const isNotProficient = !playerStats?.skillProficiencies?.includes('Stealth');
     if (isJackOfAllTrades && isNotProficient) {
-        const prof = Math.floor((playerStats.level - 1) / 4 + 2);
+        // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+        const prof = playerStats.proficiency;
         return Math.floor(prof / 2);
     }
     return 0;
@@ -139,6 +140,11 @@ function abilityModOf(playerStats, abilityName) {
     return playerStats?.abilities?.find(a => a.name === abilityName)?.bonus || 0;
 }
 
+// TARGET-lane PB derivation ONLY (monsters/NPCs — targetProficiencyBonus below):
+// a target's proficiency bonus comes from its OWN level when not listed on its
+// row. The PLAYER lane reads playerStats.proficiency (the trunk) instead —
+// THEME 2.5 unification (owner ruling 2026-12-21) — so this helper is no
+// longer a player proficiency recomputer.
 function proficiencyBonusForLevel(level) {
     return Math.floor((level - 1) / 4 + 2);
 }
@@ -146,7 +152,8 @@ function proficiencyBonusForLevel(level) {
 function jackOfAllTradesHalfBonus(playerStats) {
     const isJackOfAllTrades = playerStats?.automation?.passives?.some(p => p.type === 'jack_of_all_trades');
     if (!isJackOfAllTrades) return 0;
-    return Math.floor(proficiencyBonusForLevel(playerStats.level) / 2);
+    // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+    return Math.floor(playerStats.proficiency / 2);
 }
 
 function findSheetSkill(playerStats, skillName) {
@@ -163,7 +170,8 @@ function computeGrappleCheckBonus(playerStats, exhaustionPenalty) {
     if (listedSkillBonus != null) {
         checkBonus = listedSkillBonus;
     } else {
-        checkBonus = abilityModOf(playerStats, useAbility) + (isProficient ? proficiencyBonusForLevel(playerStats.level) : 0);
+        // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+        checkBonus = abilityModOf(playerStats, useAbility) + (isProficient ? playerStats.proficiency : 0);
     }
     if (!isProficient) checkBonus += jackOfAllTradesHalfBonus(playerStats);
     checkBonus -= exhaustionPenalty;

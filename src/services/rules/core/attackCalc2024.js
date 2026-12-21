@@ -7,6 +7,7 @@ import {
     pushWeaponAttacks,
     buildFallbackUnarmedAttacks,
     canUseMartialArts,
+    applyMartialArtsDie,
 } from './attackWeaponUtils.js';
 import classRules from '../../character/classRules2024.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../encounters/combatData.js';
@@ -443,6 +444,29 @@ function buildTavernBrawlerAttacks(playerStats, proficiency, hasBlessedWarrior) 
     }];
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` is DELETED.
+// DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on every Bard
+// row, 5e authors `class_specific.bardic_inspiration_die`; the disk holds the
+// per-level ladder, so the code never duplicates it and never fabricates a
+// flat d6. VALIDATE-FIRST (B5-13 / charter Class A, the #935 getMartialArtsDie
+// shape) in the #1243 gate's own idiom: the authored face (first key present —
+// undefined means absent; an authored null/0 IS corrupt) is Number-normalized
+// + finite-and-positive, else loud console.error + null (the builder emits NO
+// footwork rows — honest absence, never a fabricated 1d6 strike). Finiteness,
+// not typeof. File-local resolver per the fleet idiom; extracted to stay at
+// the complexity ratchet.
+function resolveBardicInspirationDie(classLevel) {
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('attackCalc2024: Bardic Inspiration die missing or corrupt — refusing College of Dance footwork rows (owner ruling 1.5):', rawDie);
+        return null;
+    }
+    return die;
+}
+
 /**
  * College of Dance: Dazzling Footwork unarmed strikes (DEX-based, BI die damage).
  * @param {Object} playerStats
@@ -459,7 +483,10 @@ function buildDanceFootworkAttacks(playerStats, dexterity, proficiency) {
         return [];
     }
     const classLevel = (playerStats.class?.class_levels ?? []).find(cl => cl.level === playerStats.level);
-    const bardicDie = classLevel?.bardic_die || 6;
+    const bardicDie = resolveBardicInspirationDie(classLevel);
+    if (bardicDie === null) {
+        return [];
+    }
     const diceStr = `1d${bardicDie}`;
     return buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }).map(a => ({
         ...a,
@@ -624,25 +651,6 @@ function buildSwiftQuiverAttacks(allEquipment, playerStats, proficiency) {
 }
 
 /**
- * CLA-225: with the gate open (canonical gate `canUseMartialArts`, now shared
- * with the 5e lane in attackWeaponUtils.js per B2-5) the Martial Arts die
- * replaces the normal damage dice of every Monk weapon attack row, mirroring
- * how the Unarmed Strike rows already receive it from buildMonkAttacks.
- * @param {Object[]} attacks
- * @param {string} diceStr e.g. '1d12'
- */
-function applyMartialArtsDie(attacks, diceStr) {
-    for (const attack of attacks) {
-        if (attack.weaponType === 'unarmed') continue;
-        if (!(attack.properties || []).some(p => String(p).toLowerCase() === 'monk')) continue;
-        const diceMatch = String(attack.damage || '').match(/^\d+d\d+/);
-        if (!diceMatch) continue;
-        attack.damage = diceStr + attack.damage.slice(diceMatch[0].length);
-        attack.damageFormula = String(attack.damageFormula || '').replace(diceMatch[0], diceStr);
-    }
-}
-
-/**
  * Build all attack entries for a character (2024 rules).
  * @param {Array} allEquipment
  * @param {Array} allSpells
@@ -652,7 +660,11 @@ function applyMartialArtsDie(attacks, diceStr) {
 export function getAttacks(allEquipment, allSpells, playerStats) {
     const strength = findAbility(playerStats, 'Strength');
     const dexterity = findAbility(playerStats, 'Dexterity');
-    const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification (owner ruling 2026-12-21): read the TRUNK
+    // proficiency — rules.js folds magic-item bonuses.proficiency_bonus (Ioun
+    // Stone of Mastery +1) into playerStats.proficiency; weapon attack to-hits
+    // read this one field.
+    const proficiency = playerStats.proficiency;
 
     const fightingStyles2024 = playerStats.class?.fightingStyles != null ? playerStats.class.fightingStyles : [];
     const hasBlessedWarrior = fightingStyles2024.includes('Blessed Warrior');
@@ -699,9 +711,22 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
         if (!dexterity) {
             console.error('attackCalc2024: Dexterity row missing — refusing Martial Arts unarmed rows (#1243)');
         } else {
-            const diceStr = `1d${classRules.getMartialArtsDie(playerStats)}`;
-            applyMartialArtsDie(attacks, diceStr);
-            attacks.push(...buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }));
+            // fixpass#947 (F14, Class C family extension of #935 THEME 1.3):
+            // the flipped getter returns null on an absent/corrupt die —
+            // validate BEFORE building the expression (a `1d${null}` string is
+            // junk-in, not an honest refusal). On null: loud console.error at
+            // this consumer's surface + skip BOTH the die swap and the MA
+            // unarmed rows (the #1243 idiom) — zero fabricated rows. The 2024
+            // disk authors the die on every Monk row (#935 FLAG-C), so this is
+            // reachable only via a corrupt character file.
+            const martialArtsDie = classRules.getMartialArtsDie(playerStats);
+            if (martialArtsDie == null) {
+                console.error('attackCalc2024: Martial Arts die missing or corrupt — refusing the MA die swap + unarmed rows (F14)');
+            } else {
+                const diceStr = `1d${martialArtsDie}`;
+                applyMartialArtsDie(attacks, diceStr);
+                attacks.push(...buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }));
+            }
         }
     }
 

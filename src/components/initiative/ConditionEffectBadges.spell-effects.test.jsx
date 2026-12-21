@@ -2,11 +2,13 @@
 // Spell-effect badge lane for ConditionEffectBadges: the te-driven spell
 // badges this file owns (taunting_step, compelled_duel, sanctuary, silenced,
 // bane_penalty, ray_of_enfeeble_debuff, resistance_damage_reduction,
-// bless_bonus, beacon_of_hope) render their exact label + tooltip bytes in
-// one golden coexistence render with an exact count (#744), the bane
-// self/other polarity flip, displayLabel passthrough, and the find+guard
-// suppression. Buff-driven faces (haste/barkskin) are proven to flow through
-// the component-internal applyActiveBuffs mapping (compute guards stay falsy).
+// bless_bonus, beacon_of_hope, otos_irresistible_dance) render their exact
+// label + tooltip bytes in one golden coexistence render with an exact count
+// (#744), the bane self/other polarity flip, displayLabel passthrough, and
+// the find+guard suppression. Buff-driven faces (haste/barkskin) are proven
+// to flow through the component-internal applyActiveBuffs mapping (compute
+// guards stay falsy). The Otto's tooltip carries the #952 edition-aware cast
+// (caster rules via the characters roster — the barkskin C9 idiom).
 // Owned elsewhere, not repeated here: control-spell faces, click→escape-save
 // callback shape, and the generic wrong-target exclusion — control-spells
 // #823; first-wins dedupe / mixed-kind order — common #822; generic ×
@@ -198,5 +200,83 @@ describe('ConditionEffectBadges - Spell Effect Badges', () => {
             characters: [{ name: 'Caster2024', rules: '2024' }],
         });
         expect(screen.getByTitle('Barkskin: AC set to 17')).toBeInTheDocument();
+    });
+
+    // #952 (owner ruling 4.2, 2026-12-21): the Otto's badge tooltip is
+    // EDITION-AWARE on the CASTER's rules (te.source → the characters roster —
+    // the barkskin C9 idiom above; is2024 canonical reader). The 5e face
+    // grants NO Charmed (ottosDanceHandler fix#37 book verify 2026-12-20);
+    // the 2024 face grants Charmed after the initial WIS save. Exact tooltip
+    // bytes per edition, matching the barkskin pair's fixture shape.
+    it('the Otto\'s badge tooltip claims no Charmed for a 5e caster', () => {
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster5e', dc: 15 }],
+            characters: [{ name: 'Caster5e', rules: '5e' }],
+        });
+        expect(screen.getByTitle("Otto's Irresistible Dance from Caster5e: Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
+        // Strongest form: no Charmed claim ANYWHERE in the rendered lane.
+        expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
+    });
+
+    it('the Otto\'s badge tooltip claims Charmed for a 2024 caster', () => {
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster2024', dc: 15 }],
+            characters: [{ name: 'Caster2024', rules: '2024' }],
+        });
+        expect(screen.getByTitle("Otto's Irresistible Dance from Caster2024: Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
+    });
+
+    it('the Otto\'s badge tooltip keeps the 5e copy when the caster is not on the roster (rules-absent defaults 5e)', () => {
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Mystery', dc: 15 }],
+        });
+        expect(screen.getByTitle("Otto's Irresistible Dance from Mystery: Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC 15); a success ends the spell.")).toBeInTheDocument();
+        expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
+    });
+
+    // #952 scope addition (owner ruling 4.1, 2026-12-21): the escape PAYLOAD
+    // derives from the te's own conditions stamp — the ONE source the escape
+    // text, the condition-removed rows (createRollConditionSaveHandler
+    // teStampedConditions) and this onClick all read. The 5e face stamps
+    // ['speed_zero'] ⇒ the save dispatches against Speed 0 (never a false
+    // Charmed claim); the 2024 face stamps ['charmed','speed_zero'] ⇒ Charmed
+    // (byte-identical to the pre-4.1 payload). Exact-bytes pins, the #829
+    // lesson, mirroring the Enfeeblement click pin above.
+    it('the Otto\'s badge escape payload dispatches Speed 0 — never Charmed — for a 5e-stamped te', () => {
+        const onRollConditionSave = vi.fn();
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster5e', dc: 15, conditions: ['speed_zero'] }],
+            characters: [{ name: 'Caster5e', rules: '5e' }],
+            onRollConditionSave,
+        });
+        fireEvent.click(screen.getByText("Otto's Irresistible Dance"));
+        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' });
+        // Strongest form: no Charmed claim ANYWHERE in the rendered lane.
+        expect(screen.queryByText(/Charmed/)).not.toBeInTheDocument();
+        expect(screen.queryByTitle(/Charmed/)).not.toBeInTheDocument();
+    });
+
+    it('the Otto\'s badge escape payload keeps the truthful Charmed dispatch for a 2024-stamped te', () => {
+        const onRollConditionSave = vi.fn();
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Caster2024', dc: 15, conditions: ['charmed', 'speed_zero'] }],
+            characters: [{ name: 'Caster2024', rules: '2024' }],
+            onRollConditionSave,
+        });
+        fireEvent.click(screen.getByText("Otto's Irresistible Dance"));
+        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
+        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' });
+    });
+
+    it('the Otto\'s badge offers no escape click when the te carries no conditions stamp (honest refusal — tooltip + GM × still live)', () => {
+        const onRollConditionSave = vi.fn();
+        renderBadges({
+            targetEffects: [{ target: CREATURE_NAME, effect: 'ottos_irresistible_dance', source: 'Mystery', dc: 15 }],
+            onRollConditionSave,
+        });
+        expect(screen.getByText("Otto's Irresistible Dance")).toBeInTheDocument();
+        fireEvent.click(screen.getByText("Otto's Irresistible Dance"));
+        expect(onRollConditionSave).not.toHaveBeenCalled();
     });
 });

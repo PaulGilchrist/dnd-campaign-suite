@@ -357,11 +357,17 @@ describe('executeSpellCast - no-formula services lane (no-damage chain swallow/f
           expect(row.trigger.mock.calls[0][1]).not.toBe(callerMetaCtx) // fresh stamped object
         } else {
           // Command: no service; handleCommand builds the modal itself.
+          // #1002: the payload metaCtx now ALSO carries the hub's characters
+          // transport key (handleCommand spread, handleStinkingCloud :371 idiom) —
+          // this lane's services omit a roster (castRow above) → the key is
+          // present with undefined; the roster BY REFERENCE face is pinned in
+          // triggerSpells.transport.test.js (wrapper leg) + commandService.test.js
+          // (service leg) + earlyReturns-noDamage.test.js (hub leg).
           expect(res).toStrictEqual({
             automationPopup: {
               type: 'modal',
               modalName: 'commandChoice',
-              payload: { spell: envelope, metaCtx, targetName: 'Target', playerStats, campaignName: CAMPAIGN, mapName: MAP },
+              payload: { spell: envelope, metaCtx: { ...metaCtx, characters: undefined }, targetName: 'Target', playerStats, campaignName: CAMPAIGN, mapName: MAP },
             },
           })
         }

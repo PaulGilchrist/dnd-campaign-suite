@@ -221,7 +221,7 @@ const FROZEN_TS = 1737000000000;
 // handleResultsClose parses automation.duration into the owner-law clock.
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
-    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' }),
 });
 const basePlayerStats = Object.freeze({
     name: PLAYER,

@@ -11,9 +11,26 @@ import { isRageActive } from '../../../shared/isRageActive.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` is DELETED.
+// DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on every Bard
+// row, 5e authors `class_specific.bardic_inspiration_die`; the disk holds the
+// per-level ladder, so the code never duplicates it and never fabricates a
+// flat d6. VALIDATE-FIRST (B5-13 / charter Class A, the #935 getMartialArtsDie
+// shape): the authored face (first key present — undefined means absent; an
+// authored null/0 IS corrupt) is Number-normalized + finite-and-positive, else
+// loud console.error + null. The consumer (handleMantleOfInspiration) refuses
+// honestly. Finiteness, not typeof.
 function getBardicDieSize(playerStats) {
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    return classLevel?.bardic_die || 6;
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[tempHpBuffHandler] Refusing Mantle of Inspiration — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
+        return null;
+    }
+    return die;
 }
 
 function getAbilityModifier(playerStats, abilityName) {
@@ -86,6 +103,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     setTempHp(playerName, amount, campaignName);
+
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion): temp HP is neither the heal hp_change
+    // family nor a bare ability_use — the bare-lane grant rides temp_hp with
+    // the family's canonical stamps (targetName/amount/sourceName/description).
+    await addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: playerName,
+        amount,
+        sourceName: action.name,
+        description: `${playerName} gains ${amount} temporary hit points from ${action.name}.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[tempHpBuffHandler:log-error]', e); });
 
     let description = `Gained ${amount} temporary hit points from ${action.name}.`;
     if (auto.ongoingHealingExpression) {
@@ -329,6 +359,22 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
     if (refusal) return refusal;
 
     const bardicDieSize = getBardicDieSize(playerStats);
+    // Owner ruling 1.5 validate-first refusal (the resolver already fired the
+    // loud console.error): defect-naming popup, ZERO writes (no temp HP, no
+    // stamps, no expirations, no log row — a missing/corrupt die is NOT a
+    // feature row), before the roll and every write below.
+    if (bardicDieSize === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                automationType: auto.type,
+                description: `${action.name}: the stored Bardic Inspiration die is missing or corrupt — the temp HP could not be rolled. Nothing changed.`,
+                automation: auto,
+            },
+        };
+    }
     // Owner ruling 2026-12-19 Q4 (FIELD-AWARE, #758 class): the row's
     // tempHpExpression ('2 * bardic_inspiration_die') is the ONE canonical
     // amount shape — the former hardcoded 2*dieRoll yields to the row. The
@@ -726,6 +772,20 @@ async function handleBolsteringTreats(action, playerStats, campaignName, _mapNam
     await setRuntimeValue(playerName, treatUsesKey, currentTreats - 1, campaignName);
 
     setTempHp(playerName, tempHpAmount, campaignName);
+
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion): temp HP is neither the heal hp_change
+    // family nor a bare ability_use — the treat grant rides temp_hp with the
+    // family's canonical stamps (the CharBonusActions UI door logs the same
+    // shape for its lane; this is the automation-dispatch door's row).
+    await addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: playerName,
+        amount: tempHpAmount,
+        sourceName: action.name,
+        description: `${playerName} ate a bolstering treat, gaining ${tempHpAmount} temporary hit points.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[tempHpBuffHandler:log-error]', e); });
 
     const description = `${action.name}: Ate a bolstering treat, gaining ${tempHpAmount} temporary hit points. (${currentTreats - 1} treat${currentTreats - 1 !== 1 ? 's' : ''} remaining).`;
 

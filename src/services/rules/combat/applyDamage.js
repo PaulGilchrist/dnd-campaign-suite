@@ -1008,8 +1008,17 @@ function promptPlayerConcentrationSave(creature, characters, attackerName, campa
   return true;
 }
 
-// NPC concentration: auto-roll the CON save inline. Returns true when broken.
+// True when the ATTACKER carries a concentration_breaker face (a saveModifiers
+// row: condition 'concentration_breaker' + effect 'disadvantage').
 function attackerHasConcentrationBreaker(characters, attackerName) {
+  // Owner ruling 6.4 (2026-12-21 — #901 residual; close-as-by-design): the
+  // falsy-attackerName early return is INTENTIONAL — the honest "nothing to
+  // check" face (without an attacker identity there is no one to look a
+  // concentration_breaker up for); a loud refusal would fire on legitimate
+  // identity-less flows (ambient/hazard damage) = noise without signal. The
+  // #901 crash family was fixed at the lane guards — this file deliberately
+  // untouched; one identity-less caller reaching here documents itself at its
+  // call site (handleNpcSaveDamage.js multi-save second target).
   if (!attackerName) return false;
   const attacker = characters.find(c => c.name === attackerName || c.name.startsWith(attackerName + ' '));
   const attackerModifiers = attacker?.saveModifiers || attacker?.computedStats?.saveModifiers;
@@ -1018,6 +1027,73 @@ function attackerHasConcentrationBreaker(characters, attackerName) {
   ) ?? false;
 }
 
+// #974/F30 (owner ruling 2026-12-21 #969/6.2 follow-on): the concentration-
+// advantage census for the NPC damage leg — the trigger-aware home the 2014 War
+// Caster face needs. Mirrors #969's collector shape (createConcentrationHandlers
+// collectAdvantageSources), extended for the damage trigger this lane HAS by
+// construction: BOTH faces collect here, where the trigger-agnostic GM tracker
+// lane (#969) stop-collects the 2014 one —
+//   • the 2024 UNCONDITIONAL face — target 'concentration_saving_throws' +
+//     effect 'advantage' (2024 PHB p.209; 2024/feats.json War Caster), and
+//   • the 2014 DAMAGE-SCOPED face — target 'saving_throw' + condition
+//     'concentration_spell_damage' + effect 'advantage' + Constitution ability
+//     (2014 PHB p.170 "when you take damage"; feats.json War Caster). Its trigger
+//     gate is satisfied HERE because this roll only runs when damage landed.
+// Reads the HOLDER'S OWN saveModifiers row — the same dual read the attacker-side
+// breaker uses (attackerHasConcentrationBreaker). The holder is a non-player
+// (players take the prompt lane), so a same-named `characters` lookup would be a
+// name-collision artifact, not a producer channel — the holder's own row is the
+// one honest channel. CENSUS honesty: the feat producer (rules.js getPlayerStats
+// → collectSaveModifiers) is PLAYER-ONLY today — no producer emits these rows
+// onto non-player holder rows yet; the lane is trigger-correct for the 2014
+// face's home per the ruling, for the day a holder carries the face.
+function collectConcentrationAdvantageSources(creature) {
+  const saveModifiers = creature?.saveModifiers || creature?.computedStats?.saveModifiers;
+  const advantageSources = [];
+  if (!saveModifiers) return advantageSources;
+  saveModifiers.forEach(mod => {
+    const isUnconditionalFace = mod.target === 'concentration_saving_throws' && mod.effect === 'advantage';
+    const isDamageScopedFace = mod.target === 'saving_throw' && mod.condition === 'concentration_spell_damage' &&
+      mod.effect === 'advantage' && mod.abilities?.includes('Constitution');
+    if (mod.source && (isUnconditionalFace || isDamageScopedFace) && !advantageSources.includes(mod.source)) {
+      advantageSources.push(mod.source);
+    }
+  });
+  return advantageSources;
+}
+
+// #974/F30: census + Restore Balance consult + effective-mode resolution —
+// hoisted (§45 complexity cap; the #969 hoist idiom). Mirrors #969's
+// resolveEffectiveConcentrationMode seam SHAPE at the call site: the consult
+// gates on the EFFECTIVE forced mode — the breaker disadvantage OR a collected
+// advantage source (the F30 threading makes both dice-forcing) — so a plain
+// concentration save NEVER spends the reaction. Census doctrine (#969, #834
+// breaker-over-advantage precedence): an effective disadvantage CANCELS the
+// passive advantage sources. All-or-nothing (B4-2): on consumption BOTH the flag
+// and the sources clear, and the roll + the log mode resolve from the EFFECTIVE
+// flags (a consumed save never rolls/logs 'advantage'/'disadvantage'). The seam
+// itself is NOT importable from #969's lane (proven import cycle
+// createConcentrationHandlers → concentrationService → … → applyDamage + the
+// service→component direction), so this leg mirrors its shape here — the census
+// doctrine and the RAW-offset dice (concentrationRules 5th param) are the reused
+// derivations; the consult wiring is per-lane by codebase convention
+// (concentrationPromptRoll's cancelConcentrationForcedModeIfArmed is the twin).
+async function resolveNpcConcentrationEffectiveMode({ creature, hasConcentrationBreaker, combatSummary, campaignName }) {
+  const advantageSources = collectConcentrationAdvantageSources(creature);
+  let effectiveDisadvantage = hasConcentrationBreaker;
+  let effectiveSources = advantageSources;
+  if (hasConcentrationBreaker || advantageSources.length > 0) {
+    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creature.name, 'Concentration', 'save');
+    if (cancelledBy) {
+      effectiveDisadvantage = false;
+      effectiveSources = [];
+    }
+  }
+  const effectiveAdvantage = effectiveSources.length > 0 && !effectiveDisadvantage;
+  return { effectiveDisadvantage, effectiveAdvantage };
+}
+
+// NPC concentration: auto-roll the CON save inline. Returns true when broken.
 async function handleNpcConcentrationBreak(creature, characters, attackerName, combatSummary, campaignName) {
   const saveBonus = creature?.saveBonuses?.['con'] ?? 0;
   const rawActiveBuffs = getRuntimeValue(creature.name, 'activeBuffs');
@@ -1043,25 +1119,24 @@ async function handleNpcConcentrationBreak(creature, characters, attackerName, c
       description: `${creature.name} rolls this Concentration save with Disadvantage (${teConcentrationDis.source}${teConcentrationDis.actionName ? ` — ${teConcentrationDis.actionName}` : ''}).`,
     }).catch((e) => { console.error("[applyDamage:concentration-disadvantage]", e); });
   }
-  // Restore Balance (CLA-295, owner ruling 2026-12-20 B4-2): this lane auto-rolls
-  // the NPC's CON save inline at damage time — the NPC counterpart of the GM
-  // concentration seam (#858's createConcentrationHandlers gate) — so an armed
-  // holder within 60 ft who can see the roller cancels the save's forced mode to
-  // a single normal d20. The roll's ONLY dice-forcing flag is the breaker
-  // disadvantage — no advantage source ever reaches this lane's dice — so the
-  // consult gates on the ONE flag the roll actually carries: a normal
-  // concentration save NEVER spends the reaction. All-or-nothing: the flag
-  // clears on consumption, and the roll + the log mode resolve from the EFFECTIVE
-  // flag (a consumed save never rolls/logs 'disadvantage'). The Dragon
-  // constellation floor is a minimum-roll mechanic, not adv/dis — never consumed.
-  // The consume owns the campaign-log row (restoreBalanceState.js addEntry); this
-  // lane stamps NO second row.
-  let effectiveDisadvantage = hasConcentrationBreaker;
-  if (hasConcentrationBreaker) {
-    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creature.name, 'Concentration', 'save');
-    if (cancelledBy) effectiveDisadvantage = false;
-  }
-  const { success, roll, total, rawRolls } = rollConcentrationSave(saveBonus, creature.concentration.dc, dragonConstellationActive, effectiveDisadvantage);
+  // #974/F30 (owner ruling 2026-12-21 #969/6.2 follow-on): the advantage census
+  // threads HERE — this leg auto-rolls the NPC's CON save BECAUSE damage landed,
+  // so the damage trigger is known by construction (the trigger-agnostic GM
+  // tracker lane #969 stop-collects the 2014 face; this is its trigger-aware
+  // home). The census (collectConcentrationAdvantageSources) + the B4-2 consult
+  // and effective-mode resolution (resolveNpcConcentrationEffectiveMode — mirrors
+  // #969's resolveEffectiveConcentrationMode seam shape: consult gates on the
+  // EFFECTIVE forced mode, consumption clears BOTH the flag and the sources, an
+  // effective disadvantage cancels the passive advantage sources) live in the
+  // hoisted helpers above. Restore Balance (CLA-295, owner ruling 2026-12-20
+  // B4-2): an armed holder within 60 ft who can see the roller still cancels the
+  // save's forced mode to a single normal d20 — now on the breaker disadvantage
+  // OR a collected advantage source; a plain concentration save NEVER spends the
+  // reaction. The Dragon constellation floor is a minimum-roll mechanic, not
+  // adv/dis — never consumed. The consume owns the campaign-log row
+  // (restoreBalanceState.js addEntry); this lane stamps NO second row.
+  const { effectiveDisadvantage, effectiveAdvantage } = await resolveNpcConcentrationEffectiveMode({ creature, hasConcentrationBreaker, combatSummary, campaignName });
+  const { success, roll, total, rawRolls } = rollConcentrationSave(saveBonus, creature.concentration.dc, dragonConstellationActive, effectiveDisadvantage, effectiveAdvantage);
   if (!success) {
     const spellName = creature.concentration.spell;
     creature.concentration = null;
@@ -1083,7 +1158,7 @@ async function handleNpcConcentrationBreak(creature, characters, attackerName, c
     name: 'Concentration Save',
     targetName: creature.concentration.spell,
     rolls: rawRolls || [roll],
-    mode: effectiveDisadvantage ? 'disadvantage' : 'normal',
+    mode: effectiveDisadvantage ? 'disadvantage' : effectiveAdvantage ? 'advantage' : 'normal',
     total: total,
     bonus: total - roll,
     saveType: 'CON',

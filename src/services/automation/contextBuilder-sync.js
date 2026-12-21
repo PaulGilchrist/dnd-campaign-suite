@@ -116,6 +116,16 @@ function accumulateStoredEffectCounts(playerName, targetName, hasSaveAdvantage, 
     if (storedEffects.some(te => te.effect === 'pesky_swarm' && te.target === playerName)) {
         dis++;
     }
+    // THEME 3 (owner ruling 2026-12-21 — Symbol build): the Discord glyph's
+    // bickering clause — Disadvantage on the holder's own attack rolls
+    // (exact pesky_swarm twin; BOTH Disadvantage legs are engine-enforced,
+    // each in its own home — the attack-roll face is THIS
+    // accumulateStoredEffectCounts, the ability-check face is conditionEffects.js
+    // EARLY_TARGET_EFFECT_HANDLERS.symbol_discord, F-991-1; the symbol_discord
+    // registry entry carries the full RAW clause).
+    if (storedEffects.some(te => te.effect === 'symbol_discord' && te.target === playerName)) {
+        dis++;
+    }
     if (storedEffects.some(te => te.effect === 'slasher_enhanced_critical' && te.target === playerName)) {
         dis++;
     }
@@ -796,6 +806,23 @@ function resolveBlockedAttackContext(attack, playerName, targetName, playerStats
         return buildBlockedAttackContext(attack, playerName, targetName, playerStats, {
             rangeReason: 'Resilient Sphere blocks attacks — nothing passes through the barrier',
             notice: 'Attack blocked by Resilient Sphere — nothing can pass through the barrier.',
+        });
+    }
+    // THEME 3 (owner ruling 2026-12-21 — Symbol build): the Hopelessness /
+    // Insanity glyphs deny the HOLDER's attacks outright ("can't attack or
+    // target any creature with harmful abilities, spells, or other magical
+    // effects" / "can't take actions") — the blocked-context face is this
+    // file's existing denial shape (the Antimagic Field / Resilient Sphere
+    // twins above). The full can't-act clause beyond attacks is GM-enforced
+    // (the registry entries carry the RAW copy).
+    const symbolDenial = campaignTargetEffects().find(
+        te => (te.effect === 'symbol_hopelessness' || te.effect === 'symbol_insanity') && te.target === playerName
+    );
+    if (symbolDenial) {
+        const glyphLabel = symbolDenial.effect === 'symbol_insanity' ? 'Insanity' : 'Hopelessness';
+        return buildBlockedAttackContext(attack, playerName, targetName, playerStats, {
+            rangeReason: `Symbol (${glyphLabel}) prevents the target from attacking`,
+            notice: `Attack refused — the Symbol (${glyphLabel}) glyph denies ${playerName} attacks.`,
         });
     }
     return undefined;

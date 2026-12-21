@@ -8,6 +8,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { spellNoticePopup } from './areaSpellUtils.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): authored
 // 'Concentration, up to 1 minute' (disk 2024 spells.json; 5e 'Up to 1 minute',
@@ -137,7 +138,19 @@ async function tashaSaveFailure(campaignName, casterName, targetName, dc, saveRe
     }).catch((e) => { console.error("[tashasLaughter] Error:", e); });
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle resolution for Tasha's Hideous Laughter. Hoisted sibling to keep
+// handle() under the §45 complexity ceiling (the compulsionHandler BATCH-2
+// extraction idiom — same shape). Returns the matched PHB condition LABEL
+// ('Prone' / 'Incapacitated') for the honest auto-success copy, or null when the
+// target is immune to neither (the save proceeds normally).
+async function tashasLaughterImmuneCondition(target, characters) {
+    if (await isConditionImmune2024(target, characters, 'prone')) return 'Prone';
+    if (await isConditionImmune2024(target, characters, 'incapacitated')) return 'Incapacitated';
+    return null;
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -171,6 +184,42 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     for (const target of targets) {
         const targetName = target.name;
+
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 creature immune to a condition
+        // AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of spell text.
+        // Tasha's imposes Prone AND Incapacitated — BOTH PHB conditions — so a
+        // 2024 target immune to EITHER automatically succeeds (auto-success is
+        // all-or-nothing at the save level: the whole effect is suppressed, no
+        // partial application); the honest copy names the matched condition.
+        // Tasha's carries NO per-spell immunity clause in either edition → this
+        // 2024 gate STANDS ALONE. PER-TARGET. Auto-success face mirrors
+        // massSuggestionHandler's landed multi-target 5.7 gate (save_result
+        // success + null-roll ledger, counts as saved, zero condition writes, no
+        // prompt).
+        const immuneCondition = await tashasLaughterImmuneCondition(target, characters);
+        if (immuneCondition) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-tashas-laughter',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the ${immuneCondition} condition).`,
+            }).catch((e) => { console.error("[tashasLaughter] Error:", e); });
+            continue;
+        }
 
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,

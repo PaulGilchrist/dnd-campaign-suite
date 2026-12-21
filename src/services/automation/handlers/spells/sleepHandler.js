@@ -4,6 +4,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { isSleepImmune, stageSleepTargets } from '../../../rules/features/sleepService.js';
 import { rollD20 } from '../../../dice/diceRoller.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 function sleepPopup(name, description) {
     return {
@@ -147,6 +148,41 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
         if (await isSleepImmune(campaignName, target, characters)) {
             autoSuccessCount++;
             await handleSleepImmuneTarget(campaignName, casterName, action, targetName, dc);
+            continue;
+        }
+
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 target immune to the Incapacitated
+        // condition AUTOMATICALLY SUCCEEDS on this effect regardless of spell text.
+        // Sleep stages Incapacitated (the PHB condition this effect imposes; the
+        // later Unconscious escalation rides the turn-end repeat-save lane,
+        // untouched here). isSleepImmune above covers the sleep-specific profile
+        // (trance / exhaustion / the 5e charm clause / undead-construct types) but
+        // NOT a 2024 creature's DECLARED Incapacitated condition immunity, so this
+        // 2024 gate is ADDITIVE (placed after the existing gate). PER-TARGET.
+        // Auto-success face mirrors the isSleepImmune block above (auto-success
+        // counter + null-roll ledger + save_result success, zero condition writes,
+        // no prompt).
+        if (await isConditionImmune2024(target, characters, 'incapacitated')) {
+            autoSuccessCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-sleep',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Incapacitated condition).`,
+            }).catch((e) => { console.error('[sleep] Error logging auto save:', e); });
             continue;
         }
 

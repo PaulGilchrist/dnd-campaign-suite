@@ -35,6 +35,11 @@ vi.mock('../../combat/conditions/conditionSaveService.js', () => ({
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+    // writeTargetEffectsBucket routes an EMPTY surviving bucket to
+    // deleteRuntimeKey (targetEffectsBucket.js:101) — the Counterspell-on-Maze
+    // rollback (owner ruling 5.1) empties the bucket, so the mock must carry
+    // the real module's export or the eviction path throws.
+    deleteRuntimeKey: vi.fn(),
 }));
 
 // ── Imports ──────────────────────────────────────────────────────
@@ -43,7 +48,7 @@ import { getCombatContext } from '../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../rules/combat/applyHealing.js';
 import { addEntry } from '../../ui/logService.js';
 import { removeCondition } from '../../combat/conditions/conditionSaveService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -745,6 +750,110 @@ describe('damageRollback', () => {
             const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
 
             expect(result.logDescription).toContain("'Lightning Bolt'");
+        });
+
+        // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed) — the
+        // Counterspell-on-Maze END-TO-END face: the post-fix Maze stamp
+        // (saveless-application ledger records the target — affectedTargets
+        // ['Goblin'] + statusEffects ['incapacitated'] + the targetResults
+        // entry whose payload IS the effect) rolls back for REAL: the
+        // Incapacitated condition + the maze targetEffect are undone, and
+        // the log names the target — no dangling "on ." artifact, no save
+        // claim (B2-3 no-save-no-claim).
+        it('undoes the Maze effect end-to-end and logs honestly — no "on ." artifact, no save claim (owner ruling 5.1)', async () => {
+            const mazeStamp = {
+                attackerName: 'TestCaster',
+                attackName: 'Maze',
+                rollType: 'spell-save',
+                saveType: null,
+                saveDc: 0,
+                attackScope: 'single',
+                targetResults: [
+                    { targetName: 'Goblin', saveResult: 'failure', roll: 0, total: 0, conditions: ['incapacitated'], appliedDamage: 0 },
+                ],
+                affectedTargets: ['Goblin'],
+                statusEffects: ['incapacitated'],
+                rawDamage: 0,
+                primaryDamage: 0,
+                actualDamage: 0,
+                damageApplied: false,
+                timestamp: 1,
+            };
+            const mazeTe = { effect: 'maze', target: 'Goblin', source: 'TestCaster', dc: 20, duration: 'Concentration, up to 10 minutes', concentration: true };
+            // Full chain: the stamp rides the runtime store through
+            // findLastAttack — what counterSpellHandler actually passes in.
+            getRuntimeValue.mockImplementation((scope, key) => {
+                if (key === 'lastAttack') return mazeStamp;
+                if (key === 'targetEffects') return [mazeTe];
+                return null;
+            });
+            const goblinCs = { creatures: [{ name: 'Goblin', currentHp: 10, maxHp: 20 }] };
+
+            const found = await findLastAttack(campaignName);
+            const result = await rollbackSpellEffects(found.attackEvent, campaignName, 'Counterspell', goblinCs);
+
+            // The banishment is undone: the Incapacitated condition removed,
+            // the maze targetEffect cleared. Zero damage healed (Maze deals none).
+            expect(removeCondition).toHaveBeenCalledWith({
+                combatSummary: goblinCs, creatureName: 'Goblin', condition: 'incapacitated',
+                getRuntimeValue, setRuntimeValue, campaignName,
+            });
+            expect(result.conditionsRemoved).toEqual([{ targetName: 'Goblin', condition: 'incapacitated' }]);
+            expect(result.effectsRemoved).toBe(1);
+            // The maze te was the bucket's ONLY row — the empty surviving
+            // bucket routes through deleteRuntimeKey (the evict branch), not
+            // setRuntimeValue.
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+
+            // Honest log: the target is named; no dangling "on ." and no save
+            // claim (B2-3 — the rollback log claims no save).
+            expect(result.logDescription).toBe(
+                "TestCaster's spell 'Maze' was countered — no damage dealt, 1 condition(s) removed, 1 target effect(s) cleared on Goblin.",
+            );
+            expect(result.logDescription).not.toContain('save');
+        });
+
+        // Owner ruling 5.1 (2026-12-21): the || fallback was defeated by a
+        // truthy empty affectedTargets ([] is truthy). Empty now falls
+        // through to the stamp's targetName (the attack lane's own canon —
+        // storeCampaignLastAttack: affectedTargets || [targetName]) and the
+        // rollback actually runs.
+        it('rolls back via the targetName fallback when affectedTargets is an empty array (owner ruling 5.1)', async () => {
+            const attack = makeSpellLastAttack({ affectedTargets: [], statusEffects: ['burning'], actualDamage: 0, primaryDamage: 0 });
+            getRuntimeValue.mockReturnValue([]);
+
+            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
+
+            expect(removeCondition).toHaveBeenCalledWith({
+                combatSummary: cs, creatureName: 'Hero', condition: 'burning',
+                getRuntimeValue, setRuntimeValue, campaignName,
+            });
+            expect(result.conditionsRemoved).toEqual([{ targetName: 'Hero', condition: 'burning' }]);
+        });
+
+        // Owner ruling 5.1 (2026-12-21): a stamp with NO target face anywhere
+        // (empty affectedTargets AND no targetName) resolves to an honest
+        // empty list — loud refusal, zero fabricated targets, and the log
+        // omits the "on X" clause instead of the dangling "on ." artifact.
+        it('refuses honestly with a loud error when the stamp carries no target face — no fabrication, no "on ." artifact (owner ruling 5.1)', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const attack = makeSpellLastAttack({ affectedTargets: [], targetName: undefined, statusEffects: ['burning'], actualDamage: 0, primaryDamage: 0 });
+            getRuntimeValue.mockReturnValue([]);
+
+            const result = await rollbackSpellEffects(attack, campaignName, 'Counterspell', cs);
+
+            expect(errorSpy).toHaveBeenCalled();
+            expect(removeCondition).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+            expect(result.conditionsRemoved).toEqual([]);
+            expect(result.effectsRemoved).toBe(0);
+            expect(result.logDescription).not.toContain(' on .');
+            expect(result.logDescription).not.toContain('undefined');
+            expect(result.logDescription).toBe(
+                "Goblin's spell 'Fire Bolt' was countered — no damage dealt, no conditions to remove, no target effects to clear.",
+            );
+            errorSpy.mockRestore();
         });
     });
 });

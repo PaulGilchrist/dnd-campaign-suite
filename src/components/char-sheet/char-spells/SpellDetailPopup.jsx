@@ -581,7 +581,10 @@ function SpellDetailPopup({ spell, playerStats, campaignName, onClose, onCast, u
     if (!canCast) return;
     const metaCtx = { overchannel: useOverchannel };
     if (isDispelMagicAsBonusAction) {
-      const profBonus = Math.floor((playerStats.level - 1) / 4 + 2);
+      // THEME 2.5 unification (owner ruling 2026-12-21): read the TRUNK
+      // proficiency — rules.js folds magic-item bonuses.proficiency_bonus
+      // (Ioun Stone of Mastery +1) into playerStats.proficiency.
+      const profBonus = playerStats.proficiency;
       metaCtx.dispelAbilityCheckBonus = profBonus;
     }
 

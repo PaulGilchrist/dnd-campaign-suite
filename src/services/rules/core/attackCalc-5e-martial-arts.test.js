@@ -60,6 +60,7 @@ const classLevels = () => LADDER_2014.map(([level, die]) => ({
 const monk = (equipped, level = 5) => ({
     name: 'Disciplined_Monk',
     level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
     abilities: [
         { name: 'Strength', bonus: 3 },
         { name: 'Dexterity', bonus: 2 },

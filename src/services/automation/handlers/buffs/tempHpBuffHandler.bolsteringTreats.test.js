@@ -17,11 +17,16 @@ vi.mock('../../../combat/automation/automationService.js', () => ({
   evaluateAutoExpression: vi.fn(),
 }));
 
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, craftBolsteringTreats } from './tempHpBuffHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as automationService from '../../../combat/automation/automationService.js';
+import * as logService from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -91,6 +96,18 @@ describe('handle — Bolstering Treats', () => {
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Chef', 'tempHp', 2, campaignName,
       );
+      // Ruling 4.5 conversion (2026-12-21): the automation-dispatch door's
+      // treat grant rides the dedicated temp_hp row class (W-LOGFAMILY digest
+      // #7) — the CharBonusActions UI door logs the same shape for its lane;
+      // full-shape pin here.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'temp_hp',
+        targetName: 'Chef',
+        amount: 2,
+        sourceName: 'Bolstering Treats',
+        description: 'Chef ate a bolstering treat, gaining 2 temporary hit points.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('does not enter the treats lane when craftCount is absent (generic lane lives in handle.test.js)', async () => {

@@ -55,6 +55,7 @@ const FIRE_BOLT = {
 
 const char = ({ level = 1, abilities, equipped = [] } = {}) => ({
   level,
+  proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
   abilities,
   inventory: { equipped },
   automation: { passives: [], bonusActions: [] },

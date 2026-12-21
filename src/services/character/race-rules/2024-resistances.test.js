@@ -26,8 +26,8 @@
  * prose (inert now — the Dwarf grant is the field), Dragonborn 'Damage
  * Resistance' trait (the 'the' clause — inert with the tokenizer) + subrace
  * damage_resistance strings (singular field; disk never uses 'resistances'),
- * Tiefling 'Fiendish Legacies' table trait (inert now) + Abyssal/Chthonic/
- * Infernal subrace rows.
+ * Tiefling Fiendish Legacy table prose (merged into the trait description by
+ * ruling 5.5(1); inert) + Abyssal/Chthonic/Infernal subrace rows.
  *
  * SHARED EXTRACTOR: damage_resistance normalization lives in
  * damageResistanceTypes.js (no dedicated test file). The 2024 wiring (scalar +
@@ -70,11 +70,12 @@ const CELESTIAL_RESISTANCE = {
   name: 'Celestial Resistance',
   description: 'You have Resistance to Necrotic damage and Radiant damage.'
 };
-// The verbatim disk table carries ALL THREE legacies' resistance prose
+// Ruling 5.5(1) merged the Fiendish Legacies table into the 'Fiendish Legacy'
+// trait's description. The table carries ALL THREE legacies' resistance prose
 // ("Resistance to Poison damage." / "... Necrotic ..." / "... Fire ..."). With
 // the tokenizer retired it cannot leak; an unresolved legacy grants nothing.
 const FIENDISH_LEGACIES_TABLE = {
-  name: 'Fiendish Legacies',
+  name: 'Fiendish Legacy',
   description: "<table  class='table table-condensed table-striped table-hover'><caption>Fiendish Legacies</caption><thead><tr><th>Legacy</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Abyssal</td><td>You have Resistance to Poison damage."
 };
 
@@ -174,9 +175,9 @@ describe('raceRules 2024 - getResistances', () => {
 
   it('Tiefling Fiendish Legacy: subrace field carries the resolved legacy; the table prose is inert; the runtime chooser refines when no subrace is set', () => {
     const tieflingRows = [
-      [{ name: 'Abyssal Tiefling', damage_resistance: 'Poison' }, 'Poison'],
-      [{ name: 'Chthonic Tiefling', damage_resistance: 'Necrotic' }, 'Necrotic'],
-      [{ name: 'Infernal Tiefling', damage_resistance: 'Fire' }, 'Fire']
+      [{ name: 'Abyssal', damage_resistance: 'Poison' }, 'Poison'],
+      [{ name: 'Chthonic', damage_resistance: 'Necrotic' }, 'Necrotic'],
+      [{ name: 'Infernal', damage_resistance: 'Fire' }, 'Fire']
     ];
     for (const [subrace, expected] of tieflingRows) {
       // exactly ONE entry: subrace field + legacy-map dedup; the verbatim table

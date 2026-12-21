@@ -310,6 +310,65 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression(expression, makePlayerStats(), 2)).toBe(expected)
   })
 
+  // Owner ruling 1.5 (2026-12-21 — the `|| 6` token default is DELETED):
+  // the die token folds ONLY from the ruleset-correct data key; an absent
+  // die leaves the token verbatim for the consumer's loud refusal (the
+  // martial-arts/psionic no-fallback idiom); an authored-but-corrupt die
+  // refuses loudly instead of fabricating a d6.
+  it('folds the 5e class_specific bardic_inspiration_die token from data', () => {
+    // pickClassLevelEntry is INDEX-based (classLevels[level-1]) — the die
+    // rides the level-5 entry of a dense ladder, as real character data does.
+    const stats = {
+      proficiency: 4,
+      level: 5,
+      class: {
+        name: 'Bard',
+        class_levels: [
+          { class_specific: { bardic_inspiration_die: 6 } },
+          { class_specific: { bardic_inspiration_die: 6 } },
+          { class_specific: { bardic_inspiration_die: 6 } },
+          { class_specific: { bardic_inspiration_die: 6 } },
+          { class_specific: { bardic_inspiration_die: 10 } },
+        ],
+      },
+      abilities: [],
+    }
+    expect(resolveDiceExpression('bardic_inspiration_die', stats, 1)).toBe('10')
+    expect(resolveDiceExpression('2 * bardic_inspiration_die', stats, 1)).toBe('2 * 10')
+  })
+
+  it('a refused Bardic Inspiration die leaves the token verbatim — no fabricated d6', () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // absent die (the non-bard face): SILENT null — the eager builder
+      // must not log for every non-bard (the resolveMartialArtsDie policy)
+      const noDie = { proficiency: 4, level: 5, class: { name: 'Fighter', class_levels: [{ level: 5 }] }, abilities: [] }
+      expect(resolveDiceExpression('bardic_inspiration_die', noDie, 1)).toBe('bardic_inspiration_die')
+      expect(errSpy).not.toHaveBeenCalled()
+      // authored-but-corrupt die: LOUD refusal, token verbatim — the corrupt
+      // face rides the level-5 entry (pickClassLevelEntry is index-based)
+      const corrupt = {
+        proficiency: 4,
+        level: 5,
+        class: {
+          name: 'Bard',
+          class_levels: [
+            { bardic_die: 6 },
+            { bardic_die: 6 },
+            { bardic_die: 6 },
+            { bardic_die: 6 },
+            { bardic_die: 0 },
+          ],
+        },
+        abilities: [],
+      }
+      expect(resolveDiceExpression('bardic_inspiration_die', corrupt, 1)).toBe('bardic_inspiration_die')
+      expect(errSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
   it('substitutes every class-level token spelling with the player level', () => {
     const stats = makePlayerStats()
     const tokens = [

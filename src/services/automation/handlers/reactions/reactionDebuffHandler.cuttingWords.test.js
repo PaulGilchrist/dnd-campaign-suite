@@ -322,6 +322,50 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     expect(logService.addEntry.mock.calls).toEqual([[campaignName, tailRow(c.description)]]);
   });
 
+  // Owner ruling 1.5 (2026-12-21, Theme-1 die family — NEW pins): the die is
+  // read DUAL-KEY per ruleset (2024 flat bardic_die / 5e
+  // class_specific.bardic_inspiration_die) and VALIDATE-FIRST — the
+  // fabricated `|| 6` is DELETED. The 5e Lore rows' bardic_inspiration_die
+  // debuffExpression routes through this lane, so the 5e key must resolve to
+  // the DATA's die byte-exact; an absent/corrupt die refuses loudly (the
+  // corrupt-latch face's shape: popup, NO refusal row — a missing/corrupt die
+  // is NOT an already-used row) with zero spend, zero stamp, zero rows.
+  it('rolls the 5e class_specific die byte-exact (dual-key read)', async () => {
+    damageRollback.findLastAttack.mockResolvedValue(damageLaneResult(15));
+    const stats = makeBardStats();
+    stats.class = { name: 'Bard', class_levels: [{ level: 3, class_specific: { bardic_inspiration_die: 10 } }] };
+
+    const result = await handle(makeCuttingWordsAction(), stats, campaignName, mapName);
+
+    expect(diceRoller.rollDie.mock.calls).toEqual([[10]]);
+    expect(result.payload.description).toContain('Bardic Inspiration die: 1d10');
+  });
+
+  it.each([
+    ['the level-matching entry has no die keys', [{ level: 1 }, { level: 2 }, { level: 3 }], undefined],
+    ['the flat bardic_die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
+    ['the 5e class_specific die is non-numeric', [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+  ])('refuses loudly with zero writes when %s', async (_label, classLevels, rawDie) => {
+    damageRollback.findLastAttack.mockResolvedValue(damageLaneResult(15));
+    const stats = makeBardStats();
+    stats.class = { name: 'Bard', class_levels: classLevels };
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeCuttingWordsAction(), stats, campaignName, mapName);
+
+      expect(result).toEqual(popupFor('Cutting Words could not be used — its stored Bardic Inspiration die is missing or corrupt. Nothing was spent.', undefined));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionDebuffHandler] Refusing Cutting Words — Bardic Inspiration die is missing or corrupt:',
+        playerName, rawDie,
+      );
+      expect(diceRoller.rollDie).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeObject).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
   it('bardic budget exhausted (no uses_expression): front-door refusal via the tracked bardic channel, one 2-arg read, refusal row logged', async () => {
     // Only octet path exercising the no-uses_expression bardicUsesMax budget
     // (earlyExits owns the uses_expression-channel refusal copy; uses.test.js

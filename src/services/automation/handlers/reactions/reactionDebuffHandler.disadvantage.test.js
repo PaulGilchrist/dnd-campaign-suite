@@ -398,10 +398,24 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
       expect(damageRollback.findLastAttack.mock.calls).toEqual([[campaignName]]);
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual(SUCCESS_READS);
 
-      // The grant only mutates the popup prose — it never logs its own row
-      // (the two spend/condition rows are owned by .wardingFlare).
-      expect(logService.addEntry.mock.calls).toHaveLength(2);
-      expect(logDescriptionBlob()).not.toContain('Improved Warding Flare');
+      // Ruling 4.5 conversion (2026-12-21): the grant now rides the dedicated
+      // temp_hp row class (W-LOGFAMILY digest #7) as a sibling of the two
+      // spend/condition rows (owned by .wardingFlare) — the former
+      // length-2/"never logs its own row" pin WAS the defect. Full-shape
+      // strongest pin on the new row; the grant logs FIRST (before the
+      // spend/condition rows).
+      expect(logService.addEntry.mock.calls).toHaveLength(3);
+      expect(logService.addEntry.mock.calls[0]).toEqual([campaignName, {
+        type: 'temp_hp',
+        targetName: DEFENDER,
+        amount: expectedTempHp,
+        sourceName: 'Improved Warding Flare',
+        description: `${DEFENDER} gains ${expectedTempHp} temporary hit points from Improved Warding Flare.`,
+        timestamp: FROZEN_NOW,
+      }]);
+      // The grant's copy lives on the temp_hp row ONLY — the two spend/
+      // condition rows keep their bytes untouched (no leak into them).
+      expect(logDescriptionBlob()).toContain('Improved Warding Flare');
     }
   );
 
@@ -436,7 +450,15 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
         recharge: 'long_rest',
       },
     };
-    const ps = makeCleric({ specialActions: [IMPROVED_WF] });
+    // Owner ruling 1.5 migration (2026-12-21): the fixture previously relied
+    // on the DELETED `|| 6` die default (no class data at all). The bardic
+    // route now VALIDATE-FIRST reads the die from the character's class data
+    // — the fixture carries a valid level-8 die so the lane runs on its own
+    // terms (the refused-die face is pinned in .cuttingWords).
+    const ps = makeCleric({
+      specialActions: [IMPROVED_WF],
+      class: { name: 'Bard', class_levels: [{ level: 8, bardic_die: 6 }] },
+    });
     // Attack-lane trigger (zero damage) so the bardic route stays heal-free.
     setupAttack({ primaryDamage: 0, secondaryDamage: 0, totalDamage: 0, damageTypes: [] });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: ATTACKER } });
@@ -444,8 +466,9 @@ describe('reactionDebuffHandler — warding-flare lane (range gate + Improved WF
     const result = await handle(CUTTING_WORDS, ps, campaignName, mapName);
 
     expect(result.type).toBe('popup');
-    // The bardic lane DID run: its BI die (default size 6) rolls once through
-    // the same rollDie seam — the WF tail's two extra dice never appear.
+    // The bardic lane DID run: its BI die (the fixture's data die, size 6)
+    // rolls once through the same rollDie seam — the WF tail's two extra
+    // dice never appear.
     expect(result.payload.description).toContain('Bardic Inspiration die: 1d6 = <b>4</b>');
     expect(diceRoller.rollDie.mock.calls).toEqual([[6]]);
     // The whole WF channel stays shut: zero setRuntimeValue means no tempHp

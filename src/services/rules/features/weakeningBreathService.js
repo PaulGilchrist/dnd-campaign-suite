@@ -187,7 +187,18 @@ export async function applyWeakeningBreathTurnEnd(campaignName, targetName) {
 
     const results = [];
     for (const te of tes) {
-        const saveDc = te.dc ?? 21;
+        // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 21` was a
+        // FABRICATION on this MULTI-monster lane — the four weakening-breath
+        // disk rows author per-monster statblock DCs (Gold Wyrmling 13 / Young
+        // Gold 17 / Adult Gold 21 / Ancient Gold 24); 21 matched only Adult
+        // Gold. A dc-less te is a data hole: REFUSE that ladder (sourceless-
+        // shape mirror in the sleep/paralyzing consumers), zero writes, loud
+        // log — the GM must stamp the te's dc.
+        if (te.dc == null) {
+            console.error(`[weakeningBreathService] weakening_breath te on ${targetName} (source ${te.source}) carries NO dc — refusing to adjudicate its ladder: no fabricated save DC (the retired ?? 21 matched only Adult Gold of the per-monster statblock DCs; the GM must stamp the te's dc)`);
+            continue;
+        }
+        const saveDc = te.dc;
         const saveType = te.saveType || 'Strength';
         const attackerName = te.source;
         // Authored minutes ride the te envelope (the producer always stamps
@@ -231,5 +242,9 @@ export async function applyWeakeningBreathTurnEnd(campaignName, targetName) {
         results.push({ source: attackerName, success, roll, total });
     }
 
+    // Envelope mirror (sleepService :410 / paralyzingBreathService :353 idiom):
+    // a fully-refused pass (every te dc-less) adjudicated NOTHING — honest
+    // { handled: false }, never { handled: true, results: [] }.
+    if (!results.length) return { handled: false };
     return { handled: true, results };
 }

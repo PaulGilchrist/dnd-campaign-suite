@@ -273,6 +273,19 @@ describe('patientDefenseHandler — heightened Patient Defense (temp HP)', () =>
             abilityName: 'Heightened Patient Defense',
             description: 'TestMonk used Heightened Patient Defense to Disengage and Dodge with 11 temporary hit points',
         });
+        // Ruling 4.5 conversion (2026-12-21 — composite split): the heightened
+        // grant rides the dedicated temp_hp row class (W-LOGFAMILY digest #7)
+        // as a SIBLING of the ability_use row — no context lost. Full-shape
+        // pin (no timestamp: the adjacent ability_use row carries none either;
+        // the server stamps canonically). The amount is the ROLLED grant
+        // (replace-if-larger is the service's law, not the row's claim).
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'temp_hp',
+            targetName: 'TestMonk',
+            amount: 11,
+            sourceName: 'Heightened Patient Defense',
+            description: 'TestMonk gains 11 temporary hit points from Heightened Patient Defense (2 × 6-sided die).',
+        });
     });
 
     it('keeps higher existing temp HP when new roll is lower', async () => {

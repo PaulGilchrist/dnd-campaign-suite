@@ -7465,7 +7465,6 @@
               "type": "passive_buff",
               "target": "allies_in_range",
               "range_expression": "10_ft",
-              "effect": "saving_throw_bonus",
               "bonusExpression": "CHA modifier",
               "casting_time": "passive"
             }

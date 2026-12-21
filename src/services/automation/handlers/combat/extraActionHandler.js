@@ -12,6 +12,18 @@ async function freshRound(campaignName) {
     return cs?.round ?? 1;
 }
 
+// fixpass#961 (hygiene batch 6): the extra_action disk rows author snake_case
+// recharge tokens (classes.json, both rulesets: Action Surge 'short_rest' ×2
+// + Thief's Reflexes 'long_rest') — the refusal popup and the spend log used
+// to interpolate the RAW token ("Recharges on a long_rest."). Humanize it:
+// same shape as the sibling bonusActionAttackHandler.js rechargeLabel, with
+// this lane's own missing-recharge default ('Short Rest' — pinned; every disk
+// row declares one, so the default is the corrupt/fixture face only).
+function rechargeLabel(recharge) {
+    return String(recharge || 'Short Rest').split(/[_\s]+/).filter(Boolean)
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || 'Short Rest';
+}
+
 function extraActionPopup(action, auto, description) {
     return {
         type: 'popup',
@@ -59,7 +71,7 @@ function gateUsesRemaining({ action, auto, playerStats, campaignName, usesMax, r
     if (usesMax <= 0) return null;
     const usesUsed = Number(getRuntimeValue(playerStats.name, resourceKey, campaignName) ?? usesMax);
     if (usesUsed > 0) return null;
-    return refusal(action, playerStats.name, campaignName, `has no uses remaining. Recharges on a ${auto.recharge || 'Short Rest'}.`);
+    return refusal(action, playerStats.name, campaignName, `has no uses remaining. Recharges on a ${rechargeLabel(auto.recharge)}.`);
 }
 
 // CLA-004: stamp/compare the FRESH round (campaignName threaded). The latch
@@ -115,7 +127,7 @@ async function consumeExtraActionUses(auto, playerStats, campaignName, usesMax, 
 }
 
 function logSurgeSpend(action, playerStats, campaignName, usesLeft) {
-    const recharge = action.automation.recharge || 'Short Rest';
+    const recharge = rechargeLabel(action.automation.recharge);
     const remaining = usesLeft === null ? '' : ` ${usesLeft} use(s) remain until your next ${recharge}.`;
     return addEntry(campaignName, {
         type: 'ability_use',

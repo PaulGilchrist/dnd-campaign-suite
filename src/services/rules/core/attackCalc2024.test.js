@@ -93,6 +93,7 @@ const CATALOG = [SHORTBOW, LONGSWORD, RAPIER, SHORTSWORD];
 // lv1 Fighter, PB +2 (proficiency ladder owned by attackCalc2024-edge-cases.test.js:76-101).
 const char = ({ level = 1, str = 0, dex = 0, equipped = [] } = {}) => ({
   level,
+  proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
   abilities: [
     { name: 'Strength', bonus: str },
     { name: 'Dexterity', bonus: dex },

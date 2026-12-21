@@ -134,6 +134,9 @@ const MODAL_STATE_KEYS = {
     blindnessDeafness: 'blindnessDeafnessModal',
     silenceTargetSelection: 'silenceModal',
     eyebiteEffect: 'eyebiteEffectModal',
+    // THEME 3 (owner ruling 2026-12-21 — Symbol build): the cast lane's
+    // glyph-chooser modal (the GZ leg routes the cast to symbolHandler).
+    symbolGlyph: 'symbolGlyphModal',
     wildMagicSurge: 'wildMagicSurgeModal',
     feignDeathTargetSelection: 'feignDeathModal',
     tashasLaughter: 'tashasLaughterModal',

@@ -48,9 +48,11 @@ import classes2024 from '../../../public/data/2024/classes.json';
 //    CharReactions/CharSpecialActions/CharCharacterAdvancement — filter them at
 //    RENDER time; the service surface returned here intentionally keeps them.)
 //    Pinned as quirk.
-//  - FLAG-C: getMartialArtsDie default d4 is unreachable via disk — 2024 Monk
-//    rows all carry martial_arts_die and start at d6. Default kept as honest
-//    synthetic-row fallback pin only.
+//  - FLAG-C (fixpass#935, owner ruling 2026-12-21 THEME 1.3 — FLIPPED):
+//    getMartialArtsDie's d4 default was unreachable via disk (2024 Monk rows
+//    all carry martial_arts_die and start at d6) AND was never rules-true —
+//    the default is DELETED: validate-first refusal (null + loud console.error)
+//    on an absent level row or an absent/corrupt die (B1-2 family shape).
 //  - FLAG-D: hardcoded, no disk column: Sorcerer metamagic ladder and
 //    maxInnateSorcery:2, Paladin auraRange:null, Cleric destroyUndeadCR:null,
 //    Bard songOfRestDie:null / subclassMagicalSecrets:0, Warlock arcanum
@@ -415,9 +417,25 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getMartialArtsDie(playerStats)).toBe(expected);
       });
 
-      it('defaults to d4 only on synthetic rows missing the field (unreachable via disk — FLAG-C)', () => {
-        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5 }] }, level: 5 })).toBe(4);
-        expect(classRules.getMartialArtsDie({ class: {}, level: 5 })).toBe(4);
+      // fixpass#935 (owner ruling 2026-12-21 THEME 1.3 — FLIPPED): the d4 default
+      // is DELETED — an absent level row or an absent/corrupt martial_arts_die is
+      // a data defect: validate-first refusal (null + one loud console.error per
+      // call). The 2024 disk authors the die on every Monk row (FLAG-C), so no
+      // disk arm ever reaches this face.
+      it('validate-first refusal: an absent level row or an absent/corrupt die returns null + a loud console.error (the d4 default is DELETED)', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // no field on the level-matching row
+        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5 }] }, level: 5 })).toBeNull();
+        // no class at all (find over `|| []` misses)
+        expect(classRules.getMartialArtsDie({ class: {}, level: 5 })).toBeNull();
+        // no level match (L10 row vs a level-5 character)
+        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 10, martial_arts_die: 8 }] }, level: 5 })).toBeNull();
+        // corrupt 0-byte die (no d0 exists in RAW)
+        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 0 }] }, level: 5 })).toBeNull();
+        // corrupt non-numeric die
+        expect(classRules.getMartialArtsDie({ class: { class_levels: [{ level: 5, martial_arts_die: 'abc' }] }, level: 5 })).toBeNull();
+        expect(errSpy).toHaveBeenCalledTimes(5);
+        errSpy.mockRestore();
       });
     });
 
@@ -743,13 +761,19 @@ describe('classRules2024 (2024)', () => {
         expect(classRules.getMonkFeatures(playerStats)).toEqual({ ...expected, wisdomBonus: 0 });
       });
 
-      it('returns defaults when class_levels is missing', () => {
+      // fixpass#935 (owner ruling 2026-12-21 THEME 1.3): getMartialArtsDie's d4
+      // default is deleted — the delegator passes the validate-first refusal
+      // null through; the other fields keep their 0 defaults.
+      it('refuses honestly when class_levels is missing — the die is null, the other fields keep their 0 defaults', () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         expect(classRules.getMonkFeatures({ class: {}, level: 5 })).toEqual({
-          martialArtsDie: 4,
+          martialArtsDie: null,
           unarmoredMovementIncrease: 0,
           maxFocusPoints: 0,
           wisdomBonus: 0,
         });
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        errSpy.mockRestore();
       });
     });
 

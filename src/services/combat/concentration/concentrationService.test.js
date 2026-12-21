@@ -26,6 +26,7 @@
 //                                                                                       starryFormConstellation has no
 //                                                                                       own test — store fallback lives here)
 //  roll disadvantage args ................................................... -> R4 (+rawRolls-suppression pin)
+//  roll advantage args (#969/6.2) .......................................... -> R5 (+both-dice display pin)
 //  break null+spell / non-mutation / rules-delegate ..................... -> B1
 //  break not-found / no-concentration ..................................... -> B2 (+rules-not-called guard falsifier)
 //  add trim+id / replace / property-preservation .......................... -> A1 (+id-uniqueness track pin)
@@ -161,7 +162,7 @@ describe('rollConcentrationSave — orchestration of rules collaborators', () =>
             allCreatures: [{ name: 'Ghost' }],
         })
         // Service's own arithmetic seam (saveBonus + auraBonus) lands on the rules call; rules math not re-run here.
-        expect(rollConcentrationRules).toHaveBeenCalledWith(5, 10, false, false)
+        expect(rollConcentrationRules).toHaveBeenCalledWith(5, 10, false, false, false)
         expect(result).toEqual({
             roll: 12,
             success: true,
@@ -180,7 +181,7 @@ describe('rollConcentrationSave — orchestration of rules collaborators', () =>
         const args = { creature, concentration: { spell: 'Shield', dc: 11 }, characters: [createCharacter('Alice')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n }
 
         const negative = await rollConcentrationSaveSvc(args)
-        expect(rollConcentrationRules).toHaveBeenCalledWith(1, 11, false, false)
+        expect(rollConcentrationRules).toHaveBeenCalledWith(1, 11, false, false, false)
         expect(negative.bonus).toBe(1)
         expect(negative.bonusDetail).toBe('(+3 aura from Paladin)')
 
@@ -206,7 +207,7 @@ describe('rollConcentrationSave — orchestration of rules collaborators', () =>
             characters: chars, campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n,
         })
 
-        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 13, true, false)
+        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 13, true, false, false)
         expect(result.starryDragonFloor).toBe(true)
         expect(result.displayRolls).toEqual([4]) // raw pre-floor roll surfaces for display
     })
@@ -220,9 +221,27 @@ describe('rollConcentrationSave — orchestration of rules collaborators', () =>
             characters: [createCharacter('Wizard')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n, disadvantage: true,
         })
 
-        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 10, false, true)
+        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 10, false, true, false)
         expect(result.success).toBe(false)
         expect(result.displayRolls).toEqual([7]) // rawRolls ignored under disadvantage — effective roll only
+    })
+
+    // R5 — #969/6.2 (owner ruling 2026-12-21): the GM tracker lane threads its
+    // collected advantage sources here; the service forwards the flag to the
+    // rules call and the display surfaces BOTH dice (the advantage face is not
+    // suppressed the way disadvantage's rawRolls are).
+    it('advantage forwards to the rules call and displays both dice', async () => {
+        rollConcentrationRules.mockReturnValue({ roll: 17, success: true, rawRolls: [9, 17] })
+        getCreatureSaveBonus.mockResolvedValue(3)
+
+        const result = await rollConcentrationSaveSvc({
+            creature: { name: 'Wizard', type: 'player' }, concentration: { spell: 'Bless', dc: 10 },
+            characters: [createCharacter('Wizard')], campaignNpcs: [], campaignName: CAMPAIGN, mapName: null, getName: (n) => n, advantage: true,
+        })
+
+        expect(rollConcentrationRules).toHaveBeenCalledWith(3, 10, false, false, true)
+        expect(result.success).toBe(true)
+        expect(result.displayRolls).toEqual([9, 17]) // both dice ride the advantage display
     })
 })
 

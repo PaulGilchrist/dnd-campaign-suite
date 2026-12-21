@@ -218,7 +218,7 @@ describe('clearExpirationEffects — rally_clear handler', () => {
 describe('clearExpirationEffects — confusion + taunting_step tuples drain clean', () => {
   it('confusion tuple (no turn-start leg) strips conditions + its own te with zero no-handler errors', () => {
     const confusionTuple = [
-      { type: 'charmed', condition: 'charmed' },
+      { type: 'condition', condition: 'incapacitated' },
       { type: 'speed_zero', condition: 'speed_zero' },
       { type: 'remove_target_effect', effectKey: 'confusion', target: 'Goblin', source: 'TestCaster' },
     ];

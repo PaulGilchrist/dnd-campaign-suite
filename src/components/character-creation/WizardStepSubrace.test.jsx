@@ -6,12 +6,18 @@ import races5e from '../../../public/data/races.json';
 import races2024 from '../../../public/data/2024/races.json';
 
 // Disk anchors — verbatim public/data/races.json and public/data/2024/races.json
-// (re-verified 2026-11-28). The prod feed is useWizardData.js: 5e → races.json,
-// 2024 → 2024/races.json, passed straight through as racesData.
+// (re-verified 2026-11-28; trait-key census re-verified 2026-12-21 for F-993-D).
+// The prod feed is useWizardData.js: 5e → races.json, 2024 → 2024/races.json,
+// passed straight through as racesData.
 // Disk facts: 5e Half-Elf/Half-Orc/Human/Tiefling and 2024 Aasimar/Halfling/
 // Human/Orc carry NO subraces field → the no-subraces empty state is genuinely
-// reachable. 5e subraces never carry a `traits` array (only damage_resistance);
-// the traits-array branch is reachable only via 2024 Goliath subraces.
+// reachable. F-993-D trait-key census: 5e subrace trait text lives under
+// `racial_traits` (13 rows; Dragonborn rows carry NO trait key at all), 2024
+// subrace trait text lives under `traits` (the 6 Goliath giant-ancestry rows
+// only) — the keys are DISJOINT per row, so the reader dispatches on the
+// ruleset prop (steps-config.js step 4 threads it) with ONE canonical read per
+// edition, never a dual-read. 5e subraces never carry a `traits` array; 2024
+// subraces never carry `racial_traits`.
 // Disk facts: no subrace description or trait description contains '<' anywhere
 // on either disk (re-verified 2026-11-28), and every disk subrace has a
 // non-empty description except 2024 Hill Dwarf/Mountain Dwarf — so the
@@ -20,6 +26,7 @@ import races2024 from '../../../public/data/2024/races.json';
 const DRAGONBORN_5E = races5e.find(r => r.name === 'Dragonborn');
 const ELF_5E = races5e.find(r => r.name === 'Elf');
 const RED_5E = DRAGONBORN_5E.subraces.find(s => s.name === 'Red Dragonborn');
+const HIGH_ELF_5E = ELF_5E.subraces.find(s => s.name === 'High Elf');
 const CLOUD_2024 = races2024.find(r => r.name === 'Goliath').subraces.find(s => s.name === 'Cloud Giant');
 // Disk census races.json: only Earth Genasi (:495-499, ["Bludgeoning",
 // "Piercing","Slashing"]) and Water Genasi (:567-570) carry ARRAY
@@ -31,12 +38,15 @@ const CLOUD_2024 = races2024.find(r => r.name === 'Goliath').subraces.find(s => 
 // identical branch — shed); the string branch pins on Red Dragonborn.
 
 // Fresh props (incl. fresh vi.fn) per test — no shared mock state (#362).
-function makeProps({ formData, errors = {}, racesData = races5e } = {}) {
+// ruleset defaults to '5e' (the prod wizard's step-4 feed; steps-config.js
+// threads the wizard's live ruleset here — F-993-D reads dispatch on it).
+function makeProps({ formData, errors = {}, racesData = races5e, ruleset = '5e' } = {}) {
   return {
     stepNumber: 4,
     formData,
     errors,
     racesData,
+    ruleset,
     onInputChange: vi.fn(),
   };
 }
@@ -110,15 +120,27 @@ describe('WizardStepSubrace', () => {
 
   it.each([
     // String-shaped damage_resistance branch (Fire Genasi's identical row shed).
-    ['5e Red Dragonborn', races5e, 'Dragonborn', 'Red Dragonborn', true, ['Damage Resistance'], 'You have resistance to Fire damage.'],
+    // 5e Dragonborn rows carry NO trait key at all — Damage Resistance only.
+    ['5e Red Dragonborn', races5e, '5e', 'Dragonborn', 'Red Dragonborn', true, ['Damage Resistance'], 'You have resistance to Fire damage.'],
     // Array-shaped branch, byte-exact raw literal: fails on the join-less
     // 'Bludgeoning,Piercing,Slashing' disk-array stringification (pre-fix bug).
-    ['5e Earth Genasi (array disk shape)', races5e, 'Genasi', 'Earth Genasi', true, ['Damage Resistance'], 'You have resistance to Bludgeoning, Piercing, Slashing damage.'],
-    ['2024 Cloud Giant', races2024, 'Goliath', 'Cloud Giant', true, ['Cloud\'s Jaunt'], CLOUD_2024.traits[0].description],
-    ['5e High Elf', races5e, 'Elf', 'High Elf', true, [], null],
-    ['2024 Hill Dwarf', races2024, 'Dwarf', 'Hill Dwarf', false, [], null], // disk: empty description
-  ])('%s: detail card shows description and traits exactly as disk', (_label, racesData, race, subrace, hasDescription, expectedNames, verbatimTrait) => {
-    renderStep({ formData: { race: { name: race, subrace: { name: subrace } } }, racesData });
+    // F-993-D: the 5e racial_traits now render alongside the resistance row —
+    // Earth Walk + Merge With Stone (the pre-fix card shed both).
+    ['5e Earth Genasi (array disk shape + racial_traits)', races5e, '5e', 'Genasi', 'Earth Genasi', true, ['Damage Resistance', 'Earth Walk', 'Merge With Stone'], 'You have resistance to Bludgeoning, Piercing, Slashing damage.'],
+    // F-993-D 2024 face — BYTE-IDENTICAL (the `traits` key was the reader's
+    // only key before; the edition dispatch reads it unchanged for 2024).
+    ['2024 Cloud Giant', races2024, '2024', 'Goliath', 'Cloud Giant', true, ['Cloud\'s Jaunt'], CLOUD_2024.traits[0].description],
+    // F-993-D PRIMARY pin: the 5e subrace trait text renders — High Elf
+    // Cantrip, disk-verbatim (the pre-fix card pinned [] here, shedding the
+    // whole racial_traits face).
+    ['5e High Elf', races5e, '5e', 'Elf', 'High Elf', true, ['High Elf Cantrip'], HIGH_ELF_5E.racial_traits[0].description],
+    // No-traits faces honest: 2024 subraces carry no trait key (Hill Dwarf's
+    // disk description is empty), and the 5e Mountain Dwarf row carries an
+    // EMPTY racial_traits array — neither renders a traits section.
+    ['2024 Hill Dwarf', races2024, '2024', 'Dwarf', 'Hill Dwarf', false, [], null], // disk: empty description
+    ['5e Mountain Dwarf (empty racial_traits array)', races5e, '5e', 'Dwarf', 'Mountain Dwarf', true, [], null],
+  ])('%s: detail card shows description and traits exactly as disk', (_label, racesData, ruleset, race, subrace, hasDescription, expectedNames, verbatimTrait) => {
+    renderStep({ formData: { race: { name: race, subrace: { name: subrace } } }, racesData, ruleset });
     fireEvent.click(screen.getByRole('button', { name: 'Show Details' }));
     expect(!!screen.queryByText('Description')).toBe(hasDescription);
     expect(!!screen.queryByText('Subrace Traits')).toBe(expectedNames.length > 0);

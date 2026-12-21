@@ -1,0 +1,21 @@
+/* THEME 3 (owner ruling 2026-12-21 — Symbol build): the GM trigger surface's
+   resolution face. Scoped to this component; the shell classes
+   (sp-overlay/sp-modal/sp-header/sp-body/sp-actions/sp-note) are the existing
+   global overlay vocabulary. */
+
+.symbol-trigger-overlay {
+    position: fixed;
+    inset: 0;
+}
+
+.symbol-trigger-outcomes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.symbol-trigger-outcome {
+    margin: 0;
+    font-size: 0.95em;
+}

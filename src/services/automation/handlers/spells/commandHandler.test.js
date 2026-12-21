@@ -43,12 +43,24 @@ vi.mock('../../common/targetResolver.js', () => ({
   resolveTarget: vi.fn(),
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this file owns the handler's
+// CONSULTATION of the grovel-conditional gate, not the oracle's faces
+// (charmImmunity.test.js owns those). importActual-spread keeps every other
+// export real (the #990 / DURABLE-INFRA discipline); the false default keeps
+// every pre-existing pin byte-identical.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { handle } from './commandHandler.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 // 16 ≠ automation.saveDc 15 → pins that DC flows from buildSaveDc.
@@ -401,6 +413,74 @@ describe('commandHandler.handle', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
       expect(result.payload.description).toBe('Goblin failed WIS save against Command (Grovel). Goblin falls prone and then ends turn.');
       consoleSpy.mockRestore();
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Command carries NO per-spell immunity clause
+  // in either edition → the 2024 gate STANDS ALONE. ONLY the GROVEL command
+  // imposes a condition (Prone); the other commands impose NO condition, so the
+  // general rule has nothing to suppress and their saves proceed (the oracle is
+  // never consulted for them).
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Prone-immune target on GROVEL AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO prone writes', async () => {
+      setupBaseMocks({ success: false });
+      isConditionImmune2024.mockResolvedValue(true);
+
+      const result = await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'prone');
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-command',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Command (immune to the Prone condition).',
+      }));
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Command',
+          description: 'Goblin is immune to the Prone condition — Command has no effect.',
+        },
+      });
+    });
+
+    it('FALSIFIER (grovel): a NON-immune target takes the normal save (oracle false → prompt armed, prone on fail)', async () => {
+      setupBaseMocks({ success: false });
+      isConditionImmune2024.mockResolvedValue(false);
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction('Grovel'), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'prone');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
+    });
+
+    it('FALSIFIER (non-grovel): Approach imposes NO condition — the oracle is never consulted and the save proceeds', async () => {
+      setupBaseMocks({ success: false });
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction('Approach'), makePlayerStats(), campaignName, null, [{ name: 'Goblin', rules: '2024', immunities: ['prone'] }]);
+
+      expect(isConditionImmune2024).not.toHaveBeenCalled();
+      expect(createSaveListener).toHaveBeenCalled();
     });
   });
 });

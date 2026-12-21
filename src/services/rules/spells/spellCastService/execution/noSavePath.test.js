@@ -10,9 +10,14 @@
 /*  damage_at_slot_level, both {1|0,5,11,17}. The hub bakes           */
 /*  finalFormula and this module rolls the damage side, both at       */
 /*  playerStats.level — the two faces CONVERGE on one level source    */
-/*  (convergence pin: T8 row 2). Ladder fallback semantics are owned  */
-/*  by core/spellDamageUtils.test.js; only the pass-through quirk     */
-/*  stays here (T8 row 3: no '|| 1' level swallow in this module).    */
+/*  (convergence pin: T8 row 2). fixpass#951: the PRODUCTION STAMP   */
+/*  shape ({level: rung, baseLevel: 0} — useSpellMetamagicGates.js   */
+/*  :299/:397, SpellDetailPopup.jsx:590) converges at its STAMP rung */
+/*  (T8 rows 5+6); pre-fix it fell to the ladder first key and the  */
+/*  Potent Cantrip miss-half under-reported. Ladder fallback         */
+/*  semantics are owned by core/spellDamageUtils.test.js; only the   */
+/*  pass-through quirk stays here (T8 row 3: no '|| 1' level         */
+/*  swallow in this module).                                         */
 /*                                                                    */
 /*  fix#303 (#1488): the spell.damage.formula arm was disk-dead       */
 /*  (zero rows on disk/campaigns, zero builder producers) and removed; */
@@ -340,7 +345,7 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
     expect(isInnateSorceryActive).not.toHaveBeenCalled();
   });
 
-  it('T8 cantrip ladder resolves at caster level on BOTH ruleset disk rows, with the hub bake-roll convergence and the undefined-level pass-through quirk', async () => {
+  it('T8 cantrip ladder resolves at caster level on BOTH ruleset disk rows AND the production stamp shape, with the hub bake-roll convergence and the undefined-level pass-through quirk', async () => {
     // row 1: 5e Fire Bolt, caster 6 -> ladder by playerStats.level: '2d10'
     const { d } = await cast({ spell: FB5, playerStats: { name: 'TestWizard', level: 6 } });
     expect(rollExpression).toHaveBeenCalledWith('2d10');
@@ -371,6 +376,25 @@ describe('handleNoSavePath — module-direct lane (sole runner)', () => {
     rollExpression.mockClear();
     await cast({ spell: FB24, playerStats: { name: 'TestWizard', level: 17 } });
     expect(rollExpression).toHaveBeenCalledWith('4d10');
+
+    // rows 5+6 (fixpass#951): the PRODUCTION STAMP shape — {level: rung,
+    // baseLevel: 0} (useSpellMetamagicGates.js:299/:397, SpellDetailPopup.jsx:590).
+    // Pre-fix the stamped shape fell to the ladder FIRST KEY ('1d10') while the
+    // hub bake (metaCtx.finalFormula) carried the character-level rung — the
+    // roll-side byte diverged and the Potent Cantrip miss-half under-reported
+    // at every CL≥5 breakpoint. The stamp rung now converges with the bake.
+    rollExpression.mockClear();
+    const { d: d5 } = await cast({ spell: { ...FB5, level: 11, baseLevel: 0 }, playerStats: { name: 'TestWizard', level: 11 }, metaCtx: { finalFormula: '3d10' } });
+    expect(rollExpression).toHaveBeenCalledWith('3d10');
+    const ctx5 = capturedCtx(d5.rollAttack)[2];
+    expect(ctx5.autoDamageFormula).toBe('3d10'); // hub-baked CL rung byte
+    expect(ctx5.autoDamageRollResult).toBe(ROLL_STUB); // rolled side fed the same rung
+    expect(ctx5.autoDamageFormula).toBe(rollExpression.mock.calls[0][0]); // convergence pin — stamp shape
+
+    rollExpression.mockClear();
+    const { d: d6 } = await cast({ spell: { ...FB24, level: 17, baseLevel: 0 }, playerStats: { name: 'TestWizard', level: 17 } });
+    expect(rollExpression).toHaveBeenCalledWith('4d10'); // 2024 slot-ladder stamp → top rung
+    expect(capturedCtx(d6.rollAttack)[2].autoDamageFormula).toBe('4d10'); // pure fallback face (no hub bake)
   });
 
   it('T9 spiritual-weapon activation (SP-112): index-or-name OR-gate arms, exact force tuple, activation awaited BEFORE the roll and the attack', async () => {

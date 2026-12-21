@@ -11,8 +11,8 @@ export async function triggerForcecage(spell, metaCtx, playerStats, campaignName
     // / empoweredSpellService.js:34 `playerStats.rules === '2024'`, optional-chained
     // so null playerStats stays a pure passthrough; rules-absent defaults to 5e per
     // rulesFactory.js:27 `playerSummary.rules || '5e'`).
-    //   2024 public/data/2024/spells.json:5866-5868 'Concentration, up to 1 hour', true
-    //   5e   public/data/spells.json:4352-4354       '1 hour', false (NON-concentrated)
+    //   2024 public/data/2024/spells.json:5859-5860 'Concentration, up to 1 hour', true
+    //   5e   public/data/spells.json:4618-4619       '1 hour', false (NON-concentrated)
     // Duration policy: both texts are >= 1 minute and the authored hour lands on
     // the 'rest' ladder rung — the handler stamps {rounds:600, until:'rest'} (a
     // short OR long rest sweeps it; an initiative roll NEVER drains it — owner

@@ -71,8 +71,11 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 // so the handler's per-target gate consult never reaches the real getMonsterData
 // in this rejection-lane test env. The gate's immune/auto-success face is owned
 // by massSuggestionHandler.test.js; charmImmunity.test.js owns the oracle faces.
+// Ruling 5.7 adds the 2024 general condition-immunity face (isConditionImmune2024)
+// to the same import surface — same false-default discipline.
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
 // ── Imports ────────────────────────────────────────────────────

@@ -63,8 +63,12 @@ export function weaponHasLight(weapon) {
 /**
  * True if the given weapon has the Monk property (B2-5 Martial Arts ability
  * substitution gate). The disk 'Monk' property list (public/data/
- * equipment.json, shared by both rulesets) matches the 2014 derived monk-weapon
- * set exactly: shortsword + the simple melee weapons without two-handed/heavy.
+ * equipment.json, shared by both rulesets) = the 2014 derived monk-weapon
+ * set (shortsword + the simple melee weapons without two-handed/heavy)
+ * PLUS the Scimitar — a 2024 addition (public/data/2024/classes.json Monk
+ * L1 Martial Arts: "Simple Melee weapons, Martial Melee weapons with Light
+ * property"). The 2014 Scimitar is Martial Melee — outside the 2014 derived
+ * set — so the property rides the version-agnostic row into both lanes.
  * @param {Object} weapon
  * @returns {boolean}
  */
@@ -96,6 +100,40 @@ export function canUseMartialArts(playerStats, allEquipment) {
         const isWeapon = weapon && weapon.equipment_category === 'Weapon';
         return !isWeapon || weaponHasMonk(weapon);
     });
+}
+
+/**
+ * CLA-225 / W-MONK #43: the canonical Martial Arts die swap — ONE face shared
+ * by BOTH rulesets' attack lanes (fixpass#961, hygiene batch 6: the
+ * byte-identical twins in attackCalc.js / attackCalc2024.js converge here,
+ * next to the gate they serve). While the gate (canUseMartialArts) is open,
+ * the MA die replaces the normal damage die of every monk-weapon attack row:
+ * - 2014 PHB: "You can roll a d4 in place of the normal damage of your
+ *   unarmed strike or monk weapon. This die changes as you gain monk levels,
+ *   as shown in the Martial Arts column of the Monk table." (the 2014 ladder
+ *   d4@1-4, d6@5-10, d8@11-16, d10@17-20 — CAPS at d10; Perfect Self does
+ *   not raise it — lives in the disk class_specific.martial_arts rows,
+ *   public/data/classes.json, pinned by classRules.test.js getMonkFeatures.)
+ * - 2024 PHB: the Dexterous Attacks equivalent.
+ * Unarmed rows are skipped (buildMonkAttacks already carries the MA die),
+ * rows without the Monk property are untouched, and the formula's leading
+ * dice run is swapped in place. The callers own their own validate-first
+ * guard contracts BEFORE calling this (5e pushMartialArtsBenefits:
+ * dice_count + dice_value, F15/F17; 2024 getAttacks: the getMartialArtsDie
+ * null check, #947/F14; both refuse loudly with zero fabricated rows — the
+ * #1243 idiom), so the swap itself stays a pure row transform.
+ * @param {Object[]} attacks
+ * @param {string} diceStr e.g. '1d6'
+ */
+export function applyMartialArtsDie(attacks, diceStr) {
+    for (const attack of attacks) {
+        if (attack.weaponType === 'unarmed') continue;
+        if (!(attack.properties || []).some(p => String(p).toLowerCase() === 'monk')) continue;
+        const diceMatch = String(attack.damage || '').match(/^\d+d\d+/);
+        if (!diceMatch) continue;
+        attack.damage = diceStr + attack.damage.slice(diceMatch[0].length);
+        attack.damageFormula = String(attack.damageFormula || '').replace(diceMatch[0], diceStr);
+    }
 }
 
 /**

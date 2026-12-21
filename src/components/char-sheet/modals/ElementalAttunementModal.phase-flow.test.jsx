@@ -193,7 +193,7 @@ const OVERLAY = Object.freeze({ type: 'sphere' });
 // handleResultsClose parses automation.duration into the owner-law clock.
 const baseAction = Object.freeze({
     name: 'Elemental Attunement',
-    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }),
+    automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' }),
 });
 const basePlayerStats = Object.freeze({
     name: PLAYER,
@@ -463,6 +463,49 @@ describe('ElementalAttunementModal phase flow', () => {
             // Exact full processing line — the DC math rendered, not a /DC \\d+/ fragment.
             expect(await screen.findByText(line)).toBeInTheDocument();
             expect(screen.getByText('Waiting for save roll...', { selector: 'em' })).toBeInTheDocument();
+        });
+    });
+
+    // owner ruling 6.5 (2026-12-21) — the DC-contract lane. computeAttunementSaveDc
+    // reads the row's saveDc contract via the canonical buildSaveDc (the single
+    // source the spell/maneuver handlers ride); an UNRESOLVABLE contract refuses
+    // LOUDLY at the validate-first seam — the refusal face REPLACES every phase,
+    // so the phase machine never advances, no save is rolled, and nothing is
+    // written. That kills the null→0 silent-success laundering (a null DC in the
+    // `saveTotal >= saveDc` comparison coerces to 0 → every save passes). The
+    // positive "resolves from the row contract" face is pinned by the DC-matrix
+    // above: the migrated fixtures carry saveDc:'ability' + saveAbility:'WIS' and
+    // the rendered DC is 8 + Wisdom + proficiency through buildSaveDc.
+    describe('save DC contract (owner ruling 6.5)', () => {
+        const tokenlessAutomation = Object.freeze({ name: 'Elemental Attunement', automation: Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' }) });
+        const noAutomation = Object.freeze({ name: 'Elemental Attunement' });
+
+        it.each([
+            ['tokenless automation (no saveDc contract)', tokenlessAutomation],
+            ['no automation at all', noAutomation],
+        ])('unresolvable save DC contract (%s) → loud console.error + refusal face, no picker, zero writes — the null→0 laundering is dead', async (_label, action) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const props = makeProps({ action });
+            render(<ElementalAttunementModal {...props} />);
+
+            // LOUD refusal: the validate-first guard disclosed the unresolvable contract.
+            expect(errSpy).toHaveBeenCalledWith(
+                '[ElementalAttunementModal] Elemental Attunement automation row carries no resolvable save DC contract — refusing to compute a DC (expected saveDc: \'ability\' + saveAbility)',
+                expect.objectContaining({ actionName: 'Elemental Attunement' }),
+            );
+            // The refusal face REPLACES the element picker — the phase machine never advances.
+            expect(screen.getByText(/carries no resolvable save DC contract/)).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /^Fire/ })).not.toBeInTheDocument();
+            expect(screen.queryByText('Choose the element for your manifestation:')).not.toBeInTheDocument();
+            // Zero writes + no rolls: the null DC never reaches any save comparison.
+            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(cells.size).toBe(0);
+            // Cancel is the honest exit — once, still zero writes.
+            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(cells.size).toBe(0);
         });
     });
 

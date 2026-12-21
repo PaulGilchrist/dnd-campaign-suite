@@ -148,7 +148,14 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     dodge: { targetDisadvantageCount: 1, saveAdvantage: ['dex'] }, // fold bytes pinned here; the combine-matrix dodge consumer row was cut (the cancel row subsumes it)
     escape_the_horde: { targetDisadvantageCount: 1 },
     multiattack_defense: { targetDisadvantageCount: 1 },
-    no_opportunity_attacks: { riderCannotOpportunityAttack: true },
+    // Owner ruling 4.7(a) (2026-12-21): the mover-side `no_opportunity_attacks`
+    // (Disengage family) fold into riderCannotOpportunityAttack is RETIRED —
+    // that badge face reflects defender-side denials ONLY (a Disengaging
+    // creature must not render a "No OA" badge). The bare te now folds
+    // NOTHING (absent from OVERRIDE ⇒ the census expects {}); the mover-side
+    // row renders through the registry generic-badge path. The defender-side
+    // boolean-field fold (the 4.7(c) display face) is pinned in the
+    // parameterized-te table below.
     no_reactions: { riderNoReactions: true },
     protection: { targetDisadvantageCount: 1 },
     advantage_abilities: { abilityCheckAdvantage: true },
@@ -161,6 +168,13 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     hex_ability_check_disadvantage: { abilityCheckDisadvantageAbilities: [] },
     dex_save_disadvantage: { slowDexSaveDisadvantage: true, saveDisadvantage: ['dex'] },
     disadvantage_perception_checks: { abilityCheckDisadvantage: true },
+    // F-991-1 (#991's deferred follow-on): Symbol: Discord's ability-check leg —
+    // the pesky_swarm ability-check mechanism. The ATTACK face stays
+    // contextBuilder-sync's alone (#991 landed), so the bare fold stamps ONLY
+    // the check leg (zero attack bytes — coexistence pinned in
+    // conditionEffects.symbol-discord.test.js). Census expectation flips from
+    // the pre-handler {} to the honest face — extended, never deleted.
+    symbol_discord: { abilityCheckDisadvantage: true },
     // Same empty-list footgun as the hex sibling (:528 creates before guard).
     enhance_ability: { abilityCheckAdvantageAbilities: [] },
     disadvantage_on_next_save: { riderSaveDisadvantage: true, saveDisadvantageCount: 1 },
@@ -232,6 +246,15 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['advantage_attacks attributes the source (attribution exemplar)', { targetEffects: [{ effect: 'advantage_attacks', source: 'Bard' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Bard'] }],
     ['faerie_fire attributes the source', { targetEffects: [{ effect: 'faerie_fire', source: 'Cleric' }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Cleric'], noAdvantageAgainstInvisible: true }],
     ['MA-1531 attached stamps attachedBy from source', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, { attachedBy: 'Darkmantle 1' }],
+    // Owner ruling 4.7(c) (2026-12-21): the defender-side OA denial — the
+    // `noOpportunityAttacks` boolean field (Open Hand Addle / Staggering Blow
+    // rider rows) folds the 'No OA' badge flag under the SAME strict
+    // predicate the OA engine's defenderBlockedReason enforces. The 4.7(a)
+    // negative: the bare mover-side no_opportunity_attacks te folds nothing
+    // (OVERRIDE row retired above — a Disengaging creature never lights the
+    // defender-side flag).
+    ['noOpportunityAttacks:true folds the defender-side flag (4.7c display face)', { targetEffects: [{ effect: 'addled', noOpportunityAttacks: true }] }, { riderCannotOpportunityAttack: true }],
+    ['noOpportunityAttacks:false folds nothing (strict-predicate negative)', { targetEffects: [{ effect: 'addled', noOpportunityAttacks: false }] }, {}],
   ])('%s', (_name, options, expected) => {
     expect(folded(options)).toEqual(expected);
   });

@@ -66,8 +66,11 @@ vi.mock('../../common/targetResolver.js', () => ({
 // file owns the handler's CONSULTATION of the gate (immune → auto-success), not
 // the oracle's two faces (charmImmunity.test.js owns those). Default false keeps
 // every pre-existing pin byte-identical (resetAllMocks restores this factory impl).
+// Ruling 5.7 adds the 2024 general condition-immunity face (isConditionImmune2024)
+// to the same import surface — same false-default discipline.
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
 import { handle } from './suggestionHandler.js';
@@ -77,7 +80,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -220,6 +223,66 @@ describe('suggestionHandler.handle', () => {
     await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
     expect(isCharmedImmune).toHaveBeenCalled();
+    expect(createSaveListener).toHaveBeenCalled();
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
+  it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/expiration write', async () => {
+    setupBaseMocks();
+    // The 5e clause gate stays dark for a 2024 target (is5eCharmContext skips);
+    // the ruling-5.7 general-rule oracle is the enforcing face.
+    isCharmedImmune.mockResolvedValue(false);
+    isConditionImmune2024.mockResolvedValue(true);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+    // The oracle is consulted with the resolved target row + roster + the condition
+    // THIS effect imposes ('charmed') — the general oracle, not a charm reimplementation.
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
+    // No save prompt is armed for an immune target.
+    expect(createSaveListener).not.toHaveBeenCalled();
+    // Auto-success ledger + save_result (roll/total null — no roll occurred), mirroring
+    // the 5e gate's face exactly; the description names the GENERAL-RULE basis.
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveResult: 'success',
+      roll: null,
+      total: null,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      rollType: 'save-suggestion',
+      targetName: 'Goblin',
+      success: true,
+      description: 'Goblin automatically succeeds on the save against Suggestion (immune to the Charmed condition).',
+    }));
+    // NO charmed condition write, NO expiration — the suppressed imposition leaves
+    // the same honest trace the charm gate leaves (zero silent skips).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    // Honest immune popup.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Suggestion',
+        description: 'Goblin is immune to the Charmed condition — Suggestion has no effect.',
+      },
+    });
+  });
+
+  it('FALSIFIER (5e byte-identical): a 5e target with NEITHER gate firing takes the normal save — the 2024 oracle never suppresses a 5e roll', async () => {
+    setupBaseMocks({ success: false });
+    isCharmedImmune.mockResolvedValue(false);
+    isConditionImmune2024.mockResolvedValue(false);
+    getRuntimeValue.mockReturnValue([]);
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'charmed');
     expect(createSaveListener).toHaveBeenCalled();
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });

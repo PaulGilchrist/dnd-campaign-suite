@@ -87,3 +87,131 @@ export function applyMagicItemSaveBonuses(playerStats) {
         }
     }
 }
+
+// File-local resolvers (fleet idiom): each returns null on a loud refusal —
+// the validate-first leg of the no-fallback law (console.error + skip, zero
+// writes for the refused row). Covered through the exported lane's pins.
+function findBonusAbility(playerStats, item, bonus) {
+    if (typeof bonus?.ability !== 'string' || bonus.ability === '') {
+        console.error('rules: magic item declares an ability-score bonus without a valid ability —', item.name, bonus);
+        return null;
+    }
+    const ability = playerStats.abilities.find((a) => a.name === bonus.ability);
+    if (!ability) {
+        console.error('rules: magic item declares an ability-score bonus for unknown ability', bonus.ability, '—', item.name);
+        return null;
+    }
+    return ability;
+}
+
+function resolveSetTotal(item, bonus, ability) {
+    if (typeof bonus.score !== 'number') {
+        console.error('rules: magic item declares a non-numeric ability_score_set.score —', item.name, bonus.score);
+        return null;
+    }
+    return Math.max(ability.totalScore, bonus.score);
+}
+
+function resolveIncreaseTotal(item, bonus, ability, editionKey) {
+    if (typeof bonus.amount !== 'number') {
+        console.error('rules: magic item declares a non-numeric ability_score_increase.amount —', item.name, bonus.amount);
+        return null;
+    }
+    const maximum = bonus.maximum?.[editionKey];
+    if (typeof maximum !== 'number') {
+        console.error('rules: magic item declares an ability_score_increase without a numeric per-edition maximum —', item.name, bonus.maximum);
+        return null;
+    }
+    // "Increases by X, to a maximum of M": the increase clamps at M; a score
+    // already at/above M receives NO increase — an item that "increases" never
+    // lowers the score it boosts (the Primal-Champion 25 edge stays 25).
+    return Math.max(ability.totalScore, Math.min(ability.totalScore + bonus.amount, maximum));
+}
+
+// Re-derive every field the trunk computed from totalScore: bonus, save (from
+// scratch — the save-bonus fold stacks on this base), and each skill's bonus
+// (delta-preserving: the proficiency/expertise/order additions baked at
+// getAbilities time survive).
+function applyAbilityScoreChange(ability, newTotal, proficiency) {
+    const previousBonus = ability.bonus;
+    ability.totalScore = newTotal;
+    ability.bonus = Math.floor((newTotal - 10) / 2);
+    ability.save = ability.proficient ? ability.bonus + proficiency : ability.bonus;
+    if (Array.isArray(ability.skills)) {
+        const delta = ability.bonus - previousBonus;
+        for (const skill of ability.skills) {
+            skill.bonus += delta;
+        }
+    }
+}
+
+// Picks the item's declared ability-score bonus shape. Returns undefined for
+// "nothing to do" — the item declares no bonus (the normal catalog shape), OR
+// the row declares BOTH shapes (refused loudly; zero writes either way).
+function pickDeclaredBonus(item) {
+    const setBonus = item.bonuses?.ability_score_set;
+    const increaseBonus = item.bonuses?.ability_score_increase;
+    if (setBonus === undefined && increaseBonus === undefined) return undefined;
+    if (setBonus !== undefined && increaseBonus !== undefined) {
+        console.error('rules: magic item declares BOTH ability_score_set and ability_score_increase —', item.name);
+        return undefined;
+    }
+    return setBonus !== undefined
+        ? { isSet: true, bonus: setBonus }
+        : { isSet: false, bonus: increaseBonus };
+}
+
+// THEME 2 (owner rulings 2026-12-21 — .opencode/plans/owner-rulings-2026-12-21.md
+// items 2.1–2.4): the ability-score half of the magic-item bonuses lane, the
+// SET/INCREASE twin of applyMagicItemSaveBonuses above. TWO catalog shapes, ONE
+// shared consumer, both rulesets (the fold itself is ruleset-agnostic; only the
+// per-edition `maximum` lookup branches via is2024):
+//   bonuses.ability_score_set        {ability, score}           → totalScore = max(total, score)
+//   bonuses.ability_score_increase   {ability, amount, maximum} → totalScore = max(total, min(total + amount, maximum))
+// SET rows (Amulet of Health · Gauntlets of Ogre Power · Headband of Intellect ·
+// Hand of Vecna · Thunderous Greatclub · the five Belt of Giant Strength
+// variants) SET the score; the belts' SET ignores the lane's hard-20 cap by
+// book design ("no effect ... if your Strength ... is equal to or greater").
+// INCREASE rows add; the row's per-edition `maximum` ({"5e": N, "2024": M} —
+// Manuals/Tomes: 2014 "as does your maximum for that score" → 22, 2024 "to a
+// maximum of 30", web-verified SRD 5.1 / SRD 5.2.1) overrides the lane's
+// hard-20 cap ONLY where declared. An increase NEVER lowers a score already
+// at/above the cap (the Primal-Champion 25 edge stays 25).
+//
+// ORDER (rules.js trunk — between getAbilities and applyMagicItemSaveBonuses):
+// the fold re-derives bonus/save/skills from the new totalScore — save from
+// scratch — so the save-bonus fold stacks on the RE-DERIVED base (never the
+// stale one), and hit points flow through automatically (getHitPoints reads
+// the CON bonus after this fold).
+//
+// DOCUMENTED GAPS (owner rulings 2.2/2.4 — ruled OUT of item consumers; the
+// rows' fabricated bonuses claims were removed from the catalog in the same
+// migration, so these are honest absences, not refusals):
+//   • Potion of Giant Strength — no item-duration lane exists; a "set to 21"
+//     that can never expire is a permanent false grant, worse than doing
+//     nothing.
+//   • Book of Vile Darkness / Deck of Many Things — choice/random-draw/paired
+//     effects; expressing them needs a choice-prompt lane (a separate feature).
+export function applyMagicItemAbilityScoreBonuses(playerStats) {
+    const magicItems = playerStats.inventory.magicItems;
+    if (!magicItems) return; // 5e getMagicItems returns null for an empty inventory — the canonical no-items shape
+    if (typeof playerStats.proficiency !== 'number') {
+        // The fold re-derives save (bonus + proficiency) — a missing proficiency
+        // is a trunk defect; name it loudly and write nothing (NaN saves).
+        console.error('rules: playerStats.proficiency is not a number — ability-score magic-item fold refused for', playerStats.name || 'unknown');
+        return;
+    }
+    const editionKey = is2024(playerStats) ? '2024' : '5e';
+    for (const item of magicItems) {
+        const declared = pickDeclaredBonus(item);
+        if (declared === undefined) continue; // no declaration, or refused loudly above — zero writes for this row
+        const ability = findBonusAbility(playerStats, item, declared.bonus);
+        if (!ability) continue; // refused loudly above — zero writes for this row
+        const newTotal = declared.isSet
+            ? resolveSetTotal(item, declared.bonus, ability)
+            : resolveIncreaseTotal(item, declared.bonus, ability, editionKey);
+        if (newTotal === null) continue; // refused loudly above — zero writes for this row
+        if (newTotal === ability.totalScore) continue; // the item has no effect — the book's own no-effect clause, zero writes
+        applyAbilityScoreChange(ability, newTotal, playerStats.proficiency);
+    }
+}

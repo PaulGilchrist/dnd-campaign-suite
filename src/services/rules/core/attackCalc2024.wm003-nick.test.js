@@ -34,7 +34,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 }));
 
 const EQUIPMENT = [
-    { name: 'Scimitar', equipment_category: 'Weapon', weapon_category: 'Martial', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Slashing' }, range: { normal: 5 }, properties: ['Finesse', 'Light'], mastery: 'Nick' },
+    { name: 'Scimitar', equipment_category: 'Weapon', weapon_category: 'Martial', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Slashing' }, range: { normal: 5 }, properties: ['Finesse', 'Light', 'Monk'], mastery: 'Nick' },
     { name: 'Shortsword', equipment_category: 'Weapon', weapon_category: 'Martial', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Finesse', 'Light', 'Monk'], mastery: 'Vex' },
     { name: 'Dagger', equipment_category: 'Weapon', weapon_category: 'Simple', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Finesse', 'Light', 'Thrown', 'Monk'], mastery: 'Nick' },
 ];
@@ -44,6 +44,7 @@ const playerStats = () => ({
     campaignName: 'test-campaign',
     rules: '2024',
     level: 5,
+    proficiency: 3, // THEME 2.5: trunk PB for level 5 (getAttacks reads playerStats.proficiency)
     abilities: [
         { name: 'Strength', bonus: 2 },
         { name: 'Dexterity', bonus: 2 },

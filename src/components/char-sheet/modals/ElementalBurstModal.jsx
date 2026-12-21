@@ -12,9 +12,14 @@ const DAMAGE_TYPES = [
     { name: 'Thunder', icon: 'fa-volume-high' },
 ];
 
+// fixpass#935 (owner ruling 2026-12-21 THEME 1.1 — #929): the `|| 4`
+// fabrication is DELETED (no-legacy). An absent/corrupt die now rides through
+// ABSENT ('3dundefined' / '3d0') to the shared SaveAttackAoeModal gate, which
+// refuses it LOUD with zero writes — never a silent 0-damage roll after the
+// Focus cost is paid.
 function resolveMartialArtsDie(playerStats) {
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    return classLevel?.martial_arts_die || 4;
+    return classLevel?.martial_arts_die;
 }
 
 function ElementalBurstModal({ action, playerStats, campaignName, characters = null, onClose }) {

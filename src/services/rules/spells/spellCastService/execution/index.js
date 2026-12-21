@@ -35,7 +35,7 @@ import { handleRegenerate, handleSeeInvisibility, handleFleshToStone, handleHold
 // a dedicated sibling module — the 22 hub tests' exhaustive
 // './triggerSpells.js' mock factories stay byte-identical (see the module
 // header for the full rationale).
-import { handleTrueSeeing, handleArmorOfAgathys, handleGuardianOfFaith, handleFaithfulHound } from './triggerSpellsGz.js';
+import { handleTrueSeeing, handleArmorOfAgathys, handleGuardianOfFaith, handleFaithfulHound, handleSymbol } from './triggerSpellsGz.js';
 import { computeRange, computeEmpoweredEvocation, computeBlessedStrikes, computeRadiantSoul, computeOverchannel } from './damageCalculation.js';
 import { normalizeCastingTime } from '../../../../shared/castingTimeUtils.js';
 import { handleSavePath } from './savePath.js';
@@ -237,6 +237,58 @@ async function lookupFullSpell(spell, playerStats) {
     return fullSpell;
 }
 
+// THEME 2.6 (owner ruling 2026-12-21 — .opencode/plans/owner-rulings-2026-12-21.md
+// item 2.6b): the cast-lane hook. Magic items declaring bonuses.spell_attack_bonus /
+// bonuses.spell_save_dc_bonus (Staff of Power, Robe of the Archmagi, Rod of the Pact
+// Keeper, the staff/talisman family) fold into the DOMINANT cast lane HERE —
+// computeSpellStats is the single choke point for a player cast's to-hit / save DC
+// (executeSpellCast). Until this hook those RAW claims had ZERO consumers
+// (magicItemsRawBonusAudit.test.js pins the data honesty and names this build as
+// their regression backstop). File-local resolver, validate-first fleet idiom: a
+// non-numeric declaration is refused loudly and contributes zero (no-fallback law).
+// 5e getMagicItems returns null for an empty inventory — the canonical no-items
+// shape, zero fold. Returns { attackBonus, saveDcBonus } (both 0 when nothing is
+// declared — the no-modifier face folds 0 = byte-identical numbers).
+function resolveSpellBonusModifiers(playerStats) {
+    let attackBonus = 0;
+    let saveDcBonus = 0;
+    const magicItems = playerStats.inventory?.magicItems;
+    if (!magicItems) return { attackBonus, saveDcBonus };
+    for (const item of magicItems) {
+        const attack = item.bonuses?.spell_attack_bonus;
+        if (attack !== undefined) {
+            if (typeof attack !== 'number') {
+                console.error('[spellCast] magic item declares a non-numeric spell_attack_bonus —', item.name, attack);
+            } else {
+                attackBonus += attack;
+            }
+        }
+        const saveDc = item.bonuses?.spell_save_dc_bonus;
+        if (saveDc !== undefined) {
+            if (typeof saveDc !== 'number') {
+                console.error('[spellCast] magic item declares a non-numeric spell_save_dc_bonus —', item.name, saveDc);
+            } else {
+                saveDcBonus += saveDc;
+            }
+        }
+    }
+    return { attackBonus, saveDcBonus };
+}
+
+// THEME 2.6a (owner ruling 2026-12-21 — DOCUMENTED GAP, ruled OUT, no build):
+// Ring of the Ram (bonuses.strength_check_bonus: 5) and Rod of Lordly Might
+// (bonuses.strength_check_bonus: 10) are NOT folded into any flat "strength
+// check bonus" consumer — there is deliberately NO such consumer. The RING makes
+// the check itself (+5 per charge spent, break-object only, 3-charge economy);
+// the ROD's +10 is gated behind button 5 of its six button modes (a +10 bonus to
+// Strength (Athletics) checks made to break through barriers). A flat
+// strength-check bonus would inflate EVERY Strength check = a live false grant on
+// both. An honest consumer needs charge + button-mode state that does not exist.
+// Census: `bonuses.strength_check_bonus` currently has ZERO readers app-wide (the
+// rows' fields are inert) — this note pins that honest absence. (The conventional
+// home for magic-item gap notes — the DOCUMENTED GAPS block in rules-magicItems.js
+// — is byte-intact under the #992 fence this pass runs under; the note lives
+// here, beside the 2.6b cast-lane hook it was ruled alongside.)
 function computeSpellStats(playerStats, cantripSpellAbility) {
     let spellToHit = playerStats.spellAbilities?.toHit || 0;
     let spellSaveDc;
@@ -256,6 +308,15 @@ function computeSpellStats(playerStats, cantripSpellAbility) {
             spellSaveDc = 8 + ability.bonus + playerStats.proficiency;
         }
     }
+
+    // THEME 2.6 cast-lane hook: fold the magic items' spell_attack_bonus /
+    // spell_save_dc_bonus into the to-hit / save DC HERE — after EVERY derivation
+    // path (cached spellAbilities, proficiency fallback, cantrip recompute), so the
+    // grant is UNIFORM across all of them. A character with no such items folds 0 =
+    // byte-identical numbers (the no-modifier face).
+    const { attackBonus, saveDcBonus } = resolveSpellBonusModifiers(playerStats);
+    spellToHit += attackBonus;
+    spellSaveDc += saveDcBonus;
 
     // fix#355(b) (#1496): the retired if/else-if shape silently shipped 0 when
     // cantripSpellAbility was TRUTHY but ABSENT from abilities (the else-if never
@@ -357,7 +418,7 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // twin). No formula on the row, so the no-damage chain is its home.
         async () => passThrough(await handleTrueSeeing(spell, playerStats, campaignName, mapName)),
         async () => swallow(await handleFleshToStone({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
-        async () => swallow(await handleHoldMonster({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
+        async () => swallow(await handleHoldMonster({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
         async () => swallow(await handleBanishment({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         // fix#296 (#1473): :285-era Confusion twin DELETED (COLLAPSE, no cross-gating to
         // split): the early chain's name+fullSpell.dc gates consume EVERY 'confusion' cast.
@@ -393,18 +454,18 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // honest (:704 declines non-mass names; disk hijacked at :710; lightweight route
         // live). Owner lanes: earlyReturns-modal.test.js :468-era + modalSpells
         // .massSuggestion-pay-at-confirm. Route homes stay byte-stable (fix#109).
-        async () => swallow(await handleSuggestion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
-        async () => passThrough(await handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
-        async () => swallow(await handleOttoDance({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
+        async () => swallow(await handleSuggestion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
+        async () => passThrough(await handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters })),
+        async () => swallow(await handleOttoDance({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters })),
         async () => swallow(await handleResilientSphere({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
         async () => swallow(await handleBlur(spell, metaCtx, playerStats, campaignName, mapName)),
         async () => swallow(await handleExpeditiousRetreat(spell, metaCtx, playerStats, campaignName, mapName)),
-        async () => passThrough(await handleFriends({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
+        async () => passThrough(await handleFriends({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters })),
         async () => passThrough(await handleCrownOfMadness({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
         async () => passThrough(await handleAnimalFriendship({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName })),
-        async () => passThrough(await handleDominateBeast({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
-        async () => passThrough(await handleDominateMonster({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
-        async () => passThrough(await handleDominatePerson({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
+        async () => passThrough(await handleDominateBeast({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters })),
+        async () => passThrough(await handleDominateMonster({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters })),
+        async () => passThrough(await handleDominatePerson({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters })),
         async () => swallow(await handleRayOfEnfeeblement({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
         async () => passThrough(await handleCompelledDuel({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName })),
         async () => passThrough(await handleGlobeOfInvulnerability(spell, metaCtx, playerStats, campaignName, mapName)),
@@ -1101,7 +1162,7 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
         // (fix#9 family) so the confusion effect either lands or console.errors before the cast
         // is consumed. Swallow semantics preserved: consumed lane resolves undefined.
         async () => {
-            const r = handleConfusionEarly({ fullSpell, spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, triggerConfusion: (s, m, p, c, mp) => triggerConfusion(s, m, p, c, mp) });
+            const r = handleConfusionEarly({ fullSpell, spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters, triggerConfusion: (s, m, p, c, mp) => triggerConfusion(s, m, p, c, mp) });
             if (!r.handled) return null;
             if (r.result && typeof r.result.then === 'function') {
                 await r.result.catch(e => {
@@ -1135,6 +1196,12 @@ export async function executeSpellCast(spell, metaCtx, { rollAttack, rollDamage,
         async () => passThrough(await handleArmorOfAgathys(spell, playerStats, campaignName, mapName, characters)),
         async () => passThrough(await handleGuardianOfFaith(spell, playerStats, campaignName, mapName, characters)),
         async () => passThrough(await handleFaithfulHound(spell, playerStats, campaignName, mapName, characters)),
+        // THEME 3 (owner ruling 2026-12-21 — Symbol build): the 2024 row's
+        // dc+damage bytes are the GLYPH's trigger payload, never a cast burst
+        // — the early leg consumes the cast before the generic save path
+        // (which would roll the bogus 10d10-Necrotic AOE save at inscription)
+        // and routes to the arm-glyph chooser lane.
+        async () => passThrough(await handleSymbol(spell, playerStats, campaignName, mapName, characters)),
     ]);
     if (earlyResult) {
         // fix#121(a) (#1455): the retired bare `return earlyResult.value` meant every early-handled

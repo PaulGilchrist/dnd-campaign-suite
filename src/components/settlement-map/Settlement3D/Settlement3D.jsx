@@ -64,8 +64,8 @@ function Settlement3D({
                 sceneRef.current = scene;
                 setReady(true);
             } catch (e) {
-                console.error('[Settlement3D] Failed to initialize WebGL:', e);
-                if (!disposed) setInitError('WebGL is not available in this browser.');
+                console.error('[Settlement3D] Failed to initialize 3D view:', e);
+                if (!disposed) setInitError('The 3D view could not be initialized.');
             }
         })();
         return () => {

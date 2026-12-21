@@ -192,12 +192,12 @@ describe('Map3D', () => {
         expect(buildMapMock.mock.calls[0][0].lastKnown).toBe(memory2);
     });
 
-    it('shows the WebGL error in the viewport and never builds when init rejects', async () => {
+    it('shows the init error in the viewport and never builds when init rejects', async () => {
         initMock.mockRejectedValueOnce(new Error('no webgl'));
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
         renderMap3D();
         await act(async () => {});
-        expect(screen.getByText('WebGL is not available in this browser.')).toBeInTheDocument();
+        expect(screen.getByText('The 3D view could not be initialized.')).toBeInTheDocument();
         expect(screen.queryByText('Loading 3D map…')).not.toBeInTheDocument();
         expect(buildMapMock).not.toHaveBeenCalled();
         expect(spy).toHaveBeenCalled();

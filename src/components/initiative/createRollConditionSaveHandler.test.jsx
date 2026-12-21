@@ -34,7 +34,7 @@
  *  - popup render internals: condition popup component lane (we pin only the
  *    payload bytes).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRollConditionSaveHandler } from './createRollConditionSaveHandler.js';
 
 vi.mock('../../services/ui/storage.js', () => ({
@@ -93,8 +93,16 @@ function makeFailureRoll(overrides = {}) {
 
 // Single-target-effect fixture: removeTargetEffect's filter drains the bucket
 // to zero → writeTargetEffectsBucket evicts the key (deleteRuntimeKey).
-function teFor(effect, target = 'Alice', source = 'Goblin', dc = 15) {
-    return [{ target, effect, source, dc }];
+// 4.1 (#952 scope addition): the escape lane's condition claims derive from
+// the te's own `conditions` stamp, so the escape-lane fixtures stamp what
+// the spell lanes stamp — 5e Otto's ['speed_zero'], 2024 Otto's / Confusion
+// ['charmed','speed_zero'], Tasha's ['prone','incapacitated'] (both its
+// producers — spell handler + cast modal — stamp the same 2 keys). Effects
+// whose escape text never reads the stamp (maze / ray / forcecage legs) omit it.
+function teFor(effect, target = 'Alice', source = 'Goblin', dc = 15, conditions) {
+    const te = { target, effect, source, dc };
+    if (conditions !== undefined) te.conditions = conditions;
+    return [te];
 }
 
 // getRuntimeValue stub serving one targetEffects bucket and nothing else.
@@ -148,8 +156,12 @@ describe('createRollConditionSaveHandler', () => {
     // Core flow: early returns, success/fail branches, popup/log bytes
     // ------------------------------------------------------------------
     it('does nothing when combatSummary is missing or the creature is unknown', async () => {
-        await createHandler({ combatSummary: null })('Alice', { key: 'blinded', label: 'Blinded' });
-        await createHandler()('NonExistent', { key: 'blinded', label: 'Blinded' });
+        // F26: the fixtures carry a legal dc so the STRUCTURAL branches stay
+        // the tested face — the seam's own dc gate (hasRollableSaveDc, owner
+        // ruling 2026-11-09 "no DC, no roll") runs ahead of these guards and
+        // would refuse a dc-less row before it ever reached them.
+        await createHandler({ combatSummary: null })('Alice', { key: 'blinded', label: 'Blinded', dc: 12, ability: 'con' });
+        await createHandler()('NonExistent', { key: 'blinded', label: 'Blinded', dc: 12, ability: 'con' });
 
         expect(rollConditionSave).not.toHaveBeenCalled();
         expect(mockSetConditionPopup).not.toHaveBeenCalled();
@@ -233,48 +245,135 @@ describe('createRollConditionSaveHandler', () => {
     });
 
     // ------------------------------------------------------------------
+    // F26 (owner ruling 2026-11-09 "no DC, no roll"): the chokepoint's own
+    // validate-first dc gate — mirrors #968's resolveTeSaveDc contract
+    // (loud console.error naming the seam + the offending condition, honest
+    // refusal, zero writes). The badge edges gate dc-less dispatch today
+    // (#952 click gate + #968 builder normalizer); this pins the seam itself.
+    // ------------------------------------------------------------------
+    describe('F26 dc gate — no DC, no roll at the seam', () => {
+        let errSpy;
+        beforeEach(() => {
+            errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        });
+        afterEach(() => {
+            errSpy.mockRestore();
+        });
+
+        it.each([
+            ['no dc key at all', {}],
+            ['dc: undefined', { dc: undefined }],
+            ['dc: null (the live protection_from_poison te shape)', { dc: null }],
+            ['dc: 0 (the DC-0 auto-success face)', { dc: 0 }],
+            ['dc: "" (blank string)', { dc: '' }],
+            ['dc: "abc" (corrupt string)', { dc: 'abc' }],
+            ['dc: true (corrupt boolean)', { dc: true }],
+            ['dc: -5 (negative — also an auto-success face)', { dc: -5 }],
+        ])('refuses %s — loud error, no roll, zero writes', async (_face, dcFace) => {
+            const condition = { key: 'blinded', label: 'Blinded', ability: 'con', ...dcFace };
+
+            await createHandler()('Alice', condition);
+
+            // The loud face: names the seam + the offending condition key.
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            expect(errSpy.mock.calls[0][0]).toContain('createRollConditionSaveHandler');
+            expect(errSpy.mock.calls[0][0]).toContain('blinded');
+            // Zero writes / zero claims: the roll never runs, nothing is
+            // removed, no popup, no audit row, no persistence, no runtime
+            // bucket touched.
+            expect(rollConditionSave).not.toHaveBeenCalled();
+            expect(removeCondition).not.toHaveBeenCalled();
+            expect(buildConditionPopup).not.toHaveBeenCalled();
+            expect(mockSetConditionPopup).not.toHaveBeenCalled();
+            expect(logConditionSave).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(storage.set).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['numeric dc (the spell/te lanes)', 15],
+            ['string dc (the EffectAdder conditions lane)', '15'],
+        ])('control: %s passes the gate and the save resolves', async (_face, dc) => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+
+            await createHandler()('Alice', { key: 'blinded', label: 'Blinded', dc, ability: 'con' });
+
+            expect(errSpy).not.toHaveBeenCalled();
+            expect(rollConditionSave).toHaveBeenCalledTimes(1);
+            expect(rollConditionSave.mock.calls[0][0].condition).toMatchObject({ dc });
+        });
+    });
+
+    // ------------------------------------------------------------------
     // Inline spell cleanups on successful saves. One shared shape: find the
     // matching targetEffect → remove the spell's conditions → drain the
     // bucket → log save_result + condition-removed. Tasha's routes TWO input
     // keys ('prone' AND 'incapacitated') to the one cleanup, so it gets a row.
     // ------------------------------------------------------------------
     describe("spell cleanups (Otto's / Tasha's / Confusion)", () => {
+        // 4.1 (owner ruling 2026-12-21, #952 scope addition; Tasha's twin
+        // fixpass#963): the Otto's, Tasha's and Confusion escape
+        // texts/rows DERIVE from the te's conditions stamp — each row stamps
+        // what its spell lane stamps and pins the exact description bytes.
+        // The 5e face stamps ['speed_zero'] and may never claim Charmed (own
+        // negative test below); the 2024 face stamps ['charmed','speed_zero']
+        // and claims both truthfully. Tasha's has no edition divergence —
+        // both producers stamp ['prone','incapacitated'] and claim both.
         it.each([
             {
-                name: "Otto's Irresistible Dance (saving Charmed): removes speed_zero, evicts the emptied targetEffects key, logs both entries",
+                name: "Otto's Irresistible Dance — 2024 face (saving Charmed): removes speed_zero, evicts the emptied targetEffects key, logs both entries",
                 save: { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' },
                 effect: 'ottos_irresistible_dance',
+                teConditions: ['charmed', 'speed_zero'],
                 rollType: 'save-ottos-dance',
                 removed: [{ key: 'speed_zero' }],
                 removedLog: 'Charmed, Speed 0',
+                description: "Alice succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Charmed and Speed 0 removed.",
+            },
+            {
+                name: "Otto's Irresistible Dance — 5e face (saving Speed 0): the ['speed_zero'] stamp enumerates ONLY Speed 0",
+                save: { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' },
+                effect: 'ottos_irresistible_dance',
+                teConditions: ['speed_zero'],
+                rollType: 'save-ottos-dance',
+                removed: [{ key: 'speed_zero' }],
+                removedLog: 'Speed 0',
+                description: "Alice succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Speed 0 removed.",
             },
             {
                 name: "Tasha's Hideous Laughter (saving Prone): removes prone + incapacitated, evicts the emptied targetEffects key, logs both",
                 save: { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' },
                 effect: 'tashas_hideous_laughter',
+                teConditions: ['prone', 'incapacitated'],
                 rollType: 'save-tashas-laughter',
                 removed: [{ key: 'prone' }, { key: 'incapacitated' }],
                 removedLog: 'Prone, Incapacitated',
+                description: "Alice succeeded on WIS save against Tasha's Hideous Laughter. The spell ends; Prone and Incapacitated removed.",
             },
             {
                 name: "Tasha's cleanup also routes when incapacitated (not prone) is the condition saved",
                 save: { key: 'incapacitated', label: 'Incapacitated', dc: 10, ability: 'wis' },
                 effect: 'tashas_hideous_laughter',
+                teConditions: ['prone', 'incapacitated'],
                 rollType: 'save-tashas-laughter',
                 removed: [{ key: 'prone' }, { key: 'incapacitated' }],
                 removedLog: 'Prone, Incapacitated',
+                description: "Alice succeeded on WIS save against Tasha's Hideous Laughter. The spell ends; Prone and Incapacitated removed.",
             },
             {
-                name: 'Confusion (saving Confused): removes charmed + speed_zero, evicts the emptied targetEffects key, logs both',
+                name: 'Confusion (saving Confused): removes incapacitated + speed_zero, evicts the emptied targetEffects key, logs both',
                 save: { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' },
                 effect: 'confusion',
+                teConditions: ['incapacitated', 'speed_zero'],
                 rollType: 'save-confusion',
-                removed: [{ key: 'charmed' }, { key: 'speed_zero' }],
-                removedLog: 'Charmed, Speed 0',
+                removed: [{ key: 'incapacitated' }, { key: 'speed_zero' }],
+                removedLog: 'Incapacitated, Speed 0',
+                description: 'Alice succeeded on WIS save against Confusion. The spell ends; Incapacitated and Speed 0 removed.',
             },
-        ])('$name', async ({ save, effect, rollType, removed, removedLog }) => {
+        ])('$name', async ({ save, effect, teConditions, rollType, removed, removedLog, description }) => {
             rollConditionSave.mockResolvedValue(makeSuccessRoll());
-            getRuntimeValue.mockImplementation(teStub(teFor(effect)));
+            getRuntimeValue.mockImplementation(teStub(teFor(effect, 'Alice', 'Goblin', save.dc, teConditions)));
 
             await createHandler()('Alice', save);
 
@@ -290,11 +389,94 @@ describe('createRollConditionSaveHandler', () => {
                 'test-campaign', expect.objectContaining({
                     type: 'save_result', characterName: 'Goblin', rollType,
                     targetName: 'Alice', saveDc: save.dc, saveType: 'WIS', success: true,
+                    ...(description ? { description } : {}),
                 })
             );
             expect(addEntry).toHaveBeenCalledWith(
                 'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: removedLog })
             );
+        });
+
+        // 4.1 negative face (strongest form): the 5e stamp's escape footprint
+        // carries NO Charmed claim ANYWHERE — every logged row serialized.
+        it("4.1: the 5e Otto's escape claims no Charmed anywhere — every log row scanned, the condition row reads 'Speed 0'", async () => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+            getRuntimeValue.mockImplementation(teStub(teFor('ottos_irresistible_dance', 'Alice', 'Goblin', 15, ['speed_zero'])));
+
+            await createHandler()('Alice', { key: 'speed_zero', label: 'Speed 0', dc: 15, ability: 'wis' });
+
+            const entries = addEntry.mock.calls.map(([, entry]) => entry);
+            expect(entries).toHaveLength(2); // save_result + the derived condition row
+            expect(entries[0]).toMatchObject({
+                type: 'save_result', rollType: 'save-ottos-dance', success: true,
+                description: "Alice succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Speed 0 removed.",
+            });
+            expect(entries[1]).toMatchObject({ type: 'condition', action: 'removed', condition: 'Speed 0' });
+            // The lie family, killed at the root: no 'charmed' string in ANY
+            // field of ANY escape row (description/reason/note/condition).
+            expect(JSON.stringify(entries)).not.toMatch(/charmed/i);
+        });
+
+        // 4.1 negative face: a confusion te stamped WITHOUT conditions
+        // (Demogorgon Confusing Gaze — registerTargetEffect shape; the 1d10
+        // behavior is GM-enforced) ends the spell claiming NO conditions:
+        // save_result only, zero condition rows, zero Charmed/Speed claims.
+        it('4.1: an unstamped confusion te (Demogorgon shape) claims no conditions — save_result only, no condition row', async () => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+            getRuntimeValue.mockImplementation(teStub([{ target: 'Alice', effect: 'confusion', source: 'Goblin' }]));
+
+            await createHandler()('Alice', { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' });
+
+            const entries = addEntry.mock.calls.map(([, entry]) => entry);
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({
+                type: 'save_result', rollType: 'save-confusion', success: true,
+                description: 'Alice succeeded on WIS save against Confusion. The spell ends.',
+            });
+            expect(JSON.stringify(entries)).not.toMatch(/charmed|speed 0/i);
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+        });
+
+        // 4.3 negative face (strongest form): the STAMPED confusion escape
+        // footprint carries NO Charmed claim ANYWHERE — every logged row
+        // serialized. A confused creature is NOT charmed (owner ruling 4.3);
+        // the escape removes the conditions the re-model actually stamped.
+        it('4.3: the stamped confusion escape claims no Charmed anywhere — every log row scanned, the condition row reads "Incapacitated, Speed 0"', async () => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+            getRuntimeValue.mockImplementation(teStub(teFor('confusion', 'Alice', 'Goblin', 15, ['incapacitated', 'speed_zero'])));
+
+            await createHandler()('Alice', { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' });
+
+            const entries = addEntry.mock.calls.map(([, entry]) => entry);
+            expect(entries).toHaveLength(2); // save_result + the derived condition row
+            expect(entries[0]).toMatchObject({
+                type: 'save_result', rollType: 'save-confusion', success: true,
+                description: 'Alice succeeded on WIS save against Confusion. The spell ends; Incapacitated and Speed 0 removed.',
+            });
+            expect(entries[1]).toMatchObject({ type: 'condition', action: 'removed', condition: 'Incapacitated, Speed 0' });
+            // The lie family, killed at the root: no 'charmed' string in ANY
+            // field of ANY escape row (description/reason/note/condition).
+            expect(JSON.stringify(entries)).not.toMatch(/charmed/i);
+        });
+
+        // 4.1 negative face (Tasha's twin of the Demogorgon shape): a tashas
+        // te stamped WITHOUT conditions ends the spell claiming NO conditions —
+        // save_result only, zero condition rows, no Prone/Incapacitated claim
+        // in ANY field.
+        it('4.1: an unstamped Tasha\'s te claims no conditions — save_result only, no condition row', async () => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+            getRuntimeValue.mockImplementation(teStub([{ target: 'Alice', effect: 'tashas_hideous_laughter', source: 'Goblin' }]));
+
+            await createHandler()('Alice', { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' });
+
+            const entries = addEntry.mock.calls.map(([, entry]) => entry);
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({
+                type: 'save_result', rollType: 'save-tashas-laughter', success: true,
+                description: "Alice succeeded on WIS save against Tasha's Hideous Laughter. The spell ends.",
+            });
+            expect(JSON.stringify(entries)).not.toMatch(/prone|incapacitated/i);
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
         });
     });
 

@@ -81,9 +81,12 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 // B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
 // file owns the handler's CONSULTATION of the gate (immune → auto-succeed), not
 // the oracle's two faces (charmImmunity.test.js owns those). The beforeEach
-// re-stubs it to false so a gate test's true never leaks.
+// re-stubs it to false so a gate test's true never leaks. Ruling 5.7 adds the
+// 2024 general condition-immunity face (isConditionImmune2024) to the same
+// import surface — same false-default discipline (re-stubbed below).
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
 // ── Imports ────────────────────────────────────────────────────
@@ -95,7 +98,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -209,7 +212,9 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
     createSaveListener.mockReset();
     // B2-4: re-stub the charm-immunity oracle to the non-immune default so a
     // gate test's mockResolvedValue(true) never leaks into the next test.
+    // Ruling 5.7: the 2024 general-rule oracle gets the same re-stub discipline.
     isCharmedImmune.mockReset().mockResolvedValue(false);
+    isConditionImmune2024.mockReset().mockResolvedValue(false);
     stubSaves();
   });
 
@@ -534,6 +539,45 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
       }));
       // NO charmed write for Goblin; the non-immune targets still fail (stubSaves
       // default) → charmed.
+      expect(charmedWrites().map(c => c[0])).not.toContain('Goblin');
+      expect(charmedWrites().map(c => c[0])).toEqual(['Orc', 'Bugbear', 'Kobold']);
+    });
+
+    // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
+    it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS (no prompt, save_result success + null-roll ledger, counted saved, NO charmed) while non-immune targets take the normal save', async () => {
+      // The 5e clause gate stays dark (re-stubbed false); the ruling-5.7
+      // general-rule oracle is the enforcing face. Only Goblin is immune, and
+      // only to the condition THIS effect imposes ('charmed') — the oracle is
+      // consulted per target with the cs row + roster + condition.
+      isConditionImmune2024.mockImplementation(async (csCreature, _characters, condition) =>
+        csCreature?.name === 'Goblin' && condition === 'charmed');
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The oracle ran for the immune target with the transported roster + 'charmed'.
+      expect(isConditionImmune2024).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }], 'charmed');
+      // Goblin (immune) is NOT prompted; the non-immune targets are (combat order).
+      expect(promptTargets()).not.toContain('Goblin');
+      expect(promptTargets()).toEqual(['Orc', 'Bugbear', 'Kobold']);
+      // Goblin auto-succeeds: save_result success + null-roll ledger — the honest
+      // trace of the suppressed imposition, naming the GENERAL-RULE basis.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-mass-suggestion',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to the Charmed condition).',
+      }));
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+      }));
+      // NO charmed write for Goblin; the non-immune targets still fail (stubSaves
+      // default) → charmed — the 2024 gate never suppresses a non-immune roll.
       expect(charmedWrites().map(c => c[0])).not.toContain('Goblin');
       expect(charmedWrites().map(c => c[0])).toEqual(['Orc', 'Bugbear', 'Kobold']);
     });

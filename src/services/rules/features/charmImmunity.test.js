@@ -20,7 +20,7 @@ vi.mock('../../npcs/monsterUtils.js', () => ({
     getMonsterData: vi.fn(),
 }));
 
-import { isCharmedImmune, is5eCharmContext } from './charmImmunity.js';
+import { isCharmedImmune, is5eCharmContext, isConditionImmune2024 } from './charmImmunity.js';
 import { getMonsterData } from '../../npcs/monsterUtils.js';
 
 const rosterOf = (p) => {
@@ -61,6 +61,10 @@ describe('isCharmedImmune — player face (roster rules field + immunities key)'
     });
 
     it('a 2024-context character SKIPS the clause even with charm immunity (2024 behavior UNCHANGED — W12(a))', async () => {
+        // NOTE (ruling 5.7, 2026-12-21): this pins the 5e CLAUSE oracle's 2024
+        // face (isCharmedImmune still returns false for 2024 — the per-spell
+        // clause model is untouched). The 2024 GENERAL-rule enforcement is the
+        // ADDITIVE isConditionImmune2024 oracle below — consumers consult both.
         const roster = [{ name: 'PC2024', rules: '2024', computedStats: { immunities: ['charmed'] } }];
         expect(await isCharmedImmune({ name: 'PC2024', type: 'player' }, roster)).toBe(false);
         expect(getMonsterData).not.toHaveBeenCalled();
@@ -121,5 +125,82 @@ describe('isCharmedImmune — guard rails', () => {
         expect(await isCharmedImmune({}, [])).toBe(false);
         expect(await isCharmedImmune({ name: 'X' }, [])).toBe(false);  // name present, no roster/bestiary hit
         expect(getMonsterData).toHaveBeenCalledWith('X');
+    });
+});
+
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// rule (2024 PHB p.28: "Immunity to a condition means you aren't affected by
+// it"). The B2-4 charm gate SKIPS 2024 targets (isCharmedImmune's 2024 face —
+// pinned above, UNCHANGED: the 5e clause oracle stays byte-identical); this
+// oracle is the additive 2024 enforcement the ruling requires. Source
+// discipline mirrors the charm gate's player face: roster lookup, the
+// creature's OWN rules field decides ('2024' only), both declared-immunity
+// surfaces read (the row's own `immunities` key — the sheet-declared channel
+// every character JSON carries, e.g. the immunities field on the campaign
+// character rows — AND the computedStats channel). The bestiary is NEVER
+// consulted here (the 5e-shared monsters.json has no rules field; the charm
+// gate's monster face already owns charmed immunity for monsters).
+describe('isConditionImmune2024 — the ruling-5.7 2024 general condition-immunity oracle', () => {
+    beforeEach(() => {
+        vi.resetAllMocks();
+    });
+
+    it('a 2024 character with sheet-declared charmed immunity is immune (the row immunities channel — real face)', async () => {
+        const roster = [{ name: 'PC2024', rules: '2024', immunities: ['charmed'] }];
+        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'charmed')).toBe(true);
+        expect(getMonsterData).not.toHaveBeenCalled();  // players never hit the bestiary lane
+    });
+
+    it('the computedStats channel reads case-insensitively (synthetic face)', async () => {
+        const roster = [{ name: 'PC2024', rules: '2024', computedStats: { immunities: ['Charmed'] } }];
+        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'charmed')).toBe(true);
+    });
+
+    it('the oracle is GENERAL — any declared condition, not just charmed', async () => {
+        const roster = [{ name: 'PC2024', rules: '2024', immunities: ['frightened', 'poisoned'] }];
+        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'frightened')).toBe(true);
+        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'poisoned')).toBe(true);
+        expect(await isConditionImmune2024({ name: 'PC2024', type: 'player' }, roster, 'charmed')).toBe(false);
+    });
+
+    it('a 2024 character WITHOUT the declared immunity is not immune (normal save)', async () => {
+        const roster = [
+            { name: 'Plain', rules: '2024', immunities: ['poisoned'] },
+            { name: 'NoDecls', rules: '2024' },  // no immunity declared on either surface
+        ];
+        expect(await isConditionImmune2024({ name: 'Plain', type: 'player' }, roster, 'charmed')).toBe(false);
+        expect(await isConditionImmune2024({ name: 'NoDecls', type: 'player' }, roster, 'charmed')).toBe(false);
+    });
+
+    it('the 2024 gate does NOT fire for 5e or absent-rules characters (the 5e clause lane owns them)', async () => {
+        const roster = [
+            { name: 'PC5e', rules: '5e', immunities: ['charmed'] },
+            { name: 'PCAbsent', immunities: ['charmed'] },  // absent rules → 5e default
+        ];
+        expect(await isConditionImmune2024({ name: 'PC5e', type: 'player' }, roster, 'charmed')).toBe(false);
+        expect(await isConditionImmune2024({ name: 'PCAbsent', type: 'player' }, roster, 'charmed')).toBe(false);
+    });
+
+    it('a roster MISS — including an explicit player row — is not immune and never consults the bestiary', async () => {
+        expect(await isConditionImmune2024({ name: 'Ghost', type: 'player' }, [], 'charmed')).toBe(false);
+        expect(await isConditionImmune2024({ name: 'Ghost', type: 'player' }, undefined, 'charmed')).toBe(false);
+        expect(getMonsterData).not.toHaveBeenCalled();
+    });
+
+    it('a monster (no roster hit) is not immune here — the bestiary stays the 5e-clause lane (zero fetches)', async () => {
+        expect(CHARM_IMMUNE_MONSTER, 'disk canon: at least one charm-immune monster row must exist').toBeTruthy();
+        expect(await isConditionImmune2024({ name: CHARM_IMMUNE_MONSTER.name, type: 'npc' }, [], 'charmed')).toBe(false);
+        expect(getMonsterData).not.toHaveBeenCalled();
+    });
+
+    it('guard rails: null/nameless creature, missing condition — false, consults nothing', async () => {
+        expect(await isConditionImmune2024(null, [], 'charmed')).toBe(false);
+        expect(await isConditionImmune2024(undefined, [], 'charmed')).toBe(false);
+        expect(await isConditionImmune2024({}, [], 'charmed')).toBe(false);
+        expect(await isConditionImmune2024({ name: 'PC2024' }, [], 'charmed')).toBe(false);  // roster miss
+        const roster = [{ name: 'PC2024', rules: '2024', immunities: ['charmed'] }];
+        expect(await isConditionImmune2024({ name: 'PC2024' }, roster, null)).toBe(false);  // no condition
+        expect(await isConditionImmune2024({ name: 'PC2024' }, roster, '')).toBe(false);
+        expect(getMonsterData).not.toHaveBeenCalled();
     });
 });

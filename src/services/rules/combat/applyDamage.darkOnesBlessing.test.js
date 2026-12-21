@@ -264,6 +264,19 @@ describe('Dark One\'s Blessing — rider ACTIVE: KILLER face (grant + log census
     expect(goblin.currentHp).toBe(0); // damage itself is unaffected by the rider
     expect(tempHpWrites()).toEqual([expectedWrite]); // full write census, campaign-keyed
     expect(blessingLogs()).toEqual([[CAMPAIGN, logEntry(expectedWrite[0], logAmount, 'Goblin')]]); // exact bytes incl. campaign route
+    // Ruling 4.5 conversion (2026-12-21 — composite split): the kill-grant now
+    // ALSO rides the dedicated temp_hp row class (W-LOGFAMILY digest #7) as a
+    // sibling of the ability_use row — no context lost. Full-shape pin; the
+    // row claims the OFFERED amount (same semantics as the ability_use row's
+    // "logs the offered" retained-high leg above).
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'temp_hp',
+      targetName: expectedWrite[0],
+      amount: logAmount,
+      sourceName: BLESSING,
+      description: `${expectedWrite[0]} gained ${logAmount} temporary hit points from Dark One's Blessing when Goblin was reduced to 0 HP.`,
+      timestamp: expect.any(Number),
+    });
   });
 });
 

@@ -2235,6 +2235,19 @@ export async function resolveMonsterElementalAbsorption({ action, monsterName, c
   await setRV(monsterName, latchKey, currentRound, campaignName);
   await setRV(monsterName, MONSTER_REACTION_USES_KEY, { ...storedUses, elemental_absorption: gate.used + 1 }, campaignName);
   const newTempHp = grantTempHp(monsterName, tempHp, campaignName);
+  // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+  // digest #7; ruling 4.5 conversion — composite split): the absorption grant
+  // rides temp_hp with the family's canonical stamps; the ability_use row
+  // below keeps the reaction event (sibling row — no context lost). Reaction
+  // use charging is untouched (log row only).
+  await log(campaignName, {
+    type: 'temp_hp',
+    targetName: monsterName,
+    amount: tempHp,
+    sourceName: 'Elemental Absorption',
+    description: `${monsterName} gains ${tempHp} Temporary Hit Points from Elemental Absorption (now ${newTempHp} THP).`,
+    timestamp: Date.now(),
+  });
   await setRV(monsterName, 'activeBuffs', newBuffs, campaignName);
   await setRV('campaign', 'lastAttack', {
     ...lastAttack,
@@ -3208,13 +3221,20 @@ export function pickEyeRay({ rays, usedKeys = [], rollDie }) {
 // (damage_dice_secondary — MA-0426 transport); save_effect rides so the
 // picker's speed-zero/both-outcome extractors can grant riders per-event.
 function buildCataclysmEventAction(rowAction, ray) {
+  // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` backstops
+  // were FABRICATIONS — eye-ray lanes author per-monster statblock DCs on the
+  // action row (Beholder 16 / Beholder Zombie 14 / Death Tyrant 17 / Gazer 12
+  // / Spectator 12 / Elemental Cataclysm 23), so a fabricated 16 was wrong for
+  // every monster but the Beholder. The row DC now passes through VERBATIM; a
+  // row missing save_dc is a data hole the grant lane REFUSES loudly
+  // (beholderEyeRayService), never a guessed save difficulty.
   return {
     name: `${ray.name} (${rowAction.name})`,
-    save_dc: rowAction.save_dc ?? 16,
+    save_dc: rowAction.save_dc,
     save_type: ray.save_ability,
     dc_success: ray.dc_success,
     save_effect: ray.save_effect ?? null,
-    eyeRay: { ...ray, save_dc: ray.save_dc ?? rowAction.save_dc ?? 16 },
+    eyeRay: { ...ray, save_dc: ray.save_dc ?? rowAction.save_dc },
     damage_dice_primary: ray.damage_dice ?? undefined,
     damage_type_primary: ray.damage_type ?? undefined,
     damage_dice_secondary: ray.damage_dice_secondary ?? undefined,
@@ -3232,15 +3252,19 @@ export function buildEyeRayAction(rowAction, ray) {
   // synthesis; single-target rays (Beholder/Beholder Zombie) keep the
   // byte-identical null description/save_effect leg below.
   if (ray.aoe === true) return buildCataclysmEventAction(rowAction, ray);
+  // F25 census 2026-12-21 (no-fallbacks law): same fabrication family as
+  // buildCataclysmEventAction — the row's authored book DC passes through
+  // VERBATIM (per-ray save_dc keeps precedence), never a fabricated 16; a row
+  // missing save_dc is refused loudly by the grant lane downstream.
   return {
     name: `${ray.name} (Eye Rays)`,
-    save_dc: rowAction.save_dc ?? 16,
+    save_dc: rowAction.save_dc,
     save_type: ray.save_ability,
     dc_success: ray.dc_success,
     save_effect: null,
     // MA-0383: row DC stamped onto the ray so the repeat-save ladder
     // (beholderEyeRayService) honors per-monster DCs (Zombie 14).
-    eyeRay: { ...ray, save_dc: ray.save_dc ?? rowAction.save_dc ?? 16 },
+    eyeRay: { ...ray, save_dc: ray.save_dc ?? rowAction.save_dc },
     damage_dice_primary: ray.damage_dice ?? undefined,
     damage_type_primary: ray.damage_type ?? undefined,
     description: null,

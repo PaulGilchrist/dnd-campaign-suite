@@ -250,7 +250,33 @@ async function rollAndApplySecondarySaveDamage({ context, combatSummary, target,
     return { secondaryResult, secondaryFinalDamage, secondaryOldHp: secondaryApplyResult?.oldHp };
 }
 
-function applyFailedSaveConditions({ context, target, targetCharacter, combatSummary, characterName, campaignName }) {
+// F-5.7-C family (Class D log honesty — the NPC-lane twin of #996's landed
+// saveProcessing suppression row): every playerIsImmuneToCondition suppression
+// on this lane leaves the fleet's established suppression trace — the aura
+// row's shape ("X is immune to Y (…) — condition not applied."), type
+// 'automation', automationType 'condition_immunity' (the generic sibling of
+// 'condition_immunity_aura') — instead of a silent skip. playerIsImmuneToCondition
+// returns a boolean verdict (static race / feature automation / active buff /
+// PFEG ward — indistinguishable here without duplicating its formula, which
+// would fabricate the basis), so the row carries the GENERIC basis with the
+// lane's attribution (sourceName = attacker, abilityName = the blocked
+// action). This lane carries NO ward-specific row, so the ward basis gets
+// this row ALONE — exactly ONE row per suppression, never a double trace.
+// Suppression BEHAVIOR unchanged (edition-neutral).
+function logConditionImmunitySuppression({ targetName, attackerName, conditionKey, abilityName, campaignName }) {
+    const label = conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1);
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'condition_immunity',
+        characterName: targetName,
+        sourceName: attackerName,
+        abilityName,
+        description: `${targetName} is immune to ${label} — condition not applied.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[handleNpcSaveDamage:condition-immunity-suppression]', e); });
+}
+
+function applyFailedSaveConditions({ context, target, targetCharacter, combatSummary, characterName, campaignName, name }) {
     for (const effect of context.statusEffects) {
         const condKey = String(effect).toLowerCase();
         const targetStats = targetCharacter?.computedStats || targetCharacter;
@@ -262,6 +288,7 @@ function applyFailedSaveConditions({ context, target, targetCharacter, combatSum
             campaignName: campaignName,
             sourceCreatureType: resolveCreatureType(attackerCreature),
         })) {
+            logConditionImmunitySuppression({ targetName: target.name, attackerName: characterName, conditionKey: condKey, abilityName: name, campaignName });
             continue;
         }
         const conditions = getRuntimeValue(target.name, 'activeConditions') || [];
@@ -294,7 +321,7 @@ async function applyStagedPetrifyNpcLeg({ context, target, campaignName, charact
 async function applyNpcFailedSaveLegs({ saveResult, context, target, targetCharacter, combatSummary, characterName, campaignName, name }) {
     if (saveResult.success) return;
     if (context?.statusEffects?.length > 0) {
-        applyFailedSaveConditions({ context, target, targetCharacter, combatSummary, characterName, campaignName });
+        applyFailedSaveConditions({ context, target, targetCharacter, combatSummary, characterName, campaignName, name });
     }
     await applyStagedPetrifyNpcLeg({ context, target, campaignName, characterName, name });
     if (context?.infernalWound) {
@@ -504,7 +531,10 @@ async function handleMultiSaveTarget({ name, modifier, context, combatSummary, t
     // concentration_breaker (attackerHasConcentrationBreaker early-returns on
     // a falsy attackerName) — the twin sibling (:364) forwards it. Adding it
     // is an adjudication behavior change (breakers would start applying) →
-    // owner short-list, not this crash-family fix.
+    // RESOLVED: owner ruling 6.4 (2026-12-21, #956) closed this as
+    // close-as-by-design — the falsy-attackerName early return is the honest
+    // "nothing to check" face; the documenting comment at that early return
+    // in applyDamage.js (attackerHasConcentrationBreaker) records both facts.
     const multiApplyResult = await applyDamageToTarget(combatSummary, multiTarget.name, multiFinalDamage, [damageType], { campaignName, characters });
 
     setPopupHtml(prev => ({ ...prev, ...buildSecondTargetPopupPatch(multiTarget, multiApplyResult) }));

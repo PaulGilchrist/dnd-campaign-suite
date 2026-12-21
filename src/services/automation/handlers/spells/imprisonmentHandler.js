@@ -6,6 +6,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
 
 function getImprisonmentEffects() {
     return (getRuntimeValue('campaign', 'targetEffects') || []).filter(te => te.effect === 'imprisonment');
@@ -40,14 +41,47 @@ export function isImprisonmentBlocked(attackerName, targetName, _campaignName) {
     return true;
 }
 
-// CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
-// Heightened disadvantage transports to the NPC dice — rollSaveForCreature's
-// 4th positional is the disadvantage — like every other spell's save lane.
-// This lane has NO Restore Balance consume seam (it never consulted one —
-// no advantage lane exists here either), so the flag is the raw cast-time
-// flag on both the dice and the honest saveConfig.
-function rollNpcImprisonmentSave(targetCreature, dc, saveDisadvantage) {
-    return rollSaveForCreature(targetCreature, 'WIS', dc, saveDisadvantage, false);
+// Restore Balance (CLA-295, owner ruling 6.1 2026-12-21 — #911 observation;
+// mirrors fixpass#907's landed compulsionHandler shape): NPC targets
+// auto-resolve at cast time — this lane rolls the d20 itself
+// (rollNpcImprisonmentSave), so an armed holder within 60 ft who can see the
+// roller cancels the save's Advantage/Disadvantage to a single normal d20,
+// mirroring the #777 save lanes and the #907/B4-2 dominate/crown twins. The
+// consult gates on EITHER flag the roll actually carries and consumption
+// clears BOTH (all-or-nothing — no partial effects; either flag means the
+// roll IS affected). A plain save is never consulted (the reaction stays
+// armed). The PLAYER branch routes through the extended SavePromptModal,
+// which carries its own consume — never consulted here. The consume owns
+// the campaign-log row (restoreBalanceState.js addEntry); this lane stamps
+// NO second row. Hoisted sibling to keep handle under the complexity
+// ceiling (the compulsionHandler BATCH-2 extraction idiom — same shape).
+async function maybeCancelSaveForcedMode({ isNpcTarget, campaignName, combatSummary, rollerName, rollName, saveAdvantage, saveDisadvantage }) {
+    if (!isNpcTarget || (!saveAdvantage && !saveDisadvantage)) return { saveAdvantage, saveDisadvantage };
+    const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, rollerName, rollName, 'save');
+    return cancelledBy ? { saveAdvantage: false, saveDisadvantage: false } : { saveAdvantage, saveDisadvantage };
+}
+
+// CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape) + owner
+// ruling 6.1 (2026-12-21, #911 observation): the CAST-TIME mode flags,
+// derived ONCE — the Heightened disadvantage plus the spell's own advantage
+// lane (no producer stamps advantage on this spell; the derivation mirrors
+// the #907 twins so the consult gate sees the same two-flag shape). Hoisted
+// sibling to keep handle under the complexity ceiling (the compulsionHandler
+// BATCH-2 extraction idiom — same shape).
+function deriveCastSaveModeFlags(action, auto) {
+    return {
+        saveAdvantage: auto.advantage || false,
+        saveDisadvantage: !!action.metaCtx?.metamagicHeighten,
+    };
+}
+
+// CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): BOTH
+// effective flags ride the NPC dice — rollSaveForCreature's 4th positional
+// is the disadvantage, the 5th the advantage — like every other spell's
+// save lane. Ruling 6.1 (#959): the flags are the EFFECTIVE ones (post-
+// Restore-Balance consult), never the raw cast-time pair.
+function rollNpcImprisonmentSave(targetCreature, dc, saveAdvantage, saveDisadvantage) {
+    return rollSaveForCreature(targetCreature, 'WIS', dc, saveDisadvantage, saveAdvantage);
 }
 
 async function applyImprisonmentEffect({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {
@@ -178,24 +212,44 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         attackScope: 'single',
     });
 
-    // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): derive
-    // the Heightened disadvantage ONCE — it rides BOTH legs: the NPC dice
-    // (rollNpcImprisonmentSave → rollSaveForCreature's disadvantage positional)
-    // and the honest saveConfig row (the prompt leg).
-    const saveDisadvantage = !!action.metaCtx?.metamagicHeighten;
+    // CLA-219 + ruling 6.1: derive the CAST-TIME mode flags ONCE via the
+    // hoisted helper (the compulsionHandler BATCH-2 extraction idiom); they
+    // feed the Restore Balance consult below — the EFFECTIVE flags ride BOTH
+    // legs: the NPC dice (rollNpcImprisonmentSave → rollSaveForCreature's
+    // advantage/disadvantage positionals) and the honest saveConfig row
+    // (the prompt leg).
+    const { saveAdvantage: castSaveAdvantage, saveDisadvantage: castSaveDisadvantage } = deriveCastSaveModeFlags(action, auto);
+
+    // Restore Balance (CLA-295, owner ruling 6.1): the armed flag is consumed
+    // here — saving throws ARE d20 rolls, so the reaction answers them like
+    // the attack lane. The consult gates on EITHER flag the roll actually
+    // carries and consumption clears BOTH (all-or-nothing — the #777/charm-
+    // lane doctrine). A plain save is never consulted (the reaction stays
+    // armed); the PLAYER branch routes through the extended SavePromptModal,
+    // which carries its own consume — never consulted here.
+    const { saveAdvantage, saveDisadvantage } = await maybeCancelSaveForcedMode({
+        isNpcTarget: isTargetNpc,
+        campaignName,
+        combatSummary: cs,
+        rollerName: targetName,
+        rollName: action.name,
+        saveAdvantage: castSaveAdvantage,
+        saveDisadvantage: castSaveDisadvantage,
+    });
 
     const saveConfig = {
         targetName,
         saveType: 'WIS',
         saveDc: dc,
         dcSuccess: 'none',
+        advantage: saveAdvantage,
         disadvantage: saveDisadvantage,
     };
 
     // NPC target auto-resolves at cast time (Blindness/Deafness isNpc law):
-    // a save this handler rolls itself never arms a prompt. #907: the
-    // Heightened disadvantage rides the dice (CLA-219 transport).
-    const npcSave = isTargetNpc ? rollNpcImprisonmentSave(targetCreature, dc, saveDisadvantage) : null;
+    // a save this handler rolls itself never arms a prompt. #907: BOTH
+    // effective flags ride the dice (CLA-219 transport).
+    const npcSave = isTargetNpc ? rollNpcImprisonmentSave(targetCreature, dc, saveAdvantage, saveDisadvantage) : null;
 
     const { promptId, promise } = isTargetNpc
         ? createAutoResolvedSave(campaignName, saveConfig, npcSave)

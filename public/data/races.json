@@ -352,7 +352,9 @@
                                     "Shocking Grasp",
                                     "True Strike",
                                     "Chill Touch",
-                                    "Dancing Lights"
+                                    "Dancing Lights",
+                                    "Fire Bolt",
+                                    "Poison Spray"
                                 ]
                             }
                         }
@@ -427,7 +429,20 @@
                         "index": "drow-magic",
                         "name": "Drow Magic",
                         "description": "You know the dancing lights cantrip. When you reach 3rd level, you can cast the faerie fire spell once with this trait and regain the ability to do so when you finish a long rest. When you reach 5th level, you can cast the darkness spell once with this trait and regain the ability to do so when you finish a long rest. Charisma is your spellcasting ability for these spells.",
-                        "proficiencies": []
+                        "proficiencies": [],
+                        "spells": [
+                            {
+                                "name": "Dancing Lights"
+                            },
+                            {
+                                "name": "Faerie Fire",
+                                "min_character_level": 3
+                            },
+                            {
+                                "name": "Darkness",
+                                "min_character_level": 5
+                            }
+                        ]
                     }
                 ]
             }
@@ -482,7 +497,12 @@
                         "index": "merge-with-stone",
                         "name": "Merge With Stone",
                         "description": "You can cast the pass without trace spell once with this trait, requiring no material components, and you regain the ability to cast it this way when you finish a long rest. Constitution is your spellcasting ability for this spell.",
-                        "proficiencies": []
+                        "proficiencies": [],
+                        "spells": [
+                            {
+                                "name": "Pass Without Trace"
+                            }
+                        ]
                     }
                 ],
                 "damage_resistance": [
@@ -663,7 +683,12 @@
                         "index": "natural-illusionist",
                         "name": "Natural Illusionist",
                         "description": "You know the minor illusion cantrip. Intelligence is your spellcasting ability for it.",
-                        "proficiencies": []
+                        "proficiencies": [],
+                        "spells": [
+                            {
+                                "name": "Minor Illusion"
+                            }
+                        ]
                     },
                     {
                         "index": "speak-with-small-beasts",

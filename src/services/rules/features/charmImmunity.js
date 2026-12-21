@@ -65,3 +65,63 @@ export async function isCharmedImmune(csCreature, characters) {
     const monster = await getMonsterData(targetName);
     return monster ? (monster.condition_immunities || []).map(lower).includes('charmed') : false;
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// rule (2024 PHB p.28, "Immunity"): "Some creatures and objects have Immunity
+// to certain damage types and conditions. Immunity to a damage type means you
+// don't take damage of that type, and Immunity to a condition means you
+// aren't affected by it." A creature immune to a condition AUTOMATICALLY
+// SUCCEEDS on effects imposing that condition, REGARDLESS of spell text —
+// the 2024 PHB retired the per-spell immunity clauses (the 5e model
+// isCharmedImmune above encodes) in favor of this general rule.
+//
+// The B2-4 charm gate SKIPS 2024 targets (is5eCharmContext) because the
+// per-spell charm clause no longer exists in 2024 — but a skip must not leave
+// condition immunity unenforced. This oracle is the 2024 face of the same
+// service law: the single source consumers consult BEFORE arming a save,
+// generalized to ANY condition and gated to 2024. The 5e clause oracle above
+// is untouched (the 5e per-spell clauses stay as they are — additive for 2024).
+//
+// SOURCE DISCIPLINE — the charm gate's player-face lane, mirrored exactly:
+//   Player face — roster lookup by name; the creature's OWN `rules` field
+//   decides the face: an explicit '2024' honors the general rule; an explicit
+//   '5e' or an ABSENT field (→ '5e' default, the is5eCharmContext idiom
+//   inverted) never does. The declared-immunity read covers BOTH reachable
+//   surfaces: the roster row's own `immunities` key (the sheet-declared
+//   channel — the character JSON's immunities field) AND the computedStats'
+//   `immunities` (the rules trunk's channel; the computedStats-less fallback
+//   identity reads the row itself, per the charm gate).
+//   No roster hit (including an explicit player row) is NOT immune and NEVER
+//   consults the bestiary (the sleep precedent + the compulsion lane's
+//   fetch-times-1 ledger pin — zero getMonsterData reads here).
+//   Monster face — the 5e-shared bestiary carries no `rules` field (the '5e'
+//   default per the is5eCharmContext idiom): the 2024 general rule does NOT
+//   re-gate the bestiary; the charm gate's monster face (condition_immunities,
+//   no edition gate) already enforces charmed immunity for monsters. Always
+//   false — the general rule's player face is the enforcement this ruling adds.
+// ─────────────────────────────────────────────────────────────────────────
+export async function isConditionImmune2024(csCreature, characters, condition) {
+    if (!csCreature?.name || !condition) return false;
+    const targetName = csCreature.name;
+    const lowerCondition = lower(condition);
+
+    // Player face — roster lookup by name (the charm gate's lane discipline).
+    // A roster miss — including an explicit player row — is NOT immune and
+    // never consults the bestiary.
+    const character = (characters || []).find(ch => ch.name === targetName);
+    if (!character) return false;
+
+    // The creature's OWN rules field decides the face — only an explicit
+    // '2024' honors the general rule (absent → '5e' default).
+    if (character.rules !== '2024') return false;
+
+    // Declared immunity — both reachable surfaces (sheet-declared row key +
+    // computedStats channel), case-insensitive exact match.
+    const stats = character.computedStats || character;
+    const declared = [
+        ...(Array.isArray(stats?.immunities) ? stats.immunities : []),
+        ...(Array.isArray(character.immunities) ? character.immunities : []),
+    ];
+    return declared.map(lower).includes(lowerCondition);
+}

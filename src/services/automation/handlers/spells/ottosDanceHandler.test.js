@@ -76,8 +76,11 @@ vi.mock('../../common/damageRollback.js', () => ({
 // file owns the handler's CONSULTATION of the gate (immune → no effect), not the
 // oracle's two faces (charmImmunity.test.js owns those). Default false keeps
 // every pre-existing pin byte-identical (clearAllMocks preserves this factory impl).
+// Ruling 5.7 adds the 2024 general condition-immunity face (isConditionImmune2024)
+// to the same import surface — same false-default discipline (re-seeded below).
 vi.mock('../../../rules/features/charmImmunity.js', () => ({
   isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -87,7 +90,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -118,7 +121,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   // B2-4: clearAllMocks PRESERVES implementations — re-seed the oracle default
   // here so a gate test's mockResolvedValue(true) never leaks into the next test.
+  // Ruling 5.7: the 2024 general-rule oracle gets the same re-seed discipline.
   isCharmedImmune.mockResolvedValue(false);
+  isConditionImmune2024.mockResolvedValue(false);
 });
 
 describe('ottosDanceHandler.handle', () => {
@@ -182,6 +187,55 @@ describe('ottosDanceHandler.handle', () => {
         type: 'automation_info',
         name: "Otto's Irresistible Dance",
         description: "Goblin is immune to being charmed — Otto's Irresistible Dance has no effect.",
+      },
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity rule ──
+  it('a 2024 Charmed-immune target is UNAFFECTED regardless of the CASTER edition — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/speed_zero/expiration write (BOTH legs bypassed)', async () => {
+    // A 5E caster (makePlayerStats default — no rules field) targeting a 2024
+    // immune creature: the target's immunity is enforced whatever the caster's
+    // rules field says (the gate sits BEFORE the fix#37 caster-edition branch).
+    castSetup();
+    // The 5e clause gate stays dark for a 2024 target (is5eCharmContext skips);
+    // the ruling-5.7 general-rule oracle is the enforcing face.
+    isCharmedImmune.mockResolvedValue(false);
+    isConditionImmune2024.mockResolvedValue(true);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+    // The oracle is consulted with the resolved target row + roster + the condition
+    // THIS effect imposes ('charmed') — the general oracle, not a charm reimplementation.
+    expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'charmed');
+    // No save prompt is armed for an immune target.
+    expect(createSaveListener).not.toHaveBeenCalled();
+    // Auto-success ledger + save_result (roll/total null — no roll occurred), mirroring
+    // the 5e gate's face exactly; the description names the GENERAL-RULE basis.
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveResult: 'success',
+      roll: null,
+      total: null,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      rollType: 'save-ottos-dance',
+      targetName: 'Goblin',
+      success: true,
+      description: "Goblin automatically succeeds against Otto's Irresistible Dance (immune to the Charmed condition) — the spell has no effect.",
+    }));
+    // NO condition/effect writes (both legs bypassed — no speed_zero, no charmed), NO expiration.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    // Honest immune popup.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: "Otto's Irresistible Dance",
+        description: "Goblin is immune to the Charmed condition — Otto's Irresistible Dance has no effect.",
       },
     });
   });

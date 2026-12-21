@@ -8,7 +8,8 @@
  *        combat-summary-updated dispatch), storeSpellLastAttack wiring,
  *        target selection (metaCtx / empty-metaCtx / caster-exclusion fallback /
  *        name-resolution skip), createSaveListener prompt options (exact object:
- *        WIS, dcSuccess 'none', condition 'charmed', heightenTarget→disadvantage),
+ *        WIS, dcSuccess 'none', heightenTarget→disadvantage — 4.3: NO condition
+ *        param; the save is not charm-keyed),
  *        ability_use log CONTENT (exact own-composition entry incl. promptId),
  *        action-name flow-through, and popup summary strings (full own-composition
  *        pins: all-fail / all-save / mixed).
@@ -53,7 +54,10 @@
  *  - 'dispatches combat-summary-updated' + 'stores combatSummary via storage'
  *        merged — same concentration-added seam.
  *  - 'uses WIS save type and computed DC' + 'passes condition as charmed'
- *        merged into one exact full-options toHaveBeenCalledWith; its
+ *        merged into one exact full-options toHaveBeenCalledWith; the condition
+ *        leg was RETIRED by the 4.3 re-model (a confused creature is NOT
+ *        charmed — charm-keyed lanes must not fire on the save) and is now
+ *        pinned by its own negative-face test. Its
  *        buildSaveDc(auto, ps) pin lives in #1889 (DC-computed-once seam).
  *  - Scattered positional getRuntimeValue.mockReturnValue([]) replaced with a
  *        mockRuntime key-router default (reads are incidental to this lane;
@@ -108,17 +112,30 @@ vi.mock('../../../ui/storage.js', () => ({
   },
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this lane owns the handler's
+// CONSULTATION of the per-target gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './confusionHandler.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
-import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { storeSpellLastAttack } from '../../common/damageRollback.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
+import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -440,15 +457,35 @@ describe('confusionHandler.handle', () => {
       await handle(action, ps, campaignName, null);
 
       // Exact full options object — WIS type, DC from buildSaveDc,
-      // dcSuccess 'none', condition charmed, no heightenTarget → disadvantage false.
+      // dcSuccess 'none', no heightenTarget → disadvantage false. 4.3: no
+      // condition key — the save is not charm-keyed.
       expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
         saveType: 'WIS',
         saveDc: 15,
         dcSuccess: 'none',
         disadvantage: false,
-        condition: 'charmed',
       });
+    });
+
+    it('4.3 negative face: the save prompt carries NO condition param — charm-keyed lanes cannot fire on a confusion save', async () => {
+      const ps = makePlayerStats();
+      const action = makeAction();
+      const ctx = makeCombatContext([{ name: 'Goblin' }]);
+      getCombatContext.mockResolvedValue(ctx);
+      buildSaveDc.mockReturnValue(15);
+      createSaveListener.mockReturnValue(failSaveListener());
+
+      await handle(action, ps, campaignName, null);
+
+      // The retired `condition: 'charmed'` fed SavePromptModal's CLA-034
+      // saveConditions leg — charm-keyed conditional-advantage passives
+      // ("advantage vs being charmed") would fire on the confusion save.
+      // The re-model makes the charm lanes inert: the param is GONE.
+      for (const call of createSaveListener.mock.calls) {
+        expect(call[1]).not.toHaveProperty('condition');
+        expect(call[1]).not.toHaveProperty('saveConditions');
+      }
     });
 
     it('applies disadvantage only to the heightenTarget', async () => {
@@ -511,7 +548,7 @@ describe('confusionHandler.handle', () => {
         type: 'ability_use',
         characterName: casterName,
         abilityName: 'Confusion',
-        description: 'TestCaster casts Confusion! Goblin must make a WIS save (DC 15) or become Confused (can\'t take Bonus Actions or Reactions, subject to 1d10 behavior each turn).',
+        description: 'TestCaster casts Confusion! Goblin must make a WIS save (DC 15) or become Confused (Incapacitated and Speed 0; the GM adjudicates its behavior each turn).',
         promptId: 'confusion-prompt',
       });
     });
@@ -553,7 +590,7 @@ describe('confusionHandler.handle', () => {
       // Full string: affected count + joined per-target results + saved count
       // + behavior tail (folds the old fragment pins).
       expect(result.payload.description).toBe(
-        "Confusion affects 2 creature(s). Goblin is Confused. Orc is Confused. 0 creature(s) saved. Affected creatures can't take Bonus Actions or Reactions and are subject to confused behavior each turn."
+        "Confusion affects 2 creature(s). Goblin is Confused. Orc is Confused. 0 creature(s) saved. Affected creatures are Incapacitated with Speed 0; the GM adjudicates their behavior each turn."
       );
     });
 
@@ -581,7 +618,7 @@ describe('confusionHandler.handle', () => {
       const result = await handle(action, ps, campaignName, null);
 
       expect(result.payload.description).toBe(
-        "Confusion affects 1 creature(s). Giant Spider is Confused. 2 creature(s) saved. Affected creatures can't take Bonus Actions or Reactions and are subject to confused behavior each turn."
+        "Confusion affects 1 creature(s). Giant Spider is Confused. 2 creature(s) saved. Affected creatures are Incapacitated with Speed 0; the GM adjudicates their behavior each turn."
       );
     });
 
@@ -615,6 +652,60 @@ describe('confusionHandler.handle', () => {
 
       expect(result.type).toBe('popup');
       expect(buildSaveDc).toHaveBeenCalledWith({}, ps);
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Confusion's RAW mechanical core (owner ruling
+  // 4.3) is Incapacitated + Speed 0; Speed 0 is an app-custom marker, so the gate
+  // keys on the PHB condition the effect imposes — Incapacitated. Confusion
+  // carries NO per-spell immunity clause in either edition → this 2024 gate
+  // STANDS ALONE. PER-TARGET.
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Incapacitated-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO condition writes', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: casterName }]));
+      buildSaveDc.mockReturnValue(13);
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }], 'incapacitated');
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-confusion',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Confusion (immune to the Incapacitated condition).',
+      }));
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('1 creature(s) saved');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, incapacitated+speed_zero on fail)', async () => {
+      getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: casterName }]));
+      buildSaveDc.mockReturnValue(13);
+      createSaveListener.mockReturnValue(failSaveListener());
+      mockRuntime();
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin' }, [], 'incapacitated');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['incapacitated', 'speed_zero'], campaignName);
     });
   });
 });

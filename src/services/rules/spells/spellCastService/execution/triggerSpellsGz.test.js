@@ -24,6 +24,7 @@ import {
   handleArmorOfAgathys,
   handleGuardianOfFaith,
   handleFaithfulHound,
+  handleSymbol,
 } from './triggerSpellsGz.js';
 import { executeHandler } from '../../../../automation/index.js';
 
@@ -33,13 +34,16 @@ const ROSTER = ['Hero'];
 
 // The downstream handlers consume action.name / action.spell / the roster,
 // so the full call shape is the behavioral contract, not an implementation
-// detail. True Seeing is the 4-arg no-damage lane (no roster); the other
-// three thread `characters` through to executeHandler.
+// detail. True Seeing is the 4-arg no-damage lane (no roster); the others
+// thread `characters` through to executeHandler.
 const LEGS = [
   { leg: handleTrueSeeing, spell: { name: 'True Seeing', duration: '1 hour' }, token: 'true_seeing', roster: false },
   { leg: handleArmorOfAgathys, spell: { name: 'Armor of Agathys', duration: '1 hour' }, token: 'armor_of_agathys', roster: true },
   { leg: handleGuardianOfFaith, spell: { name: 'Guardian of Faith', duration: '8 hours' }, token: 'guardian_of_faith', roster: true },
   { leg: handleFaithfulHound, spell: { name: 'Faithful Hound', duration: '8 hours' }, token: 'faithful_hound', roster: true },
+  // THEME 3 (owner ruling 2026-12-21 — Symbol build): BOTH rows carry NO
+  // automation block — the token is synthesized (this file's standing law).
+  { leg: handleSymbol, spell: { name: 'Symbol', level: 7, duration: 'Until dispelled' }, token: 'symbol', roster: true },
 ];
 
 describe('lane GZ trigger legs (code-synthesized automation tokens)', () => {
@@ -80,13 +84,14 @@ describe('lane GZ trigger legs (code-synthesized automation tokens)', () => {
     expect(r).toEqual({ handled: true });
   });
 
-  it('NEGATIVE gates: every other spell name declines all four legs (byte-identical generic path)', async () => {
+  it('NEGATIVE gates: every other spell name declines all legs (byte-identical generic path)', async () => {
     const spell = { name: 'Fireball', damage: { damage_type: 'Fire', damage_at_slot_level: { '3': '8d6' } } };
 
     expect(await handleTrueSeeing(spell, playerStats, CAMPAIGN_NAME, null)).toEqual({ handled: false });
     expect(await handleArmorOfAgathys(spell, playerStats, CAMPAIGN_NAME, null, [])).toEqual({ handled: false });
     expect(await handleGuardianOfFaith(spell, playerStats, CAMPAIGN_NAME, null, [])).toEqual({ handled: false });
     expect(await handleFaithfulHound(spell, playerStats, CAMPAIGN_NAME, null, [])).toEqual({ handled: false });
+    expect(await handleSymbol(spell, playerStats, CAMPAIGN_NAME, null, [])).toEqual({ handled: false });
     expect(executeHandler).not.toHaveBeenCalled();
   });
 });

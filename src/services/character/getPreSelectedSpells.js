@@ -1,4 +1,5 @@
 import { loadClassData, loadRaceData, loadFeatData } from '../ui/dataLoader.js';
+import { readSubraceSpellGrants } from './race-rules/subraceSpellGrants.js';
 
 // Canonical spell-name casing for prose extraction, keyed by lowercase name.
 // Values match the disk spell rows in public/data/[2024/]spells.json, so the wizard's
@@ -113,6 +114,33 @@ function extractSpellsFromDescription(description, result) {
   }
 }
 
+// Ruling 5.5(2): one structured 5e subrace trait face → pre-selected spells.
+// Names resolve through the SAME exact-match canonical resolvers the prose lane
+// uses (the #989 lists stay the only name authority — no new tokenizer); an
+// entry's min_character_level gates the ladder grants (Drow Magic: Faerie Fire
+// at character 3, Darkness at 5). Unresolvable names are loud and pre-select
+// nothing (the resolveCantripGrant idiom). The choice menu is deliberately
+// unread here — a player choice pre-selects nothing.
+function collectStructuredTraitGrants(trait, context, charLevel, result) {
+  const { grants } = readSubraceSpellGrants(trait, `${context} / ${trait?.name || 'unnamed trait'}`);
+  for (const grant of grants) {
+    if (grant.minCharacterLevel !== null && charLevel < grant.minCharacterLevel) continue;
+    const cantrip = CANONICAL_CANTRIP_BY_LOWER.get(grant.name.toLowerCase());
+    if (cantrip) {
+      pushUnique(result.cantrips, cantrip);
+      continue;
+    }
+    const spell = CANONICAL_SPELL_BY_LOWER.get(grant.name.toLowerCase());
+    if (spell) {
+      pushUnique(result.spells, spell);
+      continue;
+    }
+    console.error(
+      `[getPreSelectedSpells] Unresolvable structured subrace grant "${grant.name}" in ${context} — pre-selecting nothing`
+    );
+  }
+}
+
 function extractRaceSpells(raceData, version = '5e') {
   const result = { spells: [], cantrips: [], details: [] };
 
@@ -123,7 +151,10 @@ function extractRaceSpells(raceData, version = '5e') {
   if (version === '2024') {
     if (raceData.traits) {
       raceData.traits.forEach(trait => {
-        if (/lineage/i.test(trait.name || '')) return;
+        // Ruling 5.5(1): a trait carrying a structured options lane grants through
+        // the selection lane, never through prose (the Fiendish Legacies table rides
+        // the lane; spellValidation.js #47 lineageOptionLane is the sibling signal).
+        if (/lineage/i.test(trait.name || '') || Array.isArray(trait.automation?.options)) return;
         const desc = trait.description || '';
         extractSpellsFromDescription(desc, result);
          });
@@ -138,7 +169,7 @@ function extractRaceSpells(raceData, version = '5e') {
     } else {
     if (raceData.traits) {
       raceData.traits.forEach(trait => {
-        if (/lineage/i.test(trait.name || '')) return;
+        if (/lineage/i.test(trait.name || '') || Array.isArray(trait.automation?.options)) return;
         const desc = Array.isArray(trait.description) ? trait.description.join(' ') : (trait.description || '');
         extractSpellsFromDescription(desc, result);
           });
@@ -155,7 +186,7 @@ function extractRaceSpells(raceData, version = '5e') {
   return result;
 }
 
-function extractSubraceSpells(subraceData, version = '5e') {
+function extractSubraceSpells(subraceData, version, charLevel) {
   const result = { spells: [], cantrips: [], details: [] };
 
   if (!subraceData) {
@@ -173,8 +204,13 @@ function extractSubraceSpells(subraceData, version = '5e') {
       } else {
     traits.forEach(trait => {
       if (/lineage/i.test(trait.name || '')) return;
-      const desc = Array.isArray(trait.description) ? trait.description.join(' ') : (trait.description || '');
-      extractSpellsFromDescription(desc, result);
+      // Ruling 5.5(2): 5e subrace spell benefits are STRUCTURED (the Genasi
+      // damage_resistance precedent) — the racial_traits `spells` face is the
+      // canonical grant and the description prose is human copy, NEVER parsed
+      // here (prose alone grants nothing — the inference stays dead). The High
+      // Elf choice menu (trait_specific.spell_options) pre-selects nothing: a
+      // player choice. min_character_level gates the ladder grants.
+      collectStructuredTraitGrants(trait, subraceData.name || 'unknown subrace', charLevel, result);
         });
       }
 
@@ -319,7 +355,7 @@ function resolveSubrace(races, raceData, subraceName, version) {
   return (raceData && raceData.subraces ? raceData.subraces.find(s => s.name === subraceName) : null) || null;
 }
 
-async function collectRaceSpells(raceName, subraceName, version) {
+async function collectRaceSpells(raceName, subraceName, version, charLevel) {
   const cantrips = [];
   const spells = [];
   const races = await loadRaceData(version);
@@ -334,7 +370,7 @@ async function collectRaceSpells(raceName, subraceName, version) {
   if (subraceName) {
     const subraceData = resolveSubrace(races, raceData, subraceName, version);
     if (subraceData) {
-      const subraceResult = extractSubraceSpells(subraceData, version);
+      const subraceResult = extractSubraceSpells(subraceData, version, charLevel);
       cantrips.push(...subraceResult.cantrips);
       spells.push(...subraceResult.spells);
     }
@@ -376,7 +412,7 @@ export async function getPreSelectedSpells(formData) {
   const subraceName = formData.race?.subrace?.name;
 
   const classSpells = className ? await collectClassSpells(className, subclassName, charLevel, version) : [];
-  const raceResult = raceName ? await collectRaceSpells(raceName, subraceName, version) : { cantrips: [], spells: [] };
+  const raceResult = raceName ? await collectRaceSpells(raceName, subraceName, version, charLevel) : { cantrips: [], spells: [] };
   const selectedFeats = formData.feats || [];
   const featResult = selectedFeats.length > 0 ? await collectFeatSpells(selectedFeats, version) : { cantrips: [], spells: [] };
 

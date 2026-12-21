@@ -17,16 +17,16 @@ const FIENDISH_LEGACY_RESISTANCE_MAP = {
     'Infernal': 'Fire',
 };
 
-// CLA-139: subrace is the authoritative Fiendish-Legacy channel (races.json:9
-// — "legacy" is the 2024 rules name for the Tiefling subspecies, not a
-// compat lane); the sheet-chooser runtime _fiendishLegacySelection refines
-// when no subrace is set, so the modal choice actually drives the resistance
-// (CLA-118 resolve shape).
+// Ruling 5.5(1): subrace is the authoritative Fiendish-Legacy channel — the subrace
+// name IS the legacy option name verbatim ("legacy" is the 2024 rules name for the
+// Tiefling subspecies, not a compat lane); exact match only, no suffix stripping.
+// The sheet-chooser runtime _fiendishLegacySelection refines when no subrace is set,
+// so the modal choice actually drives the resistance (CLA-118 resolve shape).
 function resolveFiendishLegacyName(playerSummary) {
     const raceName = playerSummary.race?.name;
     if (raceName !== 'Tiefling') return null;
     const subraceName = playerSummary.race?.subrace?.name;
-    if (subraceName) return subraceName.replace(' Tiefling', '');
+    if (subraceName) return subraceName;
     return getRuntimeValue(playerSummary.name, '_fiendishLegacySelection', playerSummary.campaignName);
 }
 

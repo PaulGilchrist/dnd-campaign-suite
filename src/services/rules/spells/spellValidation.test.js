@@ -446,7 +446,26 @@ describe('spellValidation', () => {
 
     it.each([
       ['bare Cleric', {}, ['Darkness'], [OUTSIDE_ONE]], // disk: Darkness = Sorcerer/Warlock/Wizard
-      ['Tiefling race grant', { race: { name: 'Tiefling' } }, ['Darkness'], []], // race.spells arm
+      // Ruling 5.5(1): the Fiendish Legacies table rides the selection lane — an
+      // unchosen Tiefling attributes NO legacy grants (Darkness is off the Cleric
+      // disk list; the old em-table pull leaked ALL THREE legacies into this set).
+      // The selection picks are all off the Cleric disk list, so each row is
+      // falsifiable by the grant lane alone — the chosen legacy's grants pass,
+      // a rival legacy's are refused (the Gnome cross-contamination idiom above).
+      // Hold Person is deliberately absent: it is the ONE legacy spell ON the
+      // Cleric disk list (classes.json 2024), so it is not grant-lane falsifiable.
+      ['Tiefling without a legacy selects nothing', { race: { name: 'Tiefling' } }, ['Darkness'], [OUTSIDE_ONE]],
+      ['Tiefling Abyssal own cantrip grant', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Poison Spray'], []],
+      ['Tiefling Abyssal own level-3 grant', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Ray of Sickness'], []],
+      ['Tiefling Abyssal cannot reach the Chthonic cantrip', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Chill Touch'], [OUTSIDE_ONE]],
+      ['Tiefling Abyssal cannot reach the Infernal level-5 grant', { race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }, ['Darkness'], [OUTSIDE_ONE]],
+      ['Tiefling Chthonic own cantrip grant', { race: { name: 'Tiefling', subrace: { name: 'Chthonic' } } }, ['Chill Touch'], []],
+      ['Tiefling Chthonic own level-3 grant', { race: { name: 'Tiefling', subrace: { name: 'Chthonic' } } }, ['False Life'], []],
+      ['Tiefling Chthonic cannot reach the Abyssal cantrip', { race: { name: 'Tiefling', subrace: { name: 'Chthonic' } } }, ['Poison Spray'], [OUTSIDE_ONE]],
+      ['Tiefling Infernal own cantrip grant', { race: { name: 'Tiefling', subrace: { name: 'Infernal' } } }, ['Fire Bolt'], []],
+      ['Tiefling Infernal own level-5 grant', { race: { name: 'Tiefling', subrace: { name: 'Infernal' } } }, ['Darkness'], []],
+      ['Tiefling Infernal cannot reach the Chthonic level-5 grant', { race: { name: 'Tiefling', subrace: { name: 'Infernal' } } }, ['Ray of Enfeeblement'], [OUTSIDE_ONE]],
+      ['Tiefling with an unknown subrace attributes nothing', { race: { name: 'Tiefling', subrace: { name: 'Nonexistent' } } }, ['Darkness'], [OUTSIDE_ONE]],
       // #47: only the CHOSEN subrace's lineage row reaches the allowed set. The
       // selection picks are all off the Cleric disk list (Minor Illusion /
       // Prestidigitation / Speak with Animals), so each row is falsifiable by the
@@ -469,6 +488,61 @@ describe('spellValidation', () => {
       );
 
       expect(result.warnings.map((w) => w.message)).toEqual(expected);
+    });
+
+    // Ruling 5.5(2): the 5e subrace structured spell faces (races.json disk rows —
+    // Drow Magic / Merge With Stone / Natural Illusionist `spells` arrays + the
+    // High Elf `spell_options` menu) enter the allowed set through the CHOSEN
+    // subrace's racial_traits. Cleric is the falsifying class (every pick below is
+    // off the Cleric disk list — app catalog: Faerie Fire is Druid-only, so even
+    // the Dark Elf lv3 grant is grant-lane falsifiable), mirroring the #989 rows.
+    it.each([
+      ['Dark Elf own cantrip grant', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } }, ['Dancing Lights'], []],
+      ['Dark Elf own level-3 grant', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } }, ['Faerie Fire'], []],
+      ['Dark Elf own level-5 grant', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } }, ['Darkness'], []],
+      ['Earth Genasi own grant', { race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } }, ['Pass Without Trace'], []],
+      ['Forest Gnome own cantrip grant', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } }, ['Minor Illusion'], []],
+      // The High Elf choice menu (spell_options.from) — the book-true 14-entry
+      // wizard list: Fire Bolt + Poison Spray were the two truncated off disk
+      // (the SRD's own Choose-1 list carries all 14); the rows below pin the
+      // restored pool. Vicious Mockery (Bard-only cantrip, off every wizard
+      // list) is the falsifying rival the menu must refuse.
+      ['High Elf menu cantrip Fire Bolt', { race: { name: 'Elf', subrace: { name: 'High Elf' } } }, ['Fire Bolt'], []],
+      ['High Elf menu cantrip Poison Spray', { race: { name: 'Elf', subrace: { name: 'High Elf' } } }, ['Poison Spray'], []],
+      ['High Elf menu refuses a non-wizard cantrip', { race: { name: 'Elf', subrace: { name: 'High Elf' } } }, ['Vicious Mockery'], [OUTSIDE_ONE]],
+      // Cross-subrace rivals: only the CHOSEN subrace's face attributes.
+      ['Dark Elf cannot reach the Earth Genasi grant', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } }, ['Pass Without Trace'], [OUTSIDE_ONE]],
+      ['Earth Genasi cannot reach the Dark Elf cantrip', { race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
+      ['Elf without a subrace attributes no subrace grants', { race: { name: 'Elf' } }, ['Dancing Lights'], [OUTSIDE_ONE]],
+      ['Elf with an unknown subrace attributes nothing', { race: { name: 'Elf', subrace: { name: 'Nonexistent' } } }, ['Dancing Lights'], [OUTSIDE_ONE]],
+    ])('5e Cleric %s', async (_label, extra, selection, expected) => {
+      const result = await validateSpells(
+        { class: { name: 'Cleric' }, ...extra },
+        selection,
+        spells5e,
+        '5e',
+      );
+
+      expect(result.warnings.map((w) => w.message)).toEqual(expected);
+    });
+
+    // Byte-exact disk faces of the same lane at the sources level — if the
+    // structured read dies, the exact arrays below empty and every row flips.
+    it.each([
+      ['Dark Elf', { race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
+        { name: 'Elf', spells: ['Faerie Fire', 'Darkness'], cantrips: ['Dancing Lights'] }],
+      ['Earth Genasi', { race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } },
+        { name: 'Genasi', spells: ['Pass Without Trace'], cantrips: [] }],
+      ['Forest Gnome', { race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
+        { name: 'Gnome', spells: [], cantrips: ['Minor Illusion'] }],
+      ['High Elf (the 14-entry menu, disk order)', { race: { name: 'Elf', subrace: { name: 'High Elf' } } },
+        { name: 'Elf', spells: [], cantrips: ['Light', 'Mage Hand', 'Mending', 'Message', 'Minor Illusion', 'Acid Splash', 'Prestidigitation', 'Ray of Frost', 'Shocking Grasp', 'True Strike', 'Chill Touch', 'Dancing Lights', 'Fire Bolt', 'Poison Spray'] }],
+    ])('5e getSpellSources race source — %s', async (_label, extra, expectedRace) => {
+      const sources = await getSpellSources(
+        { class: { name: 'Fighter' }, ...extra },
+        '5e',
+      );
+      expect(sources.race).toStrictEqual(expectedRace);
     });
 
     it('#1530: the thaumaturgy case trail is FIXED — titled allowed, lowercase refused', async () => {

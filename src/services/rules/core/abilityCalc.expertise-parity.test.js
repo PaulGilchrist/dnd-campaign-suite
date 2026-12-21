@@ -39,7 +39,11 @@ describe('abilityCalc expertise parity (5e twin vs 2024 twin)', () => {
   // One stats shape satisfying both reader axes: 5e class.saving_throws,
   // 2024 class.saving_throw_proficiencies; non-Barbarian/Monk so no epic boons.
   const parityStats = (skillProficiencies, expertise) => ({
-    level: 5, // proficiency +3 both rulesets (identical formula at :9 / :8)
+    level: 5,
+    // THEME 2.5 unification (owner ruling 2026-12-21): getAbilities reads the
+    // TRUNK proficiency (playerStats.proficiency). The fixture mirrors the
+    // trunk's level-derived PB (level 5 → 3) for BOTH rulesets.
+    proficiency: 3,
     abilities: [
       { name: 'Strength', baseScore: 16, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
       { name: 'Dexterity', baseScore: 14, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },

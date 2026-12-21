@@ -25,8 +25,9 @@
 //     to self with the pre-clamp healAmount
 //   - self routing guard: resolveTarget / getCombatContext /
 //     applyHealingToTarget NEVER touched on the isSelf=true dispatch
-//   - martialArtsDie pass-through from class features + d4 default when
-//     getClassFeatures returns null
+//   - martialArtsDie pass-through from class features + validate-first refusal
+//     (fixpass#935 THEME 1.3: the d4 default is DELETED — a null/0/corrupt die
+//     refuses with ZERO Focus spent)
 //   - resolveHealingBonusesWithDetails weaving into formula/bonus/healAmount
 //   - Fortified Health mark delegation (mocked; internals owned upstream)
 //   - Physician's Touch presence/absence in payload
@@ -241,16 +242,32 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'TestHealer', 8, campaignName, undefined);
   });
 
-  it('martialArtsDie ladder: uses the class-feature die, defaulting to d4 when class features return null', async () => {
+  // fixpass#935 (owner ruling 2026-12-21 THEME 1.3/1.4 — FLIPPED): the d4
+  // fabrication is DELETED — a missing/corrupt die refuses LOUD with ZERO Focus
+  // spent (the validate-first gate sits BEFORE gateMonkHealCommit's spend),
+  // zero roll, zero heal, no ability_use row (the lane's infoPopup refusal
+  // idiom; the picker's confirmHeal transport surfaces it as an inline note).
+  it('martialArtsDie ladder: uses the class-feature die; a missing/corrupt die refuses with ZERO Focus spent (the d4 default is DELETED)', async () => {
     classFeatures.getClassFeatures.mockReturnValue({ martialArtsDie: 8 });
     const ladder = await handle(makeMonkAction(), makePlayerStats(), campaignName, null);
     expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d8');
     expect(ladder.payload.formula).toBe('1d8 + 2');
 
-    classFeatures.getClassFeatures.mockReturnValue(null);
-    const fallback = await handle(makeMonkAction(), makePlayerStats(), campaignName, null);
-    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d4');
-    expect(fallback.payload.formula).toBe('1d4 + 2');
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    diceRoller.rollExpression.mockClear();
+    setRuntimeValue.mockClear();
+    addEntry.mockClear();
+    for (const face of [null, { martialArtsDie: 0 }, { martialArtsDie: 'abc' }]) {
+      classFeatures.getClassFeatures.mockReturnValue(face);
+      const refused = await handle(makeMonkAction(), makePlayerStats(), campaignName, null);
+      expect(refused.type).toBe('popup');
+      expect(refused.payload.description).toBe('Hand of Healing: Martial Arts die unavailable — no ki point spent.');
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(setRuntimeValue).not.toHaveBeenCalled(); // ZERO Focus spent
+      expect(addEntry).not.toHaveBeenCalled();
+    }
+    expect(errSpy).toHaveBeenCalledTimes(3);
+    errSpy.mockRestore();
   });
 
   it('weaves resolveHealingBonusesWithDetails into formula, bonus and healAmount', async () => {

@@ -1,8 +1,10 @@
 /**
  * Resolves a spell's damage string at the given character level.
  * Handles both damage_at_slot_level and damage_at_character_level formats.
- * For cantrips (level 0), selects the highest applicable tier.
- * For leveled spells, selects the base tier.
+ * For cantrips (level 0) — or the production STAMP shape
+ * ({level: rungKey, baseLevel: 0}) — selects the highest applicable tier;
+ * the stamp resolves at its OWN rung, mirroring the hub bake's rung selection
+ * (fixpass#951). For leveled spells, selects the base tier.
  * @param {Object} spell - The spell object with damage property
  * @param {number} playerLevel - The character's level
  * @returns {string} The resolved damage string (e.g. "1d10" or "8d6")
@@ -13,8 +15,21 @@ export function resolveSpellDamageAtLevel(spell, playerLevel) {
     const charDmg = spell.damage.damage_at_character_level;
     const dmgObj = slotDmg && Object.keys(slotDmg).length ? slotDmg : charDmg;
     if (!dmgObj) return '';
-    if (spell.level === 0) {
-        const lvls = Object.keys(dmgObj).map(Number).filter(l => l <= playerLevel);
+    // fixpass#951: cantrip rung selection covers BOTH cantrip shapes. A RAW
+    // cantrip (level 0) scales at player level. A STAMPED cantrip
+    // ({level: rungKey, baseLevel: 0} — production stamps:
+    // useSpellMetamagicGates.js:299/:397, SpellDetailPopup.jsx:590; upcast
+    // sibling useSimpleSpellHandlers.js:238-239) scales at its STAMP — the
+    // hub bake's rung selection (resolveCastDamage →
+    // resolveSpellDamageWithTypes(spell, spell.level), execution/index.js:75)
+    // — so the roll-side byte converges with the landed autoDamageFormula.
+    // Pre-fix the stamped shape fell through to the first-key rung below
+    // ('1d10' at every level), diverging from the hub's character-level rung
+    // — the noSavePath roll byte (autoDamageRollResult → Potent Cantrip
+    // miss-half) under-reported at every CL≥5 breakpoint.
+    if (spell.level === 0 || (spell.baseLevel === 0 && spell.level > 0)) {
+        const capLevel = spell.level === 0 ? playerLevel : spell.level;
+        const lvls = Object.keys(dmgObj).map(Number).filter(l => l <= capLevel);
         const bestLevel = lvls.length > 0 ? Math.max(...lvls) : Object.keys(dmgObj)[0];
         return dmgObj[bestLevel];
     }

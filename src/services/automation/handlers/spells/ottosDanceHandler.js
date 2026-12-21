@@ -7,7 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 import { is2024 } from '../../../rules/rules-helpers.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Otto's
@@ -133,6 +133,45 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
                 type: 'automation_info',
                 name: action.name,
                 description: `${targetName} is immune to being charmed — ${action.name} has no effect.`,
+            },
+        };
+    }
+
+    // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+    // rule (2024 PHB p.28): the 2024 text carries no charm clause (the gate above
+    // skips 2024 targets), but a 2024 creature immune to the Charmed condition
+    // AUTOMATICALLY SUCCEEDS — this effect imposes Charmed (the 2024 face stamps
+    // Charmed + speed_zero), so the general rule suppresses the WHOLE effect.
+    // Bypasses both legs exactly like the 5e gate above (the success leg's
+    // speed_zero AND the failed leg's Charmed+speed_zero). Placed BEFORE the
+    // caster-edition branch below: the target's immunity is enforced whatever
+    // the caster's rules field says.
+    if (await isConditionImmune2024(targetInfo.target, characters, 'charmed')) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: 'save-ottos-dance',
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds against ${action.name} (immune to the Charmed condition) — the spell has no effect.`,
+        }).catch((e) => { console.error("[ottosDance] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${targetName} is immune to the Charmed condition — ${action.name} has no effect.`,
             },
         };
     }

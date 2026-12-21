@@ -843,7 +843,7 @@
         "speed": 30,
         "subraces": [
             {
-                "name": "Abyssal Tiefling",
+                "name": "Abyssal",
                 "description": "The entropy of the Abyss, the chaos of Pandemonium, and the despair of Carceri call to tieflings who have the abyssal legacy. Horns, fur, tusks, and peculiar scents are common physical features of such tieflings, most of whom have the blood of demons coursing through their veins.",
                 "languages": [
                     "Abyssal"
@@ -851,7 +851,7 @@
                 "damage_resistance": "Poison"
             },
             {
-                "name": "Chthonic Tiefling",
+                "name": "Chthonic",
                 "description": "Tieflings who have the chthonic legacy feel not only the tug of Carceri but also the greed of Gehenna and the gloom of Hades. Some of these tieflings look cadaverous. Others possess the unearthly beauty of a succubus, or they have physical features in-common with a night hag, a yugoloth, or some other Neutral Evil fiendish ancestor.",
                 "languages": [
                     "Common"
@@ -859,7 +859,7 @@
                 "damage_resistance": "Necrotic"
             },
             {
-                "name": "Infernal Tiefling",
+                "name": "Infernal",
                 "description": "The infernal legacy connects tieflings not only to Gehenna but also the Nine Hells and the raging battlefields of Acheron. Horns, spines, tails, golden eyes, and a faint odor of sulfur or smoke are common physical features of such tieflings, most of whom trace their ancestry to devils.",
                 "languages": [
                     "Infernal"
@@ -874,7 +874,7 @@
             },
             {
                 "name": "Fiendish Legacy",
-                "description": "You are the recipient of a legacy that grants you supernatural abilities. Choose a legacy from the Fiendish Legacies table. You gain the level 1 benefit of the chosen legacy.",
+                "description": "You are the recipient of a legacy that grants you supernatural abilities. Choose a legacy from the Fiendish Legacies table. You gain the level 1 benefit of the chosen legacy.<table  class='table table-condensed table-striped table-hover'><caption>Fiendish Legacies</caption><thead><tr><th>Legacy</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Abyssal</td><td>You have Resistance to Poison damage. You also know the <em>Poison Spray</em> cantrip.</td><td><em>Ray of Sickness</em></td><td><em>Hold Person</em></td></tr><tr><td>Chthonic</td><td>You have Resistance to Necrotic damage. You also know the <em>Chill Touch</em> cantrip.</td><td><em>False Life</em></td><td><em>Ray of Enfeeblement</em></td></tr><tr><td>Infernal</td><td>You have Resistance to Fire damage. You also know the <em>Fire Bolt</em> cantrip.</td><td><em>Hellish Rebuke</em></td><td><em>Darkness</em></td></tr></tbody></table>",
                 "automation": {
                     "type": "fiendish_legacy",
                     "options": [
@@ -898,10 +898,6 @@
                         }
                     ]
                 }
-            },
-            {
-                "name": "Fiendish Legacies",
-                "description": "<table  class='table table-condensed table-striped table-hover'><caption>Fiendish Legacies</caption><thead><tr><th>Legacy</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Abyssal</td><td>You have Resistance to Poison damage. You also know the <em>Poison Spray</em> cantrip.</td><td><em>Ray of Sickness</em></td><td><em>Hold Person</em></td></tr><tr><td>Chthonic</td><td>You have Resistance to Necrotic damage. You also know the <em>Chill Touch</em> cantrip.</td><td><em>False Life</em></td><td><em>Ray of Enfeeblement</em></td></tr><tr><td>Infernal</td><td>You have Resistance to Fire damage. You also know the <em>Fire Bolt</em> cantrip.</td><td><em>Hellish Rebuke</em></td><td><em>Darkness</em></td></tr></tbody></table>"
             },
             {
                 "name": "Otherworldly Presence",

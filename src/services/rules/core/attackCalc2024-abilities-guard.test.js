@@ -73,6 +73,7 @@ const dex = (bonus) => ({ name: 'Dexterity', bonus });
 const char = ({ level = 1, abilities, equipped = [], cls = { name: 'Fighter' }, name = 'Guard', passives = [] } = {}) => ({
   name,
   level,
+  proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
   abilities,
   inventory: { equipped },
   automation: { passives, bonusActions: [] },

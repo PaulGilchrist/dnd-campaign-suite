@@ -65,6 +65,11 @@ vi.mock('./handlers/class-fighter-rogue/warMagicSpellHandler.js', () => ({
 vi.mock('./handlers/spells/eyebiteHandler.js', () => ({
   handle: vi.fn(async () => ({ type: 'modal', modalName: 'eyebiteEffect', payload: { saveDc: 17 } })),
 }));
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): the dispatch-row pin
+// (SP-042 twin). Handler internals live in symbolHandler.test.js.
+vi.mock('./handlers/spells/symbolHandler.js', () => ({
+  handle: vi.fn(async () => ({ type: 'modal', modalName: 'symbolGlyph', payload: { saveDc: 17 } })),
+}));
 vi.mock('../shared/popupResponse.js', () => ({
   automationInfoPopup: vi.fn(() => ({
     type: 'popup',
@@ -84,6 +89,7 @@ import { handle as sculptSpellsHandle } from './handlers/class-wizard/sculptSpel
 import { handle as cantripHandle } from './handlers/class-fighter-rogue/warMagicCantripHandler.js';
 import { handle as spellHandle } from './handlers/class-fighter-rogue/warMagicSpellHandler.js';
 import { handle as eyebiteHandle } from './handlers/spells/eyebiteHandler.js';
+import { handle as symbolHandle } from './handlers/spells/symbolHandler.js';
 import { automationInfoPopup } from '../shared/popupResponse.js';
 
 // ── Helpers ─────────────────────────────────────────────────────────────────────
@@ -409,5 +415,35 @@ describe('SP-042 Eyebite row (L509)', () => {
     expect(automation).toBeDefined();
     expect(automation.saveType).toBe('WIS');
     expect(automation.saveDc).toBe('spell_save_dc');
+  });
+});
+
+// ── THEME 3 Symbol dispatch row (owner ruling 2026-12-21; SP-042 twin) ────────
+// The GZ leg synthesizes {type:'symbol'} (NEITHER disk row carries an
+// automation block — public/** off-limits); the table routes it to
+// symbolHandler, whose chooser modal is the cast's only face. Handler
+// internals live in handlers/spells/symbolHandler.test.js.
+
+describe('THEME 3 Symbol dispatch row', () => {
+  it('routes type:symbol via the table fallthrough to its handler and returns the chooser modal', async () => {
+    const action = makeAction({ type: 'symbol' });
+    const stats = makePlayerStats();
+
+    const result = await executeHandler(action, stats, campaignName, mapName);
+
+    expect(symbolHandle).toHaveBeenCalledTimes(1);
+    expect(symbolHandle).toHaveBeenCalledWith(action, stats, campaignName, mapName, undefined); // 4-arg caller: characters forwarded as undefined
+    expect(result).toEqual({ type: 'modal', modalName: 'symbolGlyph', payload: { saveDc: 17 } });
+  });
+
+  it.each([
+    'public/data/spells.json',
+    'public/data/2024/spells.json',
+  ])('carries NO automation block for Symbol in %s (the GZ leg synthesizes the token — the row stays untouched)', (dataFile) => {
+    const spells = JSON.parse(readFileSync(resolve(process.cwd(), dataFile), 'utf8'));
+    const row = spells.find((s) => s.index === 'symbol');
+
+    expect(row).toBeDefined();
+    expect(row.automation).toBeUndefined();
   });
 });

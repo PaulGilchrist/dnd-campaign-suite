@@ -42,7 +42,7 @@ function HexMap3D({
                 sceneRef.current = scene;
                 setReady(true);
             } catch (e) {
-                console.error('[HexMap3D] Failed to initialize WebGL:', e);
+                console.error('[HexMap3D] Failed to initialize 3D view:', e);
                 // B7-B #45: a LATE init throw (after hex3dScene.init() has
                 // allocated the WebGLRenderer at hex3dScene.js:521 — e.g. the
                 // OrbitControls constructor or the sky-texture bake failing)
@@ -54,7 +54,7 @@ function HexMap3D({
                 // BEFORE renderer allocation leaves this.renderer null and
                 // dispose is a no-op on that leg.
                 if (scene) scene.dispose();
-                if (!disposed) setInitError('WebGL is not available in this browser.');
+                if (!disposed) setInitError('The 3D view could not be initialized.');
             }
         })();
         return () => {

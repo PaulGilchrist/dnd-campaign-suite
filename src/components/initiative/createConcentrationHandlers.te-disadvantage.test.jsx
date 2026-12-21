@@ -8,8 +8,9 @@
 //   2. te miss for roller    → disadvantage:false, mode 'normal', NO attribution entry.
 // Explicitly NOT here (owned elsewhere — do not re-add):
 //   - base .test.jsx: early returns, success/fail flows, static concentration_breaker
-//     incl. resolveSaveMode breaker-over-advantage precedence, advantageSources modes,
-//     full rollConcentrationSave payload shape with disadvantage:false.
+//     incl. resolveSaveMode breaker-over-advantage precedence, the #969/6.2
+//     advantage census, full rollConcentrationSave payload shape with
+//     disadvantage:false/advantage:false.
 //   - -2.test.jsx: handleBreakConcentration payloads/counts/SP-114.
 //   - targetEffectDefinitions.test.js: registry definition + getActiveTargetEffect
 //     active/expired/wrong-target resolution (mocked out here — handler consumes it).
@@ -94,6 +95,8 @@ describe('MA-0038 createConcentrationHandlers te disadvantage', () => {
 
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
         expect(rollConcentrationSave.mock.calls[0][0].disadvantage).toBe(true);
+        // #969/6.2: no advantage source rides a disadvantage-forced save.
+        expect(rollConcentrationSave.mock.calls[0][0].advantage).toBe(false);
         expect(logConcentrationSave.mock.calls[0][0].mode).toBe('disadvantage');
 
         // Exact attribution literals (#786/#825) + exact count (#744).
@@ -120,6 +123,7 @@ describe('MA-0038 createConcentrationHandlers te disadvantage', () => {
         expect(getActiveTargetEffect).toHaveBeenCalledWith('test-campaign', TARGET, 'concentration_disadvantage');
         expect(rollConcentrationSave).toHaveBeenCalledTimes(1);
         expect(rollConcentrationSave.mock.calls[0][0].disadvantage).toBe(false);
+        expect(rollConcentrationSave.mock.calls[0][0].advantage).toBe(false);
         expect(logConcentrationSave.mock.calls[0][0].mode).toBe('normal');
         expect(addEntry).not.toHaveBeenCalled();
     });

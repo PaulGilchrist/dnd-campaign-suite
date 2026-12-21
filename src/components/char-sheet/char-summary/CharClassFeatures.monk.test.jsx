@@ -168,10 +168,15 @@ describe('MonkFeatures', () => {
     });
   });
 
-  // Positive values and the `|| 0` fallbacks for the die/movement line.
+  // Positive values + fixpass#935 (owner ruling 2026-12-21 THEME 1.4 — FLIPPED):
+  // the die line's `|| 0` fabrication is DELETED — an absent/0 die renders the
+  // honest 'unavailable' state (never a fabricated d0). The movement line keeps
+  // its `|| 0` (0 IS the honest floor for unarmored movement — not named by the
+  // ruling).
   it.each([
     ['class-feature values', { martialArtsDie: 8, unarmoredMovementIncrease: 15 }, 'd8', '+15 ft.'],
-    ['omitted values fall back to zero', { martialArtsDie: undefined, unarmoredMovementIncrease: undefined }, 'd0', '+0 ft.'],
+    ['an omitted die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: undefined, unarmoredMovementIncrease: undefined }, 'unavailable', '+0 ft.'],
+    ['a 0-byte die renders the honest unavailable state (no d0 fabrication)', { martialArtsDie: 0, unarmoredMovementIncrease: 15 }, 'unavailable', '+15 ft.'],
   ])('renders martial arts die and unarmored movement from %s', (_label, features, expectedDie, expectedMove) => {
     mockMonkFeatures(features);
     const section = renderMonk(monkStats(2));

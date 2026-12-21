@@ -1,5 +1,5 @@
 import { toggleBuff, isBuffActive } from '../../services/automation/common/buffToggle.js'
-import { armTricksterBlessingClock } from '../../services/automation/common/tricksterBlessingClock.js'
+import { armTricksterBlessingClock, refreshTricksterBlessingClock } from '../../services/automation/common/tricksterBlessingClock.js'
 import { setTempHp } from '../../services/automation/handlers/buffs/tempHpService.js'
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../services/ui/logService.js'
@@ -51,6 +51,31 @@ import { applyInspiringMovement } from '../../services/automation/handlers/react
 //    audit row.
 const clockworkRepairInFlight = new WeakSet()
 const celestialSkipInFlight = new WeakSet()
+
+// Owner ruling 6.6(2) (#931 residual, 2026-12-21) — the Trickster Blessing
+// confirm-leg copy matrix (pure — the lane's disclosure faces in ONE place):
+// GRANT ("activated"), RE-GRANT with the duration REFRESHED (ruling 6.6(2) —
+// the ONE live clock's anchor reset to this round), and RE-GRANT with
+// nothing to refresh (the 2024 'long_rest' row arms NO clock — the long-rest
+// wipe is its ender — so the row simply persists). Every automation logs:
+// `log` is the audit row, `popup` the player-facing disclosure.
+function tricksterBlessingConfirmCopy({ alreadyBlessed, refreshed, featureName, resolvedTarget, casterName, durationText }) {
+    const who = resolvedTarget === casterName ? 'yourself' : resolvedTarget;
+    if (!alreadyBlessed) {
+        return {
+            log: `Blessing granted to ${resolvedTarget} with advantage on Stealth checks.`,
+            popup: `${featureName} activated on ${who} (${durationText || '1 hour'})`,
+        };
+    }
+    return {
+        log: refreshed
+            ? `Blessing re-granted to ${resolvedTarget} with advantage on Stealth checks — duration refreshed.`
+            : `Blessing re-granted to ${resolvedTarget} with advantage on Stealth checks.`,
+        popup: refreshed
+            ? `${featureName} re-granted to ${who} — duration refreshed.`
+            : `${featureName} re-granted to ${who} — already active; the blessing persists.`,
+    };
+}
 
 export default function useCharActionsModalHandlers({
     setPopupHtml,
@@ -533,6 +558,33 @@ export default function useCharActionsModalHandlers({
         // you use this feature again" reads as re-grant, not revoke.
         const alreadyBlessed = isBuffActive(resolvedTarget, featureName, evtCampaignName);
 
+        // Owner ruling 6.6(2) (#931 residual, 2026-12-21): the re-grant
+        // REFRESHES the duration — the live clock's appliedRound anchor
+        // resets to this round (single row, duration reset, ONE clock).
+        // addExpiration APPENDS (expirationQueue.js — no per-target/buff
+        // dedupe), so a second addExpiration would stack a twin clock whose
+        // ORIGINAL still fires first (a stale early removal) — the refresh
+        // rewrites the one live entry instead. The 2024 row arms NO clock
+        // ('long_rest' — the long-rest wipe is its ender), so its re-grant
+        // refreshes nothing (false, zero writes) and the row simply persists.
+        const refreshed = alreadyBlessed
+            ? refreshTricksterBlessingClock({
+                casterName: playerStats.name,
+                targetName: resolvedTarget,
+                buffName: featureName,
+                campaignName: evtCampaignName,
+            })
+            : false;
+
+        const copy = tricksterBlessingConfirmCopy({
+            alreadyBlessed,
+            refreshed,
+            featureName,
+            resolvedTarget,
+            casterName: playerStats.name,
+            durationText: auto?.duration,
+        });
+
         if (!alreadyBlessed) {
             // Grant leg — toggleBuff ADDS the buff row (the target holds no such
             // buff per the bucket read above). W-MONK #44 duration law (AGENTS.md
@@ -560,23 +612,22 @@ export default function useCharActionsModalHandlers({
                 type: 'ability_use',
                 characterName: playerStats.name,
                 abilityName: featureName,
-                description: `Blessing granted to ${resolvedTarget} with advantage on Stealth checks.`,
+                description: copy.log,
             }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
         } else {
             // Re-grant leg — the blessing is ALREADY on the target; this use
             // re-grants it: the buff row persists (toggleBuff is NOT called — its
             // wasActive leg would REMOVE the buff, which the ruling bars). The
-            // duration clock is deliberately NOT re-armed: addExpiration STACKS
-            // entries (expirationQueue.js — no per-target/buff dedupe), so a
-            // second clock would leave the ORIGINAL (earlier-firing) expiration
-            // as the effective ender — a stale early-removal, not a refresh. The
-            // existing clock (or the 2024 long-rest wipe) remains the ender. The
-            // audit row records the re-grant (every automation logs).
+            // duration refresh ran above (ruling 6.6(2)): the ONE live clock's
+            // anchor reset to this round when a clock existed; with no clock
+            // (the 2024 'long_rest' row — the long-rest wipe is its ender) the
+            // row simply persists. The audit row records the re-grant AND the
+            // refresh outcome (every automation logs).
             addEntry(evtCampaignName, {
                 type: 'ability_use',
                 characterName: playerStats.name,
                 abilityName: featureName,
-                description: `Blessing re-granted to ${resolvedTarget} with advantage on Stealth checks.`,
+                description: copy.log,
             }).catch((e) => { console.error("[useCharActionsModalHandlers:log-error]", e); });
         }
 
@@ -584,9 +635,7 @@ export default function useCharActionsModalHandlers({
             type: 'automation_info',
             name: featureName,
             automationType: auto?.type,
-            description: alreadyBlessed
-                ? `${featureName} re-granted to ${resolvedTarget === playerStats.name ? 'yourself' : resolvedTarget} — already active; the blessing persists.`
-                : `${featureName} activated on ${resolvedTarget === playerStats.name ? 'yourself' : resolvedTarget} (${auto?.duration || '1 hour'})`,
+            description: copy.popup,
             automation: auto,
         });
         setModalState({ tricksterBlessingModal: null });

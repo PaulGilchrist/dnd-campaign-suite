@@ -47,6 +47,8 @@ const campaignName = 'TestCampaign';
 const TARGET = 'Goblin';
 
 // The te shape #1889's failure path writes — consumed here (identity + dc).
+// 4.3 re-model: the producer's conditions stamp is now incapacitated+speed_zero
+// (the roller reads identity + dc only; the stamp rides for lineage honesty).
 function makeConfusionEffect(overrides = {}) {
     return {
         target: TARGET,
@@ -54,7 +56,7 @@ function makeConfusionEffect(overrides = {}) {
         source: 'TestCaster',
         dc: 13,
         duration: 'concentration',
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         ...overrides,
     };
 }

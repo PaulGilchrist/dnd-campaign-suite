@@ -262,6 +262,9 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
                 expect.arrayContaining(['poisoned']),
                 'test-campaign'
             );
+            // F-5.7-C falsifier (#1003, the NPC-lane twin): no immunity → zero
+            // suppression rows (byte-inert grant path).
+            expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'condition_immunity')).toBe(false);
         });
 
         it('applies multiple status effects via separate writes on failed save', async () => {
@@ -288,6 +291,20 @@ describe('handleNpcSaveDamage - advanced scenarios', () => {
                 expect.arrayContaining(['poisoned']),
                 'test-campaign'
             );
+            // F-5.7-C flip (#1003, the NPC-lane twin of #996's landed row): the
+            // skip is NO LONGER silent — exactly one fleet suppression row lands
+            // beside the zero-write pin (the dedicated suppression-trace file
+            // owns the per-basis faces; this pin proves the row on the lane's
+            // own seam).
+            const suppression = addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'condition_immunity');
+            expect(suppression).toHaveLength(1);
+            expect(suppression[0]).toMatchObject({
+                type: 'automation',
+                characterName: 'Goblin',
+                sourceName: 'TestWizard',
+                abilityName: 'Fire Bolt',
+                description: 'Goblin is immune to Poisoned — condition not applied.',
+            });
         });
 
         it('does not apply status effects when save succeeds', async () => {

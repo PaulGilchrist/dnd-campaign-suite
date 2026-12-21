@@ -106,6 +106,17 @@ const GZ_ROWS = [
   // no-formula row — reaches the NO-DAMAGE chain; pre-lane it cast with
   // zero effect beyond the cast log.
   { token: 'true_seeing', spell: { name: 'True Seeing', school: 'Divination', level: 6, casting_time: '1 action', duration: '1 hour', concentration: false } },
+  // THEME 3 (owner ruling 2026-12-21 — Symbol build): the 2024 row (dc +
+  // Necrotic ladder) — pre-lane the generic save path fired the bogus
+  // 10d10 AOE save burst the moment the glyph was inscribed, long before
+  // anything triggered it. The early leg consumes the cast → the arm-glyph
+  // chooser lane (NEITHER row carries an automation block — the token is
+  // code-synthesized, this file's standing law).
+  { token: 'symbol', spell: { name: 'Symbol', school: 'Abjuration', level: 7, casting_time: '1 minute', duration: 'Until dispelled or triggered', concentration: false, dc: { dc_type: 'WIS', dc_success: 'none' }, damage: { damage_type: 'Necrotic', damage_at_slot_level: { '7': '10d10', '8': '10d10', '9': '10d10' } } } },
+  // the 5e row (NO dc / NO damage — the glyphs live in the prose): pre-lane
+  // it cast with zero effect beyond the cast log; the early leg consumes it
+  // for BOTH editions at the one seam.
+  { token: 'symbol', spell: { name: 'Symbol', school: 'Abjuration', level: 7, casting_time: '1 minute', duration: 'Until dispelled', concentration: false } },
 ];
 
 describe('lane GZ hub legs (execution/index.js chain placement)', () => {

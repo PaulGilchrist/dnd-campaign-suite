@@ -380,7 +380,7 @@ describe('attackHandlers – bonus_attacks', () => {
         expect(attackHandlers.bonus_attacks(feature, BASE_STATS)).toEqual({
             type: 'bonus_attacks',
             name: 'Test Feature',
-            attacks: 2,
+            attacks: null,
             attackType: 'unarmed_strike',
             cost: null,
             trigger: 'after_attack_action',
@@ -404,9 +404,17 @@ describe('attackHandlers – bonus_attacks', () => {
         }
     })
 
-    it('falls back to extraAttacks then 2, preferring explicit attacks', () => {
+    it('prefers explicit attacks, then extraAttacks — the `|| 2` fabrication tail is dead (F29)', () => {
         expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks', extraAttacks: 3 }), BASE_STATS).attacks).toBe(3)
         expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks', attacks: 4, extraAttacks: 1 }), BASE_STATS).attacks).toBe(4)
+    })
+
+    // F29 (fixpass#973) regression face: the old `|| 2` tail fabricated TWO
+    // strikes for any row omitting attacks — every book producer (2014/2024
+    // Flurry of Blows: 2; 2024 Heightened Flurry: 3) authors the count on
+    // disk. An absent attacks must carry null, never a fabricated count.
+    it('carries null for an absent attacks — never fabricates 2 (F29)', () => {
+        expect(attackHandlers.bonus_attacks(makeFeature({ type: 'bonus_attacks' }), BASE_STATS).attacks).toBeNull()
     })
 
     it('passes through custom fields verbatim', () => {
@@ -447,12 +455,48 @@ describe('attackHandlers – concentration_bonus_attack', () => {
             weaponAttack: false,
             concentrationSpell: '',
             casting_time: '1 bonus action',
-            attacks: 2,
+            attacks: null,
             weaponRequirement: null,
-            attack_type: 'ranged',
+            attack_type: null,
             hasAutomation: true,
             automation: auto,
         })
+    })
+
+    // F2 (fixpass#970) regression face: the disk Telekinetic Master row (2024
+    // classes.json) omits attack_type — book-faithfully (2024 PHB: "you can make
+    // one attack with a weapon as a Bonus Action" — no shape fixed) — so the
+    // builder must carry null, never the fabricated 'ranged' the old `|| 'ranged'`
+    // tail invented. Swift Quiver's authored 'ranged' passes through verbatim (the
+    // authored-value pass-through is pinned by the verbatim test below).
+    it('carries null for an absent attack_type — never fabricates "ranged" (F2)', () => {
+        const auto = {
+            type: 'concentration_bonus_attack',
+            trigger: 'each_turn',
+            action: 'bonus_action',
+            weaponAttack: true,
+            concentrationSpell: 'Telekinesis',
+            casting_time: '1 bonus action',
+        }
+        expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS).attack_type).toBeNull()
+    })
+
+    // F28 (fixpass#972) regression face: the old `|| 2` tail fabricated TWO
+    // strikes for any row omitting attacks — 2024 PHB fixes ONE for Telekinetic
+    // Master ("you can make one attack with a weapon as a Bonus Action", now
+    // authored attacks: 1 on disk) and TWO for Swift Quiver ("two attacks with a
+    // weapon that fires Arrows or Bolts", authored attacks: 2 on disk). An
+    // absent attacks must carry null, never a fabricated count.
+    it('carries null for an absent attacks — never fabricates 2 (F28)', () => {
+        const auto = {
+            type: 'concentration_bonus_attack',
+            trigger: 'each_turn',
+            action: 'bonus_action',
+            weaponAttack: true,
+            concentrationSpell: 'Telekinesis',
+            casting_time: '1 bonus action',
+        }
+        expect(attackHandlers.concentration_bonus_attack(makeFeature(auto), BASE_STATS).attacks).toBeNull()
     })
 
     it('passes through custom fields verbatim', () => {
@@ -523,7 +567,7 @@ describe('attackHandlers – dual_wielder_attack', () => {
         expect(attackHandlers.dual_wielder_attack(feature, BASE_STATS)).toEqual({
             type: 'dual_wielder_attack',
             name: 'Test Feature',
-            attacks: 1,
+            attacks: null,
             attackType: 'melee',
             cost: null,
             trigger: 'attack_action_with_light_weapon',
@@ -558,6 +602,15 @@ describe('attackHandlers – dual_wielder_attack', () => {
             weaponRestriction: 'one_handened',
             hasAutomation: true,
         })
+    })
+
+    // F29 (fixpass#973) regression face: the old `|| 1` tail fabricated ONE
+    // off-hand attack for any row omitting the count — the sole book producer
+    // (2024 feats.json Dual Wielder, "Enhanced Dual Wielding": "one extra
+    // attack as a Bonus Action") authors extraAttacks: 1 on disk. An absent
+    // count must carry null, never a fabricated 1.
+    it('carries null for an absent attacks — never fabricates 1 (F29)', () => {
+        expect(attackHandlers.dual_wielder_attack(makeFeature({ type: 'dual_wielder_attack' }), BASE_STATS).attacks).toBeNull()
     })
 })
 

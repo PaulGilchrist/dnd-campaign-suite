@@ -139,6 +139,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         timestamp: Date.now(),
     }).catch((e) => { console.error('[armorOfAgathysHandler:cast-log-error]', e); });
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion — composite split): the grant rides
+    // temp_hp with the family's canonical stamps; the ability_use row above
+    // keeps the cast event (sibling row — no context lost).
+    addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: playerStats.name,
+        amount,
+        sourceName: AGATHYS_BUFF_NAME,
+        description: `${playerStats.name} gains ${amount} temporary hit points from ${AGATHYS_BUFF_NAME} (slot level ${buffRow.slotLevel}).`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[armorOfAgathysHandler:cast-log-error]', e); });
+
     return {
         type: 'popup',
         payload: {

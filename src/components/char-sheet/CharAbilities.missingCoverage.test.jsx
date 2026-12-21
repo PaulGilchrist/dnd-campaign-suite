@@ -68,9 +68,11 @@ const mockAllAbilityScores = [
 // Fixture chosen so queried cell texts are unique across the grid:
 // bonus column {+4,+2,+1,+0,-1,+0}, save column {+6,+5,+3,+0,+7,+2}.
 function createPlayerStats(overrides = {}) {
+  const level = overrides.level || 5;
   return {
     name: 'Test Fighter',
-    level: 5,
+    level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from the effective level
     abilities: [
       { name: 'Strength', bonus: 4, save: 6, totalScore: 14, skills: [{ name: 'Athletics', bonus: 8 }] },
       { name: 'Dexterity', bonus: 2, save: 5, totalScore: 12, skills: [{ name: 'Acrobatics', bonus: 2 }, { name: 'Stealth', bonus: 6 }] },

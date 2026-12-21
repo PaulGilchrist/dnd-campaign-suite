@@ -197,6 +197,10 @@ import { handle as handleShieldOfFaith, isShieldOfFaithActive, getShieldOfFaithB
 import { handle as handleCounterSpell } from './handlers/spells/counterSpellHandler.js';
 import { handle as handleBlindnessDeafness } from './handlers/spells/blindnessDeafnessHandler.js';
 import { handle as handleEyebite } from './handlers/spells/eyebiteHandler.js';
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): the GM-triggered glyph
+// lane. Neither disk row carries an automation block — the cast lane
+// synthesizes {type:'symbol'} in triggerSpellsGz.js (the GZ standing law).
+import { handle as handleSymbol } from './handlers/spells/symbolHandler.js';
 import { handle as handleFalseLife } from './handlers/buffs/falseLifeHandler.js';
 import { handle as handleHeroism, applyHeroism, isHeroismActive } from '../../services/rules/features/heroismService.js';
 import { handle as handleFear } from './handlers/spells/fearHandler.js';
@@ -514,6 +518,10 @@ const HANDLER_MAP = {
         reaction_counterspell: handleCounterSpell,
         blindness_deafness: handleBlindnessDeafness,
         eyebite: handleEyebite,
+        // THEME 3 (owner ruling 2026-12-21 — Symbol build): the arm-glyph
+        // chooser lane (the GZ leg synthesizes the token; no disk automation
+        // block exists on either row).
+        symbol: handleSymbol,
         false_life: handleFalseLife,
         heroism: handleHeroism,
         fear: handleFear,

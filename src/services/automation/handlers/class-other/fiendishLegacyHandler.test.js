@@ -10,7 +10,8 @@
 // - confirmFiendishLegacy(): invalid-input guard (no write) + one merged
 //   setRuntimeObject write per legacy — the exact runtime keys every other
 //   suite mocks against live here.
-// - stampFiendishLegacyRuntime() CLA-139 wizard seam: suffix-strip, one
+// - stampFiendishLegacyRuntime() CLA-139 wizard seam: exact subrace-name match
+//   (ruling 5.5(1) — the subrace name IS the legacy name, no suffix strip), one
 //   merged write, unknown-subrace console.error guard.
 // - the five getters: API-contract pins (exact key delegation tables). No
 //   production caller today — kept as the handler-lane getter contract
@@ -95,7 +96,7 @@ describe('resolveFiendishLegacy (CLA-139 unified channel)', () => {
 
     it('subrace is authoritative and beats a stale runtime selection', () => {
         getRuntimeValue.mockReturnValue('Infernal');
-        const stats = makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal Tiefling' } } });
+        const stats = makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } });
         expect(resolveFiendishLegacy(stats, campaignName)).toBe('Abyssal');
         expect(getRuntimeValue).not.toHaveBeenCalled();
     });
@@ -124,7 +125,7 @@ describe('fiendishLegacyHandler.handle', () => {
         // runtime-channel selection (no subrace persisted)
         ['Infernal', makePlayerStats(), 'Infernal'],
         // CLA-139: subrace-authoritative, never the stale runtime value
-        ['Abyssal', makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal Tiefling' } } }), 'Infernal'],
+        ['Abyssal', makePlayerStats({ race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } }), 'Infernal'],
     ])('reports %s legacy (already selected) popup, full composition', async (legacy, stats, runtimeValue) => {
         getRuntimeValue.mockReturnValue(runtimeValue);
 
@@ -190,8 +191,8 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         vi.clearAllMocks();
     });
 
-    it('strips the Tiefling suffix and stamps all keys in one merged write', () => {
-        stampFiendishLegacyRuntime('TieflingTest', 'Infernal Tiefling', campaignName);
+    it('stamps all keys in one merged write — the subrace name IS the legacy name (exact match, ruling 5.5(1); no suffix strip)', () => {
+        stampFiendishLegacyRuntime('TieflingTest', 'Infernal', campaignName);
 
         expect(setRuntimeObject).toHaveBeenCalledTimes(1);
         expect(setRuntimeObject).toHaveBeenCalledWith('TieflingTest', {

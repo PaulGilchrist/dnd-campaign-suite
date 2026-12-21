@@ -189,22 +189,35 @@ describe('destructiveStrideHandler — applyDamageTypeChoice', () => {
             });
         }
 
-        const fallbackCases = [
+        // fixpass#935 (owner ruling 2026-12-21 THEME 1.2 — FLIPPED): the `|| 4`
+        // fabrication is DELETED — guard-before-write: an absent/corrupt die
+        // refuses LOUD with ZERO writes (no type/active writes, no speed buff,
+        // no combat read, no log row, no modal handoff).
+        const absentDieCases = [
             ['no class_levels entry matches', { level: 10, class: { class_levels: [{ level: 1, martial_arts_die: 8 }] } }],
             ['class_levels is empty', { class: { class_levels: [] } }],
             ['class_levels is undefined', { class: {} }],
+            ['the die byte is 0', { class: { class_levels: [{ level: 5, martial_arts_die: 0 }] } }],
+            ['the die byte is a corrupt string', { class: { class_levels: [{ level: 5, martial_arts_die: 'abc' }] } }],
         ];
 
-        for (const [label, overrides] of fallbackCases) {
-            it(`falls back to d4 when ${label}`, async () => {
+        for (const [label, overrides] of absentDieCases) {
+            it(`refuses with ZERO writes when ${label} — the d4 fallback is deleted`, async () => {
                 setupRuntimeMocks();
-                combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
+                const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
                 const result = await applyDamageTypeChoice(
                     makeAction(), makePlayerStats(overrides), campaignName, 'Fire',
                 );
 
-                expect(result.payload.martialArtsDie).toBe(4);
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe('Destructive Stride could not be used — its Martial Arts die is missing or corrupt. Nothing was spent.');
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(addExpiration).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+                expect(combatData.getCombatSummary).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledTimes(1);
+                errSpy.mockRestore();
             });
         }
     });

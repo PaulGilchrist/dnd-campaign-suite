@@ -206,7 +206,17 @@ describe('buffHandler.handle - basic effects', () => {
       expect(tempHpService.setTempHp).toHaveBeenCalledWith(ps.name, 9, campaignName);
       expect(result.payload.description).toContain('Gained 9 temporary hit points');
       expect(result.payload.description).toContain('0 uses remaining');
-      expect(logService.addEntry).toHaveBeenCalled();
+      // Ruling 4.5 conversion (2026-12-21): the dash grant rides the dedicated
+      // temp_hp row class (W-LOGFAMILY digest #7) as a sibling of the
+      // ability_use row — full-shape pin (no timestamp: the adjacent
+      // ability_use row carries none either; the server stamps canonically).
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'temp_hp',
+        targetName: 'TestHero',
+        amount: 9,
+        sourceName: 'Test Buff',
+        description: 'TestHero gains 9 temporary hit points from Test Buff (Dash as a Bonus Action).',
+      }));
     });
 
     it('skips temp HP when the expression evaluates to zero — the dash use is still consumed', async () => {
@@ -219,6 +229,8 @@ describe('buffHandler.handle - basic effects', () => {
 
       expect(tempHpService.setTempHp).not.toHaveBeenCalled();
       expect(result.payload.description).not.toContain('temporary hit points');
+      // Negative face: zero grant → NO temp_hp row (honest absence).
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'temp_hp' }));
       // The dash use is still consumed even when the bonus grants nothing.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         ps.name,

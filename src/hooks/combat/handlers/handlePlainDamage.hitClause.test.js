@@ -497,6 +497,9 @@ describe('SP-094 hit-clause PFEG ward immunity', () => {
         expect(blocked).toBeTruthy();
         expect(blocked).toMatchObject({ characterName: 'War_Cleric', sourceName: 'Succubus 1', abilityName: 'Touch' });
         expect(blocked.description).toMatch(/Fiend/);
+        // F-5.7-C coexistence (#1003): the ward refusal stays the ward's alone —
+        // zero generic suppression rows for the same suppression (never a double trace).
+        expect(deps.logEntry.mock.calls.map(c => c[0]).filter(e => e.automationType === 'condition_immunity')).toHaveLength(0);
     });
 
     it('non-warded charmed-on-hit lands', async () => {
@@ -506,5 +509,67 @@ describe('SP-094 hit-clause PFEG ward immunity', () => {
         const condCall = setRuntimeValue.mock.calls.find(c => c[0] === 'War_Cleric' && c[1] === 'activeConditions');
         expect(condCall).toBeTruthy();
         expect(condCall[2]).toEqual(['charmed']);
+        // F-5.7-C falsifier (#1003): no immunity → zero suppression rows (byte-inert).
+        expect(deps.logEntry.mock.calls.map(c => c[0]).some(e => e.automationType === 'condition_immunity')).toBe(false);
+    });
+});
+
+// F-5.7-C family (Class D log honesty — the hit-clause twin of #996's landed
+// saveProcessing suppression row, #1003): a NON-ward playerIsImmuneToCondition
+// basis (static race / feature automation / active buff — indistinguishable at
+// the boolean verdict without duplicating its formula) must leave the fleet
+// suppression row instead of a silent skip. The PFEG ward keeps its refusal
+// ALONE (the coexistence pin extends the SP-094 face above); this describe owns
+// the non-ward trace face.
+describe('F-5.7-C hit-clause condition-immunity suppression trace (non-ward basis)', () => {
+    const CHARM_HIT_ACTION = { name: 'Touch', attack_bonus: 7, damage_dice_primary: '1d8 + 4', damage_type_primary: 'Psychic', hit_conditions: ['charmed'] };
+
+    beforeEach(() => {
+        applyDamageToTarget.mockReturnValue({ finalDamage: 12, newHp: 47, damageReduced: false });
+        loadCombatSummary.mockResolvedValue({
+            creatures: [
+                { name: 'War_Cleric', type: 'player', size: 'Medium', ac: 12, currentHp: 59, maxHp: 59 },
+                { name: 'Succubus 1', type: 'npc', monsterType: 'Fiend', size: 'Medium' },
+            ],
+        });
+        // No PFEG anywhere — the ward row can never fire on this fixture, so any
+        // trace row must be the generic suppression row.
+        getRuntimeValue.mockImplementation((name, prop) => (prop === 'activeConditions' ? [] : null));
+    });
+
+    async function succubusTouch() {
+        const fn = createLogDamageAndShow({ ...deps, characterName: 'Succubus 1' });
+        await fn({ name: 'Touch', formula: '1d8 + 4', total: 12, rolls: [8], modifier: 4, context: {
+            targetName: 'War_Cleric', damageType: 'Psychic', attackerName: 'Succubus 1',
+            hitClause: buildHitConditionClause(CHARM_HIT_ACTION),
+        } });
+    }
+
+    it('non-ward immunity: exactly one generic suppression row — no ward refusal, no condition write', async () => {
+        playerIsImmuneToCondition.mockReturnValue(true);
+        await succubusTouch();
+
+        expect(runtimeWrite('activeConditions')).toBeUndefined();
+        const rows = deps.logEntry.mock.calls.map(c => c[0]);
+        expect(rows.some(e => e.type === 'automation blocked')).toBe(false);
+        const suppression = rows.filter(e => e.automationType === 'condition_immunity');
+        expect(suppression).toHaveLength(1);
+        expect(suppression[0]).toMatchObject({
+            type: 'automation',
+            characterName: 'War_Cleric',
+            sourceName: 'Succubus 1',
+            abilityName: 'Touch',
+        });
+        expect(suppression[0].description).toBe('War_Cleric is immune to Charmed — condition not applied.');
+    });
+
+    it('no immunity: byte-inert — condition lands, zero suppression rows', async () => {
+        playerIsImmuneToCondition.mockReturnValue(false);
+        await succubusTouch();
+
+        expect(runtimeWrite('activeConditions')?.[2]).toEqual(['charmed']);
+        const rows = deps.logEntry.mock.calls.map(c => c[0]);
+        expect(rows.some(e => e.automationType === 'condition_immunity')).toBe(false);
+        expect(rows.some(e => e.type === 'automation blocked')).toBe(false);
     });
 });

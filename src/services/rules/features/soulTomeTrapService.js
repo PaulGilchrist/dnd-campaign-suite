@@ -134,6 +134,16 @@ export async function applySoulTomeTrapTurnEnd(campaignName, targetName) {
     if (!te) return { handled: false };
 
     const attackerName = te.source;
+    // RATIFIED rules-defined default (F25 census 2026-12-21 — NOT a fix
+    // target): this lane serves the ARCANALOTH alone — the soulTomeTrap clause
+    // parses only its "Banishing Claw (Requires Soul Tome)" row (the gate is
+    // pending.soulTomeTrap in useLoggedDiceRollEventHandlers.maybeGrantSoulTomeTrap)
+    // — and the book pins THAT save at DC 17 Charisma (2024/2025 Monster
+    // Manual, web-verified; canonical data monsters.json Arcanaloth row:
+    // "Charisma Saving Throw: DC 17"). A dc-less te therefore falls back to
+    // the ONLY book DC this service can ever meet — a rules-defined default,
+    // pinned intentional contract (soulTomeTrapService.test.js pins the
+    // DC-17 consumer fallback incl. its silent-by-design arm).
     const saveDc = te.dc ?? 17;
     // fix#353 (#1419): te-threading — saveType normalized by the SAME in-file
     // idiom the NPC leg uses (:96 saveTypeAbbr; silent 'cha' fallback lives in

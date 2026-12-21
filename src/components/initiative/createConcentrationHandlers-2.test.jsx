@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-10-19
 // Lane split for createConcentrationHandlers.js:
 //  - createConcentrationHandlers.test.jsx — handleRollConcentrationSave: early returns,
-//    success/failure flows, static concentration_breaker, advantage-source modes.
+//    success/failure flows, static concentration_breaker, the #969/6.2 advantage
+//    census (threading + 2014-token stop-collecting).
 //  - createConcentrationHandlers.te-disadvantage.test.jsx — MA-0038 te-driven
 //    disadvantage (concentration_disadvantage) on handleRollConcentrationSave.
 //  - THIS lane — handleBreakConcentration ONLY (GM manual break): exact log/persist

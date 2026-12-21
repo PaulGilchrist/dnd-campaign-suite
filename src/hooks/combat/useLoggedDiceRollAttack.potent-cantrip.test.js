@@ -275,6 +275,43 @@ describe('createLogAndShow — Potent Cantrip & Soulknife lane', () => {
             expect(popups[0][0]).toEqual(cantripPopup('1d10'));
         });
 
+        // fixpass#951: the STAMPED-cantrip breakpoint context — a CL11 Evoker's
+        // Fire Bolt ({level: 11, baseLevel: 0} stamp) lands the hub-baked CL rung
+        // '3d10' (autoDamageFormula) and the roll-side byte is the SAME rung
+        // (autoDamageRollResult = the 3d10 roll; pre-fix noSavePath's fallback
+        // rolled the ladder FIRST KEY '1d10', so the miss-half under-reported).
+        // The miss-half is half of the CHARACTER-LEVEL rung: floor(19 / 2) = 9.
+        it('miss-half of a stamped-cantrip breakpoint = half of the character-level rung', async () => {
+            hasPotentCantrip.mockReturnValue(true);
+            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 25 });
+            await createFn()('Fire Bolt', 3, 'attack', {
+                ...baseOpts,
+                autoDamageFormula: '3d10',
+                autoDamageRollResult: { total: 19, rolls: [7, 6, 6], modifier: 0 },
+            });
+
+            // Stored leg: no phantom re-roll (CLA-120).
+            expect(rollExpression).not.toHaveBeenCalled();
+
+            const missLogs = findCantripMissHalfDamageLogs();
+            expect(missLogs).toHaveLength(1);
+            expect(missLogs[0][0]).toEqual(expect.objectContaining({
+                formula: '3d10',
+                rolls: [7, 6, 6],
+                total: 9, // floor(19 / 2) — half of the CL11 '3d10' rung roll
+            }));
+
+            // The half reaches the damage pipeline exactly once.
+            expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(
+                { creatures: [{ name: 'Goblin', type: 'npc', ac: 15 }] },
+                'Goblin',
+                9,
+                ['fire'],
+                { campaignName: 'test-campaign', characters: deps.characters, ignoreResistance: false, attackerName: 'TestWizard' }
+            );
+        });
+
         // REC #931 folded (fix#364): the school-gate and zero-INT non-fold legs
         // belong to attackPostProcessing-cla120-potent-cantrip.test.js t3. This
         // lane keeps only the auto-miss+saveDc dispatch branch, unfolded

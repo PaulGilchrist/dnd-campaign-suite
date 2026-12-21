@@ -24,13 +24,26 @@ function resolveConcentrationBreaker(saveModifiers) {
     ) ?? false
 }
 
+// #969/6.2 (owner ruling 2026-12-21): this GM-tracker lane collects ONLY the
+// UNCONDITIONAL concentration-advantage face — target 'concentration_saving_throws'
+// with effect 'advantage' (the 2024 War Caster token, 2024 PHB p.209: advantage
+// on concentration saves, full stop). The 2014 War Caster token face (target
+// 'saving_throw' + condition 'concentration_spell_damage') is NOT collected here:
+// the 2014 book scopes it to damage (2014 PHB p.170: advantage "when you take
+// damage" — #957-verified), and the GM tracker roll is trigger-agnostic — the
+// concentration-badge click (CreatureCard.jsx) carries only the creature name,
+// and creature.concentration is { id, spell, dc, target } with NO trigger context
+// — so this lane cannot tell a damage-triggered save from an environmental one.
+// Collecting the damage-scoped face here would ship the over-grant (advantage on
+// non-damage saves — the Sleet Storm RAW face). The damage-triggered faces live
+// where the trigger is known (the player concentration prompt's producer-side
+// damage gate, #957); for this lane the honest alternative for the 2014 face is
+// stop-collecting, which is what this collector does.
 function collectAdvantageSources(saveModifiers) {
     const advantageSources = []
     if (!saveModifiers) return advantageSources
     saveModifiers.forEach(mod => {
-        const qualifies = mod.target === 'concentration_saving_throws' ||
-            (mod.target === 'saving_throw' && mod.condition === 'concentration_spell_damage' && mod.effect === 'advantage' && mod.abilities && mod.abilities.includes('Constitution'))
-        if (mod.source && qualifies && !advantageSources.includes(mod.source)) {
+        if (mod.source && mod.target === 'concentration_saving_throws' && mod.effect === 'advantage' && !advantageSources.includes(mod.source)) {
             advantageSources.push(mod.source)
         }
     })
@@ -40,6 +53,35 @@ function collectAdvantageSources(saveModifiers) {
 function resolveSaveMode(hasConcentrationBreaker, advantageSources) {
     if (hasConcentrationBreaker) return 'disadvantage'
     return advantageSources.length > 0 ? 'advantage' : 'normal'
+}
+
+// #969/6.2 (owner ruling 2026-12-21): the collected advantage sources THREAD to
+// the DICE — the roll's advantage flag reaches rollConcentrationSave, so an
+// unconditional source (2024 War Caster) rolled from the GM tracker rolls two
+// dice and keeps the higher, and the log mode reflects what the dice actually
+// got. Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2) keeps its
+// mirroring doctrine: this lane rolls the d20 itself (the GM seam), so an armed
+// holder within 60 ft who can see the roller cancels the save's forced mode to
+// a single normal d20. The consult gates on the EFFECTIVE forced mode — the
+// breaker/te disadvantage OR an advantage-only save — because threading makes
+// both dice-forcing; a plain save is never consulted (the reaction stays
+// armed). Census doctrine (saveRollAdvantage.js computeSaveAdvantage): an
+// effective disadvantage cancels the passive advantage sources — the roll
+// carries ONE forced flag. All-or-nothing: on consumption BOTH the flag and the
+// sources clear (B4-2: a consumed save never logs advantage/disadvantage). The
+// consume owns the campaign-log row (restoreBalanceState.js addEntry); this
+// lane stamps NO second row. (Hoisted seam — §45 complexity cap.)
+async function resolveEffectiveConcentrationMode({ hasConcentrationBreaker, advantageSources, campaignName, combatSummary, creatureName }) {
+    let effectiveDisadvantage = hasConcentrationBreaker
+    let effectiveSources = advantageSources
+    if (hasConcentrationBreaker || advantageSources.length > 0) {
+        const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creatureName, 'Concentration', 'save')
+        if (cancelledBy) {
+            effectiveDisadvantage = false
+            effectiveSources = []
+        }
+    }
+    return { effectiveDisadvantage, effectiveSources }
 }
 
 /**
@@ -80,28 +122,13 @@ export function createConcentrationHandlers({
         const hasConcentrationBreaker = resolveConcentrationBreaker(getSaveModifiers(attacker)) || !!teConcentrationDis
         const advantageSources = collectAdvantageSources(getSaveModifiers(findCharacterByName(characters, creatureName)))
 
-        // Restore Balance (CLA-295, owner ruling 2026-12-19 BATCH-2): this lane
-        // rolls the d20 itself (the GM seam), so an armed holder within 60 ft
-        // who can see the roller cancels the save's forced mode to a single
-        // normal d20, mirroring the #777 save lanes. The roll's ONLY dice-
-        // forcing flag is the breaker disadvantage — the roller's advantage
-        // sources never reach the dice in this lane (resolveSaveMode's
-        // flattening is the lane's pinned log presentation), so the consult
-        // gates on the ONE flag the roll actually carries: an advantage-only
-        // concentration save is a plain d20 and NEVER spends the reaction.
-        // All-or-nothing: the flag clears on consumption, and the log mode
-        // resolves from the EFFECTIVE flag (a consumed save never logs
-        // 'disadvantage'). A plain save is never consulted (the reaction stays
-        // armed). The consume owns the campaign-log row (restoreBalanceState.js
-        // addEntry); this lane stamps NO second row.
-        let effectiveDisadvantage = hasConcentrationBreaker
-        if (hasConcentrationBreaker) {
-            const cancelledBy = await consumeArmedRestoreBalance(campaignName, combatSummary, creatureName, 'Concentration', 'save')
-            if (cancelledBy) effectiveDisadvantage = false
-        }
+        const { effectiveDisadvantage, effectiveSources } = await resolveEffectiveConcentrationMode({
+            hasConcentrationBreaker, advantageSources, campaignName, combatSummary, creatureName,
+        })
+        const effectiveAdvantage = effectiveSources.length > 0 && !effectiveDisadvantage
 
         const { roll: r1, success, bonus, bonusDetail, starryDragonFloor, displayRolls } = await rollConcentrationSave({
-            creature, concentration, characters, campaignNpcs, campaignName, mapName, getName: (name) => name, disadvantage: effectiveDisadvantage
+            creature, concentration, characters, campaignNpcs, campaignName, mapName, getName: (name) => name, disadvantage: effectiveDisadvantage, advantage: effectiveAdvantage
         })
 
         if (!success) {
@@ -116,7 +143,7 @@ export function createConcentrationHandlers({
 
         setConditionPopup(buildConcentrationPopup({ roll: r1, bonus, bonusDetail, spellName: concentration.spell, dc: concentration.dc, success, starryDragonFloor, displayRolls }))
 
-        const mode = resolveSaveMode(effectiveDisadvantage, advantageSources)
+        const mode = resolveSaveMode(effectiveDisadvantage, effectiveSources)
         logConcentrationSave({ campaignName, creatureName, roll: r1, bonus, bonusDetail, spellName: concentration.spell, dc: concentration.dc, success, mode })
 
         if (!success) {

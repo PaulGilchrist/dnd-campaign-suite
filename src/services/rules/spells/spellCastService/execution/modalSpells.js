@@ -150,12 +150,14 @@ function handleSleep({ fullSpell, spellSaveDc, playerStats, campaignName, metaCt
     return { handled: false };
 }
 
-function handleConfusionEarly({ fullSpell, spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, triggerConfusion }) {
+function handleConfusionEarly({ fullSpell, spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters, triggerConfusion }) {
     if (fullSpell.name && fullSpell.name.toLowerCase() === 'confusion' && fullSpell.dc) {
         return {
             handled: true,
             result: (async () => {
-                await triggerConfusion(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+                // #1002: characters rides metaCtx into the service (handleStinkingCloud
+                // :371 idiom), which forwards it to the handler's cast-time immunity gate.
+                await triggerConfusion(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
                 return { handled: true };
             })(),
         };

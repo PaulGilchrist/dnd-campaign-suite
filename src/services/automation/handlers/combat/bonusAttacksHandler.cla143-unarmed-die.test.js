@@ -78,6 +78,14 @@ function makeStaffFirstMonk() {
   return {
     name: 'Disciplined_Monk',
     level: 20,
+    // Ruling 4.6 (#883 residual): the ability_use row fires ONLY when the RAW
+    // gate (canUseMartialArts) holds — this fixture is the RAW-true MONK-WEAPON
+    // face: a Monk wielding a Quarterstaff, which carries the disk 'Monk'
+    // property (public/data/equipment.json: Weapon, ['Versatile', 'Monk'] —
+    // read-only census 2026-12-21), no armor/shield equipped.
+    class: { name: 'Monk' },
+    inventory: { equipped: ['Quarterstaff'] },
+    equipment: [{ name: 'Quarterstaff', equipment_category: 'Weapon', properties: ['Versatile', 'Monk'] }],
     attacks: [
       { name: 'Quarterstaff', type: 'Action', weaponType: 'melee', hitBonus: 11, damage: '1d6+5', damageType: 'Bludgeoning' },
       { name: 'Unarmed Strike', type: 'Action', weaponType: 'unarmed', hitBonus: 11, damage: '1d12+5', damageType: 'Bludgeoning' },

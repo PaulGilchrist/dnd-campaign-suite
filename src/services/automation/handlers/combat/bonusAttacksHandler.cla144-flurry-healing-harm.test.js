@@ -133,7 +133,7 @@ function makeMercyMonk(overrides = {}) {
     attacks: [
       { name: 'Unarmed Strike', type: 'Action', weaponType: 'unarmed', hitBonus: 11, damage: '1d12+5', damageType: 'Bludgeoning' },
     ],
-    class: { class_levels: [{ level: 20, martial_arts_die: 12 }] },
+    class: { name: 'Monk', class_levels: [{ level: 20, martial_arts_die: 12 }] },
     bonusActions: [{ name: 'Hand of Healing', automation: handOfHealingAuto }],
     reactions: [{ name: 'Hand of Harm', automation: handOfHarmAuto }],
     specialActions: [{ name: 'Flurry of Healing and Harm' }],
@@ -398,7 +398,7 @@ describe('CLA-144 Hand of Healing — numeric formula resolution', () => {
 
     const result = await applyFlurryOfBlows({
       action: flurryAction,
-      playerStats: makeMercyMonk({ class: { class_levels: [classLevelEntry] } }),
+      playerStats: makeMercyMonk({ class: { name: 'Monk', class_levels: [classLevelEntry] } }),
       campaignName,
       _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1, healingTarget: 'AasimarTest',
     });

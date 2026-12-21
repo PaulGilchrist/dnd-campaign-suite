@@ -874,7 +874,19 @@ function SecondaryModals({
             <SummonConfirmationModals mergedModalState={mergedModalState} setModalState={setModalState} setPopupHtml={setPopupHtml} />
             {mergedModalState.flurryOfBlowsModal && (
                 <FlurryOfBlowsTargetPopup
-                    totalAttacks={mergedModalState.flurryOfBlowsModal.numAttacks || 3}
+                    // F31 (fixpass#975 — Class E dead-tail deletion): the old
+                    // `|| 3` tail FABRICATED three strikes and is DEAD behind
+                    // fixpass#973's validate-first guard (bonusAttacksHandler.js:
+                    // `!Number.isInteger(numAttacks) || numAttacks <= 0` → loud
+                    // console.error + refusal popup, before any campaign lookup).
+                    // Producer census: bonusAttacksHandler.handle() is the SOLE
+                    // writer of this modal payload (the only `modalName:
+                    // 'flurryOfBlows'` producer → modalMap.flurryOfBlows
+                    // simpleModal), so every opened popup carries a positive-
+                    // integer numAttacks — the pass-through is total; the no-
+                    // fallback law bars the fabricated 3. Guard-rejection pins
+                    // ride in bonusAttacksHandler.test.js (F29 faces).
+                    totalAttacks={mergedModalState.flurryOfBlowsModal.numAttacks}
                     creatureTargets={mergedModalState.flurryOfBlowsModal.creatureTargets}
                     currentTargetName={mergedModalState.flurryOfBlowsModal.currentTargetName}
                     onConfirm={handleFlurryOfBlowsConfirm}

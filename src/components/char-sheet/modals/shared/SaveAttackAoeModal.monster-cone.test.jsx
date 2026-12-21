@@ -9,7 +9,8 @@ import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 40, rolls: [4, 5, 8, 6, 7, 2, 8, 1, 5, 3, 9, 2], modifier: 0 })),
   rollExpressionMaximized: vi.fn(() => ({ total: 40, rolls: [], modifier: 0 })),
 }));

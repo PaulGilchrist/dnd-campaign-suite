@@ -25,6 +25,11 @@ vi.mock('./modals/WildCompanionModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/shared/SetConditionModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/BlindnessDeafnessModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/EyebiteEffectModal.jsx', () => ({ default: () => null }));
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): CharActionModals' new
+// modal import surface — same stub pattern as every row above (the charger-
+// resume lane never exercises it; the stub also keeps the barrel-pulling
+// import graph out of this file's partial-handler-mock surface).
+vi.mock('./modals/SymbolGlyphModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/OpenHandTechniqueModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/ShieldBashChoiceModal.jsx', () => ({ default: () => null }));
 vi.mock('./modals/QuiveringPalmModal.jsx', () => ({ default: () => null }));

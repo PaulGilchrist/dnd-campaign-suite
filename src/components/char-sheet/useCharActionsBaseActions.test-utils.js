@@ -11,6 +11,7 @@ const campaignName = 'test-campaign';
 const basePlayerStats = {
     name: 'TestFighter',
     level: 5,
+    proficiency: 3, // THEME 2.5 unification: trunk PB for level 5 (floor((5-1)/4+2))
     class: { name: 'Fighter' },
     abilities: [
         { name: 'Strength', bonus: 4 },

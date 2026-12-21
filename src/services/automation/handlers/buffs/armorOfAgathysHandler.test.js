@@ -104,6 +104,17 @@ describe('armorOfAgathysHandler (lane GZ)', () => {
         characterName: PLAYER_NAME,
         abilityName: 'Armor of Agathys',
       }));
+      // Ruling 4.5 conversion (2026-12-21 — composite split): the grant rides
+      // the dedicated temp_hp row class (W-LOGFAMILY digest #7) as a SIBLING
+      // of the ability_use cast row — no context lost. Full-shape pin.
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'temp_hp',
+        targetName: PLAYER_NAME,
+        amount: 5,
+        sourceName: 'Armor of Agathys',
+        description: 'TestCharacter gains 5 temporary hit points from Armor of Agathys (slot level 1).',
+        timestamp: expect.any(Number),
+      });
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('5 temporary hit points');
       expect(result.payload.description).toContain('5 Cold damage');

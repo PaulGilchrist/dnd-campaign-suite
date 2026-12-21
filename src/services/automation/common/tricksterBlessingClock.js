@@ -1,8 +1,14 @@
-import { addExpiration } from '../../rules/effects/expirations.js';
+import { addExpiration, KEY } from '../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../rules/effects/zoneDurationClock.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { getCurrentCombatRound } from '../../encounters/combatData.js';
 
 /**
  * W-MONK #44 — the Trickery Blessing confirm-leg duration clock.
+ * Two legs share the one clock contract: armTricksterBlessingClock (the
+ * grant leg — append the finite clock) and refreshTricksterBlessingClock
+ * (the re-grant leg — owner ruling 6.6(2), 2026-12-21: RESET the live
+ * clock's anchor instead of stacking a twin).
  *
  * The 5e Trickery Cleric row (public/data/classes.json, Trickery subclass
  * level 1) authors "This blessing lasts for 1 hour" — 2014 PHB: "you can use
@@ -47,4 +53,50 @@ export function armTricksterBlessingClock({ casterName, targetName, buffName, du
         until: clock.until,
     });
     return clock;
+}
+
+/**
+ * Owner ruling 6.6(2) (2026-12-21, #931 residual) — the RE-GRANT leg's
+ * duration refresh. A re-grant must RESET the live blessing clock's
+ * duration, never stack a second one: addExpiration APPENDS
+ * (expirationQueue.js — no per-target/buff dedupe), so a second
+ * addExpiration would leave the ORIGINAL earlier-firing entry as the
+ * effective ender (a stale early removal) plus a duplicate row — the
+ * ruling bars "stacking rows with separate clocks". The refresh instead
+ * resets the ONE live entry's appliedRound anchor to the current round:
+ * single row, duration reset, ONE clock. The entry's finite round count
+ * + sweep marker (the 5e row's {600, 'rest'}) ride UNTOUCHED (owner
+ * duration-law shape preserved — only the anchor moves), and count
+ * maturity stays at the round seam — never wall-clock.
+ *
+ * The 2024 row arms NO clock ('long_rest' parses to no clock — the
+ * long-rest wipe is its ender), so its re-grant finds nothing to
+ * refresh: returns false, ZERO writes, and the buff row simply persists
+ * (the caller's honest wording follows the boolean).
+ *
+ * Single merged write (the BA-001 lesson — two un-awaited writes on the
+ * same replace route could reorder network-side): one read-modify-write
+ * carries the replaced entry. The anchor contract matches addExpiration's
+ * (getCurrentCombatRound — finite, default 1); a same-round re-grant
+ * produces a byte-identical list, which the store's valuesEqual skip
+ * absorbs as an honest no-write.
+ *
+ * @param {Object} opts
+ * @param {string} opts.casterName   the store the clock rides on (the cleric)
+ * @param {string} opts.targetName   the blessed creature (entry target)
+ * @param {string} opts.buffName     the buff row remove_active_buff drops
+ * @param {string} opts.campaignName
+ * @returns {boolean} true when a live clock was refreshed
+ */
+export function refreshTricksterBlessingClock({ casterName, targetName, buffName, campaignName }) {
+    const list = getRuntimeValue(casterName, KEY);
+    if (!Array.isArray(list)) return false;
+    const index = list.findIndex(entry => entry?.target === targetName
+        && Array.isArray(entry.effects)
+        && entry.effects.some(effect => effect?.type === 'remove_active_buff' && effect.buffName === buffName));
+    if (index === -1) return false;
+    const next = [...list];
+    next[index] = { ...list[index], appliedRound: getCurrentCombatRound(campaignName) };
+    setRuntimeValue(casterName, KEY, next, campaignName);
+    return true;
 }

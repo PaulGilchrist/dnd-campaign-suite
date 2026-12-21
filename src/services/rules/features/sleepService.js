@@ -372,7 +372,18 @@ export async function applySleepTurnEnd(campaignName, targetName, options = {}) 
             console.error(`[sleepService] sourceless ${SLEEP_TE_EFFECT} te on ${targetName} — refusing to adjudicate its ladder`);
             continue;
         }
-        const saveDc = sleepEffect.dc ?? 10;
+        // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 10` was a
+        // FABRICATION — no book DC in this lane equals 10. The spell face's DC
+        // is the CASTER's spell save DC (sleepHandler threads it; never a fixed
+        // number) and the breath faces author per-monster statblock DCs (Adult
+        // Brass 18 / Ancient Brass 21). A dc-less te is a data hole: REFUSE the
+        // ladder (sourceless-shape mirror), zero writes, loud log — the GM must
+        // stamp the te's dc (the registry adder offers ['source','dc']).
+        if (sleepEffect.dc == null) {
+            console.error(`[sleepService] ${SLEEP_TE_EFFECT} te on ${targetName} (source ${casterName}) carries NO dc — refusing to adjudicate its ladder: no fabricated save DC (the retired ?? 10 matched no book DC; the GM must stamp the te's dc)`);
+            continue;
+        }
+        const saveDc = sleepEffect.dc;
         const spec = sleepStageSpec({
             saveType: sleepEffect.saveType,
             label: sleepEffect.label,

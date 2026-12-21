@@ -91,9 +91,11 @@ async function handleFleshToStone({ spell, metaCtx, spellSaveDc, playerStats, ca
     return { handled: false };
 }
 
-async function handleHoldMonster({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
+async function handleHoldMonster({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters }) {
     if (spell.name && (spell.name.toLowerCase() === 'hold monster' || spell.name.toLowerCase() === 'hold person')) {
-        await triggerHoldMonster(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        await triggerHoldMonster(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
@@ -182,15 +184,17 @@ async function handleMassSuggestion({ spell, metaCtx, spellSaveDc, playerStats, 
     return { handled: false };
 }
 
-async function handleSuggestion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
+async function handleSuggestion({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'suggestion') {
-        await triggerSuggestion(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        await triggerSuggestion(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
 }
 
-async function handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName }) {
+async function handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'command') {
         const commandTarget = await getTargetInfo();
         return {
@@ -201,7 +205,10 @@ async function handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playe
                     modalName: 'commandChoice',
                     payload: {
                         spell,
-                        metaCtx: { ...metaCtx, spellSaveDc },
+                        // #1002: characters rides the payload metaCtx (CommandModal
+                        // forwards it verbatim to commandService -> the handler's
+                        // grovel-prone immunity gate; handleStinkingCloud :371 idiom).
+                        metaCtx: { ...metaCtx, spellSaveDc, characters },
                         targetName: commandTarget?.name,
                         playerStats,
                         campaignName,
@@ -214,9 +221,11 @@ async function handleCommand({ spell, metaCtx, spellSaveDc, getTargetInfo, playe
     return { handled: false };
 }
 
-async function handleOttoDance({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName }) {
+async function handleOttoDance({ spell, metaCtx, spellSaveDc, playerStats, campaignName, mapName, characters }) {
     if (spell.name && (spell.name.toLowerCase() === "otto's irresistible dance" || spell.name.toLowerCase() === 'irresistible dance')) {
-        await triggerOttoDance(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        await triggerOttoDance(spell, { ...metaCtx, spellSaveDc, characters }, playerStats, campaignName, mapName);
         return { handled: true };
     }
     return { handled: false };
@@ -246,10 +255,12 @@ async function handleExpeditiousRetreat(spell, metaCtx, playerStats, campaignNam
     return { handled: false };
 }
 
-async function handleFriends({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName }) {
+async function handleFriends({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'friends') {
         const friendsTarget = await getTargetInfo();
-        const friendsMetaCtx = { ...metaCtx, spellSaveDc, targetName: friendsTarget?.name };
+        // #1002: characters rides friendsMetaCtx into the service (handleStinkingCloud
+        // :371 idiom), which forwards it to the handler's cast-time immunity gate.
+        const friendsMetaCtx = { ...metaCtx, spellSaveDc, targetName: friendsTarget?.name, characters };
         const friendsResult = await triggerFriends(spell, friendsMetaCtx, playerStats, campaignName, mapName);
         if (friendsResult) {
             return { handled: true, result: { automationPopup: friendsResult } };
@@ -282,10 +293,12 @@ async function handleAnimalFriendship({ spell, metaCtx, spellSaveDc, playerStats
     return { handled: false };
 }
 
-async function handleDominateBeast({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName }) {
+async function handleDominateBeast({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'dominate beast') {
         const dominateBeastTarget = await getTargetInfo();
-        const dominateBeastResult = await triggerDominateBeast(spell, { ...metaCtx, spellSaveDc, targetName: dominateBeastTarget?.name }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        const dominateBeastResult = await triggerDominateBeast(spell, { ...metaCtx, spellSaveDc, targetName: dominateBeastTarget?.name, characters }, playerStats, campaignName, mapName);
         if (dominateBeastResult) {
             return { handled: true, result: { automationPopup: dominateBeastResult } };
         }
@@ -294,11 +307,13 @@ async function handleDominateBeast({ spell, metaCtx, spellSaveDc, getTargetInfo,
     return { handled: false };
 }
 
-async function handleDominateMonster({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName }) {
+async function handleDominateMonster({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'dominate monster') {
         const dominateMonsterTarget = await getTargetInfo();
         checkCompelledDuelAttackExpiry(playerStats.name, dominateMonsterTarget?.name, campaignName);
-        const dominateMonsterResult = await triggerDominateMonster(spell, { ...metaCtx, spellSaveDc, targetName: dominateMonsterTarget?.name }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        const dominateMonsterResult = await triggerDominateMonster(spell, { ...metaCtx, spellSaveDc, targetName: dominateMonsterTarget?.name, characters }, playerStats, campaignName, mapName);
         if (dominateMonsterResult) {
             return { handled: true, result: { automationPopup: dominateMonsterResult } };
         }
@@ -307,11 +322,13 @@ async function handleDominateMonster({ spell, metaCtx, spellSaveDc, getTargetInf
     return { handled: false };
 }
 
-async function handleDominatePerson({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName }) {
+async function handleDominatePerson({ spell, metaCtx, spellSaveDc, getTargetInfo, playerStats, campaignName, mapName, characters }) {
     if (spell.name && spell.name.toLowerCase() === 'dominate person') {
         const dominatePersonTarget = await getTargetInfo();
         checkCompelledDuelAttackExpiry(playerStats.name, dominatePersonTarget?.name, campaignName);
-        const dominatePersonResult = await triggerDominatePerson(spell, { ...metaCtx, spellSaveDc, targetName: dominatePersonTarget?.name }, playerStats, campaignName, mapName);
+        // #1002: characters rides metaCtx into the service (handleStinkingCloud :371
+        // idiom), which forwards it to the handler's cast-time immunity gate.
+        const dominatePersonResult = await triggerDominatePerson(spell, { ...metaCtx, spellSaveDc, targetName: dominatePersonTarget?.name, characters }, playerStats, campaignName, mapName);
         if (dominatePersonResult) {
             return { handled: true, result: { automationPopup: dominatePersonResult } };
         }

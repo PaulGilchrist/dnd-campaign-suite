@@ -15,13 +15,13 @@ import { removeSummonedCreatures } from '../summons/summonedCreatureService.js'
 import { revertTruePolymorph } from '../../automation/handlers/spells/truePolymorphService.js'
 import { writeTargetEffectsBucket } from '../conditions/targetEffectsBucket.js'
 
-async function rollConcentrationSave({ creature, concentration, characters, campaignNpcs, campaignName, mapName, getName, disadvantage = false }) {
+async function rollConcentrationSave({ creature, concentration, characters, campaignNpcs, campaignName, mapName, getName, disadvantage = false, advantage = false }) {
     const saveBonus = await getCreatureSaveBonus(creature, 'con', characters, campaignNpcs, getName)
     const aura = await computeAuraBonus({ targetName: creature.name, characters, campaignName, activeMapName: mapName, allCreatures: getCombatSummary(campaignName)?.creatures })
     const auraBonus = aura.bonus
     const effectiveSaveBonus = saveBonus + auraBonus
     const dragonConstellationActive = hasStarryDragonConstellation(creature, characters)
-    const { roll: r1, success, rawRolls } = concentrationRules.rollConcentrationSave(effectiveSaveBonus, concentration.dc, dragonConstellationActive, disadvantage)
+    const { roll: r1, success, rawRolls } = concentrationRules.rollConcentrationSave(effectiveSaveBonus, concentration.dc, dragonConstellationActive, disadvantage, advantage)
     const bonusDetail = auraBonus > 0 ? `(+${auraBonus} aura${aura.sourceName ? ' from ' + aura.sourceName : ''})` : undefined
     const displayRolls = !disadvantage && Array.isArray(rawRolls) && rawRolls.length > 0 ? rawRolls : [r1]
     return { roll: r1, success, bonus: effectiveSaveBonus, bonusDetail, starryDragonFloor: dragonConstellationActive, displayRolls }

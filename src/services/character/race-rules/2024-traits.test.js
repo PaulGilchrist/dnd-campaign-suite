@@ -23,7 +23,7 @@
  * DISK ANCHOR: public/data/2024/races.json (verified 2026-10-16). Disk routing
  * is automation.casting_time-driven (Breath Weapon '1 action', Stonecunning
  * '1 bonus action', Stone's Endurance '1 reaction', Powerful Build 'passive')
- * plus categories2024 name lists (Draconic Ancestry/Fiendish Legacies →
+ * plus categories2024 name lists (Draconic Ancestry/Otherworldly Presence →
  * characterAdvancement). featuresToIgnore is NOT read by categorizeFeatures —
  * Darkvision/Trance land in specialActions.
  *
@@ -100,18 +100,18 @@ describe('raceRules 2024 - addTraits', () => {
       { name: 'Stonecunning', description: 'Tremorsense bonus action.', automation: { casting_time: '1 bonus action' } },
       { name: "Stone's Endurance", description: 'Roll 1d12 to reduce damage.', automation: { type: 'stones_endurance', casting_time: '1 reaction' } },
       { name: 'Draconic Ancestry', description: 'Choose a dragon progenitor.' },
-      { name: 'Fiendish Legacies', description: 'Choose a fiendish legacy.' },
+      { name: 'Otherworldly Presence', description: 'You know the Thaumaturgy cantrip.' },
       ELF_DARKVISION,
       ELF_TRANCE
     ];
     const result = raceRules.addTraits(traits);
     // name-list routing only when no casting_time exists (Draconic Ancestry /
-    // Fiendish Legacies → characterAdvancement); featuresToIgnore is never
+    // Otherworldly Presence → characterAdvancement); featuresToIgnore is never
     // read, so Darkvision/Trance fall through to specialActions.
     expect(result.actions.map((t) => t.name)).toEqual(['Breath Weapon']);
     expect(result.bonusActions.map((t) => t.name)).toEqual(['Stonecunning']);
     expect(result.reactions.map((t) => t.name)).toEqual(["Stone's Endurance"]);
-    expect(result.characterAdvancement.map((t) => t.name)).toEqual(['Draconic Ancestry', 'Fiendish Legacies']);
+    expect(result.characterAdvancement.map((t) => t.name)).toEqual(['Draconic Ancestry', 'Otherworldly Presence']);
     // full-string disk-verbatim description + buildItemSummary envelope shape
     expect(result.specialActions).toEqual([ELF_DARKVISION, ELF_TRANCE].map((t) => ({
       name: t.name,

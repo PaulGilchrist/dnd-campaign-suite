@@ -5691,7 +5691,8 @@
                 "action": "bonus_action",
                 "weaponAttack": true,
                 "concentrationSpell": "Telekinesis",
-                "casting_time": "1 bonus action"
+                "casting_time": "1 bonus action",
+                "attacks": 1
               },
               {
                 "type": "free_spell",
@@ -6709,54 +6710,19 @@
         "features": [
           {
             "name": "Elemental Attunement",
-            "description": "As a Bonus Action, you can create a elemental manifestation at a point you can see within 60 feet. Choose Cold, Fire, Lightning, or Thunder. The effects last for 10 minutes.<ul><li><b>Cold:</b> 5-ft radius area of extreme cold, Dexterity save or speed reduced 15 ft.</li><li><b>Fire:</b> 5-ft radius flames, Dexterity save or 1d10 Fire damage.</li><li><b>Lightning:</b> line of lightning, Dexterity save or 1d8 Lightning damage.</li><li><b>Thunder:</b> burst of sonic energy, Constitution save or 1d6 Thunder damage and pushed 10 ft.</li></ul>",
+            "description": "At the start of your turn, you can expend 1 Focus Point to imbue yourself with elemental energy. The energy lasts for 10 minutes or until you have the Incapacitated condition. You gain the following benefits while this feature is active. <ul><li><b>Reach.</b> When you make an Unarmed Strike, your reach is 10 feet greater than normal, as elemental energy extends from you.</li><li><b>Elemental Strikes.</b> Whenever you hit with your Unarmed Strike, you can cause it to deal your choice of Acid, Cold, Fire, Lightning, or Thunder damage rather than its normal damage type. When you deal one of these types with it, you can also force the target to make a Strength saving throw. On a failed save, you can move the target up to 10 feet toward or away from you, as elemental energy swirls around it.</li></ul>",
             "level": 3,
             "automation": {
               "type": "elemental_attunement",
               "action": "bonus_action",
+              "cost": {
+                "resource": "focus_points",
+                "amount": 1
+              },
+              "saveType": "STR",
               "saveDc": "ability",
               "saveAbility": "WIS",
-              "range": "60 ft",
               "duration": "10_minutes",
-              "hasOptions": true,
-              "options": [
-                "Cold",
-                "Fire",
-                "Lightning",
-                "Thunder"
-              ],
-              "optionDetails": {
-                "Cold": {
-                  "saveType": "DEX",
-                  "shape": "sphere",
-                  "radius": "5 ft",
-                  "effect": "speed_reduction",
-                  "effectValue": "15_ft"
-                },
-                "Fire": {
-                  "damage": "1d10",
-                  "damageType": "fire",
-                  "saveType": "DEX",
-                  "shape": "sphere",
-                  "radius": "5 ft"
-                },
-                "Lightning": {
-                  "damage": "1d8",
-                  "damageType": "lightning",
-                  "saveType": "DEX",
-                  "shape": "line",
-                  "lineLength": "60 ft"
-                },
-                "Thunder": {
-                  "damage": "1d6",
-                  "damageType": "thunder",
-                  "saveType": "CON",
-                  "shape": "sphere",
-                  "radius": "5 ft",
-                  "effect": "push",
-                  "effectValue": "10 ft"
-                }
-              },
               "casting_time": "1 bonus action"
             }
           },
@@ -7175,7 +7141,6 @@
               "type": "passive_buff",
               "target": "allies_in_range",
               "range_expression": "10_ft",
-              "effect": "saving_throw_bonus",
               "bonusExpression": "CHA modifier",
               "casting_time": "passive"
             }

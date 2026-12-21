@@ -9,6 +9,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Fear
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -87,7 +88,7 @@ async function applyFearSaveFail(campaignName, casterName, targetName, dc, saveR
     writeTargetEffectsBucket(effects, campaignName);
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -126,6 +127,38 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     for (const target of targets) {
         const targetName = target.name;
+
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 target immune to the Frightened
+        // condition AUTOMATICALLY SUCCEEDS on this effect regardless of spell
+        // text. Fear carries NO per-spell immunity clause in either edition (not
+        // one of the B2-4 charm-clause spells), so this 2024 gate STANDS ALONE.
+        // PER-TARGET: a mixed-immunity face skips only the immune targets. The
+        // auto-success face mirrors massSuggestionHandler's landed multi-target
+        // 5.7 gate (save_result success + null-roll ledger, counts as saved,
+        // zero condition writes, no prompt).
+        if (await isConditionImmune2024(target, characters, 'frightened')) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-fear',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Frightened condition).`,
+            }).catch((e) => { console.error("[fear] Error:", e); });
+            continue;
+        }
 
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,

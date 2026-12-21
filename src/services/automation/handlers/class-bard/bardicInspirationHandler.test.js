@@ -263,16 +263,44 @@ describe('bardicInspirationHandler.handle', () => {
     });
   });
 
+  // Owner ruling 1.5 (2026-12-21, Theme-1 die family — FLIPPED): the `|| 6`
+  // tail is DELETED. An absent or corrupt Bardic Inspiration die is a data
+  // defect: validate-first refusal — loud console.error + defect-naming popup,
+  // ZERO writes (no uses spend, no die stamp, no expiration, no log row — a
+  // missing/corrupt die is NOT a feature row), no modal. (Was: "falls back to
+  // die size 6 when $name" — the bare behavioral pin of the deleted fallback,
+  // migrated per the no-legacy policy.)
   describe('die size resolution', () => {
     it.each([
-      { name: 'class data is missing', mutate: (stats) => { stats.class = {}; } },
-      { name: 'class_levels is empty', mutate: (stats) => { stats.class.class_levels = []; } },
-    ])('falls back to die size 6 when $name', async ({ mutate }) => {
+      { name: 'class data is missing', rawDie: undefined, mutate: (stats) => { stats.class = {}; } },
+      { name: 'class_levels is empty', rawDie: undefined, mutate: (stats) => { stats.class.class_levels = []; } },
+      { name: 'the flat bardic_die is a corrupt 0', rawDie: 0, mutate: (stats) => { stats.class.class_levels = [{ level: 3, bardic_die: 0 }]; } },
+      { name: 'the 5e class_specific die is non-numeric', rawDie: 'abc', mutate: (stats) => { stats.class.class_levels = [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }]; } },
+    ])('refuses loudly with zero writes when $name', async ({ rawDie, mutate }) => {
       mutate(playerStats);
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, playerStats, campaignName);
 
-      const result = await handle(action, playerStats, campaignName);
-
-      expect(result.payload.dieSize).toBe(6);
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: action.name,
+            description: `${action.name}: the stored Bardic Inspiration die is missing or corrupt — the grant could not be prepared. Nothing changed.`,
+            automation: action.automation,
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[bardicInspirationHandler] Refusing Bardic Inspiration grant — Bardic Inspiration die is missing or corrupt:',
+          'Bard', 'level:', 3, rawDie,
+        );
+        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
 
     it('uses class_specific bardic_inspiration_die when class_levels bardic_die is missing', async () => {

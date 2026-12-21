@@ -18,7 +18,8 @@ import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
 // ── Mocked modules ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   // Formula-aware so the secondary leg (2d6→7) can't masquerade as the
   // primary (10d6→41) in apply-call assertions.
   rollExpression: vi.fn((formula) => (formula === '2d6'

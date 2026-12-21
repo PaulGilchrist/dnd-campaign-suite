@@ -163,6 +163,18 @@ describe('buffHandler.handle - advanced effects', () => {
 
       expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('2d4+3', ps);
       expect(tempHpService.setTempHp).toHaveBeenCalledWith(ps.name, 7, campaignName);
+      // Ruling 4.5 conversion (2026-12-21): the side-effect grant rides the
+      // dedicated temp_hp row class (W-LOGFAMILY digest #7) — full-shape pin.
+      // (Census: no disk row routes here today — every tempHpExpression row
+      // takes a dedicated lane; this fixture is the synthetic-face pin.)
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'temp_hp',
+        targetName: 'TestHero',
+        amount: 7,
+        sourceName: 'Test Buff',
+        description: 'TestHero gains 7 temporary hit points from Test Buff.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it.each([
@@ -179,6 +191,8 @@ describe('buffHandler.handle - advanced effects', () => {
       await handle(action, ps, campaignName, null);
 
       expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+      // Negative face: no grant → NO temp_hp row (honest absence).
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ type: 'temp_hp' }));
     });
   });
 

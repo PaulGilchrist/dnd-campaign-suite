@@ -221,6 +221,24 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
     await applyTurnStartEffects('TestCharacter', { turnStartEffects: [{ type: 'heroism_temp_hp' }] }, CAMPAIGN);
 
     expect(setRuntimeValue.mock.calls).toEqual(writes);
+    // Ruling 4.5 conversion (2026-12-21): the turn-start re-grant rides the
+    // dedicated temp_hp row class (W-LOGFAMILY digest #7) — the zero-write
+    // faces log NOTHING (honest absence), the grant face logs one full-shape
+    // row (server-side timestamp is the canonical stamp; the client Date.now()
+    // is vestigial per logService.js:298).
+    if (writes.length > 0) {
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+        type: 'temp_hp',
+        targetName: 'TestCharacter',
+        amount: 5,
+        sourceName: 'Heroism',
+        description: 'TestCharacter gains 5 temporary hit points from Heroism.',
+        timestamp: expect.any(Number),
+      });
+    } else {
+      expect(addEntry).not.toHaveBeenCalled();
+    }
   });
 
   // clearFlagIfSet seam at the flag NOT pinned by

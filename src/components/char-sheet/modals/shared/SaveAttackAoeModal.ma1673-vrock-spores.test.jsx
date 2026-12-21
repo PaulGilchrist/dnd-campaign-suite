@@ -28,7 +28,8 @@ const vrockRow = (name) => monstersData.find(m => m.index === 'vrock').actions.f
 const pickerCopy = vi.hoisted(() => ({ current: null }));
 const runtimeStore = vi.hoisted(() => ({}));
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 7, rolls: [7], modifier: 0 })),
   rollExpressionMaximized: vi.fn(() => ({ total: 7, rolls: [7], modifier: 0 })),
 }));

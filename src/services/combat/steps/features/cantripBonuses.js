@@ -121,6 +121,18 @@ async function grantCantripTempHp(ctx, ps, thp) {
   }
   const e = getRuntimeValue(ps.name, 'tempHp', ctx.campaignName) || 0;
   setRuntimeValue(ps.name, 'tempHp', Math.max(e, thp), ctx.campaignName);
+  // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+  // digest #7; ruling 4.5 conversion): temp HP is neither the heal hp_change
+  // family nor a bare ability_use — the no-allies SELF grant rides temp_hp
+  // with the family's canonical stamps (same shape as the picker's
+  // commitTempHp rows above; the modal path already logs per target).
+  addEntry(ctx.campaignName, {
+    type: 'temp_hp',
+    targetName: ps.name,
+    amount: thp,
+    sourceName: 'Potent Spellcasting',
+    description: `${ps.name} gains ${thp} temporary hit points from Potent Spellcasting.`,
+  }).catch((e) => { console.error('[cantripBonuses:log-error]', e); });
   return null;
 }
 

@@ -137,6 +137,24 @@ describe('MA-0374/MA-0383 synthesis + auto-success', () => {
     expect(zAct.eyeRay.ladder).toBe('paralyzed');
   });
 
+  // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` backstops
+  // were FABRICATIONS — the eye-ray lanes author per-monster statblock DCs
+  // (12-23) on the action row. A row missing save_dc is a data hole: it passes
+  // through UNDEFINED and the downstream grant lane (beholderEyeRayService)
+  // refuses it LOUDLY — never a guessed save difficulty.
+  it('F25 flip: a row without save_dc passes through UNDEFINED — no fabricated DC 16; per-ray save_dc keeps precedence', () => {
+    const slowing = rays.find(r => r.key === 'slowing');
+    const noDcRow = { ...row };
+    delete noDcRow.save_dc;
+    const act = buildEyeRayAction(noDcRow, slowing);
+    expect(act.save_dc).toBeUndefined();
+    expect(act.eyeRay.save_dc).toBeUndefined(); // the row leg stays undefined too
+    // A custom monster MAY author save_dc per-ray — that still wins.
+    const act2 = buildEyeRayAction(noDcRow, { ...slowing, save_dc: 19 });
+    expect(act2.save_dc).toBeUndefined(); // row leg
+    expect(act2.eyeRay.save_dc).toBe(19);  // per-ray precedence
+  });
+
   it('auto-success truth table: size hit, type hit, misses, null inputs', () => {
     const tk = rays.find(r => r.key === 'telekinetic');
     const sleep = rays.find(r => r.key === 'sleep');

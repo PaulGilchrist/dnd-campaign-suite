@@ -73,14 +73,15 @@ function expectedLadder(option, level) {
 }
 
 // Subrace-backed selectable lineages only (the wizard persists race.subrace, and
-// resolveLineageName maps subrace → option, stripping the Tiefling legacy suffix).
+// resolveLineageName maps subrace → option by EXACT name — ruling 5.5(1): the
+// Tiefling subrace name IS the legacy option name; no stripping).
 const LINEAGE_ROWS = ['Elf', 'Gnome', 'Tiefling'].flatMap(raceName => {
   const { race, trait } = lineageTrait(raceName);
   return race.subraces.map(subrace => ({
     raceName,
     subrace: subrace.name,
     type: trait.automation.type,
-    option: trait.automation.options.find(o => subrace.name === o.name || subrace.name.startsWith(`${o.name} `)),
+    option: trait.automation.options.find(o => subrace.name === o.name),
   }));
 });
 
@@ -185,7 +186,7 @@ describe('spellCalc2024-lineage', () => {
     // Stale runtime selection must never override a set subrace — the exact-set grant
     // assertion below is the falsifier: the Infernal ladder cannot leak in.
     getRuntimeValue.mockImplementation((_name, key) => (key === '_fiendishLegacySelection' ? 'Infernal' : null));
-    const withSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: { name: 'Chthonic Tiefling' } } });
+    const withSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: { name: 'Chthonic' } } });
     expect(withSubrace.spells.map(s => s.name).sort()).toEqual([...expectedLadder(chthonic, 5), 'Magic Missile'].sort());
     expect(getRuntimeValue).not.toHaveBeenCalledWith('TestCharacter', '_fiendishLegacySelection', 'test-campaign');
 
@@ -239,8 +240,8 @@ describe('spellCalc2024-lineage', () => {
     expect(noSubrace.cantrips_known).toBe(wizardClass.class_levels[4].spellcasting.cantrips_known);
     expect(errSpy).not.toHaveBeenCalled();
 
-    // Resolved lineage name with no matching option (Tiefling suffix stripped to an
-    // unknown legacy): silent, nothing granted.
+    // Resolved lineage name with no matching option (an unknown legacy name —
+    // ruling 5.5(1): exact match only, nothing is inferred): silent, nothing granted.
     const noOption = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: { name: 'Nonexistent Tiefling' } } });
     expect(noOption.spells.map(s => s.name)).toEqual(['Magic Missile']);
     expect(noOption.cantrips_known).toBe(wizardClass.class_levels[4].spellcasting.cantrips_known);

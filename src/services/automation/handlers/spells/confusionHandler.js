@@ -10,6 +10,7 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Confusion
 // authored 'Up to 1 minute' (disk 5e spells.json, concentration:true) / 2024
@@ -21,12 +22,15 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-autho
 
 /**
  * Confusion spell handler (2024 ruleset).
- * Mechanics:
+ * Mechanics (owner ruling 4.3 — RAW mechanical core, BOTH editions):
  * - 10-foot-radius Sphere AoE
  * - WIS saving throw
- * - On fail: target can't take Bonus Actions or Reactions
- * - On fail: target becomes Charmed (for turn-start behavior control)
- * - Turn-start effect: roll 1d10 for confused behavior
+ * - On fail: target is Incapacitated with Speed 0. A confused creature is
+ *   NOT Charmed — the Charmed modeling is retired ("Charmed" teaches the
+ *   table wrong rules: charmed creatures won't attack their charmer;
+ *   confused ones attack the nearest creature regardless).
+ * - The per-turn d10 behavior table is GM-adjudicated — documented, NO app
+ *   automation (random per-turn behavior has no app precedent).
  * - End of each turn: repeated WIS save, success ends spell
  * - Concentration, up to 1 minute
  */
@@ -53,21 +57,23 @@ async function recordConfusionSaveSuccess(campaignName, casterName, targetName, 
 }
 
 async function applyConfusionFailure(campaignName, casterName, targetName, dc, saveResult) {
-    // Apply: no bonus actions, no reactions, charmed (for behavior control)
+    // 4.3 re-model: Incapacitated + Speed 0 — the RAW mechanical core (both
+    // editions). A confused creature is NOT Charmed; the per-turn d10 behavior
+    // table is GM-adjudicated (no automation).
     const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     const conditions = Array.isArray(storedConditions) ? storedConditions : [];
     const filtered = conditions.filter(c =>
-        String(c).toLowerCase() !== 'charmed' &&
+        String(c).toLowerCase() !== 'incapacitated' &&
         String(c).toLowerCase() !== 'speed_zero'
     );
-    setRuntimeValue(targetName, 'activeConditions', [...filtered, 'charmed', 'speed_zero'], campaignName);
+    setRuntimeValue(targetName, 'activeConditions', [...filtered, 'incapacitated', 'speed_zero'], campaignName);
 
     await addTargetResult(campaignName, {
         targetName,
         saveResult: 'failure',
         roll: saveResult.roll ?? 0,
         total: saveResult.total ?? 0,
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         appliedDamage: 0,
     });
 
@@ -77,7 +83,7 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
         characterName: targetName,
         condition: 'Confused',
         reason: 'Confusion spell',
-        note: `${targetName} is Confused. Can't take Bonus Actions or Reactions. At start of each turn, rolls 1d10 for behavior. End of turn: repeat WIS save (DC ${dc}) to end effect.`,
+        note: `${targetName} is Confused: Incapacitated and Speed 0. The GM adjudicates its behavior each turn (1d10 at the start of each turn). End of turn: repeat WIS save (DC ${dc}) to end effect.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[confusion] Error:", e); });
 
@@ -88,9 +94,12 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
     // 'confusion_turn_start' leg here: that type belongs to the turnStartEffects
     // key registry (turnStartEffects.js TURN_START_HANDLERS), not the
     // pendingExpirations effects list, where no EXPIRATION_HANDLERS entry could
-    // ever consume it.
+    // ever consume it. 4.3: the incapacitated leg rides the GENERIC
+    // 'condition' type (the tashasLaughterHandler / HP_TUPLE idiom —
+    // clearExpirationEffects strips it with an honest removed row); the typed
+    // 'charmed' leg is retired with the re-model.
     addExpiration({ attackerName: casterName, targetName, effects: [
-        { type: 'charmed', condition: 'charmed' },
+        { type: 'condition', condition: 'incapacitated' },
         { type: 'speed_zero', condition: 'speed_zero' },
         { type: 'remove_target_effect', effectKey: 'confusion', target: targetName, source: casterName },
     ], campaignName, ...clauseDurationClock(CONCENTRATION_BACKSTOP_AUTHORED_DURATION) });
@@ -102,7 +111,7 @@ async function applyConfusionFailure(campaignName, casterName, targetName, dc, s
         target: targetName,
         effect: 'confusion',
         source: casterName,
-        conditions: ['charmed', 'speed_zero'],
+        conditions: ['incapacitated', 'speed_zero'],
         dc: dc,
         duration: 'concentration',
     };
@@ -123,7 +132,7 @@ function resolveConfusionConcentrationDc(playerStats) {
     return 8 + (playerStats.proficiency || 2);
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -171,20 +180,60 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     for (const target of targets) {
         const targetName = target.name;
 
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 target immune to the Incapacitated
+        // condition AUTOMATICALLY SUCCEEDS on this effect regardless of spell text.
+        // Confusion's RAW mechanical core (owner ruling 4.3) is Incapacitated +
+        // Speed 0; Speed 0 is an app-custom marker, NOT a PHB condition, so the
+        // general-rule gate keys on the PHB condition the effect imposes —
+        // Incapacitated. Confusion carries NO per-spell immunity clause in either
+        // edition → this 2024 gate STANDS ALONE. PER-TARGET: a mixed-immunity face
+        // skips only the immune targets. Auto-success face mirrors
+        // massSuggestionHandler's landed multi-target 5.7 gate (save_result
+        // success + null-roll ledger, counts as saved, zero condition writes, no
+        // prompt).
+        if (await isConditionImmune2024(target, characters, 'incapacitated')) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-confusion',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Incapacitated condition).`,
+            }).catch((e) => { console.error("[confusion] Error:", e); });
+            continue;
+        }
+
+        // 4.3: NO condition param — the save is NOT a charm-keyed save. The
+        // retired `condition: 'charmed'` fed SavePromptModal's CLA-034
+        // saveConditions leg, so charm-keyed conditional-advantage passives
+        // ("advantage vs being charmed") fired on confusion saves — a charm
+        // interaction the re-model makes inert. Tasha's precedent: the
+        // condition-imposing sibling carries no condition param either.
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',
             saveDc: dc,
             dcSuccess: 'none',
             disadvantage: action.metaCtx?.heightenTarget === targetName,
-            condition: 'charmed',
         });
 
         addEntry(campaignName, {
             type: 'ability_use',
             characterName: casterName,
             abilityName: action.name,
-            description: `${casterName} casts Confusion! ${targetName} must make a WIS save (DC ${dc}) or become Confused (can't take Bonus Actions or Reactions, subject to 1d10 behavior each turn).`,
+            description: `${casterName} casts Confusion! ${targetName} must make a WIS save (DC ${dc}) or become Confused (Incapacitated and Speed 0; the GM adjudicates its behavior each turn).`,
             promptId,
         }).catch((e) => { console.error("[confusion] Error:", e); });
 
@@ -201,7 +250,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const summary = affectedCount > 0
-        ? `Confusion affects ${affectedCount} creature(s). ${results.join(' ')} ${savedCount} creature(s) saved. Affected creatures can't take Bonus Actions or Reactions and are subject to confused behavior each turn.`
+        ? `Confusion affects ${affectedCount} creature(s). ${results.join(' ')} ${savedCount} creature(s) saved. Affected creatures are Incapacitated with Speed 0; the GM adjudicates their behavior each turn.`
         : `No creatures affected by Confusion. ${savedCount} creature(s) saved.`;
 
     return {

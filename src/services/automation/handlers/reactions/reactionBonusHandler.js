@@ -871,6 +871,30 @@ function stampInspiringMovementAlly(allyName, noOAs, playerStats, campaignName) 
 // Agile Strikes is an enemy-hit-triggered unarmed strike — only chain it
 // when the bard has a legitimately resolved enemy target. Its popup is
 // appended so it can never shadow the Inspiring Movement result popup.
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` is DELETED.
+// DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on every Bard
+// row, 5e authors `class_specific.bardic_inspiration_die`; the disk holds the
+// per-level ladder, so the code never duplicates it and never fabricates a
+// flat d6. VALIDATE-FIRST (B5-13 / charter Class A, the #935 shape): the
+// authored face (first key present — undefined means absent; an authored
+// null/0 IS corrupt) is Number-normalized + finite-and-positive, else loud
+// console.error + null. The host skips the Agile Strikes chain on null (the
+// Inspiring Movement result itself stands — a missing/corrupt die dispatches
+// NO strike: zero writes, no fabricated d6 attack). Finiteness, not typeof.
+// File-local resolver per the fleet idiom; extracted to stay at the
+// complexity ratchet.
+function resolveBardicInspirationDie(classLevel, playerStats) {
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[reactionBonusHandler] Refusing Agile Strikes chain — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
+        return null;
+    }
+    return die;
+}
+
 async function appendAgileStrikes(description, playerStats, campaignName) {
     const passives = playerStats.automation?.passives || [];
     if (!passives.some(p => p.type === 'passive_rule' && p.effect === 'agile_strike')) {
@@ -882,7 +906,10 @@ async function appendAgileStrikes(description, playerStats, campaignName) {
 
     const classLevels = (playerStats.class?.class_levels ?? []);
     const classLevel = classLevels.find(cl => cl.level === playerStats.level);
-    const bardicDie = (classLevel && classLevel.bardic_die) || 6;
+    const bardicDie = resolveBardicInspirationDie(classLevel, playerStats);
+    if (bardicDie === null) {
+        return description;
+    }
     const agileStrikeAction = {
         name: 'Agile Strikes',
         automation: {

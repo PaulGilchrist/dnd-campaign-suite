@@ -497,6 +497,19 @@ async function logCreateThrallApplied({ createThrall, campaignName, casterName, 
         description: `Create Thrall: ${creatureName} is summoned without Concentration (duration 1 minute) with ${thrallTempHp} Temporary Hit Points (Warlock level + Charisma modifier).`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[summonSpiritHandler:thrall-log-error]", e); });
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion — composite split): the thrall grant
+    // rides temp_hp with the family's canonical stamps; the
+    // create_thrall_applied row above keeps the modification event (sibling
+    // row — no context lost).
+    await addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: creatureName,
+        amount: thrallTempHp,
+        sourceName: 'Create Thrall',
+        description: `${creatureName} gains ${thrallTempHp} Temporary Hit Points from Create Thrall (Warlock level + Charisma modifier).`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[summonSpiritHandler:thrall-log-error]", e); });
 }
 
 // CLA-138: a no-Concentration feature free cast logs its payment truth and the

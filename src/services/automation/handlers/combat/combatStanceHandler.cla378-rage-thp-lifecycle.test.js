@@ -123,6 +123,17 @@ describe('CLA-378 rage activation', () => {
             abilityName: 'Rage',
             description: 'TestBarbarian activated Rage. Vitality of the Tree (Vitality Surge) grants 20 temporary hit points.',
         }));
+        // Ruling 4.5 conversion (2026-12-21 — composite split): the surge grant
+        // rides the dedicated temp_hp row class (W-LOGFAMILY digest #7) as a
+        // SIBLING of the ability_use Rage row — no context lost. Full-shape pin.
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'temp_hp',
+            targetName: 'TestBarbarian',
+            amount: 20,
+            sourceName: 'Vitality of the Tree',
+            description: 'TestBarbarian gains 20 temporary hit points from Vitality of the Tree on entering Rage.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('dispatches every triggerOnRage feature and names only the largest surge in the log', async () => {
@@ -149,6 +160,16 @@ describe('CLA-378 rage activation', () => {
             abilityName: 'Rage',
             description: 'TestBarbarian activated Rage. Bigger Surge (Vitality Surge) grants 12 temporary hit points.',
         }));
+        // Ruling 4.5 conversion: the temp_hp rows are PER ACTUAL GRANT — two
+        // surge features grant twice, so two rows ride (8 then 12), each
+        // stamped with its own source feature name.
+        const tempHpRows = logService.addEntry.mock.calls
+            .map(([, entry]) => entry)
+            .filter(e => e.type === 'temp_hp');
+        expect(tempHpRows).toEqual([
+            expect.objectContaining({ targetName: 'TestBarbarian', amount: 8, sourceName: 'Lesser Surge' }),
+            expect.objectContaining({ targetName: 'TestBarbarian', amount: 12, sourceName: 'Bigger Surge' }),
+        ]);
     });
 });
 

@@ -47,8 +47,13 @@ vi.mock('../../character/race-rules/index.js', () => ({
 describe('abilityCalc (5e)', () => {
   describe('getAbilities', () => {
     function makeStats(overrides = {}) {
+      const level = overrides.level || 5;
       return {
-        level: overrides.level || 5,
+        level,
+        // THEME 2.5 unification (owner ruling 2026-12-21): getAbilities reads
+        // the TRUNK proficiency (playerStats.proficiency). The fixture mirrors
+        // the trunk's level-derived PB so it IS a trunk-shaped playerStats.
+        proficiency: Math.floor((level - 1) / 4 + 2),
         abilities: overrides.abilities || [
           { name: 'Strength', baseScore: 16, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
           { name: 'Dexterity', baseScore: 14, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
@@ -185,6 +190,23 @@ describe('abilityCalc (5e)', () => {
       result.forEach(a => expect(a.proficient).toBe(false));
       // bonus-only: STR 16/DEX 14/CON 12/INT 10/WIS 13/CHA 8
       expect(result.map(a => a.save)).toEqual([3, 2, 1, 0, 1, -1]);
+    });
+
+    // THEME 2.5 UNIFORMITY (owner ruling 2026-12-21, item 2.5): the Ioun Stone
+    // of Mastery folds +1 into the ONE trunk proficiency that getAbilities now
+    // reads — so the stone raises SAVES and SKILLS by the same +1 (RAW: the
+    // proficiency bonus applies everywhere). Delta face: identical character at
+    // proficiency 3 (level-5 base) vs 4 (the stone's fold) → save +1, skill +1.
+    it('THEME 2.5 uniformity: +1 trunk proficiency (Ioun Stone) raises saves AND skills by 1', async () => {
+      const base = makeStats({ skillProficiencies: ['Arcana'], saveProficiencies: ['Intelligence'] });
+      const stoned = { ...base, proficiency: base.proficiency + 1 }; // exactly the trunk fold the stone produces
+
+      const [b, s] = await Promise.all([getAbilities(base), getAbilities(stoned)]);
+      const intSave = (r) => r.find(a => a.name === 'Intelligence').save;
+      const arcana = (r) => r.flatMap(a => a.skills).find(sk => sk.name === 'Arcana').bonus;
+
+      expect(intSave(s)).toBe(intSave(b) + 1); // proficient save = bonus + proficiency
+      expect(arcana(s)).toBe(arcana(b) + 1);   // proficient skill = bonus + proficiency
     });
   });
 

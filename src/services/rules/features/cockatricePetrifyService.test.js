@@ -203,6 +203,32 @@ describe('MA-0501 cockatricePetrifyService staging (failed rider-save leg)', () 
 });
 
 describe('MA-0501 turn-END repeat-save repeater', () => {
+    // F25 census 2026-12-21 FLIP (no-fallbacks law): the retired `?? 11` was a
+    // FABRICATION on this MULTI-monster lane — the staged_petrify rows author
+    // per-monster statblock DCs (Cockatrice 11 / Cockatrice Regent 14 / Gorgon
+    // 15); this suite's own MA-0904 pin states dc/label/source are CARRIED BY
+    // THE TE, never hardcoded to the Cockatrice defaults. A dc-less te is a
+    // data hole: REFUSE the repeat save LOUDLY, zero writes.
+    it('F25 flip: a dc-less staged te is REFUSED LOUDLY — handled:false, ZERO writes/logs/clocks, condition + te byte-untouched, loud console.error naming the missing dc', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        getCombatSummary.mockReturnValue({
+            creatures: [{ name: TARGET, type: 'npc', saveBonuses: { con: 0 } }], // would roll-and-escalate at a NaN DC — proves the refusal short-circuits
+        });
+        const dcLess = makeStagedTe();
+        delete dcLess.dc;
+        seedRuntime([dcLess], ['restrained']);
+
+        const result = await applyPetrifyingBiteTurnEnd(campaignName, TARGET); // NO dice — a refusal rolls nothing
+
+        expect(result).toEqual({ handled: false });
+        expect(condWrites()).toHaveLength(0);
+        expect(teWrites()).toHaveLength(0);
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(logEntries()).toHaveLength(0);
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[cockatricePetrifyService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+    });
+
     it('NPC auto-roll succeeds at the exact DC boundary (roll + con bonus === te dc): ladder retired, Restrained shed, no clock', async () => {
         getCombatSummary.mockReturnValue({
             creatures: [{ name: TARGET, type: 'npc', saveBonuses: { con: 0 } }],

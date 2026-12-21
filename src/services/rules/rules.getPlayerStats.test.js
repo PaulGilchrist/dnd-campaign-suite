@@ -661,4 +661,118 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       expect(result.abilities.map((ability) => ability.save)).toEqual([5, 6, 5, 4, 3, 3])
     })
   })
+
+  // T9 — THEME 2 (owner rulings 2026-12-21, items 2.1–2.4): the magic-item
+  // ability-score fold (rules-magicItems.js applyMagicItemAbilityScoreBonuses)
+  // sits BETWEEN getAbilities and the B1-7 save-bonus fold. The trunk pins the
+  // ORDER the ruling mandates: the score fold re-derives save from scratch, the
+  // save-bonus fold stacks on the RE-DERIVED base (never the stale one), and
+  // hit points flow through automatically (getHitPoints reads the post-fold CON
+  // bonus). Pure fold semantics are owned by rules-magicItems.test.js; this
+  // block owns ONLY the trunk call order. Catalog rows are DISK-READ
+  // (public/data/magic-items.json), never transcribed.
+  describe('magic-item ability-score fold trunk order (THEME 2)', () => {
+    const amulet = MAGIC_ITEMS.find((item) => item.index === 'amulet_of_health')
+    const cloak = MAGIC_ITEMS.find((item) => item.index === 'cloak_of_protection')
+
+    it('HP flow-through: the Amulet CON set (17→19) lands before getHitPoints reads the bonus', async () => {
+      const { getAbilities, getHitPoints } = await import('./core/abilityCalc.js')
+      getAbilities.mockImplementationOnce(() => [
+        { name: 'Strength', bonus: 0, totalScore: 10, save: 0 },
+        { name: 'Dexterity', bonus: 2, totalScore: 14, save: 2 },
+        { name: 'Constitution', bonus: 3, totalScore: 17, save: 3 },
+        { name: 'Intelligence', bonus: 1, totalScore: 12, save: 1 },
+        { name: 'Wisdom', bonus: 1, totalScore: 12, save: 1 },
+        { name: 'Charisma', bonus: 0, totalScore: 10, save: 0 },
+      ])
+      // The HP mock reads the CON bonus AT HP TIME: 4 proves the fold
+      // (17→19, bonus +3→+4) already ran; a post-HP placement would read the
+      // pre-fold 3.
+      getHitPoints.mockImplementationOnce((ps) => ps.abilities.find((a) => a.name === 'Constitution').bonus)
+
+      const result = await getStats(makeSummary({
+        inventory: { magicItems: [{ name: 'Amulet of Health' }], equipped: [] },
+      }), { allMagicItems: [amulet] })
+
+      expect(result.abilities.find((a) => a.name === 'Constitution').totalScore).toBe(19)
+      expect(result.hitPoints).toBe(4)
+    })
+
+    it('save-bonus fold stacks on the RE-DERIVED save — Amulet + Cloak, CON save 8 (not the stale 2+1=3, not the clobbered 7)', async () => {
+      const { getAbilities } = await import('./core/abilityCalc.js')
+      // CON 17, proficient: the mock row deliberately carries a STALE save (2)
+      // — the fold must re-derive from the new bonus (4 + proficiency 3 = 7),
+      // THEN Cloak's +1 stacks (8). The stale base, a pre-abilities placement,
+      // and the reversed-order clobber are each killed by the pin.
+      getAbilities.mockImplementationOnce(() => [
+        { name: 'Strength', bonus: 0, totalScore: 10, save: 0, proficient: false },
+        { name: 'Dexterity', bonus: 2, totalScore: 14, save: 2, proficient: false },
+        { name: 'Constitution', bonus: 3, totalScore: 17, save: 2, proficient: true },
+        { name: 'Intelligence', bonus: 1, totalScore: 12, save: 1, proficient: false },
+        { name: 'Wisdom', bonus: 1, totalScore: 12, save: 1, proficient: false },
+        { name: 'Charisma', bonus: 0, totalScore: 10, save: 0, proficient: false },
+      ])
+
+      const result = await getStats(makeSummary({
+        level: 5,
+        inventory: { magicItems: [{ name: 'Amulet of Health' }, { name: 'Cloak of Protection' }], equipped: [] },
+      }), { allMagicItems: [amulet, cloak] })
+
+      const con = result.abilities.find((a) => a.name === 'Constitution')
+      expect(con.totalScore).toBe(19)
+      expect(con.bonus).toBe(4)
+      expect(con.save).toBe(8) // re-derived 4+3=7, then Cloak +1 = 8
+    })
+  })
+
+  // T10 — THEME 2.5 (owner ruling 2026-12-21, item 2.5): the proficiency-lane
+  // unification fold. bonuses.proficiency_bonus (Ioun Stone of Mastery, +1) folds
+  // into playerStats.proficiency at the trunk — right after the magic-item catalog
+  // resolves — so EVERY proficiency consumer (getAbilities saves/skills,
+  // getAttacks to-hits, getSpellAbilities/computeSpellStats DCs, the sheet roll
+  // buttons) reads the one folded field. Until this fold the stone was a
+  // zero-consumer RAW claim. Catalog row is DISK-READ (public/data/magic-items.json
+  // bonuses.proficiency_bonus), never transcribed. The consumers reading
+  // playerStats.proficiency is pinned in their own lanes; this block owns the
+  // trunk fold itself + the no-fallback refusal leg.
+  describe('magic-item proficiency_bonus fold (THEME 2.5)', () => {
+    const iounStoneMastery = MAGIC_ITEMS.find((item) => item.index === 'ioun_stone_of_mastery')
+    const iounStoneProtection = MAGIC_ITEMS.find((item) => item.index === 'ioun_stone_of_protection')
+
+    it('Ioun Stone of Mastery folds +1 into playerStats.proficiency (level 5 base 3 → 4)', async () => {
+      const result = await getStats(makeSummary({
+        level: 5,
+        inventory: { magicItems: [{ name: 'Ioun Stone of Mastery' }], equipped: [] },
+      }), { allMagicItems: [iounStoneMastery] })
+
+      expect(result.proficiency).toBe(4)
+    })
+
+    it('control: a catalog row WITHOUT proficiency_bonus leaves proficiency at the level base', async () => {
+      // Ioun Stone of Protection declares bonuses.ac_bonus only (disk-read) —
+      // the fold must skip it exactly like a non-declaring item.
+      const result = await getStats(makeSummary({
+        level: 5,
+        inventory: { magicItems: [{ name: 'Ioun Stone of Protection' }], equipped: [] },
+      }), { allMagicItems: [iounStoneProtection] })
+
+      expect(result.proficiency).toBe(3)
+    })
+
+    it('no-fallback: a non-numeric proficiency_bonus is refused loudly with ZERO fold', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const corrupt = { index: 'corrupt_stone', name: 'Corrupt Stone', bonuses: { proficiency_bonus: 'one' } }
+        const result = await getStats(makeSummary({
+          level: 5,
+          inventory: { magicItems: [{ name: 'Corrupt Stone' }], equipped: [] },
+        }), { allMagicItems: [corrupt] })
+
+        expect(result.proficiency).toBe(3) // zero fold — the refused row contributes nothing
+        expect(errorSpy.mock.calls.map((c) => c[0])).toContain('rules: magic item declares a non-numeric proficiency_bonus —')
+      } finally {
+        errorSpy.mockRestore()
+      }
+    })
+  })
 })

@@ -99,6 +99,26 @@ describe('confusionService', () => {
         expect(result).toEqual({ type: 'popup' });
     });
 
+    // #1002 roster transport: metaCtx.characters rides through to executeHandler's
+    // 5th arg — the confusionHandler incapacitated immunity-gate input (the
+    // handleStinkingCloud lane precedent, mirrored byte-shape). No roster → the
+    // 5th arg stays undefined (never fabricated).
+    it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+        const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['incapacitated'] } }]);
+        executeHandler.mockResolvedValue({ type: 'popup' });
+
+        await triggerConfusion({ name: 'Confusion', level: 4 }, { characters: roster }, defaultPlayerStats, campaignName, mapName);
+
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        // Same-reference roster transport.
+        expect(executeHandler.mock.calls[0][4]).toBe(roster);
+
+        // No-roster face: undefined 5th arg, never a fabricated empty roster.
+        await triggerConfusion({ name: 'Confusion', level: 4 }, {}, defaultPlayerStats, campaignName, mapName);
+        expect(executeHandler).toHaveBeenCalledTimes(2);
+        expect(executeHandler.mock.calls[1][4]).toBeUndefined();
+    });
+
     it('resolves saveDc through the priority chain (mutually-distinguishable tiers)', async () => {
         const rows = [
             {

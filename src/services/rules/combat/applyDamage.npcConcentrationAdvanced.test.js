@@ -140,13 +140,13 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
     // guard fires: Dragon constellation → advantage
     stubRuntime(30, { 'Druid.activeBuffs': [{ name: 'Starry Form', constellation: 'Dragon' }] });
     await apply(cs, 'Druid', 10);
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, true, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, true, false, false);
 
     // guard silent: same buff name, different constellation → no advantage
     clearRollMocks();
     stubRuntime(30, { 'Druid.activeBuffs': [{ name: 'Starry Form', constellation: 'Raven' }] });
     await apply(cs, 'Druid', 10);
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
   });
 
   it("exempts a Relentless Hunter Ranger concentrating Hunter's Mark — no save, maintained log, damage still lands", async () => {
@@ -189,7 +189,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
       });
 
       expect(rollConcentrationSave, c.name).toHaveBeenCalledTimes(1);
-      expect(rollConcentrationSave, c.name).toHaveBeenCalledWith(0, 10, false, false);
+      expect(rollConcentrationSave, c.name).toHaveBeenCalledWith(0, 10, false, false, false);
       expect(creature.concentration, c.name).not.toBeNull();
       expect(addEntry, c.name).not.toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
         action: 'maintained',
@@ -220,7 +220,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
     const te = { target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon', actionName: 'Cloud of Insects' };
     stubRuntime(30, { 'campaign.targetEffects': [te] });
     await apply(cs, 'Orc', 10);
-    expect(rollConcentrationSave).toHaveBeenLastCalledWith(0, 10, false, true);
+    expect(rollConcentrationSave).toHaveBeenLastCalledWith(0, 10, false, true, false);
     expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
       type: 'automation',
       automationType: 'concentration_disadvantage_applied',
@@ -244,7 +244,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
         makeCharacter('Goblin Boss', { saveModifiers: [{ condition: 'concentration_breaker', effect: 'disadvantage' }] }),
       ],
     });
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, true);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, true, false);
     expect(addEntry).not.toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
       automationType: 'concentration_disadvantage_applied',
     }));
@@ -253,7 +253,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
     clearRollMocks();
     stubRuntime(30);
     await apply(cs, 'Orc', 10);
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
   });
 
   it('breaks concentration and logs the removal on a failed save; keeps it and logs the full roll entry on a pass', async () => {
@@ -265,7 +265,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
 
     await apply(cs1, 'OrcFail', 10);
 
-    expect(rollConcentrationSave).toHaveBeenCalledWith(3, 10, false, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(3, 10, false, false, false);
     expect(failingOrc.concentration).toBeNull();
     expect(addEntry).toHaveBeenCalledWith('TestCampaign', {
       type: 'condition',
@@ -284,7 +284,7 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
 
     await apply(cs2, 'OrcPass', 10);
 
-    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, false);
     expect(passingOrc.concentration).toEqual({ spell: 'Haste', dc: 10 });
     expect(addEntry).toHaveBeenCalledWith('TestCampaign', {
       type: 'roll',
@@ -310,8 +310,76 @@ describe('applyDamageToTarget — NPC concentration auto-roll lane', () => {
 
     await apply(cs, 'Wight 1', 10);
 
-    expect(rollConcentrationSave).toHaveBeenCalledWith(2, 10, false, false);
+    expect(rollConcentrationSave).toHaveBeenCalledWith(2, 10, false, false, false);
     expect(wight.concentration).toBeNull();
     expect(wight.currentHp).toBe(72); // damage flow completed past the guard
+  });
+
+  // ── #974/F30: the advantage census threads to the dice in this leg's
+  // trigger-aware home (the roll only runs BECAUSE damage landed — the 2014
+  // face's condition token gate is satisfied by construction here, where the
+  // trigger-agnostic GM tracker lane #969 stop-collects it). Faces: the 2014
+  // concentration_spell_damage token, the 2024 unconditional face, and the
+  // #834 doctrine (an effective disadvantage cancels the passive sources). ──
+
+  it('F30: the 2014 concentration_spell_damage token threads to the dice — damage-triggered auto-roll CARRIES the advantage', async () => {
+    const orc = makeCreature('Orc', 30, {
+      concentration: { spell: 'Haste', dc: 10 },
+      saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
+    });
+    const cs = { round: 1, creatures: [orc] };
+    stubRuntime(30);
+    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+
+    await apply(cs, 'Orc', 10);
+
+    // The dice carry the advantage (5th arg true) — the trigger-aware threading.
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, true);
+    // Log honesty: the roll row's mode reflects what the dice actually got.
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      type: 'roll',
+      name: 'Concentration Save',
+      mode: 'advantage',
+    }));
+  });
+
+  it('F30: the 2024 unconditional concentration_saving_throws face threads to the dice (advantage regardless of trigger)', async () => {
+    const orc = makeCreature('Orc', 30, {
+      concentration: { spell: 'Haste', dc: 10 },
+      saveModifiers: [{ source: 'War Caster', target: 'concentration_saving_throws', effect: 'advantage' }],
+    });
+    const cs = { round: 1, creatures: [orc] };
+    stubRuntime(30);
+    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+
+    await apply(cs, 'Orc', 10);
+
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, false, true);
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      type: 'roll',
+      name: 'Concentration Save',
+      mode: 'advantage',
+    }));
+  });
+
+  it('F30: an effective disadvantage CANCELS the collected advantage sources (#834 precedence) — the dice carry disadvantage, not advantage', async () => {
+    const orc = makeCreature('Orc', 30, {
+      concentration: { spell: 'Haste', dc: 10 },
+      saveModifiers: [{ source: 'War Caster', target: 'saving_throw', condition: 'concentration_spell_damage', effect: 'advantage', abilities: ['Constitution'] }],
+    });
+    const cs = { round: 1, creatures: [orc] };
+    // te breaker arms the disadvantage on top of the advantage source.
+    stubRuntime(30, { 'campaign.targetEffects': [{ target: 'Orc', effect: 'concentration_disadvantage', source: 'Adult Black Dragon' }] });
+    rollConcentrationSave.mockReturnValue(ROLL_SUCCESS);
+
+    await apply(cs, 'Orc', 10);
+
+    // Disadvantage wins: the roll carries disadvantage (4th arg), advantage stays false.
+    expect(rollConcentrationSave).toHaveBeenCalledWith(0, 10, false, true, false);
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      type: 'roll',
+      name: 'Concentration Save',
+      mode: 'disadvantage',
+    }));
   });
 });

@@ -596,6 +596,18 @@ describe('MA-0681 resolveMonsterElementalAbsorption press → arm + spend + THP'
     expect(spend.description).toMatch(/Resistance to this instance/i);
     expect(spend.description).toMatch(/22 Fire halved to 11/);
     expect(spend.description).toMatch(/1\/Day · 0 left today/);
+    // Ruling 4.5 conversion (2026-12-21 — composite split): the absorption
+    // grant now ALSO rides the dedicated temp_hp row class (W-LOGFAMILY
+    // digest #7) as a sibling of the ability_use row — reaction use charging
+    // untouched (log row only; the #980 fence). "now 10 THP" = the
+    // replace-if-larger standing total the grant returned.
+    const grant = logs.find(l => l.type === 'temp_hp');
+    expect(grant).toMatchObject({
+      targetName: CULTIST_681,
+      amount: 10,
+      sourceName: 'Elemental Absorption',
+      description: `${CULTIST_681} gains 10 Temporary Hit Points from Elemental Absorption (now 10 THP).`,
+    });
   });
 
   it('helper rides the injected setTempHp channel and surfaces the returned standing buffer (never adds)', async () => {

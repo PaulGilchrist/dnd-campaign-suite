@@ -259,8 +259,8 @@ function add5eTraitResistances(trait, result) {
   // Capture the whole clause up to the sentence end: one prefix can coordinate
   // multiple types ("resistance to acid and cold damage" — 5e Water Genasi
   // "Water Walk", verbatim races.json). A single-token capture silently drops
-  // every type after the first "and" (fixpass#55 clause-capture idiom, sibling
-  // race-rules/2024.js getResistances lane).
+  // every type after the first "and" (fixpass#55 clause-capture idiom — the 2024
+  // race-rules sibling reads the structured damage_resistance field, not prose).
   const resistMatches = [...trait.description.matchAll(/(?:resistance|resistant) to ([^.]+)/gi)];
   resistMatches.forEach(match => {
     // 'the' guard: Dragonborn "resistance to the damage type associated with

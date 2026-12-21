@@ -467,12 +467,12 @@ describe('getResistanceLimits — 2024 race extraction (canonical, #2049)', () =
     },
     {
       name: 'subrace traits prose is not a grant face (SYNTHETIC; addResistanceMatch tokenizer REMOVED by owner ruling 2026-12-19 Q9 — dead on disk, the recorded type lives ONLY in the structured damage_resistance field)',
-      race: { name: 'Tiefling', subrace: { name: 'Abyssal Tiefling' } },
+      race: { name: 'Tiefling', subrace: { name: 'Abyssal' } },
       raceData: {
         name: 'Tiefling',
         traits: [],
         subraces: [{
-          name: 'Abyssal Tiefling',
+          name: 'Abyssal',
           traits: [{ description: 'You have Resistance to Poison damage.' }],
         }],
       },
@@ -492,13 +492,13 @@ describe('getResistanceLimits — 2024 race extraction (canonical, #2049)', () =
       expected: [],
     },
     {
-      name: 'disk anchor: Abyssal Tiefling verbatim subrace data grants the recorded structured type — owner ruling 2026-12-19 Q9 (the 2024 lane now reads damage_resistance; siblings: raceBuffService.addDamageResistance + race-rules/2024.js getResistances)',
-      race: { name: 'Tiefling', subrace: { name: 'Abyssal Tiefling' } },
+      name: 'disk anchor: Abyssal verbatim subrace data grants the recorded structured type — owner ruling 2026-12-19 Q9 (the 2024 lane now reads damage_resistance; siblings: raceBuffService.addDamageResistance + race-rules/2024.js getResistances); ruling 5.5(1): the subrace name IS the book\'s legacy label',
+      race: { name: 'Tiefling', subrace: { name: 'Abyssal' } },
       raceData: {
         name: 'Tiefling',
         traits: [],
         subraces: [{
-          name: 'Abyssal Tiefling',
+          name: 'Abyssal',
           description: 'The entropy of the Abyss, the chaos of Pandemonium, and the despair of Carceri call to tieflings who have the abyssal legacy.',
           damage_resistance: 'Poison',
         }],

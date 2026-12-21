@@ -7,7 +7,8 @@
 //   T1 fire leg: trio cleared, hypno removal bytes, and ZERO generic
 //      '(Charm)'/'(Friends)' strip logs on a hypno target (break-before-read).
 //   T2 containment leg: second hypno creature in the same scene is untouched.
-//   T3 refuse leg: near-miss fingerprint (charmed+speed_zero, Confusion-style)
+//   T3 refuse leg: near-miss fingerprint (charmed+speed_zero, Otto's 2024-style —
+//      Confusion is incapacitated+speed_zero per the 4.3 re-model)
 //      stays silent on hypnotic_pattern_broken while the generic charm-strip
 //      owner still strips charmed and preserves the non-hypno condition.
 // Canon consulted (#967), NEVER re-driven here:

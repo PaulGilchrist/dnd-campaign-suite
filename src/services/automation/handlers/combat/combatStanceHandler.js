@@ -431,6 +431,22 @@ async function runRageActivation(auto, playerStats, newBuffs, specialActions, ca
         if (sa.triggerOnRage) {
             // CLA-378: awaited so the temp HP write lands before the buff POST (§6-#18 race).
             const amount = await grantTempHpOnRage({ name: sa.name, automation: sa }, playerStats, campaignName);
+            if (typeof amount === 'number' && amount > 0) {
+                // Dedicated temp-HP row class (owner ruling 2026-12-20
+                // W-LOGFAMILY, digest #7; ruling 4.5 conversion — composite
+                // split): the surge grant rides temp_hp with the family's
+                // canonical stamps, PER actual grant; the ability_use Rage row
+                // below keeps the activation summary (sibling row — no context
+                // lost).
+                addEntry(campaignName, {
+                    type: 'temp_hp',
+                    targetName: playerName,
+                    amount,
+                    sourceName: sa.name,
+                    description: `${playerName} gains ${amount} temporary hit points from ${sa.name} on entering Rage.`,
+                    timestamp: Date.now(),
+                }).catch((e) => { console.error('[combatStanceHandler:log-error]', e); });
+            }
             if (typeof amount === 'number' && amount > surgeAmount) {
                 surgeAmount = amount;
                 surgeName = sa.name;

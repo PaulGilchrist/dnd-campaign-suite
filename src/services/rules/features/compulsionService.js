@@ -9,8 +9,9 @@
 // charm-immunity-service-law, W12(a) precedent: now SERVICE-LAW — the automatic-success gate at the
 // top of the target loop below; formerly GM-adjudicated at the prompt seam. Not an advantage
 // flag). The live stamp below is
-// advantage:false / disadvantage:false, matching the prose. compulsionHandler.js stays registered
-// in HANDLER_MAP (automation/index.js:219/:548) but now has no in-repo envelope producer.
+// advantage:false / disadvantage:false, matching the prose. compulsionHandler.js is no
+// longer registered in HANDLER_MAP (#932 B-2 deleted its dead registration) and has no
+// in-repo envelope producer.
 import { getCombatContext } from '../combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { createSaveListener } from '../../automation/common/savePrompt.js';

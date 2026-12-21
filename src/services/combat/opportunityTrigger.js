@@ -5,11 +5,14 @@
  * hostile creature's reach (was within 5 ft at the START cell, is outside it
  * at the END cell), the engine:
  *   1. identifies every hostile defender it just left,
- *   2. honours the defender-side no-OA truths
- *      (`cannot_make_opportunity_attacks` te, per-blocker reasons — the
- *      W-COND-OA #33 split: the mover-side `no_opportunity_attacks` te
- *      NEVER blocks here; see defenderBlockedReason) and the Speedy passive
- *      (disadvantage note),
+ *   2. honours the defender-side no-OA truths — the
+ *      `cannot_make_opportunity_attacks` te (per-blocker reasons) AND the
+ *      rider-lane `noOpportunityAttacks` boolean field (owner ruling 4.7c
+ *      2026-12-21; see defenderBlockedReason). The W-COND-OA #33 split: the
+ *      mover-side `no_opportunity_attacks` te NEVER blocks here. The Speedy
+ *      disadvantage note is a RESOLUTION-lane fold (CharReactions /
+ *      MonsterCardModal consult the OA target's derived passives at press
+ *      time) — the trigger adjudicates block/charge/advise only,
  *   3. charges each defender's REACTION budget via the Phase 1 economy
  *      (denied when the reaction is already spent — audit logged),
  *   4. surfaces an advisory popup + campaign log entry so the defender
@@ -69,16 +72,26 @@ export function findOpportunityDefenders({ mapData, moverName, moverIsPlayer, fr
 
 /** Blocked-by-state check against the existing targetEffect truths. W-COND-OA
  *  #33 (owner ruling 2026-12-20 — the te-key SPLIT): this is the DEFENDER-SIDE
- *  read — it reads ONLY `cannot_make_opportunity_attacks` ("the holder cannot
- *  make OAs"). The mover-side `no_opportunity_attacks` key (the Disengage
- *  family's self-row — "your movement doesn't provoke") must NEVER block here:
- *  Disengage governs the disengager's movement, not their later OAs — the
- *  pre-split overloading blocked a disengager's own OA trigger when they later
- *  defended (RAW-wrong). The mover-side reader is CharReactions'
- *  buildProtectedRefusal (the OA press's protected-target refusal). */
+ *  read — it reads the defender-side no-OA carriers: the
+ *  `cannot_make_opportunity_attacks` key ("the holder cannot make OAs") AND
+ *  the rider-lane `noOpportunityAttacks` boolean field (owner ruling 4.7(c)
+ *  2026-12-21 — Open Hand Addle / Staggering Blow; the denial rides the rider
+ *  row's OWN effect key, so the block-check reads the FIELD beside the key —
+ *  the same strict predicate the conditionEffects display fold uses, so the
+ *  'No OA' badge and the engine denial never diverge). The mover-side
+ *  `no_opportunity_attacks` key (the Disengage family's self-row — "your
+ *  movement doesn't provoke") must NEVER block here: Disengage governs the
+ *  disengager's movement, not their later OAs — the pre-split overloading
+ *  blocked a disengager's own OA trigger when they later defended (RAW-wrong).
+ *  The mover-side reader is CharReactions' buildProtectedRefusal (the OA
+ *  press's protected-target refusal). */
 function defenderBlockedReason(defenderName, targetEffects) {
-    const te = (targetEffects || []).find((e) => e && e.target === defenderName && e.effect === 'cannot_make_opportunity_attacks');
-    return te ? (te.reason || 'A condition prevents opportunity attacks.') : null;
+    const rows = (targetEffects || []).filter((e) => e && e.target === defenderName);
+    const te = rows.find((e) => e.effect === 'cannot_make_opportunity_attacks');
+    if (te) return te.reason || 'A condition prevents opportunity attacks.';
+    const denial = rows.find((e) => e.noOpportunityAttacks === true);
+    if (denial) return denial.reason || 'A condition prevents opportunity attacks.';
+    return null;
 }
 
 /** Natural-language name join: "A" / "A and B" / "A, B and C". */

@@ -4,11 +4,18 @@ import { resolveBarkskinAcFloor } from '../../hooks/combat/targetAcComputation.j
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 import { EFFECT_DESCRIPTIONS } from '../../services/combat/conditions/effectDescriptions.js'
 import { getEffectDefinition, getEffectAdvisory } from '../../services/combat/conditions/targetEffectDefinitions.js'
-import { resolveEffectTone } from '../../services/combat/conditions/conditionDisplay.js'
+import { resolveEffectTone, conditionLabel } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionEvent } from '../../services/encounters/combatLoggingService.js'
 import { manualEndHpMaxReduce } from '../../services/rules/features/hpMaxReduceManualEnd.js'
 import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../services/rules/features/blindnessDeafnessService.js'
+import { is2024 } from '../../services/rules/rules-helpers.js'
 import { HOLD_REPEAT_SAVE_MARKER } from '../../services/automation/handlers/spells/holdMonsterHandler.js'
+// 4.1 (#952 scope addition): the escape-payload derivation point — the te
+// row's own conditions stamp, the ONE source the escape text, the
+// condition-removed rows and this badge's onClick all read (lives in the
+// escape lane that consumes the same stamp; no import cycle — the handler
+// module imports no component).
+import { teStampedConditions } from './createRollConditionSaveHandler.js'
 import CreatureBadge from '../common/CreatureBadge.jsx'
 
 function getEffectDescription(label) {
@@ -102,9 +109,22 @@ function buildAbilityCheckAdvantageAllBadge(ctx) {
     return { label: 'Adv Check', cls: 'effect-buff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'advantage_abilities', tooltip: `Advantage on all ability checks${reasonText ? ' (' + reasonText + ')' : ''}` }
 }
 
+// Owner ruling 4.7(a)/(c) (2026-12-21): the 'No OA' badge is the
+// DEFENDER-SIDE OA denial face — the `noOpportunityAttacks` boolean field on
+// the rider row (Open Hand Technique Addle both editions; Improved Brutal
+// Strike Staggering Blow). The SAME strict predicate the OA engine enforces
+// at the block-check (opportunityTrigger.defenderBlockedReason — display
+// matches enforcement, no lie in either direction). The mover-side
+// `no_opportunity_attacks` (Disengage family) row no longer maps here — a
+// Disengaging creature must not render this badge; it renders through the
+// registry generic path with the definition's own honest copy ("movement
+// doesn't provoke … does not prevent the creature from making its own
+// Opportunity Attacks").
 function buildNoOABadge(ctx) {
-    const noOASources = [...new Set(ctx.targetEffects.filter(te => te.effect === 'no_opportunity_attacks' && te.source).map(te => te.source))]
-    return { label: 'No OA', cls: 'effect-debuff', icon: 'fa-ban', removable: true, removeAction: 'target_effect', effectType: 'no_opportunity_attacks', tooltip: noOASources.length > 0 ? `No Opportunity Attacks (from ${noOASources.join(', ')})` : undefined }
+    const carriers = (ctx.targetEffects || []).filter(te =>
+        resolveTeTarget(te) === ctx.creatureName && te.noOpportunityAttacks === true)
+    const noOASources = [...new Set(carriers.map(te => te.source).filter(Boolean))]
+    return { label: 'No OA', cls: 'effect-debuff', icon: 'fa-ban', removable: true, removeAction: 'remove_oa_denial', tooltip: noOASources.length > 0 ? `No Opportunity Attacks (from ${noOASources.join(', ')})` : undefined }
 }
 
 function buildSaveDisadvBadge(ctx) {
@@ -177,24 +197,66 @@ function dispatchBadgeRepeatSave(ctx, save) {
     })
 }
 
+// F18 (Class A no-fallback fleet sweep, 2026-12-21): a te row's spell DC is
+// CASTER-derived — no rules-honest 0 exists (a DC-0 spell doesn't exist), so
+// the display-side `|| 0` default this family carried FABRICATED a false
+// "DC 0" tooltip claim AND dispatched a DC-0 save (a guaranteed auto-success:
+// the conditions-lane bug the owner closed with the 2026-11-09 "no DC, no
+// roll" click gate — CreatureCard.noDcBadgeClick.test.jsx). ONE normalizer
+// for the whole te-DC badge family: absent/zero dc → null + a loud error
+// (builder name + te key); each caller then OMITS the DC claim and the
+// save-reroll affordance (the buildForcecageBadge conditional + the #952
+// escapeKey honest-refusal idioms). The family's documented exception is
+// buildMazeBadge: the Maze escape check is a BOOK-AUTHORED DC 20
+// (public/data/spells.json: "it makes a DC 20 Intelligence check"), so its
+// `|| 20` is a rules-honest floor (ruling 1.5 ratify-stay), never a default.
+function resolveTeSaveDc(ctx, builderName) {
+    const dc = ctx.te?.dc || null
+    if (dc === null) {
+        console.error(`${builderName}: te '${ctx.te?.effect}' carries no dc — honest absent-DC display: no DC claim in the tooltip, no save-reroll affordance (no DC, no roll — owner ruling 2026-11-09).`)
+    }
+    return dc
+}
+
 function buildEnfeebleBadge(ctx) {
-    const rayDc = ctx.te?.dc || 0
-    return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks. Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` }
+    const rayDc = resolveTeSaveDc(ctx, 'buildEnfeebleBadge')
+    return { label: 'Enfeeblement', cls: 'effect-debuff', icon: 'fa-hand', removable: true, removeAction: 'target_effect', effectType: 'ray_of_enfeeble_debuff', onClick: ctx.onRollConditionSave && rayDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: rayDc, ability: 'con' }) : undefined, tooltip: `Ray of Enfeeblement from ${ctx.te?.source || 'unknown'}: -1d8 to damage rolls, Disadvantage on STR checks.${rayDc !== null ? ` Click to reroll the CON save (DC ${rayDc}); a success ends the spell.` : ''}` }
 }
 
 function buildProtectionFromPoisonBadge(ctx) {
-    const poisonDc = ctx.te.dc || 0
-    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'poisoned', label: 'Poisoned', dc: poisonDc, ability: 'con' }) : undefined, tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration` }
+    const poisonDc = resolveTeSaveDc(ctx, 'buildProtectionFromPoisonBadge')
+    return { label: 'Protection from Poison', cls: 'effect-buff', icon: 'fa-shield-halved', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'protection_from_poison', onClick: ctx.onRollConditionSave && poisonDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'poisoned', label: 'Poisoned', dc: poisonDc, ability: 'con' }) : undefined, tooltip: `Protection from Poison from ${ctx.te.source || 'unknown'}: Resistance to poison damage. Advantage on saving throws against being poisoned. Concentration` }
 }
 
 function buildOttoDanceBadge(ctx) {
-    const danceDc = ctx.te.dc || 0
-    return { label: "Otto's Irresistible Dance", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'ottos_irresistible_dance', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'charmed', label: 'Charmed', dc: danceDc, ability: 'wis' }) : undefined, tooltip: `Otto's Irresistible Dance from ${ctx.te.source || 'unknown'}: Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls. Click to reroll the WIS save (DC ${danceDc}); a success ends the spell.` }
+    const danceDc = resolveTeSaveDc(ctx, 'buildOttoDanceBadge')
+    // #952 (owner ruling 4.2, 2026-12-21): edition-aware copy — the C9/
+    // barkskin idiom (resolveBarkskinAcFloor): the CASTER's rules field, the
+    // te's source → the characters roster, read through the canonical is2024
+    // reader (rules-absent defaults 5e — the same routing otosDanceHandler
+    // fix#37 uses for this spell). The 5e face grants NO Charmed (no initial
+    // save, speed_zero only); the 2024 face grants Charmed after the initial
+    // WIS save (PHB'24 p.303). Display copy only — the onClick escape payload
+    // derives from the te's own conditions stamp (the adjacent 4.1 block below
+    // carries the current truth).
+    const caster = (ctx.characters || []).find(c => c.name === ctx.te.source)
+    const effectCopy = is2024(caster)
+        ? 'Charmed, Speed 0, Disadvantage on Dexterity saving throws and attack rolls'
+        : 'Speed 0, Disadvantage on Dexterity saving throws and attack rolls'
+    // 4.1 (owner ruling 2026-12-21, #952 scope addition): the escape payload
+    // DERIVES from the te's own conditions stamp — the condition the target
+    // ACTUALLY had. The 5e face stamps ['speed_zero'] ⇒ the save dispatches
+    // against Speed 0 (never a false Charmed claim); the 2024 face stamps
+    // ['charmed','speed_zero'] ⇒ Charmed (byte-identical to the prior
+    // payload). A row stamped WITHOUT conditions yields NO click affordance
+    // (honest refusal — the badge still renders its tooltip + GM × removal).
+    const escapeKey = teStampedConditions(ctx.te)[0]
+    return { label: "Otto's Irresistible Dance", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'ottos_irresistible_dance', onClick: ctx.onRollConditionSave && escapeKey && danceDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: escapeKey, label: conditionLabel(escapeKey), dc: danceDc, ability: 'wis' }) : undefined, tooltip: `Otto's Irresistible Dance from ${ctx.te.source || 'unknown'}: ${effectCopy}.${danceDc !== null ? ` Click to reroll the WIS save (DC ${danceDc}); a success ends the spell.` : ''}` }
 }
 
 function buildTashasLaughterBadge(ctx) {
-    const laughterDc = ctx.te.dc || 0
-    return { label: "Tasha's Hideous Laughter", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'tashas_hideous_laughter', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'prone', label: 'Prone', dc: laughterDc, ability: 'wis' }) : undefined, tooltip: `Tasha's Hideous Laughter from ${ctx.te.source || 'unknown'}: Prone and Incapacitated. Click to reroll the WIS save (DC ${laughterDc}); a success ends the spell.` }
+    const laughterDc = resolveTeSaveDc(ctx, 'buildTashasLaughterBadge')
+    return { label: "Tasha's Hideous Laughter", cls: 'effect-debuff', icon: 'fa-music', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'tashas_hideous_laughter', onClick: ctx.onRollConditionSave && laughterDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'prone', label: 'Prone', dc: laughterDc, ability: 'wis' }) : undefined, tooltip: `Tasha's Hideous Laughter from ${ctx.te.source || 'unknown'}: Prone and Incapacitated.${laughterDc !== null ? ` Click to reroll the WIS save (DC ${laughterDc}); a success ends the spell.` : ''}` }
 }
 
 function buildMazeBadge(ctx) {
@@ -203,8 +265,8 @@ function buildMazeBadge(ctx) {
 }
 
 function buildConfusionBadge(ctx) {
-    const confusionDc = ctx.te.dc || 0
-    return { label: 'Confused', cls: 'effect-debuff', icon: 'fa-circle-notch', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'confusion', onClick: ctx.onRollConditionSave ? () => dispatchBadgeRepeatSave(ctx, { key: 'confused', label: 'Confused', dc: confusionDc, ability: 'wis' }) : undefined, tooltip: `Confused by ${ctx.te.source || 'unknown'}: can't take Bonus Actions or Reactions. At start of turn rolls 1d10 behavior (1: move random direction; 2-6: does nothing; 7-8: Attack action vs random creature within reach; 9-10: chooses behavior). End of turn, repeats WIS save (DC ${confusionDc}); success ends the spell. Click to roll the WIS save.` }
+    const confusionDc = resolveTeSaveDc(ctx, 'buildConfusionBadge')
+    return { label: 'Confused', cls: 'effect-debuff', icon: 'fa-circle-notch', removable: ctx.isLocalhost, removeAction: 'target_effect', effectType: 'confusion', onClick: ctx.onRollConditionSave && confusionDc !== null ? () => dispatchBadgeRepeatSave(ctx, { key: 'confused', label: 'Confused', dc: confusionDc, ability: 'wis' }) : undefined, tooltip: `Confused by ${ctx.te.source || 'unknown'}: Incapacitated and Speed 0 (owner ruling 4.3 — a confused creature is NOT Charmed). The GM adjudicates behavior each turn (at start of turn roll 1d10: 1=move random direction; 2-6=does nothing; 7-8=Attack action vs random creature within reach; 9-10=chooses behavior). End of turn, repeats WIS save${confusionDc !== null ? ` (DC ${confusionDc})` : ''}; success ends the spell.${confusionDc !== null ? ' Click to roll the WIS save.' : ''}` }
 }
 
 function buildForcecageBadge(ctx) {
@@ -700,6 +762,26 @@ const REMOVE_HANDLERS = {
         })
     },
     taunting_step: (badge, ctx) => removeTargetEffect(ctx.creatureName, badge.effectType, ctx.campaignName),
+    // Owner ruling 4.7(c) (2026-12-21): the 'No OA' badge × evicts exactly
+    // the defender-side OA denial carriers the badge represents (the
+    // noOpportunityAttacks boolean-field rows) — NEVER the mover-side
+    // no_opportunity_attacks row (the #33 key split: a different key family;
+    // the pre-ruling × removed the Disengage protection instead of the
+    // denial it displayed). The carrier rows carry the rider's own effect
+    // keys (no single effectType), so the predicate read replaces the
+    // type-keyed removal; the audit row keeps the target_effect arm's
+    // symmetry, labelled with the registry's defender-side denial copy.
+    remove_oa_denial: (badge, ctx) => {
+        const existingEffects = getRuntimeValue('campaign', 'targetEffects') || []
+        const filtered = existingEffects.filter(te => !(resolveTeTarget(te) === ctx.creatureName && te.noOpportunityAttacks === true))
+        writeTargetEffectsBucket(filtered, ctx.campaignName)
+        logConditionEvent({
+            campaignName: ctx.campaignName,
+            action: 'target-effect-removed',
+            creatureName: ctx.creatureName,
+            conditionLabel: 'Cannot Make Opportunity Attacks',
+        })
+    },
     remove_pfeag: (badge, ctx) => {
         removeTargetEffect(ctx.creatureName, 'protection_from_evil_and_good', ctx.campaignName)
         const buffs = getRuntimeValue(ctx.creatureName, 'activeBuffs', ctx.campaignName) || []
@@ -802,6 +884,9 @@ function ConditionEffectBadges({ conditions, targetEffects = [], creatureName, c
         isLocalhost,
         onRollConditionSave,
         allCreatures,
+        // #952: the roster channel the C9/barkskin lane already uses — the
+        // Otto's badge resolves the CASTER's rules from it (te.source → name).
+        characters,
         activeBuffs: safeBuffs,
         hasVowBuff: safeBuffs.some(b => b.effect === 'vow_of_enmity'),
         hasAdvAndSavesBuff: safeBuffs.some(b => b.effect === 'advantage_attacks_and_saves'),

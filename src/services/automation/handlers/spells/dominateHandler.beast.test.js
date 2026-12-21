@@ -102,6 +102,18 @@ vi.mock('../../../dice/diceRoller.js', () => ({
   rollD20: vi.fn(() => 10),
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this file owns the handler's
+// CONSULTATION of the gate, not the oracle's faces (charmImmunity.test.js owns
+// those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical. The person/monster siblings load the REAL oracle and stay dark
+// (they pass no roster).
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { handle } from './dominateHandler.js';
 import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
@@ -111,6 +123,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 // 16 ≠ automation.saveDc 15 → pins that DC flows from buildSaveDc.
@@ -468,6 +481,68 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
       expect(result.payload.description).toContain('Charmed');
       consoleSpy.mockRestore();
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Dominate Person/Beast/Monster carry NO
+  // per-spell immunity clause in either edition (Dominate is NOT one of the B2-4
+  // charm-clause spells) → the 2024 gate STANDS ALONE. It fires BEFORE the
+  // Restore Balance consult (an immune target never consumes the armed reaction).
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO charmed writes, Restore Balance never consulted', async () => {
+      setupBaseMocks({ success: false });
+      isConditionImmune2024.mockResolvedValue(true);
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [{ name: 'Goblin' }], 'charmed');
+      // No save prompt / auto-resolved save is armed for an immune target.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(createAutoResolvedSave).not.toHaveBeenCalled();
+      // Auto-success ledger (roll/total null — no roll occurred).
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-dominate-beast',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Dominate Beast (immune to the Charmed condition).',
+      }));
+      // ZERO charmed condition write, NO expiration.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Dominate Beast',
+          description: 'Goblin is immune to the Charmed condition — Dominate Beast has no effect.',
+        },
+      });
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
+      setupBaseMocks({ success: false });
+      isConditionImmune2024.mockResolvedValue(false);
+      getRuntimeValue.mockReturnValue([]);
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'charmed');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
     });
   });
 });

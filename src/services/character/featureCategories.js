@@ -223,7 +223,6 @@ const categories2024 = {
         "Expertise",
         "Halfling Nimbleness",
         "Implements of Mercy",
-        "Fiendish Legacies",
         "LightBearer",
         "Magical Secrets",
         "Mystic Arcanum",

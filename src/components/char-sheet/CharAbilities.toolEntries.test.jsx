@@ -54,6 +54,7 @@ function statsWith({ level = 5, toolProficiencies = [], inventory = { equipped: 
   return {
     name: 'Test Fighter',
     level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
     abilities: BASE_ABILITIES.map(a => (
       a.name in abilityBonuses ? { ...a, bonus: abilityBonuses[a.name] } : a
     )),
@@ -81,8 +82,6 @@ function ui(stats, exhaustionPenalty = 0) {
       exhaustionPenalty={exhaustionPenalty}
       conditionEffects={{}}
       isRaging={false}
-      onReroll={vi.fn()}
-      onStrokeOfLuck={vi.fn()}
     />
   );
 }

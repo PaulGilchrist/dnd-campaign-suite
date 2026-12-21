@@ -50,9 +50,11 @@ const mockAllAbilityScores = ['Strength', 'Dexterity', 'Constitution', 'Intellig
 // Baseline level-5 fighter: proficiency = floor((5-1)/4 + 2) = 3.
 // Skill bonuses are consistent with their ability modifier (unproficient = modifier only).
 function createPlayerStats(overrides = {}) {
+  const level = overrides.level || 5;
   return {
     name: 'Test Fighter',
-    level: 5,
+    level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from the effective level
     abilities: [
       { name: 'Strength', bonus: 4, save: 6, totalScore: 18, skills: [{ name: 'Athletics', bonus: 8 }] },
       { name: 'Dexterity', bonus: 2, save: 4, totalScore: 14, skills: [{ name: 'Acrobatics', bonus: 2 }, { name: 'Stealth', bonus: 2 }] },

@@ -32,8 +32,11 @@
 // source and console.errors it loudly (producers never omit it; the staging
 // dedup refuses to merge one: strict === survives it as its own row).
 //
-// Quirk pins preserved per-instance: sparse GM-added te falls back to dc 24 /
-// 'Paralyzing Breath' label / the rules-defined 1-minute authored duration
+// Quirk pins preserved per-instance: a sparse GM-added te with NO dc is
+// REFUSED LOUDLY (F25 census 2026-12-21 — the retired dc ?? 24 fabrication was
+// wrong for the Silver Dragon Wyrmling's book 13; zero writes, no roll), while
+// a dc-bearing sparse te falls back to the 'Paralyzing Breath' label / the
+// rules-defined 1-minute authored duration
 // (escalation clocks the finite 10-round owner-law count — sparse or
 // not, the retired laundered numeric is never re-armed); the stage gate is strict lowercase
 // 'paralyzed' (a capital-'Paralyzed' stage rides the stage-1 escalate leg)
@@ -366,9 +369,37 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(expirations).toHaveLength(0);
     });
 
-    it('sparse GM-added te: dc ?? 24 / default label fallbacks, escalation clocks the owner-law FINITE count from the rules-defined 1 minute (both staged_paralysis disk rows author paralyzed_minutes: 1 ⇒ 10 rounds + the until:combat marker — never a laundered ?? 10 hardcode, never Infinity); STRICT lowercase stage gate rides a capital-"Paralyzed" te through the stage-1 escalate leg while condition writes stay case-INsensitive; combat-summary miss = +0; another dragon\'s te is collateral-safe', async () => {
-        cs.creatures = [{ name: T2, type: 'npc', saveBonuses: { con: -1 } }]; // T1 absent → ?? 0
+    // F25 census 2026-12-21 FLIP (no-fallbacks law): the retired `?? 24` was a
+    // FABRICATION on this MULTI-monster lane — the two staged_paralysis disk
+    // rows author per-monster statblock DCs (Silver Dragon Wyrmling 13 /
+    // Ancient Silver Dragon 24, both book-verified); 24 was wrong for the
+    // wyrmling. A dc-less te is a data hole: REFUSE that ladder LOUDLY, zero
+    // writes — the strongest form pins BOTH arms (refusal here + the
+    // capital-stage/label-default legs surviving on a dc-bearing te below).
+    it('F25 flip: a dc-less te is REFUSED LOUDLY — handled:false (fully-refused pass adjudicated NOTHING), ZERO writes/logs/expirations/prompts (no roll even made), te + conditions byte-untouched, sibling ladder collateral-safe, loud console.error naming the missing dc', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        cs.creatures = [{ name: T2, type: 'npc', saveBonuses: { con: -1 } }]; // T1 absent — irrelevant: a refusal rolls nothing
         const sparse = { target: T1, effect: PARALYZING_STAGED_TE, source: CASTER, condition: 'Paralyzed', stage: 'Paralyzed', saveType: 'CON' };
+        const otherLadder = stagedTe({ target: T2, source: CASTER2, dc: 20 }); // Adult Silver DC 20 near-miss rides CASTER2
+        store.campaign.targetEffects = [sparse, otherLadder];
+        store[T1] = { activeConditions: ['Paralyzed'] };
+
+        const result = await applyParalyzingBreathTurnEnd(campaignName, T1); // NO dice — a refusal rolls nothing
+
+        expect(result).toEqual({ handled: false });
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(expirations).toHaveLength(0);
+        expect(prompts).toHaveLength(0);
+        expect(store.campaign.targetEffects).toEqual([sparse, otherLadder]); // both te byte-untouched
+        expect(store[T1].activeConditions).toEqual(['Paralyzed']); // condition untouched
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[paralyzingBreathService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+    });
+
+    it('dc-bearing sparse te: capital-"Paralyzed" stage rides the stage-1 escalate leg (STRICT lowercase stage gate — OPPOSITE the sleep twin) with the default label fallbacks, and the escalation clocks the owner-law FINITE count from the rules-defined 1 minute (both staged_paralysis disk rows author paralyzed_minutes: 1 ⇒ 10 rounds + the until:combat marker — never a laundered ?? 10 hardcode, never Infinity); combat-summary miss = +0; another dragon\'s te is collateral-safe', async () => {
+        cs.creatures = [{ name: T2, type: 'npc', saveBonuses: { con: -1 } }]; // T1 absent → ?? 0
+        const sparse = { target: T1, effect: PARALYZING_STAGED_TE, source: CASTER, condition: 'Paralyzed', stage: 'Paralyzed', saveType: 'CON', dc: DISK_DC };
         const otherLadder = stagedTe({ target: T2, source: CASTER2, dc: 20 }); // Adult Silver DC 20 near-miss rides CASTER2
         store.campaign.targetEffects = [sparse, otherLadder];
         store[T1] = { activeConditions: ['Paralyzed'] };
@@ -403,7 +434,7 @@ describe('MA-0248 paralyzingBreathService (producer staging + turn-END ladder)',
         expect(logs).toEqual([
             {
                 type: 'save_result', characterName: CASTER, rollType: 'save-paralyzing-repeat', targetName: T1,
-                saveDc: DISK_DC, saveType: 'CON', success: false, roll: 11, total: 11, saveBonus: 0, // ?? fallbacks
+                saveDc: DISK_DC, saveType: 'CON', success: false, roll: 11, total: 11, saveBonus: 0, // authored dc + label defaults
                 description: `${T1} failed its repeat Constitution save (DC ${DISK_DC}, rolled 11 + 0 = 11) — becomes Paralyzed.`,
             },
             {

@@ -1014,8 +1014,11 @@ async function handleRedirectAttack(action, playerStats, campaignName, featureNa
     // die. The canonical resolver is the ONE source (no re-implementation); a
     // no-data or corrupt die emits NO token pair, so the token survives
     // verbatim (A15 no-fallback — an honest raw shape, never a fabricated
-    // die). Token-free expressions fold to themselves (a no-op replace). The
-    // roll leg's damageExprRaw ("= N" log math) is untouched.
+    // die). Token-free expressions fold to themselves (a no-op replace).
+    // Owner ruling 6.6(1) (2026-12-21): the CAMPAIGN LOG folds the token too —
+    // logs are read by humans; the roll leg's "= N" math rides the SAME folded
+    // copy (show-your-work token forms belong in a debug lane, never in a
+    // campaign log row).
     const resolvedMaDie = resolveDiceExpression('[martial_arts_die]', playerStats, 1);
     const displayDamage = String(auto.redirectAttack.damage).replace(/\[martial_arts_die\]/g, () => String(resolvedMaDie));
 
@@ -1064,7 +1067,7 @@ async function handleRedirectAttack(action, playerStats, campaignName, featureNa
                 return executeMissileThrow({
                     playerName, targetName, campaignName, featureName, auto,
                     targetAc: targetRow.ac, attackBonus, damageExpr, damageIsFlat,
-                    damageExprRaw: auto.redirectAttack.damage, redirectDamageType,
+                    damageExprFolded: displayDamage, redirectDamageType,
                     disadvantage: !inNormalRange,
                 });
             },
@@ -1080,7 +1083,7 @@ async function handleRedirectAttack(action, playerStats, campaignName, featureNa
     };
 }
 
-async function executeMissileThrow({ playerName, targetName, campaignName, featureName, auto, targetAc, attackBonus, damageExpr, damageIsFlat, damageExprRaw, redirectDamageType, disadvantage }) {
+async function executeMissileThrow({ playerName, targetName, campaignName, featureName, auto, targetAc, attackBonus, damageExpr, damageIsFlat, damageExprFolded, redirectDamageType, disadvantage }) {
     // The d20 — the canonical rollD20 primitive (the forced-d20 QA seam rides
     // it); the band leg rolls TWO dice and keeps the lower (rollDisadvantage —
     // the existing primitive, no re-implementation).
@@ -1108,11 +1111,11 @@ async function executeMissileThrow({ playerName, targetName, campaignName, featu
     if (hit) {
         if (damageIsFlat) {
             damage = damageExpr;
-            damageDisplay = `${damageExprRaw} = ${damage}`;
+            damageDisplay = `${damageExprFolded} = ${damage}`;
         } else {
             const roll = isCrit ? rollExpressionDoubled(damageExpr) : rollExpression(damageExpr);
             damage = roll.total;
-            damageDisplay = `${damageExprRaw} = ${damage}${isCrit ? ' (doubled)' : ''}`;
+            damageDisplay = `${damageExprFolded} = ${damage}${isCrit ? ' (doubled)' : ''}`;
         }
     }
 

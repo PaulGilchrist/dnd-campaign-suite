@@ -5,7 +5,7 @@
 // bardicInspirationState.test.js (#2073); expression tokens in
 // automationExpressions.test.js (#2090); execution payloads in
 // services/automation/handlers/class-bard/*. All fixtures here are synthetic.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { bardicHandlers } from './bardic.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
@@ -14,22 +14,34 @@ describe('bardicHandlers.bardic_inspiration – envelope', () => {
         // Feature tries to override hardcoded/ignored fields: type,
         // hasAutomation, usesMax (builder derives usesMax only from
         // uses_expression — explicit uses fields must not leak through).
-        const feature = makeFeature({
-            type: 'custom_override',
-            hasAutomation: false,
-            usesMax: 99,
-            uses: 42,
-        })
-        expect(bardicHandlers.bardic_inspiration(feature, BASE_STATS)).toEqual({
-            type: 'bardic_inspiration',
-            name: 'Test Feature',
-            range: '60_ft',
-            action: 'bonus_action',
-            usesMax: 0,
-            usesRecharge: 'long_rest',
-            dieSize: 6,
-            hasAutomation: true,
-        })
+        // Owner ruling 1.5 migration (2026-12-21): BASE_STATS carries NO
+        // class data, so the builder's validate-first die refusal fires —
+        // the envelope carries dieSize: null (the fabricated 6 is DELETED)
+        // + one loud console.error (a character whose features carry the
+        // bardic_inspiration automation but whose class data lost the die
+        // is a data defect).
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            const feature = makeFeature({
+                type: 'custom_override',
+                hasAutomation: false,
+                usesMax: 99,
+                uses: 42,
+            })
+            expect(bardicHandlers.bardic_inspiration(feature, BASE_STATS)).toEqual({
+                type: 'bardic_inspiration',
+                name: 'Test Feature',
+                range: '60_ft',
+                action: 'bonus_action',
+                usesMax: 0,
+                usesRecharge: 'long_rest',
+                dieSize: null,
+                hasAutomation: true,
+            })
+            expect(errSpy).toHaveBeenCalledTimes(1)
+        } finally {
+            errSpy.mockRestore()
+        }
     })
 
     it('honours explicit automation fields for range/action/recharge', () => {
@@ -39,7 +51,10 @@ describe('bardicHandlers.bardic_inspiration – envelope', () => {
             action: 'action',
             recharge: 'short_rest',
         })
-        const result = bardicHandlers.bardic_inspiration(feature, BASE_STATS)
+        // Valid level-matching die keeps this routing pin pure (the die
+        // refusal lane is pinned below — owner ruling 1.5).
+        const stats = { ...BASE_STATS, class: { class_levels: [{ level: 5, bardic_die: 6 }] } }
+        const result = bardicHandlers.bardic_inspiration(feature, stats)
 
         expect(result.range).toBe('30_ft')
         expect(result.action).toBe('action')
@@ -52,33 +67,64 @@ describe('bardicHandlers.bardic_inspiration – envelope', () => {
     ])('derives usesMax through evaluateAutoExpression(%s) as a number', (expr, expected) => {
         // BASE_STATS.proficiency = 3; token semantics canonical in #2090 —
         // this lane pins only that the envelope carries a resolved NUMBER.
+        // Valid level-matching die keeps the uses pin pure (the die refusal
+        // lane is pinned below — owner ruling 1.5).
         const feature = makeFeature({ type: 'bardic_inspiration', uses_expression: expr })
-        const result = bardicHandlers.bardic_inspiration(feature, BASE_STATS)
+        const stats = { ...BASE_STATS, class: { class_levels: [{ level: 5, bardic_die: 6 }] } }
+        const result = bardicHandlers.bardic_inspiration(feature, stats)
         expect(result.usesMax).toBe(expected)
     })
 
     // Builder's own selection preference (synthetic fixtures — disk ladder
     // truth is pinned from disk in bardicInspirationState.test.js, #2073):
-    // exact-level match > bardic_die > class_specific fallback > 6.
+    // exact-level match, then the ruleset-correct key (owner ruling 1.5:
+    // 2024 flat bardic_die first; 5e class_specific.bardic_inspiration_die).
     it.each([
         ['level-matching entry wins', [{ level: 5, bardic_die: 8 }], 8],
-        ['non-matching level entries are ignored', [{ level: 3, bardic_die: 8 }, { level: 10, bardic_die: 12 }], 6],
-        ['zero bardic_die falls through to class_specific', [{ level: 5, bardic_die: 0, class_specific: { bardic_inspiration_die: 10 } }], 10],
+        ['5e class_specific key resolves when the flat key is absent', [{ level: 5, class_specific: { bardic_inspiration_die: 10 } }], 10],
         ['bardic_die preferred over class_specific', [{ level: 5, bardic_die: 8, class_specific: { bardic_inspiration_die: 10 } }], 8],
-        ['entry without die keys defaults', [{ level: 5 }], 6],
     ])('dieSize: %s', (_label, classLevels, expected) => {
         const stats = { ...BASE_STATS, class: { ...BASE_STATS.class, class_levels: classLevels } }
         const feature = makeFeature({ type: 'bardic_inspiration' })
         expect(bardicHandlers.bardic_inspiration(feature, stats).dieSize).toBe(expected)
     })
 
-    it('defaults dieSize to 6 when class data is empty or missing', () => {
+    // Owner ruling 1.5 (2026-12-21 — FLIPPED): the `|| 6` tail is DELETED.
+    // Every no-die / corrupt-die face → dieSize: null + one loud
+    // console.error (never a fabricated d6; an authored 0 is corrupt and
+    // NEVER falls through to the other ruleset's key). (Was: "non-matching
+    // level entries are ignored → 6", "zero bardic_die falls through to
+    // class_specific → 10", "entry without die keys defaults → 6" — bare
+    // behavioral pins of the deleted fallback, migrated per the no-legacy
+    // policy.)
+    it.each([
+        ['non-matching level entries are ignored', [{ level: 3, bardic_die: 8 }, { level: 10, bardic_die: 12 }]],
+        ['zero bardic_die is corrupt — no fall-through to class_specific', [{ level: 5, bardic_die: 0, class_specific: { bardic_inspiration_die: 10 } }]],
+        ['entry without die keys', [{ level: 5 }]],
+    ])('dieSize refuses loudly: %s', (_label, classLevels) => {
+        const stats = { ...BASE_STATS, class: { ...BASE_STATS.class, class_levels: classLevels } }
         const feature = makeFeature({ type: 'bardic_inspiration' })
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            expect(bardicHandlers.bardic_inspiration(feature, stats).dieSize).toBeNull()
+            expect(errSpy).toHaveBeenCalledTimes(1)
+        } finally {
+            errSpy.mockRestore()
+        }
+    })
 
-        expect(bardicHandlers.bardic_inspiration(
-            feature, { ...BASE_STATS, class: { class_levels: [] } }).dieSize).toBe(6)
-        expect(bardicHandlers.bardic_inspiration(
-            feature, { ...BASE_STATS, class: undefined }).dieSize).toBe(6)
+    it('dieSize refuses loudly when class data is empty or missing', () => {
+        const feature = makeFeature({ type: 'bardic_inspiration' })
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            expect(bardicHandlers.bardic_inspiration(
+                feature, { ...BASE_STATS, class: { class_levels: [] } }).dieSize).toBeNull()
+            expect(bardicHandlers.bardic_inspiration(
+                feature, { ...BASE_STATS, class: undefined }).dieSize).toBeNull()
+            expect(errSpy).toHaveBeenCalledTimes(2)
+        } finally {
+            errSpy.mockRestore()
+        }
     })
 })
 

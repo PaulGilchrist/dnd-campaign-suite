@@ -13,7 +13,8 @@ import { render, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 54, rolls: [7, 2, 3, 7, 6, 5, 7, 2, 1, 6, 3, 5], modifier: 0 })),
   rollExpressionMaximized: vi.fn(() => ({ total: 54, rolls: [], modifier: 0 })),
 }));

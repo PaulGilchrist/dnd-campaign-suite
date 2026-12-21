@@ -81,9 +81,13 @@
  *   the payload (:54). Proficiency is now GUARDED (buildSaveDc `|| 0`): the old NaN arm flipped
  *   to DC 12. A contract-less row (undefined action / no automation) abstains honestly (null —
  *   the #629 absent-renders-null idiom, :32 guard); production rows always carry automation.
- * - jsx:17: `classLevel?.martial_arts_die || 4` collapses a legitimate 0 to d4 (benign: no d0
- *   exists). The old `?.bonus || 0` inline legs are gone with the computation; a negative bonus
- *   now survives via getAbilityModifier's `?? 0` (abilityLookup.js:22 — ?? defaults only nullish;
+ * - jsx:17 (fixpass#935, owner ruling 2026-12-21 THEME 1.1 — FLIPPED): the
+ *   `classLevel?.martial_arts_die || 4` fabrication is DELETED — an absent/0 die
+ *   rides through ABSENT ('3dundefined' / '3d0') to the shared SaveAttackAoeModal
+ *   corrupt-damage gate, which refuses it loudly with zero writes (never a silent
+ *   0-damage roll after the Focus cost is paid). The old `?.bonus || 0` inline legs
+ *   are gone with the computation; a negative bonus now survives via
+ *   getAbilityModifier's `?? 0` (abilityLookup.js:22 — ?? defaults only nullish;
  *   −3 stays −3 → DC 8). Both arms pinned.
  * - jsx:62-64: handleAoeClose has NO idempotency guard and strips args (`onClose()` with zero
  *   args) while Cancel (`onClick={onClose}`, jsx:103) forwards the raw click event. Both arms
@@ -351,10 +355,8 @@ describe('ElementalBurstModal', () => {
     describe('martial arts die resolution (jsx:15-18)', () => {
         it.each([
             { level: 17, class: LEVEL_17_CLASS, die: 8, why: 'level-17 entry d8' },
-            { level: 99, class: Object.freeze({ class_levels: Object.freeze([]) }), die: 4, why: 'no match → fallback d4' },
-            { level: 5, class: undefined, die: 4, why: 'class undefined → ?. chain → d4' },
-            { level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 0 })]) }), die: 4, why: 'die 0 collapses through || 4 (no d0 exists)' },
             { level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 8 }), Object.freeze({ level: 5, martial_arts_die: 4 })]) }), die: 8, why: 'find() takes the FIRST matching level' },
+            { level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 0 })]) }), die: '0', why: 'a 0-byte die rides through as d0 — no d4 fabrication (no d0 exists; the shared gate refuses it)' },
         ])('level $level resolves $die — $why', ({ level, class: cls, die }) => {
             const { container } = renderModal({ playerStats: statsWith({ level, class: cls }) });
             expect(noteLine(container)).toBe(noteSentence(die));
@@ -364,6 +366,34 @@ describe('ElementalBurstModal', () => {
             renderModal({ playerStats: statsWith({ level: 17, class: LEVEL_17_CLASS }) });
             chooseType('Fire');
             expect(aoeProps().damage).toBe('3d8');
+        });
+
+        // fixpass#935 (owner ruling 2026-12-21 THEME 1.1 — #929): the deleted
+        // `|| 4` fabrication no longer launders an absent/0 die into d4 — the
+        // junk rides through ABSENT to the shared SaveAttackAoeModal corrupt-
+        // damage gate, which refuses it loudly with zero writes (that lane's
+        // refusal pins own the gate face). The chooser surfaces the absence
+        // honestly: the note's `3d{die}` JSX interpolation renders the absent
+        // die as NOTHING (broken '3d' copy), while the payload formula (a
+        // template literal) carries the '3dundefined' junk the gate refuses.
+        it.each([
+            ['no class_levels entry matches', { level: 99, class: Object.freeze({ class_levels: Object.freeze([]) }) }],
+            ['class undefined', { level: 5, class: undefined }],
+        ])('an absent die (%s) renders the broken "3d" note copy — no d4 fabrication', (_label, stats) => {
+            const { container } = renderModal({ playerStats: statsWith(stats) });
+            expect(noteLine(container)).toBe('On a failed save, a creature takes 3d damage of the chosen type. On a successful save, a creature takes half as much damage.');
+        });
+
+        it('an absent die rides the payload as 3dundefined — no d4 fabrication', () => {
+            renderModal({ playerStats: statsWith({ level: 99, class: Object.freeze({ class_levels: Object.freeze([]) }) }) });
+            chooseType('Fire');
+            expect(aoeProps().damage).toBe('3dundefined');
+        });
+
+        it('a 0-byte die rides the payload as 3d0 — no d4 fabrication', () => {
+            renderModal({ playerStats: statsWith({ level: 5, class: Object.freeze({ class_levels: Object.freeze([Object.freeze({ level: 5, martial_arts_die: 0 })]) }) }) });
+            chooseType('Fire');
+            expect(aoeProps().damage).toBe('3d0');
         });
     });
 

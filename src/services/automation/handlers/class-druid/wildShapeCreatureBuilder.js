@@ -142,6 +142,20 @@ export async function activateWildShape(druidName, baseMonster, druidStats, camp
     if (isMoonDruid) amount = 3 * amount;
     setTempHp(druidName, amount, campaignName);
 
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion): temp HP is neither the heal hp_change
+    // family nor a bare ability_use — the form's temp-HP grant rides temp_hp
+    // with the family's canonical stamps. The activation row (ability_use)
+    // keeps its own event; this is the sibling grant row.
+    addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: druidName,
+        amount,
+        sourceName: 'Wild Shape',
+        description: `${druidName} assumes beast form and gains ${amount} temporary hit points from Wild Shape.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[wildShapeCreatureBuilder:log-error]', e); });
+
     if (isMoonDruid) {
         await applyCircleOfTheMoon(combatSummary, druidName, baseMonster, druidStats, campaignName);
     }

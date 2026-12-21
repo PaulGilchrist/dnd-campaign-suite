@@ -55,6 +55,18 @@ vi.mock('../../common/damageRollback.js', () => ({
   addTargetResult: vi.fn(),
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this lane owns the handler's
+// CONSULTATION of the roster-based gate (placed AFTER the existing cs-row
+// isImmuneToParalysis bestiary gate, which player cs rows never satisfy), not the
+// oracle's faces (charmImmunity.test.js owns those). importActual-spread keeps
+// every other export real (the #990 / DURABLE-INFRA discipline); the false default
+// keeps every pre-existing pin byte-identical.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { handle, HOLD_REPEAT_SAVE_MARKER } from './holdMonsterHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
@@ -64,6 +76,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addEntry } from '../../../ui/logService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'TestCampaign';
 const casterName = 'TestCaster';
@@ -507,6 +520,68 @@ describe('holdMonsterHandler.handle', () => {
       await vi.waitFor(() => {
         expect(errorSpy).toHaveBeenCalledWith('[holdMonster] Error:', expect.any(Error));
       });
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). The existing isImmuneToParalysis gate is the
+  // BESTIARY/cs-row channel (player cs rows are minimal — no immunities key), so a
+  // 2024 PC's DECLARED Paralyzed immunity is NOT covered there; this roster-based
+  // 2024 gate is ADDITIVE (placed after the existing gate). Hold carries NO
+  // per-spell immunity clause in either edition → STANDS ALONE. PER-TARGET.
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    const playerCtx = {
+      creatures: [
+        { name: 'Goblin', type: 'player' },
+        { name: casterName, gridX: 5, gridY: 10, senses: [] },
+      ],
+      players: [{ name: casterName, gridX: 5, gridY: 10 }],
+      placedItems: [],
+    };
+
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Paralyzed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO paralyzed writes, counts as saved', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      getCombatContext.mockResolvedValue(playerCtx);
+
+      const result = await handle(makeAction({}, { holdMonsterTargets: ['Goblin'] }), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [{ name: 'Goblin' }], 'paralyzed');
+      // No save prompt is armed for an immune target.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-hold-monster',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Hold Monster (immune to the Paralyzed condition).',
+      }));
+      // ZERO paralyzed condition write, NO expiration.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('1 creature(s) saved');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (5.7 oracle false → prompt armed, paralyzed on fail)', async () => {
+      isConditionImmune2024.mockResolvedValue(false);
+      getCombatContext.mockResolvedValue(playerCtx);
+
+      await handle(makeAction({}, { holdMonsterTargets: ['Goblin'] }), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'paralyzed');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['paralyzed'], campaignName);
     });
   });
 });

@@ -4,7 +4,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, resolveSaveLaneDefenses, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { registerTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
-import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, buildSaveDc } from '../../../services/automation/common/savePrompt.js';
 import { dismissedNoEffectResult, saveEquationText } from './shared/AreaEffectSaveFlow.utils.js';
 import { getAffectedCreatures } from '../../../services/rules/combat/aoeService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
@@ -427,8 +427,31 @@ function refusePlayerSaveResolution({ campaignName, targetName, promptId, reason
     setPendingPrompts(prev => prev.filter(p => p.promptId !== promptId));
 }
 
-function computeAttunementSaveDc(playerStats) {
-    return 8 + (playerStats.abilities?.find(a => a.name === 'Wisdom')?.bonus || 0) + playerStats.proficiency;
+// owner ruling 6.5 (2026-12-21): the save DC is read from the row's saveDc
+// contract via the CANONICAL builder (buildSaveDc — savePrompt.js, the single
+// source the spell/maneuver handlers ride), NEVER the hardcoded
+// 8 + Wisdom + proficiency formula this function used to fabricate. The 2024
+// row's contract is saveDc:'ability' + saveAbility:'WIS' (the Monk's Focus DC
+// rule: 8 + Wisdom modifier + Proficiency Bonus). Validate-first: a row whose
+// contract is unresolvable (no saveDc:'ability' + saveAbility, or no
+// playerStats) refuses LOUDLY — console.error + null — and the component's
+// refusal face then rolls nothing and writes nothing. That kills the null→0
+// silent-success laundering: a null DC in the `saveTotal >= saveDc` comparison
+// coerces to 0 and EVERY save would silently pass. buildSaveDc's own fallbacks
+// (DC 10, saveAbility 'CON') never fire here — this guard refuses first
+// (no-fallback law).
+function computeAttunementSaveDc(action, playerStats) {
+    const auto = action?.automation;
+    if (!auto || auto.saveDc !== 'ability' || !auto.saveAbility || !playerStats) {
+        console.error('[ElementalAttunementModal] Elemental Attunement automation row carries no resolvable save DC contract — refusing to compute a DC (expected saveDc: \'ability\' + saveAbility)', {
+            actionName: action?.name,
+            saveDc: auto?.saveDc ?? null,
+            saveAbility: auto?.saveAbility ?? null,
+            hasPlayerStats: playerStats != null,
+        });
+        return null;
+    }
+    return buildSaveDc(auto, playerStats);
 }
 
 // W10(a) owner ruling (2026-12-18) — honest failure copy for the resolve-failure
@@ -608,7 +631,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
 
     const elementData = chosenElement ? ELEMENT_DATA[chosenElement] : null;
     const saveType = elementData?.saveType || 'DEX';
-    const saveDc = computeAttunementSaveDc(playerStats);
+    const saveDc = computeAttunementSaveDc(action, playerStats);
     const resolveFailureNote = resolveFailure ? resolveFailureNoteText(resolveFailure) : null;
 
     // fix#229 sweep: removed no-op unmount effect resetting six LOCAL useState values
@@ -1137,6 +1160,33 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
+
+    // owner ruling 6.5 (2026-12-21) — validate-first DC refusal face. The row's
+    // saveDc contract is unresolvable (computeAttunementSaveDc returned null:
+    // missing saveDc:'ability' + saveAbility, or no playerStats). This face
+    // REPLACES every phase face, so the phase machine never advances, no save
+    // is rolled, and nothing is written — the null→0 silent-success laundering
+    // is dead (a null DC never reaches the `saveTotal >= saveDc` comparison).
+    // Honest copy (W10(a) discipline): what happened + what the player can do;
+    // Cancel is the file's own dismissal idiom (handleSkip → onClose).
+    if (saveDc === null) {
+        return (
+            <div className="sp-overlay" ref={overlayRef}>
+                <div className="sp-modal">
+                    <div className="sp-header">
+                        <i className="fa-solid fa-wand-magic-sparkles"></i> Elemental Attunement
+                    </div>
+                    <div className="sp-body">
+                        <p>The Elemental Attunement automation row carries no resolvable save DC contract. The row must declare a saveDc of 'ability' with a saveAbility.</p>
+                        <p className="sp-note">No saves were rolled and no effects were written. Cancel to close without applying anything.</p>
+                    </div>
+                    <div className="sp-actions">
+                        <button className="sp-dismiss-btn" onClick={handleSkip} type="button">Cancel</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     // W10(a) owner ruling (2026-12-18) — family face 2: the map-load failure
     // ERROR SCREEN. Honest copy: what happened (the map could not be loaded, so

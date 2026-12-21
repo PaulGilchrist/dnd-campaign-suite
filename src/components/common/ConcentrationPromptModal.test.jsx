@@ -101,7 +101,9 @@ function makeRoller(extra = {}) {
   };
 }
 
-const CON_ADVANTAGE_MOD = { source: 'Oath of Devotion', target: 'concentration_saving_throws', effect: 'advantage', abilities: ['CON'] };
+// Mirrors the REAL 2024 producer: the War Caster feat's conditional_advantage
+// automation (public/data/2024/feats.json) as a collectSaveModifiers row.
+const CON_ADVANTAGE_MOD = { source: 'War Caster', target: 'concentration_saving_throws', effect: 'advantage', abilities: ['CON'] };
 const BREAKER_ATTACKER = {
   name: 'Elarielle',
   saveModifiers: [{ source: 'Mage Slayer', target: 'saving_throw', condition: 'concentration_breaker', effect: 'disadvantage', abilities: ['CON'] }],
@@ -338,7 +340,7 @@ describe('ConcentrationPromptModal', () => {
       rawRolls: [5, 12],
       roll: 12,
       total: 15,
-      advantageSources: ['Oath of Devotion'],
+      advantageSources: ['War Caster'],
     }));
   });
 

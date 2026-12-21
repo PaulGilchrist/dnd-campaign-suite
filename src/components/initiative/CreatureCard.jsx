@@ -36,6 +36,10 @@ import { resolveSpeedFeet } from '../../services/combat/turnState.js'
 import { hasRepeatSaveMarker, dispatchGatedRepeatSaveClick, BLINDNESS_DEAFNESS_REPEAT_SAVE_MARKER } from '../../services/rules/features/blindnessDeafnessService.js'
 import { HOLD_REPEAT_SAVE_MARKER } from '../../services/automation/handlers/spells/holdMonsterHandler.js'
 import TargetSelect from './TargetSelect.jsx'
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): the GM trigger surface
+// (badge onClick → picker) + the dispense leg (badge ×).
+import SymbolTriggerModal from './SymbolTriggerModal.jsx'
+import { dispelSymbolGlyph } from '../../services/automation/handlers/spells/symbolHandler.js'
 import { writeTargetEffectsBucket, resolveTeTarget, warnUnresolvedTeRow } from '../../services/combat/conditions/targetEffectsBucket.js'
 
 const STARRY_CONSTELLATION_NOTES = {
@@ -551,6 +555,47 @@ function WrathOfTheSeaBadge({ creature, isLocalhost, campaignName }) {
     )
 }
 
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): the armed/active glyph
+// surface on the caster's card. One badge per standing Symbol record
+// (activeBuffs, effect 'symbol' — the symbolHandler armed-state lane); the
+// GM (isLocalhost) clicks the badge to TRIGGER the glyph (the picker selects
+// the creatures in the 60-ft sphere — the ruling's documented approximation)
+// and the × dispels it ("until dispelled or triggered" — the class-5
+// GM-manual ender). StarryFormBadge/WrathOfTheSeaBadge idiom twin.
+function SymbolGlyphBadges({ creature, isLocalhost, campaignName, allCreatures, characters }) {
+    const symbolBuffs = useRuntimeValue(creature.name, 'activeBuffs', campaignName) || [];
+    const records = Array.isArray(symbolBuffs) ? symbolBuffs.filter(b => b && b.effect === 'symbol') : [];
+    const [triggerRecord, setTriggerRecord] = useState(null);
+    if (!records.length) return null;
+    return (
+        <>
+            {records.map(record => (
+                <CreatureBadge
+                    key={record.name}
+                    icon='fa-scroll'
+                    label={`Symbol: ${record.label} — ${record.phase === 'active' ? 'Active' : 'Armed'}`}
+                    cls='effect-neutral'
+                    tooltip={`Symbol (${record.label}): when triggered, each creature in the 60-foot sphere makes a ${record.saveType} save (DC ${record.saveDc}). ${record.phase === 'active' ? 'The glyph is glowing — its 10-minute duration is running' : 'The glyph is armed until dispelled or triggered'} — the GM triggers it and selects the creatures in the sphere.`}
+                    onClick={isLocalhost ? () => setTriggerRecord(record) : undefined}
+                    removable={isLocalhost}
+                    onRemove={() => dispelSymbolGlyph({ casterName: creature.name, glyphKey: record.glyph, campaignName })}
+                />
+            ))}
+            {triggerRecord && createPortal(
+                <SymbolTriggerModal
+                    record={triggerRecord}
+                    casterName={creature.name}
+                    campaignName={campaignName}
+                    creatures={allCreatures || []}
+                    characters={characters || []}
+                    onClose={() => setTriggerRecord(null)}
+                />,
+                document.body
+            )}
+        </>
+    )
+}
+
 // CLA-023 (owner ruling 2026-12-14 — option C): GM-declared magical weapons.
 // Idiom twin of WrathOfTheSeaBadge (runtime-flag display + localhost removal),
 // minus the player-type gate — any row on the board can wield a magical weapon.
@@ -857,6 +902,7 @@ function ConditionsSection({
             <AnimalShapesBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={animalShapesActive} />
             <ShapechangeBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={shapechangeActive} />
             <StarryFormBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
+            <SymbolGlyphBadges creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} allCreatures={allCreatures} characters={characters} />
             <WrathOfTheSeaBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <MagicalWeaponBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <SanctuaryBadge creature={creature} sanctuaryInfo={sanctuaryInfo} isLocalhost={isLocalhost} campaignName={campaignName} />

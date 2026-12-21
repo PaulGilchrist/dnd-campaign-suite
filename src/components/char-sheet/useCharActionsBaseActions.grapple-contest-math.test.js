@@ -21,6 +21,7 @@ const lv20AthleticsBarbarian = {
     ...basePlayerStats,
     name: 'DraconicDragon',
     level: 20,
+    proficiency: 6, // THEME 2.5: trunk PB for level 20 (overrides basePlayerStats' level-5 PB)
     class: { name: 'Barbarian' },
     skillProficiencies: ['Athletics'],
     abilities: [

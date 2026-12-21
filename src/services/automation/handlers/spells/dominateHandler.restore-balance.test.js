@@ -21,8 +21,8 @@
 // (restoreBalanceState.test.js); rollNpcSave's mode math
 // (charmSpellUtils.metamagic-disadvantage.test.js); the trio's cast-seam/clock
 // canon (dominateHandler.beast/person/monster.test.js); the compulsion gate
-// twin (compulsionHandler's own seam pins — the same asymmetry still pinned
-// THERE, reported as a #23 follow-on, not touched by this fix).
+// twin (compulsionHandler.restore-balance.test.js — the same Heightened
+// asymmetry was flipped THERE too; both twins now share this shape).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const logEntries = [];

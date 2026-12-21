@@ -143,10 +143,20 @@ describe('StepsOfTheFeyTauntModal - Refreshing Step', () => {
         expect(setTempHp).toHaveBeenCalledWith('FeyTrickster', tempHp, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', expectedRemaining, 'test-campaign');
-        // Regression: the resolution must log to the campaign log exactly once
-        // with full bytes (app rule "every automation must log"); the temp-HP
-        // and decrement writes precede the log.
-        expect(addEntry).toHaveBeenCalledTimes(1);
+        // Regression: the resolution must log to the campaign log with full
+        // bytes (app rule "every automation must log"); the temp-HP and
+        // decrement writes precede the logs. Ruling 4.5 conversion: the grant
+        // now rides the dedicated temp_hp row class (W-LOGFAMILY digest #7) as
+        // a SIBLING of the ability_use row — both rows keep their context.
+        expect(addEntry).toHaveBeenCalledTimes(2);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'temp_hp',
+            targetName: 'FeyTrickster',
+            amount: tempHp,
+            sourceName: featureName,
+            description: `FeyTrickster gained ${tempHp} Temporary Hit Points from ${featureName}'s Refreshing Step.`,
+            timestamp: expect.any(Number),
+        });
         expect(addEntry).toHaveBeenCalledWith('test-campaign', {
             type: 'ability_use',
             characterName: 'FeyTrickster',

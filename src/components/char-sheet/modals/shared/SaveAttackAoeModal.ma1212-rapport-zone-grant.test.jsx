@@ -20,7 +20,8 @@ import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 import monstersData from '../../../../../public/data/monsters.json';
 import { zoneTeForAction } from '../../../encounter/MonsterCardModal.jsx';
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 10, rolls: [3, 3, 4], modifier: 0 })),
   rollExpressionMaximized: vi.fn(() => ({ total: 10, rolls: [], modifier: 0 })),
 }));

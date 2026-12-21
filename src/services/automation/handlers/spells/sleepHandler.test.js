@@ -53,6 +53,18 @@ vi.mock('../../../rules/features/sleepService.js', () => ({
   stageSleepTargets: vi.fn(() => Promise.resolve([])),
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this lane owns the handler's
+// CONSULTATION of the gate (placed AFTER isSleepImmune, which covers the
+// sleep-specific profile but NOT a 2024 declared Incapacitated immunity), not the
+// oracle's faces (charmImmunity.test.js owns those). importActual-spread keeps
+// every other export real (the #990 / DURABLE-INFRA discipline); the false default
+// keeps every pre-existing pin byte-identical.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 // Canonical dice lane mock (fix#169 recipe): the NPC auto-save d20 arrives via
 // diceRoller.rollD20 — npcRollFail/Success are now exact-face seed pins, the
 // old Math.random floor-boundary rigs (0 → roll 1, 0.999 → roll 20) are retired.
@@ -67,6 +79,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { isSleepImmune, stageSleepTargets } from '../../../rules/features/sleepService.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -415,6 +428,70 @@ describe('sleepHandler.handle', () => {
       expect(saveLog.description).toBe('Thug 1 failed its WIS save (DC 17) against Magical Slumber.');
       expect(result.payload.name).toBe('Magical Slumber');
       expect(result.payload.description).toBe('Magical Slumber (DC 17): 1 Incapacitated until end of next turn, 0 succeeded.');
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Sleep stages Incapacitated (the PHB condition
+  // this effect imposes; the later Unconscious escalation rides the turn-end
+  // repeat-save lane, foreign). isSleepImmune covers the sleep-specific profile
+  // but NOT a 2024 declared Incapacitated immunity, so this gate is ADDITIVE
+  // (placed after isSleepImmune). PER-TARGET. A PLAYER target is used so the
+  // gate suppression is observable (the createSaveListener prompt lane).
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    const playerCtx = {
+      creatures: [
+        { name: 'Goblin', type: 'player' },
+        { name: 'TestCaster', type: 'player', gridX: 5, gridY: 10 },
+      ],
+      players: [{ name: 'TestCaster', gridX: 5, gridY: 10 }],
+      placedItems: [],
+    };
+
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Incapacitated-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, ZERO staging, counted as auto-succeeded', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      getCombatContext.mockResolvedValue(playerCtx);
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [{ name: 'Goblin' }], 'incapacitated');
+      // The sleep-specific gate was consulted first (stayed dark); the 5.7 gate is
+      // the enforcing face.
+      expect(isSleepImmune).toHaveBeenCalled();
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-sleep',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Sleep (immune to the Incapacitated condition).',
+      }));
+      // The suppressed target is never staged (no Incapacitated, no turn-end ladder).
+      expect(stageSleepTargets).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('1 auto-succeeded');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (5.7 oracle false → prompt armed)', async () => {
+      isConditionImmune2024.mockResolvedValue(false);
+      getCombatContext.mockResolvedValue(playerCtx);
+      createSaveListener.mockReturnValue({ promptId: 'sleep-prompt', promise: Promise.resolve({ success: true }) });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'player' }, [], 'incapacitated');
+      expect(createSaveListener).toHaveBeenCalled();
     });
   });
 });

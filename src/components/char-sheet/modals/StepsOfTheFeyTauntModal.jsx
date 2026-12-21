@@ -232,6 +232,18 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         const remainingSuffix = await decrementCount();
         const tempHpRoll = Math.floor(Math.random() * 10) + 1;
         setTempHp(playerName, tempHpRoll, campaignName);
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7; ruling 4.5 conversion — composite split): the grant rides
+        // temp_hp with the family's canonical stamps; the ability_use row
+        // below keeps the free-cast event (sibling row — no context lost).
+        addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName: playerName,
+            amount: tempHpRoll,
+            sourceName: featureName,
+            description: `${playerName} gained ${tempHpRoll} Temporary Hit Points from ${featureName}'s Refreshing Step.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[stepsOfTheFey] Error logging refreshing step temp HP:', e); });
         const move = await applyMistyStepTokenMove('Refreshing Step');
 
         addEntry(campaignName, {

@@ -580,7 +580,7 @@ function buildOpportunityAttackRefusal(target, campaignName, playerName) {
  *  trigger resolution (bug-monster-oa-resolution-auto-missed-by-melee-range-
  *  gate) passes the MARKED MOVER as explicit target — the marker pins the roll
  *  to the provoking mover, so the gate checks that mover, never a stale arming.
- *  Returns the resolved defender name alongside the refusal so the SAME board
+ *  Returns the resolved target name alongside the refusal so the SAME board
  *  lookup feeds the Speedy disadvantage fold (one getCombatContext per press). */
 async function resolveOpportunityAttackRefusal(campaignName, playerName, explicitTargetName = null) {
     try {
@@ -599,11 +599,18 @@ async function resolveOpportunityAttackRefusal(campaignName, playerName, explici
 /** 2024 Speedy feat (Agile Movement) consult for the OA press. The combatSummary
  *  creature row carries NO `automation` key (mount-merge keeps display fields
  *  only), so a hasPassiveEffect(row) read was permanently false — the pre-fix
- *  inert advisory. Consult the defender's DERIVED stats through the campaign
- *  characters list, the exact `character?.computedStats || character` lookup
- *  behind the Initiative "OA Disadv" badge (Initiative.jsx). A mover with no
- *  character file (a bestiary monster) has no derived passives to consult. */
-function defenderHasSpeedyOaDisadvantage(targetName, characters) {
+ *  inert advisory. Consult the OA TARGET'S DERIVED stats through the campaign
+ *  characters list — RAW: "Opportunity Attacks have Disadvantage against you"
+ *  (the Speedy holder IS the OA's target — the mover in this lane's framing),
+ *  the exact `character?.computedStats || character` lookup behind the
+ *  Initiative "OA Disadv" badge (Initiative.jsx). A mover with no character
+ *  file (a bestiary monster) has no derived passives to consult. Owner ruling
+ *  4.7(b) trace (2026-12-21): renamed from `defenderHasSpeedyOaDisadvantage`
+ *  — the consulted creature is the OA's TARGET, never the sheet-holder (this
+ *  lane's marker/engine terminology reserves "defender" for the OA presser);
+ *  the consult side was always RAW-correct, the old name taught the wrong
+ *  role. */
+function oaTargetHasSpeedyDisadvantage(targetName, characters) {
     if (!targetName) return false;
     const character = (characters || []).find(c => c && c.name === targetName);
     if (!character) return false;
@@ -795,9 +802,9 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
         }
         const attackRoll = pickOpportunityAttackRoll(playerStats);
         if (attackRoll) {
-            // Speedy defender (Agile Movement): the OA still fires — RAW it
+            // Speedy OA target (Agile Movement): the OA still fires — RAW it
             // rolls with Disadvantage; ledger names the rule (audit honesty).
-            const speedy = defenderHasSpeedyOaDisadvantage(targetName, characters);
+            const speedy = oaTargetHasSpeedyDisadvantage(targetName, characters);
             if (speedy) {
                 addEntry(campaignName, buildSpeedyOaDisadvantageLog({ attackerName: playerStats.name, moverName: targetName, actionName: attackRoll.name }))
                     .catch((e) => { console.error('[CharReactions:Speedy-log-error]', e); });
@@ -855,9 +862,9 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
             return;
         }
         // Speedy mover (Agile Movement): the marked-mover OA rolls with FORCED
-        // Disadvantage — the marker already pinned the defender (bug-speedy-
+        // Disadvantage — the marker already pinned the mover (bug-speedy-
         // oa-disadvantage-inert).
-        const speedy = defenderHasSpeedyOaDisadvantage(marker.mover, characters);
+        const speedy = oaTargetHasSpeedyDisadvantage(marker.mover, characters);
         if (speedy) {
             addEntry(campaignName, buildSpeedyOaDisadvantageLog({ attackerName: playerStats.name, moverName: marker.mover, actionName: attackRoll.name }))
                 .catch((e) => { console.error('[CharReactions:Speedy-log-error]', e); });

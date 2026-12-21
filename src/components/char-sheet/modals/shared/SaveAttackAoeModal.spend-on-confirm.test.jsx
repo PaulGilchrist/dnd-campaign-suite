@@ -23,7 +23,8 @@ import { isApplyBusy, setApplyBusy } from './areaEffectModalInstances.js';
 
 // ── Mocked modules (data seams only — same set as the overlay sibling) ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(),
   rollExpressionMaximized: vi.fn(),
 }));

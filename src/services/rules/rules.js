@@ -7,7 +7,7 @@ import { getActions } from './rules-actions.js';
 import { getProficiencies } from './rules-proficiencies.js';
 import { getArmorClass } from './rules-armorClass.js';
 import { getLanguages } from './rules-languages.js';
-import { getMagicItems, applyMagicItemSaveBonuses } from './rules-magicItems.js';
+import { getMagicItems, applyMagicItemSaveBonuses, applyMagicItemAbilityScoreBonuses } from './rules-magicItems.js';
 import { applyFightingStyleReactions5e, applyFightingStyleReactions2024, applyFightingStyleSpecialActions5e, applyFightingStyleSpecialActionsUniversal, addFightingStyleFeatFeatures, addBackgroundFeatures, sortActionArrays } from './rules-fightingStyles.js';
 import { addHunterPreyAttack } from './rules-hunterPrey.js';
 import { computeInitiative } from './rules-initiative.js';
@@ -357,6 +357,32 @@ function addShadowTouchedFreeCasts(playerStats) {
     playerStats.automation.specialActions.push(stAutomationEntry);
 }
 
+// THEME 2.5 (owner ruling 2026-12-21 — .opencode/plans/owner-rulings-2026-12-21.md
+// item 2.5): the proficiency-lane unification fold. bonuses.proficiency_bonus
+// (Ioun Stone of Mastery, +1) folds into playerStats.proficiency — called from
+// the getPlayerStats trunk right after the magic-item catalog resolves, before
+// EVERY proficiency consumer (getAbilities, getSpellAbilities, getAttacks, the
+// cast lane) reads the one trunk field. Until this fold the stone was a
+// zero-consumer RAW claim; the inline recomputers in abilityCalc/attackCalc/
+// CharAbilities/useCharActionsBaseActions/SpellDetailPopup now read this field,
+// so the +1 applies UNIFORMLY (saves, skills, weapon attacks, spell DCs, roll
+// buttons). Validate-first fleet idiom: a non-numeric declaration is refused
+// loudly with zero fold (no-fallback law). 5e getMagicItems returns null for an
+// empty inventory — the canonical no-items shape, no fold.
+function applyMagicItemProficiencyBonus(playerStats) {
+    const magicItems = playerStats.inventory.magicItems;
+    if (!magicItems) return;
+    for (const item of magicItems) {
+        const bonus = item.bonuses?.proficiency_bonus;
+        if (bonus === undefined) continue; // no declaration — the normal catalog shape
+        if (typeof bonus !== 'number') {
+            console.error('rules: magic item declares a non-numeric proficiency_bonus —', item.name, bonus);
+            continue;
+        }
+        playerStats.proficiency += bonus;
+    }
+}
+
 const rules = {
      // === SHARED METHODS (identical in both rulesets) ===
 
@@ -444,6 +470,14 @@ const rules = {
           applyPowerfulBuild(playerStats);
           applyHalflingNimbleness(playerStats);
           playerStats.inventory.magicItems = getMagicItems(allMagicItems, playerSummary, playerStats);
+
+        // THEME 2.5 (owner ruling 2026-12-21, item 2.5): fold the magic-item
+        // bonuses.proficiency_bonus (Ioun Stone of Mastery) into the trunk
+        // proficiency HERE — right after the catalog resolves, before every
+        // consumer reads it. The fold body lives in applyMagicItemProficiencyBonus
+        // (module-level above); the single call here keeps getPlayerStats under the
+        // max-statements cap.
+        applyMagicItemProficiencyBonus(playerStats);
 
         // Shared (owner ruling 2026-12-18, test-maintain-gated.md Wave 6 — the
         // 5e catalog gap): store the equipment catalog for BOTH rulesets.
@@ -538,6 +572,14 @@ const rules = {
   playerStats.allFeatures = allFeatures;
 
   playerStats.abilities = await rules.getAbilities(playerStats, playerSummary);
+  // THEME 2.1 (owner rulings 2026-12-21): magic items declaring
+  // bonuses.ability_score_set / bonuses.ability_score_increase fold into
+  // totalScore HERE — between getAbilities and the save-bonus fold. ORDER
+  // MATTERS: the score fold re-derives save from scratch, then
+  // applyMagicItemSaveBonuses stacks on the re-derived base (the reverse
+  // order would clobber the stacking bonus; a later placement would miss the
+  // HP flow-through — getHitPoints reads the CON bonus below).
+  applyMagicItemAbilityScoreBonuses(playerStats);
   // B1-7 (test-maintain-adjudications.md): magic items declaring
   // bonuses.saving_throw_bonus fold into every ability's save — the save-side
   // twin of the shared AC lane (applyProtectionItems, W2(a) ruling 2026-12-18;

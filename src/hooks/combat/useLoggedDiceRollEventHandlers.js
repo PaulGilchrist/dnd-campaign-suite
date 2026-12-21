@@ -155,6 +155,33 @@ function applyConditionToTarget(targetName, condKey, campaignName) {
     setRuntimeValue(targetName, 'activeConditions', [...filtered, condKey], campaignName);
 }
 
+// F-5.7-C family (Class D log honesty — the PC-prompt twin of #996's landed
+// saveProcessing suppression row): every playerIsImmuneToCondition suppression
+// on the failed-save statusEffects seam leaves the fleet's established
+// suppression trace — the aura sibling's shape ("X is immune to Y (…) —
+// condition not applied."), type 'automation', automationType
+// 'condition_immunity' (the generic sibling of 'condition_immunity_aura') —
+// instead of a silent skip. playerIsImmuneToCondition returns a boolean
+// verdict (static race / feature automation / active buff / PFEG ward —
+// indistinguishable here without duplicating its formula, which would
+// fabricate the basis), so the row carries the GENERIC basis with the lane's
+// attribution (sourceName = attacker, abilityName = the blocked action). This
+// lane carries NO ward-specific row, so every basis gets this row ALONE —
+// exactly ONE row per suppression, never a double trace. Suppression
+// BEHAVIOR unchanged (edition-neutral).
+function logConditionImmunitySuppression({ campaignName, targetName, attackerName, conditionKey, abilityName }) {
+    const label = conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1);
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'condition_immunity',
+        characterName: targetName,
+        sourceName: attackerName,
+        abilityName,
+        description: `${targetName} is immune to ${label} — condition not applied.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[useLoggedDiceRollEventHandlers:condition-immunity-suppression]', e); });
+}
+
 // CLA-019: aura-granted condition immunities (Aura of Courage Frightened) gate the
 // PC-prompt failed-save statusEffects seam via computeAuraComboEffects' verified
 // membership + range model; suppressed applications land an automation log.
@@ -174,6 +201,7 @@ async function applyFailedSaveStatusEffects({ detail, pending, combatSummary, ch
             continue;
         }
         if (isTargetImmuneToConditionKey(targetStats, condKey, attackerCreature, pending.campaignName)) {
+            logConditionImmunitySuppression({ campaignName: pending.campaignName, targetName, attackerName, conditionKey: condKey, abilityName: pending.name || pending.sourceName });
             continue;
         }
         if (!targetCreature) continue;

@@ -27,7 +27,12 @@ export async function triggerHoldMonster(spell, metaCtx, playerStats, campaignNa
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // #1002: metaCtx.characters — the caller's roster (App computedCharacters),
+        // transported like the stinking-cloud/charm-person lane and forwarded as the
+        // handler's 5th arg — the cast-time immunity gate (paralyzed consult).
+        // Undefined when the cast flow supplies no roster; the oracle then enforces
+        // the monster face (monsters.json) only.
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[holdMonsterService] Failed to execute ${spell.name} handler:`, e);

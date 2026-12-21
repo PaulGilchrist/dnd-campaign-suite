@@ -1,0 +1,88 @@
+/**
+ * Ruling 5.5(2) (owner-adjudicated 2026-12-21): canonical read of the STRUCTURED
+ * spell-grant faces on 5e subrace `racial_traits` rows (public/data/races.json) —
+ * the Genasi damage_resistance precedent (damageResistanceTypes.js): a structured
+ * field code reads, never a prose tokenizer; the trait `description` prose stays
+ * human copy and is never parsed for grants.
+ *
+ * Disk faces (one per concept — the 2026-12-21 census found exactly these):
+ *  - `trait.spells`: [{ name, min_character_level? }] — DEFINITE grants.
+ *    Dark Elf "Drow Magic" (Dancing Lights; Faerie Fire at character 3; Darkness
+ *    at 5), Earth Genasi "Merge With Stone" (Pass Without Trace), Forest Gnome
+ *    "Natural Illusionist" (Minor Illusion). min_character_level gates the ladder
+ *    rows. Spell LEVEL is never stored here — the spell catalog is the single
+ *    source and each lane buckets by its own disk/catalog level.
+ *  - `trait.trait_specific.spell_options`: { choose, from: [name...] } — the
+ *    player's CHOICE menu (High Elf Cantrip). A menu is never a grant: the
+ *    validation lane admits the whole menu to the allowed set; pre-selection
+ *    picks nothing from it.
+ *
+ * Absence is honest: a trait with neither face grants nothing (most traits) and
+ * silence is correct. A face that IS present but malformed is loud
+ * (console.error) and contributes nothing — no silent fallback, no value
+ * fabrication (no-fallback law): a malformed min_character_level refuses ITS ROW
+ * (never grants it ungated — that would fabricate a wider grant than the disk
+ * states).
+ */
+
+// One `spells` row → { name, minCharacterLevel } or null (loud refusal).
+// A malformed min_character_level refuses the row — never grants it ungated
+// (that would fabricate a wider grant than the disk states).
+function readSpellRow(row, context) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.name !== 'string' || !row.name.trim()) {
+        console.error(`[subraceSpellGrants] malformed spells row for ${context}: ${JSON.stringify(row)} — expected { name, min_character_level? }; refusing the row`);
+        return null;
+    }
+    let minCharacterLevel = null;
+    if (row.min_character_level !== undefined) {
+        if (!Number.isInteger(row.min_character_level) || row.min_character_level < 1) {
+            console.error(`[subraceSpellGrants] malformed min_character_level ${JSON.stringify(row.min_character_level)} on "${row.name}" for ${context} — expected a positive integer; refusing the row (never granting it ungated)`);
+            return null;
+        }
+        minCharacterLevel = row.min_character_level;
+    }
+    return { name: row.name.trim(), minCharacterLevel };
+}
+
+// The DEFINITE-grant face: trait.spells → { name, minCharacterLevel }[] (loud
+// per malformed row; a non-array face refuses the whole face).
+function readSpellGrants(trait, context) {
+    const grants = [];
+    if (trait.spells === undefined) return grants;
+    if (!Array.isArray(trait.spells)) {
+        console.error(`[subraceSpellGrants] unexpected spells shape for ${context}: ${JSON.stringify(trait.spells)} — expected an array of { name, min_character_level? } rows; granting nothing`);
+        return grants;
+    }
+    for (const row of trait.spells) {
+        const grant = readSpellRow(row, context);
+        if (grant) grants.push(grant);
+    }
+    return grants;
+}
+
+// The CHOICE-menu face: trait.trait_specific.spell_options.from → names[] (a
+// malformed menu refuses the whole face; absence is silent).
+function readChoicePool(trait, context) {
+    const options = trait.trait_specific?.spell_options;
+    if (options === undefined) return [];
+    if (!options || typeof options !== 'object' || Array.isArray(options)
+        || !Array.isArray(options.from)
+        || !options.from.every((name) => typeof name === 'string' && name.trim())) {
+        console.error(`[subraceSpellGrants] unexpected spell_options shape for ${context}: ${JSON.stringify(options)} — expected { choose, from: [name...] }; granting nothing`);
+        return [];
+    }
+    return options.from.map((name) => name.trim());
+}
+
+/**
+ * @param {object} trait - a racial_traits row (any input; malformed → loud empty)
+ * @param {string} context - whose trait this is, for the error messages
+ * @returns {{ grants: Array<{ name: string, minCharacterLevel: number|null }>, choicePool: string[] }}
+ */
+export function readSubraceSpellGrants(trait, context) {
+    if (!trait || typeof trait !== 'object' || Array.isArray(trait)) {
+        console.error(`[subraceSpellGrants] expected a trait object for ${context}, got ${JSON.stringify(trait)} — granting nothing`);
+        return { grants: [], choicePool: [] };
+    }
+    return { grants: readSpellGrants(trait, context), choicePool: readChoicePool(trait, context) };
+}

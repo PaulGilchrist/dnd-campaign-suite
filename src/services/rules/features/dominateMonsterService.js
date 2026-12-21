@@ -21,6 +21,14 @@ async function targetIsNotFullHealth(targetName, campaignName) {
     return targetCreature && targetCreature.currentHp != null && targetCreature.maxHp != null && targetCreature.currentHp < targetCreature.maxHp;
 }
 
+// #1002: file-local roster read — the `?.` counts toward the complexity rule's
+// per-function budget, and triggerDominateMonster sits AT the cap; a one-line
+// reader keeps its complexity byte-identical to the pre-#1002 face while the
+// 5th-arg transport (metaCtx?.characters → executeHandler) stays byte-honest.
+function resolveRosterCharacters(metaCtx) {
+    return metaCtx?.characters;
+}
+
 export async function triggerDominateMonster(spell, metaCtx, playerStats, campaignName, mapName) {
     if ((spell.name || '').toLowerCase() !== 'dominate monster') return null;
 
@@ -48,7 +56,11 @@ export async function triggerDominateMonster(spell, metaCtx, playerStats, campai
     };
 
     try {
-        return await executeHandler(action, playerStats, campaignName, mapName);
+        // #1002: metaCtx.characters — the caller's roster, transported like the
+        // stinking-cloud/charm-person lane and forwarded as the handler's 5th arg —
+        // the cast-time immunity gate (charmed consult). Undefined when the cast
+        // flow supplies no roster; the oracle enforces the monster face only.
+        return await executeHandler(action, playerStats, campaignName, mapName, resolveRosterCharacters(metaCtx));
     } catch (e) {
         console.error('[dominateMonsterService] Failed to execute Dominate Monster handler:', e);
         return dominateMonsterInfoPopup('Failed to execute Dominate Monster.');

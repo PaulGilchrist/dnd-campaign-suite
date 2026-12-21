@@ -275,7 +275,10 @@ export const saveHandlers = {
             name: feature.name,
             saveType: auto.saveType || 'WIS',
             saveDc: resolveAbilitySaveDc(auto, playerStats, 'WIS'),
-            conditionInflicted: 'charmed',
+            // 4.3 re-model: the inflicted conditions are Incapacitated + Speed
+            // 0 (the Tasha's array idiom — both stamped conditions named);
+            // the old 'charmed' claim taught the table wrong rules.
+            conditionInflicted: ['incapacitated', 'speed_zero'],
             duration: auto.duration || 'Concentration, up to 1 minute',
             hasAutomation: true,
         }

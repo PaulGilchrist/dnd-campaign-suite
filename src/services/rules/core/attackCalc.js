@@ -12,6 +12,7 @@ import {
     pushWeaponAttacks,
     buildFallbackUnarmedAttacks,
     canUseMartialArts,
+    applyMartialArtsDie,
 } from './attackWeaponUtils.js';
 
 export { parseMagicItemName, parseDamageDice };
@@ -182,30 +183,61 @@ export function buildMonkAttacks(opts) {
 }
 
 /**
- * W-MONK #43 (2014 PHB Martial Arts die swap): while the canonical Martial
- * Arts gate is open, the MA die replaces the normal damage die of every
- * monk-weapon attack row — "You can roll a d4 in place of the normal damage
- * of your unarmed strike or monk weapon. This die changes as you gain monk
- * levels, as shown in the Martial Arts column of the Monk table." The 2014
- * ladder (d4@1-4, d6@5-10, d8@11-16, d10@17-20 — CAPS at d10; Perfect Self
- * does not raise it) lives in the disk class_specific.martial_arts rows
- * (public/data/classes.json, pinned by classRules.test.js getMonkFeatures).
- * Twin of attackCalc2024.js's applyMartialArtsDie (CLA-225) — same shape:
- * unarmed rows are skipped (buildMonkAttacks already carries the MA die),
- * rows without the Monk property are untouched, and the formula's leading
- * dice run is swapped in place.
- * @param {Object[]} attacks
- * @param {string} diceStr e.g. '1d6'
+ * pushMartialArtsBenefits — the W-MONK #42/#43 MA block body: the monk-weapon
+ * die swap + the DEX unarmed rows, gated by the canonical Martial Arts gate
+ * (canUseMartialArts — the caller checks it). fixpass#953 (F17) extracted the
+ * block verbatim from getAttacks (cyclomatic budget) and landed the two guard
+ * faces; every refusal path contributes ZERO rows (the #1243 idiom — no
+ * fabricated rows, no fabricated +0 DEX).
+ * @param {Object[]} attacks the rows built so far (mutated: die swap + pushes)
+ * @param {Object} playerStats
+ * @param {Object|undefined} dexterity the Dexterity ability row (may be absent)
+ * @param {number} proficiency
  */
-function applyMartialArtsDie(attacks, diceStr) {
-    for (const attack of attacks) {
-        if (attack.weaponType === 'unarmed') continue;
-        if (!(attack.properties || []).some(p => String(p).toLowerCase() === 'monk')) continue;
-        const diceMatch = String(attack.damage || '').match(/^\d+d\d+/);
-        if (!diceMatch) continue;
-        attack.damage = diceStr + attack.damage.slice(diceMatch[0].length);
-        attack.damageFormula = String(attack.damageFormula || '').replace(diceMatch[0], diceStr);
+function pushMartialArtsBenefits(attacks, playerStats, dexterity, proficiency) {
+    // fixpass#953 (F17 Face 1, Class C — exact mirror of the #1243
+    // dexterity guard in attackCalc2024.js:699-700): the bare
+    // dexterity.bonus deref into buildMonkAttacks below threw a TypeError
+    // on an absent Dexterity row instead of refusing. The #1243 idiom:
+    // loud console.error + skip BOTH the die swap and the MA unarmed rows.
+    // (The melee lane's own ability derefs are a DIFFERENT face,
+    // deliberately unguarded — see resolveMeleeAbilityPair's doc +
+    // abilities-guard.test.js's throw-parity pin.)
+    if (!dexterity) {
+        console.error('attackCalc: Dexterity row missing — refusing Martial Arts unarmed rows (#1243)');
+        return;
     }
+    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
+    const martialArts = classLevel?.class_specific?.martial_arts;
+    // fixpass#950 (F15, Class C family extension of #947): validate the die
+    // BEFORE building the expression — the former object-truthy guard let a
+    // row whose martial_arts object is present but whose dice_value is
+    // absent/corrupt build `1dundefined`/`1dnull` junk into every swapped
+    // row. Number-normalized, finite-and-positive — the contract of both
+    // classRules getters (classRules.getMonkFeatures / classRules2024.
+    // getMartialArtsDie). On missing/corrupt: loud console.error + skip
+    // BOTH the die swap and the MA unarmed rows (the #1243 idiom) — zero
+    // fabricated rows. The 5e disk authors dice_value on every Monk row
+    // (20/20 census, #947), so this is reachable only via a corrupt
+    // character file — the guard is the family law, not a reachability bet.
+    // fixpass#953 (F17 Face 2, Class A): dice_count joins the SAME
+    // validation pass — the unvalidated count face would still fabricate
+    // `undefinedd6`/`nulld6` junk from an absent/corrupt dice_count. Same
+    // contract (Number-normalized, finite-and-positive); the 2024 twin
+    // hardcodes `1d` (no count field — its getter returns the die only), so
+    // the 5e shape validates the disk value (20/20 census: dice_count is 1
+    // on every Monk row).
+    const rawDie = martialArts?.dice_value;
+    const rawCount = martialArts?.dice_count;
+    const die = Number(rawDie);
+    const diceCount = Number(rawCount);
+    if (!Number.isFinite(die) || die <= 0 || !Number.isFinite(diceCount) || diceCount <= 0) {
+        console.error('attackCalc: Martial Arts dice count or value missing or corrupt — refusing the MA die swap + unarmed rows (F15/F17)');
+        return;
+    }
+    const diceStr = `${diceCount}d${die}`;
+    applyMartialArtsDie(attacks, diceStr);
+    attacks.push(...buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }));
 }
 
 /**
@@ -556,7 +588,11 @@ function buildMeleeAttacks(ctx) {
 export function getAttacks(allEquipment, allSpells, playerStats) {
     const strength = playerStats.abilities.find(a => a.name === 'Strength');
     const dexterity = playerStats.abilities.find(a => a.name === 'Dexterity');
-    const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification (owner ruling 2026-12-21): read the TRUNK
+    // proficiency — rules.js folds magic-item bonuses.proficiency_bonus (Ioun
+    // Stone of Mastery +1) into playerStats.proficiency; weapon attack to-hits
+    // read this one field.
+    const proficiency = playerStats.proficiency;
     const fightingStyles = playerStats.class?.fightingStyles != null ? playerStats.class.fightingStyles : [];
 
     // B2-5: the canonical Martial Arts gate (shared with the 2024 lane —
@@ -594,21 +630,39 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
     // (the fallback STR row below still covers the no-weapon case). The 2014
     // ladder (d4@1 → d10@17, capped at d10) rides the disk
     // class_specific.martial_arts rows. 2024 twin shape: the CLA-225 block
-    // in attackCalc2024.js.
+    // in attackCalc2024.js. fixpass#953 (F17): the block body — including
+    // the F15/F17 validation pass and the #1243 dexterity mirror — lives in
+    // pushMartialArtsBenefits (same statements, own function: cyclomatic
+    // budget + the guard family gets one named home).
     if (martialArtsOpen) {
-        const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-        const martialArts = classLevel?.class_specific?.martial_arts;
-        if (martialArts) {
-            const diceStr = `${martialArts.dice_count}d${martialArts.dice_value}`;
-            applyMartialArtsDie(attacks, diceStr);
-            attacks.push(...buildMonkAttacks({ diceStr, dexterityBonus: dexterity.bonus, proficiency }));
-        }
+        pushMartialArtsBenefits(attacks, playerStats, dexterity, proficiency);
     }
 
     // Fallback unarmed strike when no weapons are equipped
     if (attacks.length === 0) {
-        const strMod = strength?.bonus || 0;
-        attacks.push(...buildFallbackUnarmedAttacks(strMod, proficiency, fightingStyles.includes('Two-Weapon Fighting'), ctx.hasBlessedWarrior));
+        // fixpass#965 (F20, Class A — no-fallback law B5-13): the former bare
+        // `strength?.bonus || 0` fabricated a plausible +0 row on an
+        // absent/corrupt Strength row (absent row, undefined/NaN bonus, or a
+        // junk string all flowed into buildFallbackUnarmedAttacks as 0 or
+        // passed junk through). Validate-first: the honest contract is an
+        // ability row carrying a FINITE NUMERIC bonus — the producer's own
+        // contract (abilityCalc.js:18 Math.floor((totalScore - 10) / 2),
+        // always number). Number.isFinite does NOT coerce, so every
+        // non-numeric corrupt shape is refused instead of laundered —
+        // Number()/`|| 0` would coerce null/''/[]/false to 0, the exact
+        // silent-fallback hole this face exists to close (the dice faces'
+        // Number-normalization rides their `> 0` floor, which happens to
+        // refuse those shapes; the bonus lane has no floor, so the raw
+        // isFinite check is the strictest form here). On absent/corrupt:
+        // loud console.error + this lane's honest refusal — ZERO fallback
+        // rows (the #1243/#950 family idiom: never fabricate a +0 row).
+        // Latent face: the producer always emits the row (disk-unreachable
+        // today) — the guard is the family law, not a reachability bet.
+        if (!strength || !Number.isFinite(strength.bonus)) {
+            console.error('attackCalc: Strength row missing or bonus corrupt — refusing the fallback unarmed rows (F20)');
+        } else {
+            attacks.push(...buildFallbackUnarmedAttacks(strength.bonus, proficiency, fightingStyles.includes('Two-Weapon Fighting'), ctx.hasBlessedWarrior));
+        }
     }
 
     // Starry Form: Archer constellation - ranged spell attack

@@ -3,6 +3,7 @@ import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const COMMAND_EFFECTS = {
     'Approach': 'approach',
@@ -52,7 +53,18 @@ async function applyCommandEffect(commandEffect, commandChoice, targetName, cast
     }
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// consult for Command. Hoisted sibling to keep handle() under the complexity
+// ceiling (the compulsionHandler BATCH-2 extraction idiom — same shape). ONLY the
+// GROVEL command imposes a condition (Prone); the other commands impose NO
+// condition, so the general condition-immunity rule has nothing to suppress and
+// their saves proceed normally (false).
+async function commandGrovelProneImmune(commandEffect, targetInfo, characters) {
+    if (commandEffect !== 'grovel') return false;
+    return await isConditionImmune2024(targetInfo.target, characters, 'prone');
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
     const commandChoice = auto.commandChoice || 'Approach';
@@ -77,6 +89,49 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'automation_info',
                 name: action.name,
                 description: 'No target selected. Command has no effect.',
+            },
+        };
+    }
+
+    // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+    // rule (2024 PHB p.28): a 2024 creature immune to the Prone condition
+    // AUTOMATICALLY SUCCEEDS on effects imposing Prone, regardless of spell text.
+    // Command carries NO per-spell immunity clause in either edition (not one of
+    // the B2-4 charm-clause spells), so this 2024 gate STANDS ALONE. ONLY the
+    // GROVEL command imposes a condition (Prone) — Approach/Drop/Flee/Halt impose
+    // NO condition, so there is nothing for the general rule to suppress and their
+    // saves proceed normally. Auto-success face mirrors suggestionHandler's landed
+    // 5.7 gate (save_result success + null-roll ledger, immune popup, zero
+    // condition writes, no prompt). The grovel-conditional immunity consult is a
+    // hoisted sibling (the compulsionHandler BATCH-2 extraction idiom) to keep
+    // handle() under the complexity ceiling.
+    const commandEffect = COMMAND_EFFECTS[commandChoice] || 'approach';
+    if (await commandGrovelProneImmune(commandEffect, targetInfo, characters)) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: 'save-command',
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Prone condition).`,
+        }).catch((e) => { console.error("[command] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${targetName} is immune to the Prone condition — ${action.name} has no effect.`,
             },
         };
     }
@@ -129,7 +184,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const commandEffect = COMMAND_EFFECTS[commandChoice] || 'approach';
     const conditions = ['prone'];
 
     await addTargetResult(campaignName, {

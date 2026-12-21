@@ -562,8 +562,12 @@ describe('applyInspiringMovement — NaN-GATE corrupt tracked bucket (commit leg
 // ── applyInspiringMovement — Agile Strikes chain ───────────────
 
 describe('applyInspiringMovement — Agile Strikes chain', () => {
+  // Owner ruling 1.5 migration (2026-12-21): the fixture previously relied on
+  // the DELETED `|| 6` chain default (no class data at all). The chain now
+  // dispatches the DATA's die — the fixture carries a valid level-matching die.
   const agilePlayer = () => makePlayerStats({
     name: 'Bard',
+    class: { name: 'Bard', class_levels: [{ level: 3, bardic_die: 8 }] },
     automation: { passives: [{ type: 'passive_rule', effect: 'agile_strike' }] },
   });
 
@@ -606,9 +610,10 @@ describe('applyInspiringMovement — Agile Strikes chain', () => {
       noOAs: true,
     });
 
-    // Chain composition owned by this seam: default d6 bardic die, dispatched via registry.
+    // Chain composition owned by this seam: the DATA's bardic die (owner
+    // ruling 1.5 — the `|| 6` default is DELETED), dispatched via registry.
     expect(automationIndex.executeHandler).toHaveBeenCalledWith(
-      { name: 'Agile Strikes', automation: { type: 'agile_strike', bardicDie: 6 } },
+      { name: 'Agile Strikes', automation: { type: 'agile_strike', bardicDie: 8 } },
       expect.objectContaining({ name: 'Bard' }),
       campaignName,
       null
@@ -616,5 +621,42 @@ describe('applyInspiringMovement — Agile Strikes chain', () => {
     expect(result.payload.name).toBe('Inspiring Movement');
     expect(result.payload.description).toContain('HexWarlock');
     expect(result.payload.description).toContain('Agile Strikes: Hit for 5 Bludgeoning damage');
+  });
+
+  // Owner ruling 1.5 (2026-12-21, Theme-1 die family — NEW): an absent or
+  // corrupt Bardic Inspiration die SKIPS the Agile Strikes chain with a loud
+  // console.error — the Inspiring Movement result stands, ZERO writes (no
+  // strike dispatched, no fabricated d6 attack).
+  it.each([
+    ['class data is missing', undefined, undefined],
+    ['the level-matching die is a corrupt 0', [{ level: 3, bardic_die: 0 }], 0],
+    ['the 5e class_specific die is non-numeric', [{ level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+  ])('skips the Agile Strikes chain with a loud refusal when %s', async (_label, classLevels, rawDie) => {
+    damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Wight 1' });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await applyInspiringMovement({
+        action: make2024Action(),
+        playerStats: makePlayerStats({
+          name: 'Bard',
+          ...(classLevels === undefined ? {} : { class: { name: 'Bard', class_levels: classLevels } }),
+          automation: { passives: [{ type: 'passive_rule', effect: 'agile_strike' }] },
+        }),
+        campaignName,
+        allyName: 'HexWarlock',
+        halfSpeed: 15,
+        noOAs: true,
+      });
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[reactionBonusHandler] Refusing Agile Strikes chain — Bardic Inspiration die is missing or corrupt:',
+        'Bard', rawDie,
+      );
+      expect(automationIndex.executeHandler).not.toHaveBeenCalled();
+      expect(result.payload.name).toBe('Inspiring Movement');
+      expect(result.payload.description).not.toContain('Agile Strikes');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

@@ -54,7 +54,12 @@ vi.mock('../../services/combat/thiefsReflexesService.js', () => ({
 const CAMPAIGN = 'test-campaign';
 const HOLDER = 'Alice';
 const ST_ROW = 'Alice (Second Turn)';
-const POISONED = { key: 'poisoned', label: 'Poisoned', dc: 0, ability: 'con' };
+// F26 flip (owner ruling 2026-11-09 "no DC, no roll"): the fixture's dc is
+// ORTHOGONAL to the remap law owned here, but the seam's validate-first dc
+// gate refuses a dc-0 dispatch before any remap is observable — the fixture
+// now carries a legal DC (was dc: 0, a pin on the pre-gate raw pass-through;
+// the DC-0 auto-success face is owned by createRollConditionSaveHandler.test.jsx's F26 block).
+const POISONED = { key: 'poisoned', label: 'Poisoned', dc: 12, ability: 'con' };
 
 const makeSummary = () => ({ round: 1, creatures: [
     { name: HOLDER, type: 'player', initiative: '20', conditions: [{ key: 'poisoned', label: 'Poisoned' }] },

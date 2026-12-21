@@ -9,6 +9,7 @@ import { addConcentration } from '../../../combat/concentration/concentrationSer
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Hypnotic
 // Pattern authored duration: disk 5e spells.json 'Up to 1 minute' / 2024
@@ -66,7 +67,20 @@ async function applyHypnoticPatternCharm({ campaignName, casterName, targetName,
     results.push(`${targetName} is Charmed, Incapacitated, and has Speed 0.`);
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle resolution for Hypnotic Pattern. Hoisted sibling to keep handle() under
+// the §45 complexity ceiling (the compulsionHandler BATCH-2 extraction idiom —
+// same shape). Returns the matched PHB condition LABEL ('Charmed' /
+// 'Incapacitated') for the honest auto-success copy, or null when the target is
+// immune to neither (the save proceeds normally). Speed 0 is an app-custom
+// marker, NOT a PHB condition, so it is never the matched label.
+async function hypnoticPatternImmuneCondition(target, characters) {
+    if (await isConditionImmune2024(target, characters, 'charmed')) return 'Charmed';
+    if (await isConditionImmune2024(target, characters, 'incapacitated')) return 'Incapacitated';
+    return null;
+}
+
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -106,6 +120,43 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     for (const target of targets) {
         const targetName = target.name;
+
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 creature immune to a condition
+        // AUTOMATICALLY SUCCEEDS on effects imposing it, regardless of spell text.
+        // Hypnotic Pattern imposes Charmed + Incapacitated + Speed 0; Charmed and
+        // Incapacitated are PHB conditions (Speed 0 is an app-custom marker), so a
+        // 2024 target immune to EITHER PHB condition automatically succeeds (auto-
+        // success is all-or-nothing at the save level — the whole effect is
+        // suppressed); the honest copy names the matched condition. Hypnotic
+        // Pattern carries NO per-spell immunity clause in either edition → this
+        // 2024 gate STANDS ALONE. PER-TARGET. Auto-success face mirrors
+        // massSuggestionHandler's landed multi-target 5.7 gate (save_result
+        // success + null-roll ledger, counts as saved, zero condition writes, no
+        // prompt).
+        const immuneCondition = await hypnoticPatternImmuneCondition(target, characters);
+        if (immuneCondition) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-hypnotic-pattern',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the ${immuneCondition} condition).`,
+            }).catch((e) => { console.error("[hypnoticPattern] Error:", e); });
+            continue;
+        }
 
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,

@@ -153,6 +153,31 @@ function resolveMartialArtsDie(currentEntry) {
     return null
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` token default
+// is DELETED. DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on
+// every Bard row, 5e authors `class_specific.bardic_inspiration_die` (the
+// 5e Lore subclass rows' bardic_inspiration_die expressions route through
+// this token). SAME policy as resolveMartialArtsDie above: an AUTHORED face
+// (first key present — undefined means absent; an authored null/0 IS corrupt)
+// is Number-normalized and finite-and-positive or refused LOUDLY; an absent
+// face returns null SILENTLY (this builder runs EAGERLY for every character's
+// every expression resolution — a log here would fire for every non-bard; the
+// loud site is the consumer). buildDiceTokenPairs then emits NO pair (the
+// psionic/martialArts idiom): the token survives verbatim and the consumer's
+// loud refusal fires. Never a fabricated value.
+function resolveBardicInspirationDie(levelEntry) {
+    const flat = levelEntry.bardic_die
+    const specific = levelEntry.class_specific?.bardic_inspiration_die
+    if (flat !== undefined || specific !== undefined) {
+        const raw = flat !== undefined ? flat : specific
+        const die = Number(raw)
+        if (Number.isFinite(die) && die > 0) return die
+        console.error('[automationExpressions] class Bardic Inspiration die is missing or corrupt — refusing to fabricate a die:', flat, specific)
+        return null
+    }
+    return null
+}
+
 function pickClassLevelEntry(classLevels, playerStats) {
     return classLevels[(playerStats.level || 1) - 1] || {}
 }
@@ -160,7 +185,7 @@ function pickClassLevelEntry(classLevels, playerStats) {
 function buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry) {
     return {
         rageDamage: levelEntry.rage_damage ?? 2,
-        bardicDie: levelEntry.bardic_die || 6,
+        bardicDie: resolveBardicInspirationDie(levelEntry),
         superiorityDie: getSuperiorityDieSize(playerStats),
         psionicEnergyDie: getPsionicEnergyDieSize(playerStats),
         martialArtsDie: resolveMartialArtsDie(currentEntry),
@@ -208,7 +233,13 @@ function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
 // modifiers, and ability modifiers last).
 function buildDiceTokenPairs(v) {
     return [
-        [/bardic_inspiration_die/g, v.bardicDie],
+        // No-fallback law (B5-13 family, owner ruling 1.5): a REFUSED (null)
+        // Bardic Inspiration die emits NO pair — the token survives verbatim
+        // and the consumer's loud refusal fires (psionic/martialArts idiom);
+        // never a fabricated value (the old `|| 6` token default fabricated a
+        // d6 for every non-bard AND every 5e bard whose die lives under
+        // class_specific).
+        ...(Number.isFinite(v.bardicDie) && v.bardicDie > 0 ? [[/bardic_inspiration_die/g, v.bardicDie]] : []),
         [/proficiency_bonus_d4/g, `${Math.max(1, v.prof)}d4`],
         [/proficiency_bonus/g, v.prof],
         [/monk level/gi, v.level],

@@ -50,8 +50,13 @@ describe('abilityCalc2024', () => {
     }
 
     function makeStats(overrides = {}) {
+      const level = overrides.level || 1;
       return {
-        level: overrides.level || 1,
+        level,
+        // THEME 2.5 unification (owner ruling 2026-12-21): getAbilities reads
+        // the TRUNK proficiency (playerStats.proficiency). The fixture mirrors
+        // the trunk's level-derived PB so it IS a trunk-shaped playerStats.
+        proficiency: Math.floor((level - 1) / 4 + 2),
         abilities: overrides.abilities || fullScores(),
         class: {
           saving_throw_proficiencies: [],

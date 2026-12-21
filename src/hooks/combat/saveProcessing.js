@@ -1522,9 +1522,11 @@ async function applyFailedSaveConditions({ saveConditions, saveSuccess, targetCh
     // SP-094 + multi-condition fix: immunity/ward is a PER-CONDITION property (mirroring
     // the aura split above), never a whole-row veto — checking only applicable[0] let a
     // warded first condition (e.g. a hag's Curse "Charmed and Poisoned" under a PFEG
-    // ward) suppress its siblings. Raw/static/feature immunities are skipped silently
-    // (same as the pre-fix single-condition row); ward-blocked conditions keep the
-    // logWardedConditionImmunity `automation blocked` line, one per warded condition.
+    // ward) suppress its siblings. F-5.7-C (Class D log honesty): every suppression
+    // leaves an honest trace — ward-blocked conditions keep the logWardedConditionImmunity
+    // `automation blocked` line (one per warded condition), and every OTHER immunity
+    // basis (static race / feature automation / active buff) gets the
+    // logConditionImmunitySuppression fleet suppression row instead of a silent skip.
     const granted = [];
     for (const conditionKey of applicable) {
         const isImmune = targetStats && playerIsImmuneToCondition({
@@ -1535,7 +1537,10 @@ async function applyFailedSaveConditions({ saveConditions, saveSuccess, targetCh
             sourceCreatureType,
         });
         if (isImmune) {
-            logWardedConditionImmunity({ applyTarget, attackerName, sourceCreatureType, conditionKey, context, campaignName });
+            const wardedLogged = logWardedConditionImmunity({ applyTarget, attackerName, sourceCreatureType, conditionKey, context, campaignName });
+            if (!wardedLogged) {
+                logConditionImmunitySuppression({ applyTarget, attackerName, conditionKey, context, campaignName });
+            }
             continue;
         }
         granted.push(conditionKey);
@@ -1566,14 +1571,17 @@ async function applyFailedSaveConditions({ saveConditions, saveSuccess, targetCh
 // SP-094: PFEG suppresses Charmed/Frightened from warded creature types. Reads the
 // target's persisted warded-types + active-buff runtime keys (string keys — no PFEG
 // handler import, so existing saveProcessing mocks stay byte-inert) and logs the
-// refusal only when the ward is genuinely what blocked the condition.
+// refusal only when the ward is genuinely what blocked the condition. Returns whether
+// the refusal was logged, so applyFailedSaveConditions can give every NON-ward
+// immunity basis its honest suppression row instead of a silent skip (F-5.7-C) —
+// the ward case keeps exactly ONE row (this refusal), never a double trace.
 function logWardedConditionImmunity({ applyTarget, attackerName, sourceCreatureType, conditionKey, context, campaignName }) {
-    if (!sourceCreatureType) return;
-    if (conditionKey !== 'charmed' && conditionKey !== 'frightened') return;
+    if (!sourceCreatureType) return false;
+    if (conditionKey !== 'charmed' && conditionKey !== 'frightened') return false;
     const pfegActive = (getRuntimeValue(applyTarget, 'activeBuffs', campaignName) || []).some(b => b.effect === 'protection_from_evil_and_good');
-    if (!pfegActive) return;
+    if (!pfegActive) return false;
     const wardedTypes = getRuntimeValue(applyTarget, 'protectionFromEvilAndGoodWardedTypes', campaignName) || [];
-    if (!wardedTypes.some(t => String(t).toLowerCase() === String(sourceCreatureType).toLowerCase())) return;
+    if (!wardedTypes.some(t => String(t).toLowerCase() === String(sourceCreatureType).toLowerCase())) return false;
     addEntry(campaignName, {
         type: 'automation blocked',
         characterName: applyTarget,
@@ -1582,6 +1590,29 @@ function logWardedConditionImmunity({ applyTarget, attackerName, sourceCreatureT
         description: `${applyTarget} can't be ${conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1)} by ${attackerName} (${sourceCreatureType}) — Protection from Evil and Good.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[saveProcessing:pfeg-block]', e); });
+    return true;
+}
+
+// F-5.7-C (Class D log honesty): the honest suppression trace for condition
+// immunities that are NOT the PFEG ward — static race, feature automation, or
+// active-buff immunity. Mirrors the lane's established suppression idiom, the
+// aura row (auraConditionImmunity.js `condition_immunity_aura`: "X is immune to
+// Y (…) — condition not applied"), with the GENERIC basis: playerIsImmuneToCondition
+// returns a boolean verdict, so WHICH face granted the immunity is not knowable
+// here without duplicating its formula — naming one specific source would
+// fabricate the basis. Same attribution as the sibling blocked-action rows
+// (sourceName = attacker, abilityName = the blocked action).
+function logConditionImmunitySuppression({ applyTarget, attackerName, conditionKey, context, campaignName }) {
+    const label = conditionKey.charAt(0).toUpperCase() + conditionKey.slice(1);
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'condition_immunity',
+        characterName: applyTarget,
+        sourceName: attackerName,
+        abilityName: context?.actionName || context.name,
+        description: `${applyTarget} is immune to ${label} — condition not applied.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[saveProcessing:condition-immunity-suppression]', e); });
 }
 
 // "by <source>" prerequisites (target_prerequisite.by_attacker) can be

@@ -1,9 +1,11 @@
 // @maintained-by-ai 2026-12-11
 /**
  * imprisonment PAIR lane 2/2 — handle() orchestration (automation.imprisonment,
- * sole production entry via automation/index.js). Partner:
+ * sole production entry via automation/index.js). Partners:
  * imprisonmentHandler.helpers.test.js owns isImprisonmentBlocked + the 2-arg
- * getImprisonmentEffects store read; no overlap here.
+ * getImprisonmentEffects store read; imprisonmentHandler.restore-balance.test.js
+ * owns the Restore Balance consume seam (owner ruling 6.1 2026-12-21, #911
+ * observation); no overlap here.
  *
  * Re-audit 2026-12-11 (source changed since the 2026-10-16 pass):
  *  - Mocks are now EXACTLY the modules imprisonmentHandler.js imports. Removed
@@ -134,12 +136,15 @@ describe('imprisonmentHandler.handle', () => {
       attackScope: 'single',
     });
     // Exact prompt shape: dcSuccess 'none' (a low roll never self-applies the
-    // effect), default disadvantage:false.
+    // effect), default advantage:false / disadvantage:false (ruling 6.1/#959
+    // two-flag config shape; the player leg never consults Restore Balance —
+    // the extended modal lane carries its own consume).
     expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
       targetName: 'Goblin',
       saveType: 'WIS',
       saveDc: 18,
       dcSuccess: 'none',
+      advantage: false,
       disadvantage: false,
     });
     expect(createAutoResolvedSave).not.toHaveBeenCalled();
@@ -215,6 +220,7 @@ describe('imprisonmentHandler.handle', () => {
       saveType: 'WIS',
       saveDc: 15,
       dcSuccess: 'none',
+      advantage: false,
       disadvantage: false,
     }, rolled);
     // Regression (bug-animal-friendship-npc-saveroll-prompt-mounts-stale-
@@ -224,10 +230,12 @@ describe('imprisonmentHandler.handle', () => {
 
   // CLA-219 (#23 Heightened forwarding, fixpass#907's landed shape): the
   // Heightened disadvantage transports to the NPC dice (rollSaveForCreature's
-  // 4th positional — disadvantage) and rides the honest saveConfig. This lane
-  // has NO Restore Balance consume seam, so the raw cast-time flag is the one
-  // that rides both legs. The player-leg disadvantage:true pin above is the
-  // other half of the same transport.
+  // 4th positional — disadvantage) and rides the honest saveConfig. Ruling
+  // 6.1 (#959): this lane NOW consults Restore Balance per cast — no armed
+  // holder under this file's empty-store mock, so the EFFECTIVE flags equal
+  // the cast-time flags and ride both legs (the consume faces are owned by
+  // imprisonmentHandler.restore-balance.test.js). The player-leg
+  // disadvantage:true pin above is the other half of the same transport.
   it('NPC + Heightened: the disadvantage RIDES the NPC dice and the honest saveConfig', async () => {
     const creature = setupBaseMocks({ success: false, roll: 11, total: 13, bonus: 9 }, true);
     const rolled = { success: false, roll: 5, total: 7, bonus: 2, rawRolls: [5, 9] };
@@ -241,6 +249,7 @@ describe('imprisonmentHandler.handle', () => {
       saveType: 'WIS',
       saveDc: 15,
       dcSuccess: 'none',
+      advantage: false,
       disadvantage: true,
     }, rolled);
     expect(createSaveListener).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { rollExpression, rollExpressionMaximized } from '../../../../services/dice/diceRoller.js';
+import { canRollExpression, rollExpression, rollExpressionMaximized } from '../../../../services/dice/diceRoller.js';
 import { resolveScaling } from '../../../../services/combat/automation/automationExpressions.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
@@ -128,6 +128,65 @@ function rollDamageFormula(formula, overchannelActive) {
     return overchannelActive ? rollExpressionMaximized(formula) : rollExpression(formula);
 }
 
+// fixpass#935 (owner ruling 2026-12-21 THEME 1.1 — #929): validate-first gate
+// for the picker's damage rolls. The three roll sites consume the row's damage
+// formula verbatim (rollExpression / rollExpressionMaximized); a MISSING or
+// CORRUPT damage source upstream — the Elemental Burst `3d{martialArtsDie}`
+// face with an absent class-level die, now that ElementalBurstModal's `|| 4`
+// fabrication is deleted — parses to junk ('3dundefined' / '3d0'):
+// rollExpression returns null and the `damageRoll?.total ?? 0` leg launders
+// the null into a SILENT 0-damage resolution AFTER the cost is paid (the #929
+// defect). canRollExpression is the roller's own rollability predicate
+// (diceRoller.js:113 — the #945/#1072 can/roll contract: rollExpression
+// returns non-null only for canRollExpression-true formulas), so the gate
+// checks the formula EXACTLY the way the roll consumes it. FAIL CLOSED: loud
+// console.error + the caller's visible per-target refusal row; ZERO writes on
+// the refusal path (no roll, no save prompt, no damage, no log row).
+function guardRollableDamageFormula(formula, lane) {
+    // Damageless rows (MA-0063 save-condition rows, the staged sleep/
+    // paralysis/petrify ladders, weakening/slowing breaths, save-variant
+    // clocks, zone rows) legitimately author NO formula — nothing to roll,
+    // byte-inert (the `damageRoll?.total ?? 0` null face is their DESIGN, not
+    // a defect: no damage leg is reached). The gate exists for the OTHER
+    // face: a formula that EXISTS but is unrollable — junk from a missing/
+    // corrupt die — must refuse LOUD instead of rolling null and laundering
+    // the silent 0-damage after the cost is paid.
+    if (formula == null || formula === '') return true;
+    if (canRollExpression(formula)) return true;
+    console.error(`[SaveAttackAoeModal] ${lane}: refusing to roll unrollable damage formula "${formula}" — a missing or corrupt damage source (e.g. an absent Martial Arts die); the roll would return null and the silent-zero leg would launder it into 0 damage after the cost is paid. Zero writes: no roll, no save prompt, no damage, no log row.`);
+    return false;
+}
+
+// fixpass#935 (THEME 1.1): the gate's per-target refusal row — rides the
+// results channel (the processing + summary faces render it via resultRowText;
+// `refusalCopy` names the defect, the external-clear `refused` row's
+// 'Save refused — no effect' copy stays byte-identical). ZERO writes: the row
+// never reaches addTargetResult, applyDamageToTarget, or addEntry.
+function refusedDamageResult(targetName) {
+    return {
+        targetName,
+        refused: true,
+        refusalCopy: 'Damage refused — the damage formula is missing or corrupt; nothing was rolled, no save was prompted, no damage was applied.',
+        success: false,
+        roll: null,
+        total: 0,
+        saveBonus: 0,
+        rawDamage: 0,
+        finalDamage: 0,
+    };
+}
+
+// fixpass#935 (THEME 1.1 + complexity ratchet — #295-law extraction): the
+// defense-in-depth gate face's prompt drain. resolvePcTarget refuses a corrupt
+// formula BEFORE the prompt exists, so this is unreachable for a refused cast;
+// a stale prompt that surfaces the marker drains with the honest refusal row
+// and ZERO writes (no damage, no log rows, no grants — the Empowered
+// Evocation stamp stays unconsumed).
+function drainRefusedDamagePrompt({ ctx, setResults, setPendingPrompts, detail, targetName, saveRoll, saveTotal }) {
+    const setters = ctx || { setResults, setPendingPrompts };
+    appendPromptTargetResult(setters.setResults, setters.setPendingPrompts, { ...refusedDamageResult(targetName), roll: saveRoll, total: saveTotal }, detail.promptId);
+}
+
 // MA-0563: authored secondary pool on an AoE SAVE row (Death Knight Hellfire
 // Orb "Failure: 10d6 Fire plus 10d6 Necrotic") — pre-MA-0563 the picker route
 // rolled PRIMARY only and mislabelled the joined type "Fire/Necrotic". Each
@@ -218,6 +277,15 @@ function logCarefulSpellExemption({ campaignName, playerStats, targetName, saveT
 // saveProcessing.applySaveDamage: primary → secondary → grant.
 async function resolveNpcTarget(ctx) {
     const { action, targetName, target, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, pushFeet, slowedClauses, bothOutcomesClause, auraCharacters } = ctx;
+    // fixpass#935 (THEME 1.1): validate-first gate — BEFORE any roll, soulstitch
+    // write, or log row below. The roll consumes ctx.resolvedDamage (the
+    // scaling-resolved face resolveAllSavesAndDamage threaded through ctx); the
+    // Radiant Soul / Empowered Evocation folds only append rollable-safe terms
+    // (diceRoller strips the bracketed labels), so gating the base formula gates
+    // the rolled formula.
+    if (!guardRollableDamageFormula(resolvedDamage, 'resolveNpcTarget')) {
+        return refusedDamageResult(targetName);
+    }
     const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);
     const isSoulstitchProtected = hasSoulstitchProtection(targetName, playerStats.name, campaignName);
 
@@ -278,17 +346,11 @@ async function resolveNpcTarget(ctx) {
             await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerStats.name, suppressHpLog: false });
             // CLA-120: the cast-stamped INT roll has landed — consume the stamp.
             consumeEmpoweredEvocationStamp(playerStats, campaignName, isEmpoweredEvocationTarget);
-            if (isRadiantSoulTarget) {
-            setRuntimeValue(playerStats.name, radiantSoulFlagKey, true, campaignName);
-            setRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', null, campaignName);
-            addEntry(campaignName, {
-                type: 'ability_use',
-                characterName: playerStats.name,
-                abilityName: 'Radiant Soul',
-                description: `Radiant Soul: ${signedModifierTerm(radiantSoulChaMod)} ${damageType} damage added to ${targetName}'s damage roll (once per turn).`,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging Radiant Soul:', e); });
-        }
+            // fixpass#935 (complexity ratchet — #295-law extraction): the CLA-279
+            // Radiant Soul NPC block folds into the shared logRadiantSoulOncePerTurn
+            // helper (the Q13 NONZERO gate lives inside the helper; the writes are
+            // byte-identical).
+            logRadiantSoulOncePerTurn({ isRadiantSoulTarget, campaignName, playerStats, damageType, targetName, radiantSoulChaMod, radiantSoulFlagKey });
         addEntry(campaignName, buildNpcSaveLogEntry({ action, playerStats, targetDamageFormula, damageRoll, rawDamage, damageType, targetName, saveType, saveDc, dcSuccess, success, saveRoll, saveBonus, saveRollRaw1, saveRollRaw2, hasSaveDisadvantage, finalDamage })).catch((e) => { console.error('[SaveAttackAoeModal] Error logging save:', e); });
     }
 
@@ -331,6 +393,15 @@ async function resolveNpcTarget(ctx) {
 // Resolve a PC target: soulstitch/careful auto-protect (returns { result }) or a save prompt ({ prompt }).
 function resolvePcTarget(ctx) {
     const { action, targetName, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, heightenTarget, coronaDisadvantage, playerStats, campaignName, saveConditions } = ctx;
+    // fixpass#935 (THEME 1.1): validate-first gate — BEFORE the soulstitch/careful
+    // writes and BEFORE the prompt: the roll below consumes the scaling-resolved
+    // face (ctx.resolvedDamage — resolveAllSavesAndDamage resolves it identically
+    // to the re-read further down, which is target-independent). A refused
+    // formula never reaches sendSavePrompt (the prompt would carry rawDamage 0 —
+    // the silent-zero face) and never rolls.
+    if (!guardRollableDamageFormula(resolvedDamage, 'resolvePcTarget')) {
+        return { result: refusedDamageResult(targetName) };
+    }
     const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);
     const isSoulstitchProtected = hasSoulstitchProtection(targetName, playerStats.name, campaignName);
 
@@ -376,9 +447,10 @@ function resolvePcTarget(ctx) {
     // MA-0563: secondary pool rolled once at prompt-build with the primary;
     // stashed on the prompt record so the save adjudication halves each leg
     // independently. Null for single-damage rows (payload byte-identical).
-    const secondary = ctx.secondaryDamage
-        ? buildPromptSecondary(ctx, ctx.secondaryDamage, ctx.overchannelActive)
-        : null;
+    // fixpass#935 (complexity ratchet — #295-law extraction): the ternary moved
+    // verbatim into buildPromptSecondaryIfAuthored (the gate's +1 guard would
+    // exceed the ceiling otherwise).
+    const secondary = buildPromptSecondaryIfAuthored(ctx);
 
     sendSavePrompt(campaignName, {
         promptId,
@@ -415,6 +487,12 @@ function buildPromptSecondary(ctx, formula, overchannelActive) {
         modifier: damageRoll?.modifier ?? 0,
         rawDamage: damageRoll?.total ?? 0,
     };
+}
+
+// fixpass#935 (complexity ratchet — #295-law extraction): the MA-0563
+// prompt-build secondary ternary, moved verbatim out of resolvePcTarget.
+function buildPromptSecondaryIfAuthored(ctx) {
+    return ctx.secondaryDamage ? buildPromptSecondary(ctx, ctx.secondaryDamage, ctx.overchannelActive) : null;
 }
 
 // MA-0563: secondary leg at PC-prompt resolution — own computeDamageAfterEvasion
@@ -543,7 +621,12 @@ function logAoeEvasionLedger({ campaignName, targetName, saveType, saveDc, dcSuc
     }).catch((e) => { console.error('[SaveAttackAoeModal] Error logging evasion:', e); });
 }
 
-function logRadiantSoulOncePerTurn({ campaignName, playerStats, damageType, targetName, radiantSoulChaMod, radiantSoulFlagKey }) {
+// fixpass#935 (complexity ratchet — #295-law extraction): the Q13 NONZERO gate
+// (isRadiantSoulTarget) now lives INSIDE this helper, so both call sites are
+// straight-line calls — the NPC lane's inline Radiant Soul block (byte-identical
+// writes) folds into this one helper instead of duplicating them.
+function logRadiantSoulOncePerTurn({ isRadiantSoulTarget, campaignName, playerStats, damageType, targetName, radiantSoulChaMod, radiantSoulFlagKey }) {
+    if (!isRadiantSoulTarget) return;
     setRuntimeValue(playerStats.name, radiantSoulFlagKey, true, campaignName);
     setRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', null, campaignName);
     addEntry(campaignName, {
@@ -637,6 +720,14 @@ function isTargetExcludedByTraps(c, attackerName) {
 function resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignName, radiantSoulChaMod, empoweredEvocationIntMod, overchannelActive, targetName }) {
     const scalingEntry = resolveScaling(playerStats, action.automation?.scaling);
     const resolvedDamage = scalingEntry?.damage || damage;
+    // fixpass#935 (THEME 1.1): validate-first gate at the third roll site —
+    // defense-in-depth: resolvePcTarget refuses a corrupt formula BEFORE the
+    // prompt exists, so this face is unreachable for a refused cast; a stale
+    // prompt that surfaces one refuses the roll LOUD (the caller drains the
+    // prompt with the honest refusal row — zero damage/log/grant writes).
+    if (!guardRollableDamageFormula(resolvedDamage, 'resolveRadiantSoulDamageRoll')) {
+        return { resolvedDamage, radiantSoulFlagKey: null, isRadiantSoulTarget: false, isEmpoweredEvocationTarget: false, targetDamageFormula: resolvedDamage, damageRoll: null, refused: true };
+    }
     const radiantSoulFlagKey = `_radiantSoul_${playerStats.name.replace(/\s+/g, '_')}_oncePerTurn`;
     const radiantSoulPending = getRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', campaignName);
     const isRadiantSoulTarget = radiantSoulChaMod !== 0 && radiantSoulPending === targetName; // Q13 signed fold: NONZERO gate, never `> 0`
@@ -1378,6 +1469,10 @@ function damageTotalsText(r, damageType) {
 // prompt resolves to a neutral row — wrapped here so the outcome-text
 // complexity below stays under the lint cap.
 function resultRowText(r, damage, damageType, opts) {
+    // fixpass#935 (THEME 1.1): the corrupt-damage gate's defect-naming refusal
+    // row — checked ahead of the external-clear `refused` row (which carries no
+    // refusalCopy and stays byte-identical).
+    if (r.refusalCopy) return r.refusalCopy;
     // fixpass#871: the external-clear refusal row — checked ahead of
     // dismissed/success (a refused save is NEVER adjudicated: no roll, no
     // damage, honest "no effect" copy).
@@ -1978,7 +2073,11 @@ function SaveAttackAoeModal({
         return { results, prompts };
     }, [campaignName, action, playerStats, damage, damageType, secondaryDamage, secondaryDamageType, radiantSoulChaMod, empoweredEvocationIntMod, dcSuccess, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, overchannelActive, overchannelUseCount, overchannelSpellLevel, pullMarkerEffect, logSaveSuccess, storeLastAttack, zoneTe, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, characters]);
 
-    function logSoulstitchAutoSave({ campaignName, playerStats, actionName, targetName, detail, saveBonus }) {
+    // fixpass#935 (complexity ratchet — #295-law extraction): the CLA-321 guard
+    // moved inside the helper — the handleSaveResult seam is a straight-line
+    // call.
+    function logSoulstitchAutoSave({ isSoulstitchProtected, campaignName, playerStats, actionName, targetName, detail, saveBonus }) {
+        if (!isSoulstitchProtected) return;
         addEntry(campaignName, {
             type: 'roll',
             rollType: 'save-damage',
@@ -2050,9 +2149,9 @@ function SaveAttackAoeModal({
             if (!characters?.length) console.error(`[SaveAttackAoeModal] CLA-237 no full-stat characters provided for the ${targetName} save-damage lane — passive resistances may be missed.`);
             await applyDamageToTarget(combatSummary, targetName, finalDamage, [damageType], { campaignName, characters: characters || [], ignoreResistance: false, attackerName: playerStats.name, suppressHpLog: false });
 
-            if (isRadiantSoulTarget) {
-                logRadiantSoulOncePerTurn({ campaignName, playerStats, damageType, targetName, radiantSoulChaMod, radiantSoulFlagKey });
-            }
+            // fixpass#935 (complexity ratchet — #295-law extraction): the Q13
+            // NONZERO gate moved inside the helper — straight-line call.
+            logRadiantSoulOncePerTurn({ isRadiantSoulTarget, campaignName, playerStats, damageType, targetName, radiantSoulChaMod, radiantSoulFlagKey });
         }
 
         addEntry(campaignName, buildPlayerSaveDamageLog({ playerStats, actionName, targetName, detailRoll, saveBonus, saveResult, saveType, saveDc, dcSuccess, damageType, rawDamage, targetDamageFormula, damageRoll, rawRolls, mode, zeroReason, finalDamage })).catch((e) => { console.error('[SaveAttackAoeModal] Error logging player damage:', e); });
@@ -2111,11 +2210,21 @@ function SaveAttackAoeModal({
         // prompt-roller detail.evasionActive honored first.
         const { evasion, finalDamage, zeroReason } = adjudicatePromptEvasion({ campaignName, characters, detail, targetName, rawDamage, success, saveDc, dcSuccess });
 
-        if (isSoulstitchProtected) {
-            logSoulstitchAutoSave({ campaignName, playerStats, actionName: action.name, targetName, detail, saveBonus });
-        }
+        logSoulstitchAutoSave({ isSoulstitchProtected, campaignName, playerStats, actionName: action.name, targetName, detail, saveBonus });
 
-        const { radiantSoulFlagKey, isRadiantSoulTarget, isEmpoweredEvocationTarget, targetDamageFormula, damageRoll } = resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignName, radiantSoulChaMod, empoweredEvocationIntMod, overchannelActive, targetName });
+        const { radiantSoulFlagKey, isRadiantSoulTarget, isEmpoweredEvocationTarget, targetDamageFormula, damageRoll, refused: damageFormulaRefused } = resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignName, radiantSoulChaMod, empoweredEvocationIntMod, overchannelActive, targetName });
+
+        // fixpass#935 (THEME 1.1): defense-in-depth gate face — resolvePcTarget
+        // refuses a corrupt formula BEFORE the prompt exists, so the marker is
+        // unreachable for a refused cast; a stale prompt that surfaces one drains
+        // with the honest refusal row and ZERO writes (the drain helper owns the
+        // ctx-or-local-setters leg — #295-law extraction keeps this handler
+        // within the lint ceiling; the Empowered Evocation stamp below stays
+        // unconsumed).
+        if (damageFormulaRefused) {
+            drainRefusedDamagePrompt({ ctx, setResults, setPendingPrompts, detail, targetName, saveRoll, saveTotal });
+            return;
+        }
 
         // CLA-120: stamped prompt resolved — the cast's one INT roll is spent.
         consumeEmpoweredEvocationStamp(playerStats, campaignName, isEmpoweredEvocationTarget);

@@ -70,6 +70,35 @@ describe('spellDamageUtils', () => {
         .toEqual(['4d4', '4d4', '4d4']);
     });
 
+    // fixpass#951: the STAMPED-cantrip shape ({level: rungKey, baseLevel: 0} —
+    // production stamps: useSpellMetamagicGates.js:299/:397,
+    // SpellDetailPopup.jsx:590; upcast sibling useSimpleSpellHandlers.js:238-239)
+    // resolves at the highest rung ≤ the stamp — the hub bake's byte
+    // (resolveCastDamage → resolveSpellDamageWithTypes(spell, spell.level),
+    // execution/index.js:75-76) — NOT the first-key rung. Pre-fix the stamped
+    // shape fell to the first key ('1d10' at every level), so the noSavePath
+    // roll byte (autoDamageRollResult → Potent Cantrip miss-half) diverged
+    // from the landed hub-baked formula at every CL≥5 breakpoint.
+    it('resolves the stamped-cantrip shape at the stamp rung, mirroring the hub bake', () => {
+      // 5e charDmg ladder {1,5,11,17}: the CL11 stamp → '3d10' rung.
+      const stamped5e = { ...cloneDeep(disk5e('Fire Bolt')), level: 11, baseLevel: 0 };
+      expect(resolveSpellDamageAtLevel(stamped5e, 11)).toBe('3d10');
+      // The STAMP moves the value, not the caster level: the same stamp at
+      // player level 20 still resolves the stamp rung (the hub bakes the stamp).
+      expect(resolveSpellDamageAtLevel(stamped5e, 20)).toBe('3d10');
+      // 2024 slotDmg ladder {0,5,11,17}: the CL17 stamp → '4d10' rung.
+      const stamped2024 = { ...cloneDeep(disk2024('Fire Bolt')), level: 17, baseLevel: 0 };
+      expect(resolveSpellDamageAtLevel(stamped2024, 17)).toBe('4d10');
+      // Upcast-cantrip sibling ({level: slotLevel, baseLevel: 0}): the slot rung.
+      const upcast5e = { ...cloneDeep(disk5e('Fire Bolt')), level: 5, baseLevel: 0 };
+      expect(resolveSpellDamageAtLevel(upcast5e, 11)).toBe('2d10');
+      // Unstamped siblings unchanged: the raw cantrip (level 0) still scales at
+      // player level, and a level-bearing row WITHOUT the baseLevel marker keeps
+      // the leveled first-key rung — the marker, never level alone, selects the arm.
+      expect(resolveSpellDamageAtLevel(disk5e('Fire Bolt'), 11)).toBe('3d10');
+      expect(resolveSpellDamageAtLevel({ ...cloneDeep(disk5e('Fire Bolt')), level: 11 }, 11)).toBe('1d10');
+    });
+
     it('prefers damage_at_slot_level when both ladders are present (synthetic row)', () => {
       // No disk spell carries both ladders — synthetic shape pinning the selection branch.
       // If char-level were chosen instead, lv 5 would return '2d10' and lv 1 '1d6'.

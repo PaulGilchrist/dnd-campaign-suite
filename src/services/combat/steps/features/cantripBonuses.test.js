@@ -113,6 +113,16 @@ describe('cantripBonuses — grantCantripTempHp modal-interrupt branch', () => {
 
     expect(result.modal).toBeUndefined();
     expect(srv).toHaveBeenCalledWith('Thorin', 'tempHp', 7, 'test-campaign');
+    // Ruling 4.5 conversion (2026-12-21): the no-allies SELF grant rides the
+    // dedicated temp_hp row class (W-LOGFAMILY digest #7) — same shape as the
+    // picker's commitTempHp rows (no timestamp; the server stamps).
+    expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+      type: 'temp_hp',
+      targetName: 'Thorin',
+      amount: 7,
+      sourceName: 'Potent Spellcasting',
+      description: 'Thorin gains 7 temporary hit points from Potent Spellcasting.',
+    });
   });
 });
 

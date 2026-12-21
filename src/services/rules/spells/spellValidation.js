@@ -5,6 +5,7 @@
  */
 
 import { loadClassData, loadRaceData, loadBackgroundData, loadFeatData, loadSpells } from '../../ui/dataLoader.js';
+import { readSubraceSpellGrants } from '../../character/race-rules/subraceSpellGrants.js';
 
 // #1530: canonical spell-catalog index (one Map per ruleset version, lazily built once);
 // values are the disk spell entries, so captures canonicalize to the disk title AND read
@@ -104,10 +105,37 @@ async function extractRaceSpells(raceData, version = '5e', subraceName = '') {
     ? (raceData.subraces || []).find(entry => entry.name === subraceName)
     : null;
   if (subrace) {
+    // Ruling 5.5(2): the chosen subrace's racial_traits carry the STRUCTURED
+    // spell faces (Genasi damage_resistance precedent — the field is canonical,
+    // the description prose is human copy and is never parsed for grants here).
+    // Definite grants AND the High Elf choice menu both enter the allowed set;
+    // a trait with neither face attributes nothing. Level-agnostic, mirroring
+    // the #47 lineage lane above (its level3/level5 fields collect ungated —
+    // the pre-selection lane owns the character-level gate).
+    await collectSubraceTraitSpellGrants(subrace, result, version);
     await extractSpellsFromDescription(joinDescription(subrace.description), result, version);
   }
   
   return result;
+}
+
+// Ruling 5.5(2): the chosen subrace's structured racial_traits spell faces → the
+// allowed set. recordEmCapture catalog-validates every name (disk level buckets
+// cantrips); the shape read + loud refusals live in
+// race-rules/subraceSpellGrants.js (the damageResistanceTypes.js idiom). A
+// subrace without a racial_traits array (the 5e Dragonborn rows, every 2024
+// subrace) attributes nothing — honest absence, silence correct.
+async function collectSubraceTraitSpellGrants(subrace, result, version) {
+  if (!Array.isArray(subrace.racial_traits)) return;
+  let catalog = null;
+  for (const trait of subrace.racial_traits) {
+    const context = `${subrace.name || 'unknown'} subrace / ${trait?.name || 'unnamed trait'}`;
+    const { grants, choicePool } = readSubraceSpellGrants(trait, context);
+    for (const name of [...grants.map((grant) => grant.name), ...choicePool]) {
+      catalog = catalog || await getSpellCatalogIndex(version);
+      recordEmCapture(catalog, name, result, version);
+    }
+  }
 }
 
 // Case-insensitive EXACT catalog lookup for one captured token: a hit returns the disk

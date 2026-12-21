@@ -65,6 +65,9 @@ describe('getPreSelectedSpells', () => {
   // fabricated the count word itself as a spell name); choice prepared grants
   // ("that/those spell(s) prepared") never match the capture shape; definite
   // grants surface the canonical disk-cased spell name.
+  // Ruling 5.5(2): the 5e SUBRACE trait lane is STRUCTURED — the racial_traits
+  // `spells` face (min_character_level-gated) is the only grant carrier there;
+  // trait prose is never parsed (the guard faces below pin the dead inference).
   describe.each([
     {
       label: '5e Tiefling Infernal Legacy "know the thaumaturgy cantrip" resolves to the disk-cased Thaumaturgy',
@@ -72,19 +75,54 @@ describe('getPreSelectedSpells', () => {
       expected: ['Thaumaturgy'],
     },
     {
-      label: '5e Elf+High Elf "know one cantrip of your choice" is a player choice — pre-selects nothing (never the count word "one")',
+      label: '5e Elf+High Elf: the Cantrip trait is a CHOICE menu (trait_specific.spell_options) — pre-selects nothing (the menu is never a grant; ruling 5.5(2))',
       formData: { rules: '5e', level: 1, race: { name: 'Elf', subrace: { name: 'High Elf' } } },
       expected: [],
     },
     {
-      label: '5e Elf+Dark Elf Drow Magic "know the dancing lights cantrip" resolves to disk-cased Dancing Lights',
+      label: '5e Elf+Dark Elf Drow Magic structured `spells` face (ruling 5.5(2)): level 1 grants the ungated Dancing Lights only — the prose lane that resolved this before is dead',
       formData: { rules: '5e', level: 1, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
       expected: ['Dancing Lights'],
     },
     {
-      label: '2024 Tiefling em-table legacies + Otherworldly Presence surface disk-cased names (em-table pull of all three legacies is a separate subrace-selection quirk, not a capture bug)',
+      label: '5e Elf+Dark Elf at level 2: still no Faerie Fire (the min_character_level 3 gate holds one level below the boundary)',
+      formData: { rules: '5e', level: 2, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
+      expected: ['Dancing Lights'],
+    },
+    {
+      label: '5e Elf+Dark Elf at level 3: the Faerie Fire ladder grant enters (spells bucket precedes cantrips in the merge order)',
+      formData: { rules: '5e', level: 3, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
+      expected: ['Faerie Fire', 'Dancing Lights'],
+    },
+    {
+      label: '5e Elf+Dark Elf at level 5: both ladder grants (Faerie Fire + Darkness) alongside Dancing Lights',
+      formData: { rules: '5e', level: 5, race: { name: 'Elf', subrace: { name: 'Dark Elf' } } },
+      expected: ['Faerie Fire', 'Darkness', 'Dancing Lights'],
+    },
+    {
+      label: '5e Genasi+Earth Genasi Merge With Stone structured grant: Pass Without Trace (no character-level gate; the "cast the X spell" prose the old lane never matched)',
+      formData: { rules: '5e', level: 1, race: { name: 'Genasi', subrace: { name: 'Earth Genasi' } } },
+      expected: ['Pass Without Trace'],
+    },
+    {
+      label: '5e Gnome+Forest Gnome Natural Illusionist structured grant: Minor Illusion (now data-driven)',
+      formData: { rules: '5e', level: 1, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
+      expected: ['Minor Illusion'],
+    },
+    {
+      label: '5e Dwarf+Hill Dwarf: racial_traits carry NO structured spell face — honest absence attributes nothing',
+      formData: { rules: '5e', level: 1, race: { name: 'Dwarf', subrace: { name: 'Hill Dwarf' } } },
+      expected: [],
+    },
+    {
+      label: '2024 Tiefling: the Fiendish Legacies table rides the selection lane (ruling 5.5(1)) — an unchosen legacy attributes NOTHING; only the unconditional Otherworldly Presence pre-selects (the old em-table pull of all three legacies is dead)',
       formData: { rules: '2024', level: 1, race: { name: 'Tiefling' } },
-      expected: ['Darkness', 'Poison Spray', 'Chill Touch', 'Fire Bolt', 'Thaumaturgy'],
+      expected: ['Thaumaturgy'],
+    },
+    {
+      label: '2024 Tiefling + Abyssal chosen: the lineage lane is structured (Elf-style) — pre-selection still surfaces nothing but Thaumaturgy; the chosen legacy\'s grants ride the sheet/validation lanes, the table prose never leaks',
+      formData: { rules: '2024', level: 1, race: { name: 'Tiefling', subrace: { name: 'Abyssal' } } },
+      expected: ['Thaumaturgy'],
     },
     {
       label: '2024 Gnome: prepared grant "always have the Speak with Animals spell prepared" captures the spell, and "Mending and Prestidigitation cantrips" splits into both disk-cased cantrips (both subrace descriptions are scanned regardless of selection — separate selection quirk, reported)',
@@ -104,6 +142,53 @@ describe('getPreSelectedSpells', () => {
   ])('race/subrace extraction (%s)', ({ formData, expected }) => {
     it('returns exactly the disk-derived spell list', async () => {
       expect(await getPreSelectedSpells(formData)).toEqual(expected);
+    });
+  });
+
+  // Ruling 5.5(2) guard faces the disk cannot exercise: prose-alone inference
+  // stays DEAD (a subrace trait with spell prose but NO structured face grants
+  // nothing — silently: absence is honest), and a malformed structured face is
+  // loud and grants nothing (a malformed min_character_level refuses its row —
+  // never grants it ungated; no-fallback law).
+  describe('5e subrace structured-grant guard faces (STRUCT fixtures)', () => {
+    const structRaceWith = (racialTraits) => [{
+      name: 'STRUCT Race',
+      traits: [],
+      subraces: [{ name: 'STRUCT Sub', description: '', racial_traits: racialTraits }],
+    }];
+    const structFormData = { rules: '5e', level: 5, race: { name: 'STRUCT Race', subrace: { name: 'STRUCT Sub' } } };
+
+    it('prose alone no longer grants: spell prose without the structured face attributes nothing, silently', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loadRaceData.mockResolvedValue(structRaceWith([
+        { index: 'prose-only', name: 'Prose Only Magic', description: 'You know the Fire Bolt cantrip and can cast the Faerie Fire spell once.' },
+      ]));
+      const result = await getPreSelectedSpells(structFormData);
+      expect(result).toEqual([]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('a malformed spells face (not an array) is loud and grants nothing', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loadRaceData.mockResolvedValue(structRaceWith([
+        { index: 'bad-shape', name: 'Bad Shape', description: '', spells: 'Fire Bolt' },
+      ]));
+      const result = await getPreSelectedSpells(structFormData);
+      expect(result).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('unexpected spells shape'));
+      errorSpy.mockRestore();
+    });
+
+    it('a malformed min_character_level refuses its row — never grants it ungated (no-fallback law)', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      loadRaceData.mockResolvedValue(structRaceWith([
+        { index: 'bad-gate', name: 'Bad Gate', description: '', spells: [{ name: 'Faerie Fire', min_character_level: 'three' }] },
+      ]));
+      const result = await getPreSelectedSpells(structFormData);
+      expect(result).toEqual([]);
+      expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('malformed min_character_level'));
+      errorSpy.mockRestore();
     });
   });
 

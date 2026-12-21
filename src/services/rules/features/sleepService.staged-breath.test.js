@@ -44,8 +44,11 @@
 // Quirk pins preserved per-instance: STRICT lowercase stage gate
 // (applySleepTurnEnd — capital-"Incapacitated" GM te handled:false fully
 // inert, OPPOSITE of the paralyzing twin #1390 whose capital stage rides the
-// escalate leg), condition filtering case-INsensitive (lower()); sparse GM te
-// still defaults dc ?? 10 / saveType WIS / authored-minutes 1 + until:'combat'
+// escalate leg), condition filtering case-INsensitive (lower()); a sparse GM te
+// with NO dc is REFUSED LOUDLY (F25 census 2026-12-21 — the retired `?? 10`
+// fabricated a DC no book pins: the spell face's DC is the caster's spell save
+// DC, the Brass breath faces author 18/21), while a dc-bearing sparse te still
+// defaults saveType WIS / authored-minutes 1 + until:'combat'
 // (the rule-defined SPELL duration — never a numeric-rounds fabrication) /
 // logLabel "Sleep spell" — the SPELL shape onto a sparse te is
 // REGISTRY-CONSISTENT (the GM adder field set for sleep_staged is
@@ -561,7 +564,7 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(expirations[0].attackerName).toBe(CASTER);
     });
 
-    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg); a sparse lowercase te falls back to the SPELL face — dc ?? 10 / saveType WIS / logLabel "Sleep spell" / authored-minutes 1 + until:combat (the rule-defined 1-minute duration ⇒ finite 10-round owner-law clock, NOT a laundered ?? 10 hardcode) leaks onto the DRAGON face (drift pin vs disk Constitution/10 min), combat-summary miss = +0, escalate spread preserves only authored keys', async () => {
+    it('strict lowercase stage gate vs case-INsensitive condition filter: a capital-"Incapacitated" GM te is handled:false FULLY inert (OPPOSITE of the paralyzing twin #1390, whose capital stage rides the escalate leg)', async () => {
         // Gate leg: capital stage never ladders (findIndex would have matched —
         // only the stage compare sheds it).
         store.campaign.targetEffects = [{ target: T1, effect: SLEEP_TE_EFFECT, source: CASTER, condition: 'Incapacitated', stage: 'Incapacitated' }];
@@ -571,23 +574,49 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(logs).toHaveLength(0);
         expect(expirations).toHaveLength(0);
         expect(prompts).toHaveLength(0);
+    });
 
-        // Sparse leg: GM-added te with nothing but the addressing keys.
+    // F25 census 2026-12-21 FLIP (no-fallbacks law): the retired `?? 10` was a
+    // FABRICATION — no book DC in this lane equals 10 (the Sleep spell's DC is
+    // the caster's spell save DC; Adult/Ancient Brass Sleep Breath author
+    // 18/21). A dc-less te is a data hole: REFUSE the ladder LOUDLY, zero
+    // writes — the strongest form pins BOTH arms (refusal + the spell-face
+    // defaults surviving on a dc-bearing te below).
+    it('F25 flip: a sparse dc-less GM te is REFUSED LOUDLY — handled:false, ZERO writes/logs/expirations/prompts (no dice even rolled), te + conditions byte-untouched, loud console.error naming the missing dc', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
         const sparse = { target: T1, effect: SLEEP_TE_EFFECT, source: CASTER, stage: 'incapacitated' };
         store.campaign.targetEffects = [sparse];
-        store[T1] = { activeConditions: ['Incapacitated'] }; // capital survives the gate's stage compare, stripped case-insensitively below
+        store[T1] = { activeConditions: ['Incapacitated'] };
 
-        dice(1); // 1 + 0 (cs miss ?? 0) < DC 10 fallback → fail
+        const result = await applySleepTurnEnd(campaignName, T1); // NO dice seeded — a refusal rolls nothing
+
+        expect(result).toEqual({ handled: false }); // fully-refused pass adjudicated NOTHING
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(expirations).toHaveLength(0);
+        expect(prompts).toHaveLength(0);
+        expect(store.campaign.targetEffects).toEqual([sparse]); // te byte-untouched — no escalation
+        expect(store[T1].activeConditions).toEqual(['Incapacitated']); // condition untouched
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[sleepService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+    });
+
+    it('the SPELL-face defaults still ride a dc-BEARING sparse te (saveType WIS / logLabel "Sleep spell" / authored-minutes 1 ⇒ finite 10-round owner-law escalation clock) — adjudicated at the AUTHORED dc, combat-summary miss = +0, escalate spread preserves only authored keys (registry-consistent: the GM adder field set for sleep_staged is [\'source\',\'dc\'], targetEffectDefinitions.js:533)', async () => {
+        const sparseWithDc = { target: T1, effect: SLEEP_TE_EFFECT, source: CASTER, stage: 'incapacitated', dc: 15 };
+        store.campaign.targetEffects = [sparseWithDc];
+        store[T1] = { activeConditions: ['incapacitated'] };
+
+        dice(1); // 1 + 0 (cs miss ?? 0) < 15 authored → fail
         const result = await applySleepTurnEnd(campaignName, T1);
 
         expect(result).toEqual({ handled: true, results: [{ source: CASTER, success: false, roll: 1, total: 1 }] });
-        const escalatedSparse = { ...sparse, stage: 'unconscious', condition: 'unconscious' };
+        const escalated = { ...sparseWithDc, stage: 'unconscious', condition: 'unconscious' };
         // Escalate spread preserves ONLY the authored keys — no fabricated
         // dc/saveType/label/unconsciousMinutes bytes.
-        expect(store.campaign.targetEffects).toEqual([escalatedSparse]);
+        expect(store.campaign.targetEffects).toEqual([escalated]);
         expect(tuples()).toEqual([
-            ['campaign', 'targetEffects', [escalatedSparse], false],
-            [T1, 'activeConditions', [], false],             // lower()-filter strips capital 'Incapacitated'
+            ['campaign', 'targetEffects', [escalated], false],
+            [T1, 'activeConditions', [], false],             // lower()-filter strips 'incapacitated'
             [T1, 'activeConditions', ['unconscious'], false],
         ]);
         expect(expirations).toEqual([{
@@ -604,8 +633,8 @@ describe('MA-0068 sleepService staged-breath face (Adult Brass Dragon Sleep Brea
         expect(logs).toEqual([
             {
                 type: 'save_result', characterName: CASTER, rollType: 'save-sleep-repeat', targetName: T1,
-                saveDc: 10, saveType: 'WIS', success: false, roll: 1, total: 1, saveBonus: 0, // ?? fallbacks
-                description: `${T1} failed its repeat Wisdom save (DC 10, rolled 1 + 0 = 1) — falls Unconscious.`,
+                saveDc: 15, saveType: 'WIS', success: false, roll: 1, total: 1, saveBonus: 0, // authored dc + spell-face defaults
+                description: `${T1} failed its repeat Wisdom save (DC 15, rolled 1 + 0 = 1) — falls Unconscious.`,
             },
             {
                 type: 'condition', action: 'applied', characterName: T1, condition: 'Unconscious',

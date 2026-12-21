@@ -19,9 +19,39 @@ function resolveAbilityBonus(playerStats, abilityName) {
     return ability ? ability.bonus : 0;
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` is DELETED.
+// The Agile Strikes die rides the ACTION METADATA (the granting lanes
+// construct it from the character's resolved class-data die —
+// bardicInspirationHandler/reactionBonusHandler), so there is no class-data
+// key to dual-read here; the read is VALIDATE-FIRST (B5-13 / charter Class
+// A, the #935 shape): Number-normalized + finite-and-positive, else loud
+// console.error + null. The host refuses honestly (popup, ZERO writes — a
+// missing/corrupt die is NOT a feature row). Never a fabricated flat d6.
+// Finiteness, not typeof. File-local resolver per the fleet idiom; extracted
+// to stay at the complexity ratchet.
+function resolveAgileStrikeDie(rawMetadataDie, playerStats) {
+    const die = Number(rawMetadataDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[agileStrikeHandler] Refusing Agile Strikes — action metadata carries no valid bardicDie:', playerStats.name, rawMetadataDie);
+        return null;
+    }
+    return die;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
     const auto = action.automation || action;
-    const bardicDie = auto.bardicDie || 6;
+    const bardicDie = resolveAgileStrikeDie(auto.bardicDie, playerStats);
+    if (bardicDie === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: the Bardic Inspiration die is missing or corrupt — the strike could not be made. Nothing changed.`,
+                automation: auto,
+            },
+        };
+    }
     const dieStr = `1d${bardicDie}`;
 
     const cs = await getCombatContext(campaignName);

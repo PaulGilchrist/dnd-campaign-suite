@@ -20,9 +20,26 @@ function resolveNumericPool(raw, fallback) {
     return fallback;
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` tail is
+// DELETED. DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on
+// every Bard row, 5e authors `class_specific.bardic_inspiration_die`; the
+// disk holds the per-level ladder, so the code never duplicates it and never
+// fabricates a flat d6. VALIDATE-FIRST (B5-13 / charter Class A, the #935
+// getMartialArtsDie shape): the authored face (first key present — undefined
+// means absent; an authored null/0 IS corrupt) is Number-normalized +
+// finite-and-positive, else loud console.error + null. The consumer refuses
+// honestly (popup, zero writes). Finiteness, not typeof.
 function resolveBardicDieSize(playerStats) {
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    return classLevel?.bardic_die || classLevel?.class_specific?.bardic_inspiration_die || 6;
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[bardicInspirationHandler] Refusing Bardic Inspiration grant — Bardic Inspiration die is missing or corrupt:', playerStats.name, 'level:', playerStats.level, rawDie);
+        return null;
+    }
+    return die;
 }
 
 function buildCreatureTargets(creatures, playerStats, hasCombatOptions) {
@@ -69,6 +86,21 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const dieSize = resolveBardicDieSize(playerStats);
+    // Owner ruling 1.5 validate-first refusal (the resolver already fired the
+    // loud console.error): defect-naming popup, ZERO writes (no uses spend, no
+    // die stamp, no expiration, no log row — a missing/corrupt die is NOT a
+    // feature row), before the modal and every write below.
+    if (dieSize === null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name}: the stored Bardic Inspiration die is missing or corrupt — the grant could not be prepared. Nothing changed.`,
+                automation: auto,
+            },
+        };
+    }
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary || !combatSummary.creatures || combatSummary.creatures.length === 0) {

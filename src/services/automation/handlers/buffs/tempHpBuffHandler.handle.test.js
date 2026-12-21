@@ -18,10 +18,15 @@ vi.mock('./tempHpService.js', () => ({
   setTempHp: vi.fn(),
 }));
 
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+}));
+
 import { handle } from './tempHpBuffHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as automationService from '../../../combat/automation/automationService.js';
 import * as tempHpService from './tempHpService.js';
+import * as logService from '../../../ui/logService.js';
 import { campaignName, makePlayerStats, makeAction } from './tempHpBuff.test-utils.js';
 
 function resetMocks() {
@@ -29,6 +34,8 @@ function resetMocks() {
   useRuntimeState.setRuntimeValue.mockReset();
   automationService.evaluateAutoExpression.mockReset();
   tempHpService.setTempHp.mockReset();
+  logService.addEntry.mockReset();
+  logService.addEntry.mockResolvedValue(undefined);
 }
 
 describe('handle — missing buffExpression', () => {
@@ -118,6 +125,17 @@ describe('handle — successful temp HP', () => {
     // Exact expression consumed — pins the FIELD end-to-end, not just the grant.
     expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + 5', ps);
     expect(tempHpService.setTempHp).toHaveBeenCalledWith('Grog', 8, campaignName);
+    // Ruling 4.5 conversion (2026-12-21): the bare-lane grant rides the
+    // dedicated temp_hp row class (W-LOGFAMILY digest #7) — full-shape pin
+    // (the 5e Dark One's Blessing disk row is the lane's only live producer).
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'temp_hp',
+      targetName: 'Grog',
+      amount: 8,
+      sourceName: 'Second Wind',
+      description: 'Grog gains 8 temporary hit points from Second Wind.',
+      timestamp: expect.any(Number),
+    });
   });
 
   it.each([

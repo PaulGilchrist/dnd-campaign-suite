@@ -337,6 +337,23 @@ const EARLY_TARGET_EFFECT_HANDLERS = {
     bumpCount(effects, 'attackDisadvantageCount');
     effects.abilityCheckDisadvantage = true;
   },
+  // F-991-1 (Class C — #991's deferred follow-on, dispatchable now #987's
+  // conditionEffects lane has settled): Symbol: Discord's ABILITY-CHECK leg.
+  // The registry copy ("Disadvantage on attack rolls and ability checks" —
+  // targetEffectDefinitions.js symbol_discord) splits across two lanes exactly
+  // like its pesky_swarm twin: the ATTACK-roll face is enforced in
+  // contextBuilder-sync.js accumulateStoredEffectCounts (#991 landed, pinned
+  // contextBuilder-sync.symbol.test.js), and THIS handler is the
+  // ability-check face — the pesky_swarm mechanism EXACTLY
+  // (`effects.abilityCheckDisadvantage = true`, the same field the verified
+  // CharAbilities/useCharActionsBaseActions check-roll consumers read — the
+  // disadvantage_perception_checks channel). The attack face is NOT bumped
+  // here: the attack leg stays contextBuilder-sync's alone, so the two legs
+  // coexist without double-enforcement in this lane. The "incapable of
+  // meaningful communication" clause stays GM-enforced (no fabricated face).
+  symbol_discord: (effects) => {
+    effects.abilityCheckDisadvantage = true;
+  },
   // MA-0542: Cyclops Oracle Flash of Light hit-clause — Disadvantage on
   // attack rolls only (no ability-check leg). Same verified pesky_swarm /
   // disadvantage_next_attack channel: attackDisadvantageCount feeds
@@ -436,10 +453,15 @@ const LATE_TARGET_EFFECT_HANDLERS = {
     effects.saveAbility = te.saveAbility;
     effects.damageDoubled = !!te.damageDoubled;
   },
-  // Handle direct condition application (no save required, e.g., Withdraw noOAs)
-  no_opportunity_attacks: (effects, te) => {
-    if (!te.saveType) effects.riderCannotOpportunityAttack = true;
-  },
+  // Owner ruling 4.7(a) (2026-12-21): the mover-side `no_opportunity_attacks`
+  // (Disengage family) fold into riderCannotOpportunityAttack is RETIRED —
+  // that badge face reflects defender-side denials ONLY (a Disengaging
+  // creature must not render a "No OA" badge; RAW: Disengage governs the
+  // disengager's movement, not their later OAs). The mover-side row renders
+  // through the registry generic-badge path with the no_opportunity_attacks
+  // definition's own honest copy. The defender-side display fold is the
+  // te.noOpportunityAttacks boolean-field leg in applyTargetEffect below
+  // (the same field the OA engine enforces — ruling 4.7(c)).
   // Handle Hurl Through Hell — incapacitated condition with save
   incapacitated: (effects, te) => {
     if (!te.saveType) return;
@@ -668,7 +690,16 @@ function applyTargetEffect(effects, te, attackerSenses) {
   const early = EARLY_TARGET_EFFECT_HANDLERS[te.effect];
   if (early) early(effects, te);
 
-  if (te.noOpportunityAttacks) {
+  // Owner ruling 4.7(c) (2026-12-21): the defender-side OA denial — the
+  // `noOpportunityAttacks` boolean field on the rider row (Open Hand
+  // Technique Addle both editions; Improved Brutal Strike Staggering Blow —
+  // book-verbatim "can't make Opportunity Attacks"). The SAME strict
+  // predicate the OA engine's defenderBlockedReason now ENFORCES at the
+  // block-check (opportunityTrigger.js), so the 'No OA' badge display and
+  // the engine denial can never diverge — no lie in either direction.
+  // (The mover-side no_opportunity_attacks key no longer folds here —
+  // ruling 4.7(a); see the retired entry's note in LATE_TARGET_EFFECT_HANDLERS.)
+  if (te.noOpportunityAttacks === true) {
     effects.riderCannotOpportunityAttack = true;
   }
   // Handle Cunning Strike and similar save-based condition effects

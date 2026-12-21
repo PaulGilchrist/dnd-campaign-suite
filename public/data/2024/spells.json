@@ -16,7 +16,7 @@
         "concentration": false,
         "casting_time": "Action",
         "level": 0,
-        "attack_type": "ranged",
+        "attack_type": null,
         "damage": {
             "damage_type": "Acid",
             "damage_at_slot_level": {
@@ -646,7 +646,7 @@
         "concentration": false,
         "casting_time": "Action",
         "level": 1,
-        "attack_type": "melee",
+        "attack_type": null,
         "damage": {
             "damage_type": "Necrotic",
             "damage_at_slot_level": {
@@ -2853,7 +2853,7 @@
         "index": "contagion",
         "name": "Contagion",
         "description": [
-            "<p>Your touch inflicts a magical contagion. The target must succeed on a Constitution saving throw or take 1d8 Necrotic damage and have the Poisoned condition. Also, choose one ability when you cast the spell. While Poisoned, the target has Disadvantage on saving throws made with the chosen ability.</p><p>The target must repeat the saving throw at the end of each of its turns until it gets three successes or failures. If the target succeeds on three of these saves, the spell ends on the target. If the target fails three of the saves, the spell lasts for 7 days on it. Whenever the Poisoned target receives an effect that would end the Poisoned condition, the target must succeed on a Constitution saving throw, or the Poisoned condition doesn't end on it.</p>"
+            "<p>Your touch inflicts a magical contagion. The target must succeed on a Constitution saving throw or take 11d8 Necrotic damage and have the Poisoned condition. Also, choose one ability when you cast the spell. While Poisoned, the target has Disadvantage on saving throws made with the chosen ability.</p><p>The target must repeat the saving throw at the end of each of its turns until it gets three successes or failures. If the target succeeds on three of these saves, the spell ends on the target. If the target fails three of the saves, the spell lasts for 7 days on it. Whenever the Poisoned target receives an effect that would end the Poisoned condition, the target must succeed on a Constitution saving throw, or the Poisoned condition doesn't end on it.</p>"
         ],
         "range": "Touch",
         "components": [
@@ -2870,7 +2870,7 @@
         "damage": {
             "damage_type": "Necrotic",
             "damage_at_slot_level": {
-                "5": "1d8"
+                "5": "11d8"
             }
         },
         "school": "Necromancy",
@@ -3836,7 +3836,7 @@
         "concentration": false,
         "casting_time": "Action",
         "level": 6,
-        "attack_type": "ranged",
+        "attack_type": null,
         "damage": {
             "damage_type": "Force",
             "damage_at_slot_level": {
@@ -4477,7 +4477,8 @@
         "index": "elemental-weapon",
         "name": "Elemental Weapon",
         "description": [
-            "<p>A nonmagical weapon you touch becomes a magic weapon. Choose one of the following damage types: Acid, Cold, Fire, Lightning, or Thunder. For the duration, the weapon has a +1 bonus to attack rolls and deals an extra 1d4 damage of the chosen type when it hits.</p>"
+            "<p>A nonmagical weapon you touch becomes a magic weapon. Choose one of the following damage types: Acid, Cold, Fire, Lightning, or Thunder. For the duration, the weapon has a +1 bonus to attack rolls and deals an extra 1d4 damage of the chosen type when it hits.</p>",
+            "<p><b>Using a Higher-Level Spell Slot.</b> If you use a level 5-6 spell slot, the bonus to attack rolls increases to +2, and the extra damage increases to 2d4. If you use a level 7+ spell slot, the bonus increases to +3, and the extra damage increases to 3d4.</p>"
         ],
         "range": "Touch",
         "components": [
@@ -4494,13 +4495,13 @@
         "damage": {
             "damage_type": "Acid, Cold, Fire, Lightning, or Thunder",
             "damage_at_slot_level": {
-                "3": "1d4 + 1",
-                "4": "1d4 + 1",
-                "5": "2d4 + 2",
-                "6": "2d4 + 2",
-                "7": "3d4 + 3",
-                "8": "3d4 + 3",
-                "9": "3d4 + 3"
+                "3": "1d4",
+                "4": "1d4",
+                "5": "2d4",
+                "6": "2d4",
+                "7": "3d4",
+                "8": "3d4",
+                "9": "3d4"
             }
         },
         "school": "Transmutation",
@@ -7421,7 +7422,7 @@
         "concentration": false,
         "casting_time": "Action",
         "level": 1,
-        "attack_type": "melee",
+        "attack_type": null,
         "damage": {
             "damage_type": "Necrotic",
             "damage_at_slot_level": {
@@ -7442,7 +7443,11 @@
         ],
         "subclasses": [],
         "area_of_effect": null,
-        "status_effects": []
+        "status_effects": [],
+        "dc": {
+            "dc_type": "CON",
+            "dc_success": "half"
+        }
     },
     {
         "index": "hunters-mark",
@@ -9320,7 +9325,7 @@
         "concentration": false,
         "casting_time": "Action",
         "level": 4,
-        "attack_type": "melee",
+        "attack_type": null,
         "damage": {
             "damage_type": "Force",
             "damage_at_slot_level": {
@@ -13124,7 +13129,7 @@
         "concentration": true,
         "casting_time": "Action",
         "level": 6,
-        "attack_type": "ranged",
+        "attack_type": null,
         "damage": {
             "damage_type": "Radiant",
             "damage_at_slot_level": {

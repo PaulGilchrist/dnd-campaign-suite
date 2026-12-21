@@ -6,7 +6,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Suggestion
 // authored 'Up to 8 hours' (disk 5e spells.json, concentration:true) / 2024
@@ -79,6 +79,43 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
                 type: 'automation_info',
                 name: action.name,
                 description: `${targetName} is immune to being charmed — ${action.name} has no effect.`,
+            },
+        };
+    }
+
+    // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+    // rule (2024 PHB p.28): the 2024 Suggestion text carries no charm clause (the
+    // gate above skips 2024 targets), but a 2024 creature immune to the Charmed
+    // condition AUTOMATICALLY SUCCEEDS on this effect regardless of spell text.
+    // Auto-success face mirrors the 5e gate above (save_result success + null-roll
+    // ledger, zero condition writes, no prompt) — the honest trace of a suppressed
+    // imposition.
+    if (await isConditionImmune2024(targetInfo.target, characters, 'charmed')) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: 'save-suggestion',
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Charmed condition).`,
+        }).catch((e) => { console.error("[suggestion] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${targetName} is immune to the Charmed condition — ${action.name} has no effect.`,
             },
         };
     }

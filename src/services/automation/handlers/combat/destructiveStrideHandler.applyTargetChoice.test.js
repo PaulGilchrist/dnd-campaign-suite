@@ -167,15 +167,49 @@ describe('destructiveStrideHandler — applyTargetChoice', () => {
             expect(applyDamage.applyDamageToTarget).toHaveBeenCalledWith(combatSummaryWithTargets, 'Goblin', 3, ['thunder'], { campaignName, characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestMonk', suppressHpLog: false });
         });
 
-        it('falls back to martialArtsDie in popup and log when the roll is unavailable', async () => {
+        // fixpass#935 (owner ruling 2026-12-21 THEME 1.2 — FLIPPED): the
+        // `rollResult?.total || martialArtsDie` fabrication is DELETED — a null
+        // roll on a validated die refuses LOUD with ZERO writes (no damage, no
+        // latch stamp, no log row) instead of laundering the die size into the
+        // damage total and the log.
+        it('refuses with ZERO writes when the roll is unavailable — the || martialArtsDie fabrication is deleted', async () => {
             combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
             diceRoller.rollExpression.mockReturnValue(null);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
             const result = await applyTargetChoice(strideArgs({ targetName: 'Orc', chosenType: 'Cold', martialArtsDie: 8 }));
 
             expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d8');
-            expect(result.payload.description).toBe('Orc takes 8 Cold damage.');
-            expect(logService.addEntry.mock.calls[0][1].description).toBe('Destructive Stride — Orc takes 8 Cold damage (1d8 roll: 8; gridless — GM-enforced 5 ft proximity).');
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe('Destructive Stride could not be used — its Martial Arts die (d8) could not be rolled. Nothing was spent.');
+            expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled(); // no latch stamp
+            expect(logService.addEntry).not.toHaveBeenCalled();
+            expect(errSpy).toHaveBeenCalledTimes(1);
+            errSpy.mockRestore();
+        });
+
+        // fixpass#935 (THEME 1.2): guard-before-write — the die that rides the
+        // destructiveStrideTarget modal payload is re-validated in this lane
+        // BEFORE the first write; a corrupt face refuses LOUD with ZERO writes
+        // (the silent-zero laundering through the modal is fixed at the seam).
+        it('refuses with ZERO writes when the modal-delivered die is missing or corrupt', async () => {
+            combatData.getCombatSummary.mockReturnValue(combatSummaryWithTargets);
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            for (const die of [undefined, null, 0, 'abc', -2]) {
+                errSpy.mockClear();
+                const result = await applyTargetChoice(strideArgs({ targetName: 'Orc', chosenType: 'Cold', martialArtsDie: die }));
+
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toBe('Destructive Stride could not be used — the Martial Arts die delivered through the target modal is missing or corrupt. Nothing was spent.');
+                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+                expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledTimes(1);
+            }
+            errSpy.mockRestore();
         });
     });
 

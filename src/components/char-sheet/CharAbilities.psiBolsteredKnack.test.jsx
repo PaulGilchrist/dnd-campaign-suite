@@ -54,9 +54,11 @@ const mockAllAbilityScores = [
 ];
 
 function createSoulknifeStats(overrides = {}) {
+  const level = overrides.level || 14;
   return {
     name: 'Soulknife Test',
-    level: 14,
+    level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from the effective level
     abilities: [
       { name: 'Strength', bonus: 1, save: 3, totalScore: 12, skills: [{ name: 'Athletics', bonus: 3 }] },
       { name: 'Dexterity', bonus: 4, save: 4, totalScore: 18, skills: [{ name: 'Acrobatics', bonus: 6 }] },
@@ -100,8 +102,6 @@ function defaultProps(playerStats) {
     exhaustionPenalty: 0,
     conditionEffects: {},
     isRaging: false,
-    onReroll: vi.fn(),
-    onStrokeOfLuck: vi.fn(),
   };
 }
 

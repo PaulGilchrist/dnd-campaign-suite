@@ -201,13 +201,13 @@ describe('agileStrikeHandler.handle', () => {
   });
 
   describe('bardic die size', () => {
+    // Owner ruling 1.5 (2026-12-21): the valid-metadata arms stay; the
+    // `['1d6', undefined]` fabrication arm moved to the refusal block below.
     it.each([
-      ['1d6', undefined],
       ['1d10', 10],
       ['1d12', 12],
     ])('rolls %s when bardicDie is %s', async (expected, bardicDie) => {
-      const automation = { type: 'agile_strike' };
-      if (bardicDie !== undefined) automation.bardicDie = bardicDie;
+      const automation = { type: 'agile_strike', bardicDie };
       const action = makeAction({ automation });
       mockAttack({ target: makeTarget({ ac: 10 }) });
 
@@ -216,6 +216,49 @@ describe('agileStrikeHandler.handle', () => {
       expect(diceRoller.rollExpression).toHaveBeenCalledWith(expected);
       const logEntry = logService.addEntry.mock.calls[0][1];
       expect(logEntry.description).toContain(expected);
+    });
+  });
+
+  // Owner ruling 1.5 (2026-12-21, Theme-1 die family — FLIPPED): the `|| 6`
+  // default is DELETED. An absent or corrupt bardicDie (action metadata) is a
+  // data defect: validate-first refusal — loud console.error + defect-naming
+  // popup, ZERO writes (no attack, no damage, no log row — a missing/corrupt
+  // die is NOT a feature row), no rolls. (Was: "rolls 1d6 when bardicDie is
+  // undefined" — the bare behavioral pin of the deleted fallback, migrated
+  // per the no-legacy policy.)
+  describe('bardic die refusal', () => {
+    it.each([
+      ['missing', undefined],
+      ['a corrupt 0', 0],
+      ['a non-numeric string', 'abc'],
+    ])('refuses loudly with zero writes when bardicDie is %s', async (_label, bardicDie) => {
+      const automation = { type: 'agile_strike' };
+      if (bardicDie !== undefined) automation.bardicDie = bardicDie;
+      const action = makeAction({ automation });
+      mockAttack({ target: makeTarget({ ac: 10 }) });
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const result = await handle(action, makePlayerStats(), campaignName);
+
+        expect(result).toEqual({
+          type: 'popup',
+          payload: {
+            type: 'automation_info',
+            name: 'Agile Strikes',
+            description: 'Agile Strikes: the Bardic Inspiration die is missing or corrupt — the strike could not be made. Nothing changed.',
+            automation: expect.objectContaining({ type: 'agile_strike' }),
+          },
+        });
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          '[agileStrikeHandler] Refusing Agile Strikes — action metadata carries no valid bardicDie:',
+          'Bard', bardicDie,
+        );
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
+        expect(logService.addEntry).not.toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
     });
   });
 
@@ -296,13 +339,19 @@ describe('agileStrikeHandler.handle', () => {
 
   describe('action shape flexibility', () => {
     it('uses action object directly when automation field is missing', async () => {
-      const action = { name: 'Agile Strikes' };
+      // Owner ruling 1.5 migration (2026-12-21): the fixture previously relied
+      // on the DELETED `|| 6` default. The pinned leg is the `auto = action`
+      // fallback (action.automation absent → the action itself carries the
+      // automation fields) — the fixture now carries a valid die on the action
+      // so the flexibility pin stays pinned on its own terms. The absent/corrupt
+      // die face is pinned in the 'bardic die refusal' block above.
+      const action = { name: 'Agile Strikes', bardicDie: 10 };
       mockAttack({ target: makeTarget({ ac: 12 }) });
 
       const result = await handle(action, makePlayerStats(), campaignName);
 
-      // action.automation is undefined, so auto = action, bardicDie defaults to 6
-      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
+      // action.automation is undefined, so auto = action → the action's own die
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10');
       expect(result.payload.name).toBe('Agile Strikes');
     });
   });

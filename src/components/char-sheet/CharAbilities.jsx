@@ -210,7 +210,8 @@ function checkPenalizedClass(conditionEffects, abilityName, exhaustionPenalty) {
 function computeCharismaReplacedBonus(playerStats, skill, exhaustionPenalty) {
     const wisAbility = playerStats?.abilities?.find(a => a.name === 'Wisdom');
     const wisMod = wisAbility?.bonus || 0;
-    const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+    const proficiency = playerStats.proficiency;
     let newBonus = Math.max(1, wisMod);
     if (playerStats.skillProficiencies?.includes(skill.name)) {
         newBonus += proficiency;
@@ -226,7 +227,8 @@ function computeRageSkillBonus(playerStats, skill, exhaustionPenalty) {
     if (!primalSkills.includes(skill.name)) return undefined;
     const strengthAbility = playerStats?.abilities?.find(a => a.name === 'Strength');
     if (!strengthAbility) return undefined;
-    const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+    const proficiency = playerStats.proficiency;
     let strengthBonus = strengthAbility.bonus;
     if (playerStats.skillProficiencies?.includes(skill.name)) {
         strengthBonus += proficiency;
@@ -241,7 +243,8 @@ function jackOfAllTradesBonus(playerStats, skill) {
     const passives = playerStats?.automation?.passives || [];
     if (!passives.some(p => p.type === 'jack_of_all_trades')) return 0;
     if (playerStats.skillProficiencies?.includes(skill.name)) return 0;
-    const prof = Math.floor((playerStats.level - 1) / 4 + 2);
+    // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+    const prof = playerStats.proficiency;
     return Math.floor(prof / 2);
 }
 
@@ -278,7 +281,7 @@ function buildToolsByAbility(allInventoryItems, toolMap, proficiencySet, abiliti
     return toolsByAbility;
 }
 
-function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustionPenalty = 0, conditionEffects, isRaging = false, _onReroll, _onStrokeOfLuck, characters, luckyDisadvantageActive }) {
+function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustionPenalty = 0, conditionEffects, isRaging = false, characters, luckyDisadvantageActive }) {
       const abilityDesc = buildAbilityDetailHtml(allAbilityScores);
       const { setPopupHtml } = useDiceRollPopup();
       const { rollAbilityCheck, rollSavingThrow, rollSkillCheck } = useLoggedDiceRoll(playerStats.name, campaignName, { characters });
@@ -376,7 +379,8 @@ function CharAbilities({ allAbilityScores, playerStats, campaignName, exhaustion
                    for (const ab of playerStats.abilities || []) {
                        abilitiesByName[ab.name] = ab;
                    }
-                   const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
+                   // THEME 2.5 unification: trunk proficiency (rules.js folds bonuses.proficiency_bonus — Ioun Stone).
+                   const proficiency = playerStats.proficiency;
                    const toolsByAbility = buildToolsByAbility(allInventoryItems, toolMap, proficiencySet, abilitiesByName, proficiency);
                   const entries = [];
                   for (const ability of playerStats.abilities || []) {

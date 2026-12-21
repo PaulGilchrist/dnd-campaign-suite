@@ -24,7 +24,8 @@ import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
 // ── Mocked modules (data seams only — mirror overlay.test.jsx) ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(),
   rollExpressionMaximized: vi.fn(),
 }));

@@ -163,17 +163,22 @@ describe('SP-094 PFEG charm immunity on monster save-chip lane', () => {
         }
     });
 
-    // Refusal gate: a RAW immunity (not the ward) sheds the condition silently even
+    // Refusal gate: a RAW immunity (not the ward) sheds the condition even
     // while the ward is active — logWardedConditionImmunity only fires when the
     // ward's own warded-types list actually covers the attacker. Humanoid attacker is
     // outside the ward, so the charmed drop must log no `automation blocked` row,
-    // while the sibling poisoned still grants.
-    it('raw immunity sheds charmed silently: ward active but attacker type unwarded logs no refusal', async () => {
+    // while the sibling poisoned still grants. F-5.7-C flip: the raw-immunity drop
+    // is NO LONGER silent — it carries the fleet suppression row (the pin's former
+    // "silently" face), while the ward refusal stays the ward's alone.
+    it('raw immunity sheds charmed with an honest suppression row, no ward refusal', async () => {
         seedWard();
         await resolveFailedSave('Bandit 1', ['charmed', 'poisoned'], ['charmed']);
 
         expect(runtimeStore['War_Cleric.activeConditions']).toEqual(['poisoned']);
         expect(entries.some(e => e.type === 'automation blocked')).toBe(false);
+        const suppression = entries.find(e => e.automationType === 'condition_immunity');
+        expect(suppression).toMatchObject({ type: 'automation', characterName: 'War_Cleric', sourceName: 'Bandit 1', abilityName: 'Charm' });
+        expect(suppression.description).toBe('War_Cleric is immune to Charmed — condition not applied.');
         const applied = entries.find(e => e.type === 'condition' && e.action === 'applied');
         expect(applied).toMatchObject({ characterName: 'War_Cleric', condition: 'Poisoned' });
     });

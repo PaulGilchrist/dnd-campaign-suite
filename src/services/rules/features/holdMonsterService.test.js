@@ -166,6 +166,26 @@ describe('holdMonsterService.triggerHoldMonster', () => {
         expect(executeHandler.mock.calls[0][0].spellSlotLevel).toBe(expectedSlot);
     });
 
+    // #1002 roster transport: metaCtx.characters rides through to executeHandler's
+    // 5th arg — the holdMonsterHandler paralyzed immunity-gate input (the
+    // handleStinkingCloud lane precedent, mirrored byte-shape). No roster → the
+    // 5th arg stays undefined (never fabricated).
+    it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+        const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['paralyzed'] } }]);
+        executeHandler.mockResolvedValue(okResult);
+
+        await triggerHoldMonster({ name: 'Hold Monster', level: 5 }, { spellSaveDc: 18, characters: roster }, playerStats, campaignName, mapName);
+
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        // Same-reference roster transport.
+        expect(executeHandler.mock.calls[0][4]).toBe(roster);
+
+        // No-roster face: undefined 5th arg, never a fabricated empty roster.
+        await triggerHoldMonster({ name: 'Hold Monster', level: 5 }, {}, playerStats, campaignName, mapName);
+        expect(executeHandler).toHaveBeenCalledTimes(2);
+        expect(executeHandler.mock.calls[1][4]).toBeUndefined();
+    });
+
     it('builds the exact envelope and identity-forwards spell, metaCtx targets, and args', async () => {
         const spell = { name: 'Hold Monster', level: 5, school: 'Enchantment' };
         const metaCtx = { holdMonsterTargets: ['Goblin A', 'Goblin B'], slotLevel: 7, spellSaveDc: 18 };

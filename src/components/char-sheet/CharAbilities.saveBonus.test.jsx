@@ -69,8 +69,6 @@ const defaultProps = {
   exhaustionPenalty: 0,
   conditionEffects: {},
   isRaging: false,
-  onReroll: vi.fn(),
-  onStrokeOfLuck: vi.fn(),
 };
 
 function getSaveCells(container) {

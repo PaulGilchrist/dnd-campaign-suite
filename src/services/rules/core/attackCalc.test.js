@@ -202,10 +202,13 @@ describe('attackCalc', () => {
       { name: 'Leather', equipment_category: 'Armor', armor_category: 'Light' },
     ];
 
-    // NOTE: getAttacks derives proficiency from level
-    // (level 5 → floor((5-1)/4+2) = 3); there is no proficiency input.
+    // THEME 2.5 unification (owner ruling 2026-12-21): getAttacks reads the
+    // TRUNK proficiency (playerStats.proficiency) — no longer derived from
+    // level inline. The fixture mirrors the trunk's level-derived PB (level 5
+    // → floor((5-1)/4+2) = 3), so it IS a trunk-shaped playerStats.
     const makePlayerStats = (overrides = {}) => ({
       level: 5,
+      proficiency: 3,
       abilities: overrides.abilities || [
         { name: 'Strength', bonus: 3 },
         { name: 'Dexterity', bonus: 2 },
@@ -238,6 +241,19 @@ describe('attackCalc', () => {
       expect(result[0].range).toBe(5);
       expect(result[0].type).toBe('Action');
       expect(result[0].weaponType).toBe('melee');
+    });
+
+    // THEME 2.5 UNIFORMITY (owner ruling 2026-12-21, item 2.5): getAttacks now
+    // reads the ONE trunk proficiency the Ioun Stone of Mastery folds +1 into —
+    // so the stone raises the weapon attack to-hit by the same +1 (RAW: the
+    // proficiency bonus applies everywhere). Delta face: identical character at
+    // proficiency 3 (level-5 base) vs 4 (the stone's fold) → to-hit +1.
+    it('THEME 2.5 uniformity: +1 trunk proficiency (Ioun Stone) raises the weapon attack to-hit by 1', () => {
+      const base = makePlayerStats({ equipped: ['Longsword'] });
+      const stoned = { ...base, proficiency: base.proficiency + 1 }; // exactly the trunk fold the stone produces
+      const b = getAttacks(allEquipment, [], base);
+      const s = getAttacks(allEquipment, [], stoned);
+      expect(s[0].hitBonus).toBe(b[0].hitBonus + 1);
     });
 
     it('builds ranged main-hand attack on DEX', () => {

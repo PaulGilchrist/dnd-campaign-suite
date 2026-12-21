@@ -476,6 +476,17 @@ function monkBuffFlags(activeBuffs) {
     };
 }
 
+// fixpass#935 (owner ruling 2026-12-21 THEME 1.4 — Class A/C): the `|| 0`
+// display fabrication is DELETED — d0 is not a die. An absent/corrupt die
+// (the 2024 validate-first refusal null, the 5e classRules twin's `|| 0`
+// face, or a missing features object) renders the honest 'unavailable' state
+// instead of a fabricated d0.
+function monkMartialArtsDieText(martialArtsDie) {
+    const die = Number(martialArtsDie);
+    if (!Number.isFinite(die) || die <= 0) return 'unavailable';
+    return `d${die}`;
+}
+
 const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
     const monkFeatures = getClassFeatures(playerStats);
     const activeBuffs = useRuntimeValue(playerStats.name, 'activeBuffs', campaignName);
@@ -492,7 +503,7 @@ const MonkFeatures = function MonkFeatures({ playerStats, campaignName }) {
                <div><b>Extra Attacks: </b>{monkExtraAttacks(playerStats)}</div>
                <TrackedResourceInput label="Focus Points" resourceKey="focusPoints" playerName={playerStats.name} getMax={() => monkFeatures?.maxFocusPoints || 0} deps={[playerStats]} campaignName={campaignName} playerStats={playerStats} />
                <div><b>Focus Save DC: </b>{focusSaveDc}</div>
-               <div><b>Martial Arts Die:</b> d{monkFeatures?.martialArtsDie || 0}</div>
+               <div><b>Martial Arts Die:</b> {monkMartialArtsDieText(monkFeatures?.martialArtsDie)}</div>
                <div><b>Unarmored Movement:</b> +{monkFeatures?.unarmoredMovementIncrease || 0} ft.</div>
                 {cloakOfShadowsActive && <span className="automation-badge">Cloak of Shadows</span>}
                 <div className="automation-spacer"></div>

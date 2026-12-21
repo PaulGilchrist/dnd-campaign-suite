@@ -482,6 +482,9 @@ describe('save-result event', () => {
         await fire({ promptId: 'p22', saveType: 'CON' });
         expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Goblin', effects: [{ type: 'condition', condition: 'poisoned' }, { type: 'condition', condition: 'frightened' }], campaignName: CAMPAIGN, rounds: 2 });
         expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['poisoned'], CAMPAIGN);
+        // F-5.7-C falsifier (#1003, the PC-prompt twin): no immunity → zero
+        // suppression rows (byte-inert grant path).
+        expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'condition_immunity')).toBe(false);
 
         addExpiration.mockClear();
         createSavePrompt('p23', { statusEffects: ['poisoned'], saveType: 'CON' });
@@ -496,6 +499,20 @@ describe('save-result event', () => {
         createSavePrompt('p24', { statusEffects: ['poisoned'], saveType: 'CON' });
         await fire({ promptId: 'p24', saveType: 'CON' });
         expect(addExpiration).not.toHaveBeenCalled();
+        // F-5.7-C flip (#1003, the PC-prompt twin of #996's landed row): the
+        // skip is NO LONGER silent — exactly one fleet suppression row lands
+        // beside the zero-write pin. The lane carries no ward-specific row, so
+        // the generic row is the trace ALONE (exactly one, never a double).
+        expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), CAMPAIGN);
+        const suppression = addEntry.mock.calls.map(c => c[1]).filter(e => e.automationType === 'condition_immunity');
+        expect(suppression).toHaveLength(1);
+        expect(suppression[0]).toMatchObject({
+            type: 'automation',
+            characterName: 'Goblin',
+            sourceName: 'TestWizard',
+            abilityName: 'Fireball',
+            description: 'Goblin is immune to Poisoned — condition not applied.',
+        });
     });
 
     // --- generic short-circuit / dispatch seams ---

@@ -1,5 +1,6 @@
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
+import { canUseMartialArts } from '../../../rules/core/attackWeaponUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import { rollD20, rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -193,7 +194,33 @@ function buildAttackResultLines(attackResults) {
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
-    const numAttacks = auto.attacks || 3;
+    // F29 (fixpass#973 — charter Class A): the `|| 3` tail FABRICATED three
+    // strikes — the 2024 lv10 Heightened Flurry count — for any row omitting
+    // attacks, misreporting the 2-attack rows. Producer census (public/data/**,
+    // both rulesets): every bonus_attacks row authors a positive integer
+    // (2024 Flurry of Blows: 2; 2024 Heightened Flurry: 3; 2014 Flurry of
+    // Blows: 2; 2014 Patient Defense row: 2), so absence is reachable only by
+    // a defect row. Unlike #972's builder envelope (`?? null` — ZERO consumers
+    // of that field), this count is CONSUMED at runtime: the modal payload
+    // feeds FlurryOfBlowsTargetPopup's attack budget, and applyFlurryOfBlows
+    // interpolates it into the ability_use log + popup hit totals —
+    // null/undefined would degrade every downstream face. The honest shape is
+    // therefore the validate-first guard below: loud console.error + refusal
+    // popup (this file's handle() refusal idiom), ZERO writes, never fired on
+    // valid data.
+    const numAttacks = auto.attacks;
+    if (!Number.isInteger(numAttacks) || numAttacks <= 0) {
+        console.error(`[bonusAttacksHandler] refusing ${action.name} — the automation authors no valid attack count (raw: ${JSON.stringify(auto.attacks ?? null)}). Every book producer authors a positive integer (Flurry of Blows: 2; Heightened Flurry lv10: 3). No modal, no strikes, no writes.`);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `No attack count found. Cannot use ${action.name}.`,
+                automation: auto,
+            },
+        };
+    }
 
     const cs = getCombatSummary(campaignName);
     if (!cs) {
@@ -664,6 +691,30 @@ function buildFlurryAbilityDesc(playerName, featureName, numAttacks, totals, has
     return `${playerName} used ${featureName}, making ${numAttacks} unarmed strikes. Total damage dealt: ${totals.applied}${clampNote}.`;
 }
 
+// Ruling 4.6 (#883 residual — owner-adjudicated 2026-12-21): the MA
+// bonus-action use row fires ONLY when the RAW conditions hold, BOTH
+// editions — the #42/B2-5 template gate (attackWeaponUtils.canUseMartialArts:
+// a Monk, unarmed or wielding only monk weapons, wearing no armor and no
+// shield — ONE shared gate; the 2014 and 2024 PHB Martial Arts texts carry
+// the same conditions, quoted in the gate's doc). LOG ROW ONLY: the strikes,
+// damage, heals and spend economy are untouched (#973's guarded face + the
+// picker/success lanes) — when the conditions fail the flurry still resolves
+// and the ledger simply never claims the use. The catalog is
+// playerStats.equipment — the SAME in-scope catalog the attack lanes' gate
+// consumes (rules.js assigns it for BOTH rulesets); the `|| []` normalization
+// is the repo idiom for this field (speedUtils.js:103).
+function logFlurryAbilityUse({ playerStats, campaignName, playerName, featureName, numAttacks, totals, hasFlurryHealingHarm }) {
+    if (!canUseMartialArts(playerStats, playerStats.equipment || [])) return;
+    const abilityDesc = buildFlurryAbilityDesc(playerName, featureName, numAttacks, totals, hasFlurryHealingHarm);
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: abilityDesc,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[bonusAttacksHandler:log-error]", e); });
+}
+
 export async function applyFlurryOfBlows({ action, playerStats, campaignName, _mapName, distribution, numAttacks, healingTarget = null }) {
     const playerName = playerStats.name;
     const featureName = action.name;
@@ -751,14 +802,11 @@ export async function applyFlurryOfBlows({ action, playerStats, campaignName, _m
         }
     }
 
-    const abilityDesc = buildFlurryAbilityDesc(playerName, featureName, numAttacks, { applied: totalDamageRef.value, rolled: totalRolledRef.value }, hasFlurryHealingHarm);
-    addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerName,
-        abilityName: featureName,
-        description: abilityDesc,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[bonusAttacksHandler:log-error]", e); });
+    logFlurryAbilityUse({
+        playerStats, campaignName, playerName, featureName, numAttacks,
+        totals: { applied: totalDamageRef.value, rolled: totalRolledRef.value },
+        hasFlurryHealingHarm,
+    });
 
     const hitCount = attackResults.filter(r => r.hit).length;
     const critCount = attackResults.filter(r => r.isCrit).length;

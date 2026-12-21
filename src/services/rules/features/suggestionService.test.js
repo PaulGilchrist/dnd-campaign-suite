@@ -80,6 +80,26 @@ describe('triggerSuggestion', () => {
         consoleSpy.mockRestore();
     });
 
+    // #1002/B2-4 roster transport — the LIT service leg (suggestionService.js:27
+    // already forwards metaCtx.characters; #990's trio gate input). The #1002
+    // dispatch wiring (handleSuggestion spread + the execution/index.js call site)
+    // now feeds the roster down; this pin owns the service face itself, mirroring
+    // the ottoDanceService B2-4 pin byte-shape.
+    it('B2-4 roster transport: forwards metaCtx.characters to executeHandler as the 5th arg (the handler charm-immunity gate input)', async () => {
+        const roster = [{ name: 'Bard' }, { name: 'Goblin', computedStats: { immunities: ['charmed'] } }];
+
+        await triggerSuggestion(SPELL, { characters: roster }, card, campaignName, mapName);
+
+        expect(executeHandler).toHaveBeenCalledTimes(1);
+        // Same-reference roster transport.
+        expect(executeHandler.mock.calls[0][4]).toBe(roster);
+
+        // No-roster face: undefined 5th arg, never a fabricated empty roster.
+        await triggerSuggestion(SPELL, {}, card, campaignName, mapName);
+        expect(executeHandler).toHaveBeenCalledTimes(2);
+        expect(executeHandler.mock.calls[1][4]).toBeUndefined();
+    });
+
     // T1 name gate (:4-5): strict lowercase EXACT equality. Refuses the lv6 mass twin and every
     // real-disk near-miss (guard-real-tables #1352 — each refused name verified present on the
     // 5e disk, never invented), falsy names via the `|| ''` fallback, and byte-drift probes

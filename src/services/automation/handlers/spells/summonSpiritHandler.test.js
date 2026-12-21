@@ -666,8 +666,11 @@ describe('summonSpiritHandler', () => {
                         { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
                     ], campaignName: mockCampaignName, rounds: 10, until: 'combat',
                 });
-                // CLA-066 spend log parity: summons log THEN create_thrall_applied.
-                expect(addEntry).toHaveBeenCalledTimes(2);
+                // CLA-066 spend log parity: summons log THEN create_thrall_applied
+                // THEN the ruling-4.5 temp_hp sibling row (W-LOGFAMILY digest #7 —
+                // the thrall grant rides the dedicated temp_hp row class; the
+                // create_thrall_applied row keeps its modification context).
+                expect(addEntry).toHaveBeenCalledTimes(3);
                 const logs = addEntry.mock.calls.map(c => c[1]);
                 expect(logs[1]).toEqual({
                     type: 'automation',
@@ -675,6 +678,14 @@ describe('summonSpiritHandler', () => {
                     automationType: 'create_thrall_applied',
                     name: 'Create Thrall',
                     description: 'Create Thrall: Aberrant Spirit (Mind Flayer) 1 is summoned without Concentration (duration 1 minute) with 5 Temporary Hit Points (Warlock level + Charisma modifier).',
+                    timestamp: NOW,
+                });
+                expect(logs[2]).toEqual({
+                    type: 'temp_hp',
+                    targetName: 'Aberrant Spirit (Mind Flayer) 1',
+                    amount: 5,
+                    sourceName: 'Create Thrall',
+                    description: 'Aberrant Spirit (Mind Flayer) 1 gains 5 Temporary Hit Points from Create Thrall (Warlock level + Charisma modifier).',
                     timestamp: NOW,
                 });
             });

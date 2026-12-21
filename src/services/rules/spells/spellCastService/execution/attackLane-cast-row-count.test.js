@@ -220,6 +220,7 @@ vi.mock('./triggerSpellsGz.js', () => ({
   handleArmorOfAgathys: vi.fn(() => Promise.resolve({ handled: false })),
   handleGuardianOfFaith: vi.fn(() => Promise.resolve({ handled: false })),
   handleFaithfulHound: vi.fn(() => Promise.resolve({ handled: false })),
+  handleSymbol: vi.fn(() => Promise.resolve({ handled: false })),
 }));
 
 vi.mock('./savePath.js', () => ({

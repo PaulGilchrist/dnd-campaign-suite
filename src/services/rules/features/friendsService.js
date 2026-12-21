@@ -114,9 +114,12 @@ function setFriendsConcentrationBadge(csForConc, playerStats, campaignName) {
 }
 
 // Execute the Friends save pipeline, returning an info popup on failure.
-async function runFriendsHandler(action, playerStats, campaignName, mapName) {
+// #1002: metaCtx rides through so the roster (metaCtx.characters) can be
+// forwarded as executeHandler's 5th arg — the handler's cast-time immunity
+// gate input (stinking-cloud/charm-person lane precedent).
+async function runFriendsHandler(action, playerStats, campaignName, mapName, metaCtx) {
     try {
-        return await executeHandler(action, playerStats, campaignName, mapName);
+        return await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
     } catch (e) {
         console.error('[friendsService] Failed to execute Friends handler:', e);
         return { type: 'popup', payload: { type: 'automation_info', name: 'Friends', description: `Failed to execute Friends.` } };
@@ -189,7 +192,7 @@ export async function triggerFriends(spell, metaCtx, playerStats, campaignName, 
         spellSlotLevel: slotLevel,
     };
 
-    return await runFriendsHandler(action, playerStats, campaignName, mapName);
+    return await runFriendsHandler(action, playerStats, campaignName, mapName, metaCtx);
 }
 
 /**

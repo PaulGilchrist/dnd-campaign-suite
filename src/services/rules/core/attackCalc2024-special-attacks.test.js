@@ -72,6 +72,7 @@ const LONGBOW = {
 
 const char = ({ level = 1, abilities, equipped = [], campaignName, activeBuffs = [] }) => ({
   level,
+  proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from level
   name: 'Test Character',
   abilities,
   inventory: { equipped },

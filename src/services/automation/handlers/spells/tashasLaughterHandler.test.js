@@ -7,6 +7,7 @@ import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // damageRollback.js is REAL (unmocked) over the mocked useRuntimeState store:
 // pins THIS lane's storeSpellLastAttack stamp + addTargetResult inputs; the
@@ -32,6 +33,18 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
+}));
+
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this lane owns the handler's
+// CONSULTATION of the per-target gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical. damageRollback is REAL here, so the immune pin asserts the
+// honest trace via addEntry (mocked) + the no-condition-write face.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
 }));
 
 const campaignName = 'test-campaign';
@@ -446,6 +459,65 @@ describe('tashasLaughterHandler.handle', () => {
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(result.payload.description).toContain('Prone and Incapacitated');
+      expect(writesFor('activeConditions', 'Goblin').at(-1)[2]).toEqual(['prone', 'incapacitated']);
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Tasha's imposes Prone AND Incapacitated —
+  // BOTH PHB conditions — so a 2024 target immune to EITHER automatically succeeds
+  // (all-or-nothing at the save level); the OR helper checks Prone first and the
+  // copy names the matched condition. Tasha's carries NO per-spell immunity clause
+  // in either edition → STANDS ALONE. PER-TARGET.
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    const singleCtx = {
+      creatures: [
+        { name: 'Goblin', type: 'monster' },
+        { name: 'TestCaster', gridX: 5, gridY: 10 },
+      ],
+      players: [],
+      placedItems: [],
+    };
+
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Prone-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, ZERO prone/incapacitated condition writes', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      damageUtils.getCombatContext.mockResolvedValue(singleCtx);
+      savePrompt.buildSaveDc.mockReturnValue(14);
+      mockRuntimeStore();
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The OR helper checks 'prone' FIRST — the matched condition is named.
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [{ name: 'Goblin' }], 'prone');
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-tashas-laughter',
+        targetName: 'Goblin',
+        success: true,
+        description: "Goblin automatically succeeds on the save against Tasha's Hideous Laughter (immune to the Prone condition).",
+      }));
+      // ZERO condition write for the target (the REAL damageRollback ledger writes
+      // 'lastAttack', never the target's activeConditions).
+      expect(writesFor('activeConditions', 'Goblin')).toHaveLength(0);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('1 creature(s) saved');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, prone+incapacitated on fail)', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(singleCtx);
+      savePrompt.buildSaveDc.mockReturnValue(14);
+      mockRuntimeStore();
+      failListener('laughter-goblin');
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [], 'prone');
+      expect(savePrompt.createSaveListener).toHaveBeenCalled();
       expect(writesFor('activeConditions', 'Goblin').at(-1)[2]).toEqual(['prone', 'incapacitated']);
     });
   });

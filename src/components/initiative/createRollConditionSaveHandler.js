@@ -10,6 +10,7 @@ import { rollConditionSave, removeCondition, buildConditionPopup } from '../../s
 import { removeMazeEffect } from '../../services/automation/handlers/spells/mazeHandler.js'
 import { removeSlowEffectsForTarget } from '../../services/combat/conditions/slowEffects.js'
 import { getAbilityLabel } from '../../services/combat/conditions/conditionUtils.js'
+import { conditionLabel } from '../../services/combat/conditions/conditionDisplay.js'
 import { logConditionSave } from '../../services/encounters/combatLoggingService.js'
 import { isSecondTurnEntry } from '../../services/combat/thiefsReflexesService.js'
 import * as logService from '../../services/ui/logService.js'
@@ -32,6 +33,44 @@ function removeTargetEffect(creatureName, effect, campaignName) {
     writeTargetEffectsBucket(remainingEffects, campaignName)
 }
 
+// 4.1 (owner ruling 2026-12-21, #952 scope addition): the escape lane's
+// condition claims — the save_result text, the condition-removed row, and
+// the badge onClick payload (ConditionEffectBadges buildOttoDanceBadge) —
+// all DERIVE from the te row's own `conditions` stamp: the spell lane's
+// record of what it ACTUALLY applied (ottosDanceHandler 5e: ['speed_zero']
+// — the 2014 spell grants no Charmed; 2024: ['charmed','speed_zero'];
+// confusionHandler: ['incapacitated','speed_zero'] per the 4.3 re-model).
+// No per-spell hardcoding and
+// no edition branch — the stamp IS the edition-aware truth, so no face can
+// drift from it (a 5e target never had Charmed ⇒ claims no Charmed).
+// A row stamped WITHOUT a conditions array (Demogorgon Confusing Gaze —
+// registerTargetEffect shape; its 1d10 behavior is GM-enforced) derives the
+// EMPTY list: the escape claims no conditions. Same existence-guard idiom
+// as concentrationService's te.conditions read (:268).
+export function teStampedConditions(te) {
+    return Array.isArray(te?.conditions) ? te.conditions : []
+}
+
+// Prose enumeration for the save_result description tail: 2 keys read
+// "Charmed and Speed 0 removed." (the prior 2024-true bytes), 1 key "Speed 0
+// removed." (the 5e face), 0 keys the bare "The spell ends." — nothing was
+// removed, so nothing is claimed.
+function removedConditionsClause(stamped) {
+    if (stamped.length === 0) return 'The spell ends.'
+    const labels = stamped.map(conditionLabel)
+    const list = labels.length > 1
+        ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`
+        : labels[0]
+    return `The spell ends; ${list} removed.`
+}
+
+// Comma list for the condition-removed row's `condition` field ("Charmed,
+// Speed 0"). The caller logs the row ONLY when the stamp is non-empty — an
+// unstamped effect removed no conditions, so no row may claim one.
+function removedConditionsRow(stamped) {
+    return stamped.map(conditionLabel).join(', ')
+}
+
 async function handleSlowSuccess({ creatureName, campaignName }) {
     // SP-109: Slow ends on itself on a successful repeat save — strip its target effects
     if (removeSlowEffectsForTarget(creatureName, campaignName)) {
@@ -50,6 +89,10 @@ async function handleSlowSuccess({ creatureName, campaignName }) {
 async function handleOttoSuccess({ combatSummary, creatureName, condition, campaignName }) {
     const danceEffect = findTargetEffect(creatureName, 'ottos_irresistible_dance')
     if (!danceEffect) return
+    // 4.1: every condition claim derives from the te's own stamp — the 5e
+    // face stamped ['speed_zero'] (no Charmed grant) claims only Speed 0;
+    // the 2024 face stamped both and claims both truthfully.
+    const stamped = teStampedConditions(danceEffect)
     removeCondition({ combatSummary, creatureName, condition: { key: 'speed_zero' }, getRuntimeValue, setRuntimeValue, campaignName })
     removeTargetEffect(creatureName, 'ottos_irresistible_dance', campaignName)
     await logEntry(campaignName, {
@@ -60,22 +103,29 @@ async function handleOttoSuccess({ combatSummary, creatureName, condition, campa
         saveDc: condition.dc,
         saveType: 'WIS',
         success: true,
-        description: `${creatureName} succeeded on WIS save against Otto's Irresistible Dance. The spell ends; Charmed and Speed 0 removed.`,
+        description: `${creatureName} succeeded on WIS save against Otto's Irresistible Dance. ${removedConditionsClause(stamped)}`,
     })
-    await logEntry(campaignName, {
-        type: 'condition',
-        action: 'removed',
-        characterName: creatureName,
-        condition: 'Charmed, Speed 0',
-        reason: "Otto's Irresistible Dance (successful reroll)",
-        note: `${creatureName} succeeded on the WIS reroll; Otto's Irresistible Dance ends.`,
-        timestamp: Date.now(),
-    })
+    if (stamped.length > 0) {
+        await logEntry(campaignName, {
+            type: 'condition',
+            action: 'removed',
+            characterName: creatureName,
+            condition: removedConditionsRow(stamped),
+            reason: "Otto's Irresistible Dance (successful reroll)",
+            note: `${creatureName} succeeded on the WIS reroll; Otto's Irresistible Dance ends.`,
+            timestamp: Date.now(),
+        })
+    }
 }
 
 async function handleTashasLaughterSuccess({ combatSummary, creatureName, condition, campaignName }) {
     const laughterEffect = findTargetEffect(creatureName, 'tashas_hideous_laughter')
     if (!laughterEffect) return
+    // 4.1: every condition claim derives from the te's own stamp — both
+    // producers (tashasLaughterHandler + TashasLaughterModal) stamp
+    // ['prone','incapacitated']; a row stamped WITHOUT conditions claims
+    // nothing.
+    const stamped = teStampedConditions(laughterEffect)
     removeCondition({ combatSummary, creatureName, condition: { key: 'prone' }, getRuntimeValue, setRuntimeValue, campaignName })
     removeCondition({ combatSummary, creatureName, condition: { key: 'incapacitated' }, getRuntimeValue, setRuntimeValue, campaignName })
     removeTargetEffect(creatureName, 'tashas_hideous_laughter', campaignName)
@@ -87,23 +137,30 @@ async function handleTashasLaughterSuccess({ combatSummary, creatureName, condit
         saveDc: condition.dc,
         saveType: 'WIS',
         success: true,
-        description: `${creatureName} succeeded on WIS save against Tasha's Hideous Laughter. The spell ends; Prone and Incapacitated removed.`,
+        description: `${creatureName} succeeded on WIS save against Tasha's Hideous Laughter. ${removedConditionsClause(stamped)}`,
     })
-    await logEntry(campaignName, {
-        type: 'condition',
-        action: 'removed',
-        characterName: creatureName,
-        condition: 'Prone, Incapacitated',
-        reason: "Tasha's Hideous Laughter (successful reroll)",
-        note: `${creatureName} succeeded on the WIS reroll; Tasha's Hideous Laughter ends.`,
-        timestamp: Date.now(),
-    })
+    if (stamped.length > 0) {
+        await logEntry(campaignName, {
+            type: 'condition',
+            action: 'removed',
+            characterName: creatureName,
+            condition: removedConditionsRow(stamped),
+            reason: "Tasha's Hideous Laughter (successful reroll)",
+            note: `${creatureName} succeeded on the WIS reroll; Tasha's Hideous Laughter ends.`,
+            timestamp: Date.now(),
+        })
+    }
 }
 
 async function handleConfusionSuccess({ combatSummary, creatureName, condition, campaignName }) {
     const confusionEffect = findTargetEffect(creatureName, 'confusion')
     if (!confusionEffect) return
-    removeCondition({ combatSummary, creatureName, condition: { key: 'charmed' }, getRuntimeValue, setRuntimeValue, campaignName })
+    // 4.1: every condition claim derives from the te's own stamp — the
+    // spell handler stamped ['incapacitated','speed_zero'] per the 4.3
+    // re-model; a row stamped WITHOUT
+    // conditions (Demogorgon Confusing Gaze) claims nothing.
+    const stamped = teStampedConditions(confusionEffect)
+    removeCondition({ combatSummary, creatureName, condition: { key: 'incapacitated' }, getRuntimeValue, setRuntimeValue, campaignName })
     removeCondition({ combatSummary, creatureName, condition: { key: 'speed_zero' }, getRuntimeValue, setRuntimeValue, campaignName })
     removeTargetEffect(creatureName, 'confusion', campaignName)
     await logEntry(campaignName, {
@@ -114,17 +171,19 @@ async function handleConfusionSuccess({ combatSummary, creatureName, condition, 
         saveDc: condition.dc,
         saveType: 'WIS',
         success: true,
-        description: `${creatureName} succeeded on WIS save against Confusion. The spell ends; Charmed and Speed 0 removed.`,
+        description: `${creatureName} succeeded on WIS save against Confusion. ${removedConditionsClause(stamped)}`,
     })
-    await logEntry(campaignName, {
-        type: 'condition',
-        action: 'removed',
-        characterName: creatureName,
-        condition: 'Charmed, Speed 0',
-        reason: 'Confusion (successful reroll)',
-        note: `${creatureName} succeeded on the WIS reroll; Confusion ends.`,
-        timestamp: Date.now(),
-    })
+    if (stamped.length > 0) {
+        await logEntry(campaignName, {
+            type: 'condition',
+            action: 'removed',
+            characterName: creatureName,
+            condition: removedConditionsRow(stamped),
+            reason: 'Confusion (successful reroll)',
+            note: `${creatureName} succeeded on the WIS reroll; Confusion ends.`,
+            timestamp: Date.now(),
+        })
+    }
 }
 
 async function handleMazeSuccess({ combatSummary, creatureName, condition, campaignName, r1, bonus }) {
@@ -217,6 +276,12 @@ async function handleEnfeeblementFailure({ creatureName, campaignName }) {
 const SUCCESS_CLEANUPS = [
     { matches: (key) => key === 'slow', run: handleSlowSuccess },
     { matches: (key) => key === 'charmed', run: handleOttoSuccess },
+    // 4.1 (owner ruling 2026-12-21, #952 scope addition): the 5e Otto's
+    // escape payload dispatches the condition the 5e spell ACTUALLY stamped
+    // (speed_zero — the 2014 face grants no Charmed). Route it to the SAME
+    // guarded cleanup — handleOttoSuccess early-returns without an Otto's te,
+    // so every other speed_zero source is untouched by this matcher.
+    { matches: (key) => key === 'speed_zero', run: handleOttoSuccess },
     { matches: (key) => key === 'prone' || key === 'incapacitated', run: handleTashasLaughterSuccess },
     { matches: (key) => key === 'confused', run: handleConfusionSuccess },
     // forcecaged branch retired 2026-11-30 (W17=A) with handleForcecageSuccess —
@@ -224,6 +289,49 @@ const SUCCESS_CLEANUPS = [
     { matches: (key) => key === 'incapacitated', run: handleMazeSuccess },
     { matches: (key) => key === 'ray_of_enfeeble_debuff', run: handleEnfeeblementSuccess },
 ]
+
+// F26 (Class A, owner ruling 2026-11-09 "no DC, no roll"): the chokepoint's
+// OWN validate-first dc gate. Both badge edges refuse dc-less dispatch before
+// it reaches this handler — the conditions-lane click gate (CreatureCard
+// ConditionBadgeRow's `!!cond.dc`, #952) and the te-badge normalizer (#968's
+// resolveTeSaveDc) — but the seam itself passed `condition.dc` RAW into every
+// downstream face: conditionSaveService's `total >= dc` (a null/0 dc coerces
+// to 0 → GUARANTEED auto-success; undefined → guaranteed failure), the popup
+// `dc:` claim, and the audit rows' `saveDc:`/`dc:` claims. The census found a
+// LIVE dc-less producer row — protectionFromPoisonHandler.js stamps its te
+// WITHOUT dc — the badge edge gates it today, but any future dc-less dispatch
+// caller would hit the unguarded pass. REUSE verdict on #968's
+// resolveTeSaveDc: module-local in ConditionEffectBadges.jsx (unexported),
+// and that file imports THIS module's teStampedConditions — a reverse import
+// would cycle and pull a JSX component into a non-UI lane. Mirror its
+// contract instead: no usable dc → loud refusal, zero writes.
+function hasRollableSaveDc(condition) {
+    const raw = condition?.dc
+    // The EffectAdder conditions lane stamps dc as a STRING ('15' from its
+    // number input); the spell/te lanes stamp numbers. Both coerce
+    // identically downstream (`total >= dc`), so both are legal faces.
+    if (typeof raw !== 'number' && typeof raw !== 'string') return false
+    const dc = Number(raw)
+    // Finiteness + positivity: null/0 coerce to a guaranteed auto-success
+    // (`total >= 0`), NaN/negative/'' are corrupt faces. No rules-honest
+    // DC 0 exists for a spell DC (#968's census).
+    return Number.isFinite(dc) && dc > 0
+}
+
+// F26 gate predicate — complexity-budget hoist: handleRollConditionSave sat
+// AT the 15 ceiling (the §45/BATCH-2 extraction idiom, #959/#969 precedent),
+// so the gate folds into the handler's existing first-guard line at net-zero
+// complexity. ORDER: the dc check runs FIRST — a dc-less dispatch is refused
+// LOUDLY even when the board is structurally dead (validate-first, ahead of
+// the silent combatSummary guard).
+function canDispatchConditionSave(combatSummary, creatureName, condition) {
+    if (!hasRollableSaveDc(condition)) {
+        console.error(`[createRollConditionSaveHandler] Refusing condition save — condition '${condition?.key ?? condition?.label}' on ${creatureName} carries no usable dc (got ${JSON.stringify(condition?.dc) ?? 'undefined'}). No DC, no roll: no roll, no condition removal, no popup, no audit row — zero writes.`)
+        return false
+    }
+    if (!combatSummary) return false
+    return true
+}
 
 /**
  * Creates the handleRollConditionSave handler.
@@ -238,7 +346,10 @@ export function createRollConditionSaveHandler({
     setCombatSummary,
 }) {
     return async function handleRollConditionSave(creatureName, condition) {
-        if (!combatSummary) return
+        // F26: "no DC, no roll" — validate-first at the chokepoint itself
+        // (owner ruling 2026-11-09); the predicate refuses dc-less dispatch
+        // loudly ahead of the silent structural guards below.
+        if (!canDispatchConditionSave(combatSummary, creatureName, condition)) return
         const row = combatSummary.creatures.find(c => c.name === creatureName)
         if (!row) return
         // CLA-360 law (mirrors handleAutoBreakCondition 583d078ff / openAllyEditor):

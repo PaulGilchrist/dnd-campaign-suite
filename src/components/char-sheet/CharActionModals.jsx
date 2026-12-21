@@ -9,6 +9,9 @@ import WildCompanionModal from './modals/WildCompanionModal.jsx'
 import SetConditionModal from './modals/shared/SetConditionModal.jsx'
 import BlindnessDeafnessModal from './modals/BlindnessDeafnessModal.jsx'
 import EyebiteEffectModal from './modals/EyebiteEffectModal.jsx'
+// THEME 3 (owner ruling 2026-12-21 — Symbol build): the cast-lane glyph
+// chooser (the GZ leg routes the cast to symbolHandler → this modal).
+import SymbolGlyphModal from './modals/SymbolGlyphModal.jsx'
 import AttackRiderModal from './modals/shared/AttackRiderModal.jsx'
 import OpenHandTechniqueModal from './modals/OpenHandTechniqueModal.jsx'
 import ShieldBashChoiceModal from './modals/ShieldBashChoiceModal.jsx'
@@ -189,6 +192,12 @@ function ConditionSetHostModals({ mergedModalState, setModalState, characters })
                     {...mergedModalState.eyebiteEffectModal}
                     characters={characters}
                     onClose={() => setModalState({ eyebiteEffectModal: null })}
+                />
+            )}
+            {mergedModalState.symbolGlyphModal && (
+                <SymbolGlyphModal
+                    {...mergedModalState.symbolGlyphModal}
+                    onClose={() => setModalState({ symbolGlyphModal: null })}
                 />
             )}
         </>

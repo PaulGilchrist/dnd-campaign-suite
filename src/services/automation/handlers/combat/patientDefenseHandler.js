@@ -60,6 +60,17 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
         const existingTempHp = Number(getRuntimeValue(playerName, 'tempHp', campaignName) || 0);
         const newTotal = Math.max(existingTempHp, tempHpRoll);
         setRuntimeValue(playerName, 'tempHp', newTotal, campaignName);
+        // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+        // digest #7; ruling 4.5 conversion — composite split): the grant rides
+        // temp_hp with the family's canonical stamps; the ability_use row
+        // below keeps the use event (sibling row — no context lost).
+        addEntry(campaignName, {
+            type: 'temp_hp',
+            targetName: playerName,
+            amount: tempHpRoll,
+            sourceName: action.name,
+            description: `${playerName} gains ${tempHpRoll} temporary hit points from ${action.name} (2 × ${martialArtsDie}-sided die).`,
+        }).catch((e) => { console.error('[patientDefenseHandler:log-error]', e); });
         description += ` Gained ${tempHpRoll} temporary hit points (2 × ${martialArtsDie}-sided die).`;
     }
 

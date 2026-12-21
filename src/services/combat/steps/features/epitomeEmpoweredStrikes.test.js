@@ -6,8 +6,10 @@
  *
  * Owns: the condition gate (elementalEpitomeActive byte + weaponType ===
  * 'unarmed', with a consulted-bytes census), the martial-arts die table read
- * from class_levels with the ||4 default (missing class / empty list /
- * level mismatch / absent field / 0-byte truthiness legs), the
+ * from class_levels with the validate-first refusal (fixpass#935, owner
+ * ruling 2026-12-21 THEME 1.3 — the ||4 default is DELETED: missing class /
+ * empty list / level mismatch / absent field / 0-byte truthiness legs each
+ * refuse pass-through with a loud console.error, zero writes), the
  * ' + 1dN [Empowered Strikes]' formula/total/rolls append bytes, the
  * sideEffects-deferred campaign-pinned latch write, the strict-=== once-per-
  * round latch (0-byte near-miss, round-advance re-arm, ctx.campaignName
@@ -84,10 +86,13 @@ const LATCH = 'epitomeEmpoweredUsedRound';
 // One prevData math fact for every leg (#815): total 8 + stub roll 1 = 9.
 const PREV = { formula: '1d4+3', total: 8, rolls: [4, 3] };
 
+// fixpass#935 (THEME 1.3): the default ctx carries a VALID level-1 d4 — the
+// `|| 4` fabrication is deleted, so a die-free default ctx would refuse (the
+// refusal faces are pinned by their own case below).
 function makeCtx(overrides = {}) {
   return {
     campaignName: CAMPAIGN,
-    playerStats: { name: 'Monk1', level: 1 },
+    playerStats: { name: 'Monk1', level: 1, class: { class_levels: [{ level: 1, martial_arts_die: 4 }] } },
     attack: { weaponType: 'unarmed' },
     ...overrides,
   };
@@ -137,7 +142,7 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(epitomeEmpoweredStrikes.condition(makeCtx())).toBe(false);
   });
 
-  it('once per round adds the level-scaled martial-arts die with exact append bytes, defaulting to 1d4 whenever class data refuses, and stamps nothing before sideEffects', async () => {
+  it('once per round adds the level-scaled martial-arts die with exact append bytes, and stamps nothing before sideEffects', async () => {
     getCurrentCombatRound.mockReturnValue(2);
 
     const CASES = [
@@ -146,13 +151,6 @@ describe('epitomeEmpoweredStrikes', () => {
       { level: 11, class: { class_levels: [{ level: 11, martial_arts_die: 8 }] }, die: '1d8' },
       { level: 17, class: { class_levels: [{ level: 17, martial_arts_die: 10 }] }, die: '1d10' },
       { level: 20, class: { class_levels: [{ level: 20, martial_arts_die: 12 }] }, die: '1d12' },
-      // ||4 default legs (#910 honest): each of these rolls 1d4, not the
-      // class's would-be die.
-      { level: 1, class: undefined, die: '1d4' },
-      { level: 2, class: { class_levels: [] }, die: '1d4' },
-      { level: 3, class: { class_levels: [{ level: 2, martial_arts_die: 6 }] }, die: '1d4' },
-      { level: 4, class: { class_levels: [{ level: 4 }] }, die: '1d4' },
-      { level: 6, class: { class_levels: [{ level: 6, martial_arts_die: 0 }] }, die: '1d4' }, // 0-byte truthiness
     ];
 
     for (const { level, class: cls, die } of CASES) {
@@ -169,9 +167,45 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(rollExpression.mock.calls.map((c) => c[0])).toEqual(
       CASES.map((c) => c.die),
     );
-    // sideEffects deferral: nine open hands, zero writes, zero logs.
+    // sideEffects deferral: four open hands, zero writes, zero logs.
     expect(runtimeWrites).toEqual([]);
     expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  // fixpass#935 (owner ruling 2026-12-21 THEME 1.3 — FLIPPED): the `|| 4`
+  // fabrication is DELETED — each former default leg (missing class / empty
+  // list / level mismatch / absent field / 0-byte truthiness / corrupt string)
+  // now refuses: pass-through { data: prevData }, NO roll, zero writes, one
+  // loud console.error per refused read (the F7 corrupt-latch gate shape).
+  it('validate-first refusal: an absent/corrupt martial-arts die passes through with no roll, zero writes, and a loud console.error (the d4 default is DELETED)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    getCurrentCombatRound.mockReturnValue(2);
+
+    const CASES = [
+      { level: 1, class: undefined },
+      { level: 2, class: { class_levels: [] } },
+      { level: 3, class: { class_levels: [{ level: 2, martial_arts_die: 6 }] } }, // level mismatch
+      { level: 4, class: { class_levels: [{ level: 4 }] } }, // absent field
+      { level: 6, class: { class_levels: [{ level: 6, martial_arts_die: 0 }] } }, // 0-byte
+      { level: 7, class: { class_levels: [{ level: 7, martial_arts_die: 'abc' }] } }, // corrupt string
+    ];
+
+    for (const { level, class: cls } of CASES) {
+      errSpy.mockClear();
+      const result = await epitomeEmpoweredStrikes.handler(
+        makeCtx({ playerStats: { name: 'Monk1', level, class: cls } }),
+        PREV,
+      );
+      expect(result).toEqual({ data: PREV });
+      expect(result.sideEffects).toBeUndefined();
+      expect(errSpy).toHaveBeenCalledTimes(1);
+    }
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(rollExpressionDoubled).not.toHaveBeenCalled();
+    // sideEffects deferral: six refusals, zero writes, zero logs.
+    expect(runtimeWrites).toEqual([]);
+    expect(addEntry).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 
   // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the Empowered Strikes die

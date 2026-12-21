@@ -613,9 +613,13 @@ describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch enve
     expect(triggerConfusion).toHaveBeenCalledTimes(1);
     const [sArg, mArg, pArg, cArg, mpArg] = triggerConfusion.mock.calls[0];
     expect(sArg).toBe(envelope); // arm passes `spell` (modalSpells.js:158); this AoE row skips the lookup (index.js:215-216) so fullSpell === spell
-    expect(mArg).toEqual({ ...ctx, metamagicHeighten: false, spellSaveDc: 17 });
-    expect(mArg).not.toBe(ctx); // fresh wrapper ({ ...metaCtx, spellSaveDc }) — purity
+    // #1002: the folded metaCtx now ALSO carries the hub's characters roster (the
+    // handleStinkingCloud :371 transport idiom) — same-reference into the service.
+    expect(mArg).toEqual({ ...ctx, metamagicHeighten: false, spellSaveDc: 17, characters });
+    expect(mArg).not.toBe(ctx); // fresh wrapper ({ ...metaCtx, spellSaveDc, characters }) — purity
+    expect(mArg.characters).toBe(characters); // same-reference roster transport (the immunity-gate input)
     expect(ctx.spellSaveDc).toBeUndefined();
+    expect(ctx.characters).toBeUndefined(); // caller purity: the hub never stamps characters onto the caller's metaCtx
     expect(pArg).toBe(playerStats);
     expect(cArg).toBe(CAMPAIGN);
     expect(mpArg).toBe('grid-1');

@@ -13,6 +13,18 @@ const STRIDE_SPEED_BONUS = 20;
 const STRIDE_RANGE_FT = 5;
 const USED_KEY = '_Destructive_Stride_usedRound';
 
+// fixpass#935 (owner ruling 2026-12-21 THEME 1.2 — #930 B, B5-13 no-fallback):
+// validate-first die read — the B1-2 resolveMartialArtsDie family shape
+// (automationExpressions.js:143): Number()-normalized, finite-and-positive or
+// refused (null). The `|| 4` fabrication is DELETED — an absent die is a data
+// defect, never a rules-true baseline (both disk ladders author the die on
+// every monk level). The callers refuse LOUDLY on null.
+function resolveStrideDie(rawDie) {
+    const dieSize = Number(rawDie);
+    if (Number.isFinite(dieSize) && dieSize > 0) return dieSize;
+    return null;
+}
+
 export async function handle(action, playerStats, campaignName) {
     const playerName = playerStats.name;
     const epitomeActive = getRuntimeValue(playerName, 'elementalEpitomeActive', campaignName);
@@ -84,12 +96,22 @@ export async function applyDamageTypeChoice(action, playerStats, campaignName, c
     const chosen = DAMAGE_TYPES.find(t => t === chosenType);
     if (!chosen) return null;
 
+    // fixpass#935 (THEME 1.2): guard-before-write — the die is validated
+    // BEFORE the runtime writes below (the old order wrote the type + active
+    // flag + speed buff, THEN read the die with the `|| 4` fabrication, so a
+    // corrupt-die stride left state behind AND rolled a fabricated d4). An
+    // absent/corrupt die is a data defect: loud console.error + the lane's
+    // defect-refusal popup, ZERO writes (no buff, no log row, no modal).
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const martialArtsDie = resolveStrideDie(classLevel?.martial_arts_die);
+    if (martialArtsDie == null) {
+        console.error('[DestructiveStride] Refusing — the level-matching class_levels entry has no valid martial arts die:', playerStats.name, playerStats.level, classLevel?.martial_arts_die);
+        return strideDieDefectPopup(action, 'its Martial Arts die is missing or corrupt');
+    }
+
     await setRuntimeValue(playerStats.name, 'destructiveStrideDamageType', chosen, campaignName);
     await setRuntimeValue(playerStats.name, 'destructiveStrideActive', true, campaignName);
     await grantStrideSpeedBuff(playerStats, campaignName);
-
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const martialArtsDie = classLevel?.martial_arts_die || 4;
 
     const combatSummary = getCombatSummary(campaignName);
     const targets = combatSummary
@@ -160,6 +182,24 @@ function corruptStridePopup(action) {
     };
 }
 
+// fixpass#935 (THEME 1.2): the die-defect refusal face — the lane's
+// corrupt-latch popup shape (corruptStridePopup): defect-naming copy, ZERO
+// rows (a die defect is a data defect, not an already-used row). `defect`
+// names the corrupt face for the honest copy.
+function strideDieDefectPopup(action, defect) {
+    const featureName = action?.name || 'Destructive Stride';
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            automationType: action?.automation?.type,
+            description: `${featureName} could not be used — ${defect}. Nothing was spent.`,
+            automation: action?.automation,
+        },
+    };
+}
+
 // fixpass#849 census F1/F2 — ROUND-LATCH FAMILY FIX WAVE BATCH B: the canonical
 // record read lives HERE — the normalizer IS this lane's read face. A corrupt
 // stored latch (non-record face, or record with non-finite .round) resolves to
@@ -187,6 +227,18 @@ export async function applyTargetChoice({ action, playerStats, campaignName, tar
     if (!target) {
         console.error('[DestructiveStride] applyTargetChoice: target not in combat:', targetName);
         return null;
+    }
+
+    // fixpass#935 (THEME 1.2): guard-before-write — the die that rides the
+    // destructiveStrideTarget modal payload is re-validated HERE (the ruling:
+    // fix the silent-zero laundering through the modal / applyTargetChoice)
+    // BEFORE the first write below (the range refusal's row, the damage, the
+    // latch stamp). A corrupt face reaching this lane (stale modal state,
+    // direct call) refuses LOUD with ZERO writes.
+    const strideDie = resolveStrideDie(martialArtsDie);
+    if (strideDie == null) {
+        console.error('[DestructiveStride] Refusing — the stride die delivered through the target modal is missing or corrupt:', playerStats.name, martialArtsDie);
+        return strideDieDefectPopup(action, 'the Martial Arts die delivered through the target modal is missing or corrupt');
     }
 
     const inRange = await isWithinRange(playerStats.name, targetName, STRIDE_RANGE_FT);
@@ -234,8 +286,17 @@ export async function applyTargetChoice({ action, playerStats, campaignName, tar
         });
     }
 
-    const rollResult = rollExpression(`1d${martialArtsDie}`);
-    const damage = rollResult?.total || martialArtsDie;
+    const rollResult = rollExpression(`1d${strideDie}`);
+    // fixpass#935 (THEME 1.2): the `rollResult?.total || martialArtsDie`
+    // fabrication is DELETED — a null roll on a validated die (e.g. a
+    // fractional die parsing to junk) refuses LOUD with ZERO writes (no
+    // damage, no latch stamp, no log row) instead of laundering the die size
+    // into the damage total and the log.
+    if (!rollResult) {
+        console.error('[DestructiveStride] Refusing — rollExpression returned null for the validated stride die:', strideDie);
+        return strideDieDefectPopup(action, `its Martial Arts die (d${strideDie}) could not be rolled`);
+    }
+    const damage = rollResult.total;
 
     const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
     await applyDamageToTarget(combatSummary, targetName, damage, [chosenType.toLowerCase()], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStats.name, suppressHpLog: false });
@@ -249,7 +310,7 @@ export async function applyTargetChoice({ action, playerStats, campaignName, tar
         type: 'ability_use',
         characterName: playerStats.name,
         abilityName: action.name,
-        description: `Destructive Stride — ${targetName} takes ${damage} ${chosenType} damage (1d${martialArtsDie} roll: ${rollResult?.total ?? martialArtsDie}; ${proximityNote}).`,
+        description: `Destructive Stride — ${targetName} takes ${damage} ${chosenType} damage (1d${strideDie} roll: ${rollResult.total}; ${proximityNote}).`,
         targetName,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[DestructiveStride] Error logging target:', e); });

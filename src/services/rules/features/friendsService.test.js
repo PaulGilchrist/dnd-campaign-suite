@@ -337,6 +337,29 @@ describe('friendsService', () => {
         });
     });
 
+    // #1002 roster transport: metaCtx.characters rides through to executeHandler's
+    // 5th arg — the friendsHandler charmed immunity-gate input (handleStinkingCloud
+    // lane precedent, mirrored byte-shape). No roster → the 5th arg stays undefined
+    // (never fabricated).
+    describe('triggerFriends — #1002 characters roster transport', () => {
+        it('threads metaCtx.characters to executeHandler as the 5th arg (cast-time immunity gate roster)', async () => {
+            const roster = Object.freeze([{ name: 'Goblin', computedStats: { immunities: ['charmed'] } }]);
+            seedCast();
+
+            await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin', characters: roster }, casterStats, campaignName, mapName);
+
+            expect(executeHandler).toHaveBeenCalledTimes(1);
+            // Same-reference roster transport.
+            expect(executeHandler.mock.calls[0][4]).toBe(roster);
+
+            // No-roster face: undefined 5th arg, never a fabricated empty roster.
+            seedCast();
+            await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin' }, casterStats, campaignName, mapName);
+            expect(executeHandler).toHaveBeenCalledTimes(2);
+            expect(executeHandler.mock.calls[1][4]).toBeUndefined();
+        });
+    });
+
     describe('triggerFriends — golden success: exact envelope + every stamp', () => {
         it('casts: append-cast record, concentration badge DC, storage, dispatch, handler identity', async () => {
             seedCast({ castTargets: ['Shopkeeper'] });
@@ -355,7 +378,9 @@ describe('friendsService', () => {
                 spellSlotLevel: 0,
             });
             expect(action.spell).toBe(spell);
-            expect(executeHandler).toHaveBeenCalledWith(action, casterStats, campaignName, mapName);
+            // #1002: 5th arg = metaCtx?.characters — this row's metaCtx carries no
+            // roster → undefined (the transport itself is pinned in the #1002 case).
+            expect(executeHandler).toHaveBeenCalledWith(action, casterStats, campaignName, mapName, undefined);
             // cooldown store APPENDS (24h label — cleared by rest lanes, no clock here)
             spellSaved(CASTER, ['Shopkeeper'], 'Goblin');
             // concentration stamp: caster-scoped, DC = 8 + (proficiency || 2) +
@@ -407,6 +432,8 @@ describe('friendsService', () => {
                     spellSlotLevel: slotLevel,
                 }),
                 stats, campaignName, mapName,
+                // #1002: 5th arg = metaCtx?.characters — no roster on these rows → undefined.
+                undefined,
             );
             expect(addConcentration).toHaveBeenCalledWith(getCombatSummary.mock.results[0].value, CASTER, 'Friends', concDc);
         });

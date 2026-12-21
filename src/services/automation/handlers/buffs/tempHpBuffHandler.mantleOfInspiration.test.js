@@ -256,20 +256,50 @@ describe('handleMantleOfInspiration — modal payload', () => {
     expect(result.payload.maxTargets).toBe(expected);
   });
 
-  it('falls back to a d6 when no class-level entry carries a bardic_die', async () => {
+  // Owner ruling 1.5 (2026-12-21, Theme-1 die family — FLIPPED): the `|| 6`
+  // default is DELETED. An absent or corrupt Bardic Inspiration die is a data
+  // defect: validate-first refusal — loud console.error + defect-naming popup,
+  // ZERO writes (no temp HP, no stamps, no expirations, no log row — a
+  // missing/corrupt die is NOT a feature row), no modal. (Was: "falls back to
+  // a d6 when no class-level entry carries a bardic_die" — the bare behavioral
+  // pin of the deleted fallback, migrated per the no-legacy policy.)
+  it.each([
+    ['no class-level entry carries a die key', [{ level: 1 }, { level: 2 }, { level: 3 }], undefined],
+    ['the level-matching entry\'s bardic_die is a corrupt 0', [{ level: 1 }, { level: 2 }, { level: 3, bardic_die: 0 }], 0],
+    ['the 5e class_specific die is non-numeric', [{ level: 1 }, { level: 2 }, { level: 3, class_specific: { bardic_inspiration_die: 'abc' } }], 'abc'],
+  ])('refuses loudly with zero writes — %s', async (_label, classLevels, rawDie) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
     const noDiePs = makePlayerStats({
       level: 3,
       name: 'Bard',
-      class: { name: 'Bard', class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }] },
+      class: { name: 'Bard', class_levels: classLevels },
       abilities: [{ name: 'Charisma', score: 16 }],
     });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const result = await handle(makeMantleAction(), noDiePs, campaignName);
 
-    const result = await handle(makeMantleAction(), noDiePs, campaignName);
-
-    expect(result.payload.bardicDieSize).toBe(6);
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Mantle of Inspiration',
+          automationType: 'temp_hp_buff',
+          description: 'Mantle of Inspiration: the stored Bardic Inspiration die is missing or corrupt — the temp HP could not be rolled. Nothing changed.',
+          automation: expect.objectContaining({ tempHpExpression: '2 * bardic_inspiration_die' }),
+        },
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        '[tempHpBuffHandler] Refusing Mantle of Inspiration — Bardic Inspiration die is missing or corrupt:',
+        'Bard', rawDie,
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 
   it('opens the picker spending NOTHING — the Bardic Inspiration spend is confirm-side (W10(a) spend-on-confirm)', async () => {

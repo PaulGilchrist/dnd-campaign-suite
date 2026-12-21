@@ -65,6 +65,19 @@ describe('MA-0673 buildEyeRayAction aoe branch (MonsterCardHelpers.js:3167)', ()
     expect(buildSecondaryDamageTransport(act)).toMatchObject({ autoDamageSecondaryFormula: '5d8', autoDamageSecondaryDamageType: 'Cold' });
   });
 
+  // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` backstops on
+  // buildCataclysmEventAction were FABRICATIONS — this row authors DC 23, and
+  // every other eye-ray monster authors its own statblock DC (12-22). A row
+  // missing save_dc passes through UNDEFINED; the downstream grant lane
+  // (beholderEyeRayService) refuses it LOUDLY — never a guessed save difficulty.
+  it('F25 flip: a row without save_dc passes through UNDEFINED — no fabricated DC 16 (AoE leg)', () => {
+    const noDcRow = { ...row };
+    delete noDcRow.save_dc;
+    const act = buildEyeRayAction(noDcRow, byKey.freezing_waves);
+    expect(act.save_dc).toBeUndefined();
+    expect(act.eyeRay.save_dc).toBeUndefined();
+  });
+
   it('clinging_flames null side: shape note carried, no save_effect, no secondary keys, transport inert', () => {
     const act = buildEyeRayAction(row, byKey.clinging_flames);
     expect(act.name).toBe('Clinging Flames (Cataclysmic Event)');

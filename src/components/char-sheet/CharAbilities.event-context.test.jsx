@@ -70,9 +70,11 @@ const mockAllAbilityScores = [
 // so tests don't re-list all six to tweak one modifier.
 function createPlayerStats(overrides = {}) {
   const { abilityOverrides, ...rest } = overrides;
+  const level = rest.level || 5;
   const stats = {
     name: 'Test Fighter',
-    level: 5,
+    level,
+    proficiency: Math.floor((level - 1) / 4 + 2), // THEME 2.5: trunk PB derived from the effective level
     abilities: [
       { name: 'Strength', bonus: 4, save: 6, totalScore: 14, skills: [{ name: 'Athletics', bonus: 8 }] },
       { name: 'Dexterity', bonus: 2, save: 4, totalScore: 12, skills: [{ name: 'Acrobatics', bonus: 6 }] },
@@ -99,8 +101,6 @@ const defaultProps = {
   exhaustionPenalty: 0,
   conditionEffects: {},
   isRaging: false,
-  onReroll: vi.fn(),
-  onStrokeOfLuck: vi.fn(),
 };
 
 function dispatchSkillCheck(detail) {

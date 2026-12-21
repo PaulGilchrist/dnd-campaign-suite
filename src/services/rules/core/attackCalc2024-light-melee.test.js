@@ -76,6 +76,7 @@ const CATALOG = [DAGGER, SICKLE, HANDAXE];
 const TWF = [{ effect: 'two_weapon_fighting', name: 'Dual Wielding' }];
 const char = (equipped, passives = []) => ({
   level: 1,
+  proficiency: 2, // THEME 2.5 unification: trunk PB (level 1 → 2)
   abilities: [
     { name: 'Strength', bonus: 0 },
     { name: 'Dexterity', bonus: 3 },

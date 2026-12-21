@@ -148,7 +148,7 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
         teleportService.applyTeleportTokenMove.mockResolvedValue(DEGRADE);
     });
 
-    it('applyRefreshingStep: same-tick double-press on Refresh casts once — one decrement, one temp HP, one token move, one log row — and the committed face holds through the settle', async () => {
+    it('applyRefreshingStep: same-tick double-press on Refresh casts once — one decrement, one temp HP, one token move, one cast log + one temp-HP sibling row — and the committed face holds through the settle', async () => {
         const move = deferredMove();
         render(<StepsOfTheFeyTauntModal {...makeProps()} />);
         fireEvent.click(screen.getByText('Refreshing Step'));
@@ -175,9 +175,16 @@ describe('StepsOfTheFeyTauntModal - committed latch (7-face fleet)', () => {
 
         await act(async () => { move.resolve(DEGRADE); });
         expect(await screen.findByRole('button', { name: 'Done' })).toBeInTheDocument();
-        expect(addEntry).toHaveBeenCalledTimes(1);
+        // Ruling 4.5 conversion (2026-12-21): the Refreshing Step grant now
+        // rides TWO rows per cast — the ability_use cast row + the temp_hp
+        // sibling row (W-LOGFAMILY digest #7). The latch still casts ONCE:
+        // both rows fire exactly once each (a double-press would double BOTH).
+        expect(addEntry).toHaveBeenCalledTimes(2);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'ability_use', abilityName: 'Refreshing Step',
+        }));
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'temp_hp',
         }));
         expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
     });

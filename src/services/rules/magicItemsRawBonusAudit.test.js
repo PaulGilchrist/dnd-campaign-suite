@@ -31,6 +31,28 @@
  *
  * Disk-read style mirrors spells5eSrdAudit.test.js: readFileSync + drift-
  * throw, so future re-drift trips here loudly.
+ *
+ * #997 EXTENSION (2026-12-21, Class C family extension of #994's follow-on 2):
+ * the #994 cast-lane hook (resolveSpellBonusModifiers → computeSpellStats in
+ * spellCastService/execution/index.js) made ALL SEVEN magic-item rows carrying
+ * spell_attack_bonus / spell_save_dc_bonus live grants — this pin is now the
+ * regression backstop for live behavior, and it previously covered only 3 of
+ * the 7 rows. The extension pins the other 4 in the SAME idiom (disk-read,
+ * exact values, book-cited; #994's RAW verification, DMG p.203/204/207):
+ *  4. staff_of_the_magi (+2 spell attack; also +2 attack/damage) — DMG p.203.
+ *  5. staff_of_the_woodlands (+2 spell attack; also +2 attack/damage).
+ *  6. talisman_of_pure_good (+2 spell attack, its only passive bonus).
+ *  7. talisman_of_ultimate_evil (+2 spell attack, its only passive bonus).
+ * None of the 4 carries spell_save_dc_bonus — RAW grants no save-DC bonus on
+ * any of them (their spell tables cast "using YOUR spell save DC"), and each
+ * row's bonuses object is pinned EXACTLY, absence included.
+ * ONE ANOMALY QUARANTINED, NOT PINNED: staff_of_the_magi's bonuses.ac_bonus: 2
+ * contradicts BOTH the book (DMG p.203 grants no AC bonus — re-confirmed vs
+ * the 2014 SRD and 2024 texts this pass) AND the row's own transcribed
+ * description — a suspected Class-B data defect filed as a follow-on; the
+ * field is deliberately excluded from the pin (never launder a suspected
+ * defect into a green test).
+ * RESOLVED (fixpass #999, 2026-12-21 — #997 follow-on 1 landed): the quarantined staff_of_the_magi bonuses.ac_bonus field was DELETED from the catalog (markers-only, cold disk) and its ABSENCE is now pinned at the pin site below (the ABSENCE GUARD note) — the quarantine is closed.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -84,6 +106,86 @@ describe('#19 DATA wave — magic-items RAW bonus integrity (Data-Authority corr
     expect(rod.bonuses).toStrictEqual({
       spell_attack_bonus: 1,
       spell_save_dc_bonus: 1,
+    });
+  });
+});
+
+// #997 EXTENSION (2026-12-21): the #994 cast-lane hook made ALL SEVEN rows
+// carrying spell_attack_bonus / spell_save_dc_bonus live grants; the #19 wave
+// above pinned 3. These 4 rows were RAW-verified correct by #994 (DMG
+// p.203/204/207) and are pinned here in the SAME idiom — disk-read, exact
+// values, book-cited — completing the backstop for all 7 rows.
+describe('#997 EXTENSION — the other 4 RAW-bonus rows (live via the #994 cast-lane hook)', () => {
+  it('staff_of_the_magi carries the RAW +2 spell attack bonus and NO spell save DC field', () => {
+    const magi = rowByIndex('staff_of_the_magi');
+    // DMG p.203: "...grants a +2 bonus to attack rolls and damage rolls made
+    // with it. While you hold it, you gain a +2 bonus to spell attack rolls."
+    // (#994 RAW verification; independently re-confirmed this pass against the
+    // 2014 SRD and 2024 texts. The row's own transcribed description carries
+    // the same two clauses and NO AC text.)
+    expect(magi.bonuses.spell_attack_bonus).toBe(2);
+    expect(magi.bonuses.attack_bonus).toBe(2);
+    expect(magi.bonuses.damage_bonus).toBe(2);
+    // RAW grants no spell save DC bonus — the field must NOT exist (re-drift guard).
+    expect(Object.prototype.hasOwnProperty.call(magi.bonuses, 'spell_save_dc_bonus')).toBe(false);
+    // ABSENCE GUARD (fixpass #999, 2026-12-21 — #997 follow-on 1 landed):
+    // the quarantined bonuses.ac_bonus: 2 contradicted BOTH the book (DMG
+    // p.203 — SRD 5.1 AND SRD 5.2.1 grant NO AC bonus; re-verified this pass
+    // against both texts) AND this row's own transcribed description (zero AC
+    // text), so the field was DELETED from the catalog (markers-only, cold
+    // disk). #997's quarantine documented this intent — "do not pin a wrong
+    // value" — and with the wrong value gone, the audit now pins the ABSENCE.
+    // The exact-object pin below keeps #997's bytes unchanged (its
+    // delete-on-copy is now a no-op; toStrictEqual still pins the full object).
+    expect(Object.prototype.hasOwnProperty.call(magi.bonuses, 'ac_bonus')).toBe(false);
+    const pinnedBonuses = { ...magi.bonuses };
+    delete pinnedBonuses.ac_bonus;
+    expect(pinnedBonuses).toStrictEqual({
+      attack_bonus: 2,
+      damage_bonus: 2,
+      spell_attack_bonus: 2,
+    });
+  });
+
+  it('staff_of_the_woodlands carries the RAW +2 spell attack bonus and NOTHING else', () => {
+    const woodlands = rowByIndex('staff_of_the_woodlands');
+    // DMG p.207: "...grants a +2 bonus to attack rolls and damage rolls made
+    // with it. While holding it, you have a +2 bonus to spell attack rolls."
+    // (the row's own transcribed description carries both clauses; no AC, no
+    // save-DC, no spell-save-DC bonus.)
+    expect(woodlands.bonuses.spell_attack_bonus).toBe(2);
+    // RAW grants no spell save DC bonus — the field must NOT exist (re-drift guard).
+    expect(Object.prototype.hasOwnProperty.call(woodlands.bonuses, 'spell_save_dc_bonus')).toBe(false);
+    expect(woodlands.bonuses).toStrictEqual({
+      attack_bonus: 2,
+      damage_bonus: 2,
+      spell_attack_bonus: 2,
+    });
+  });
+
+  it('talisman_of_pure_good carries the RAW +2 spell attack bonus and NOTHING else', () => {
+    const talisman = rowByIndex('talisman_of_pure_good');
+    // DMG "Holy Symbol" (per #994 RAW verification): "You gain a +2 bonus to
+    // spell attack rolls while you wear or hold it." — the item's ONLY passive
+    // bonus (the row's own transcribed description carries the same clause).
+    expect(talisman.bonuses.spell_attack_bonus).toBe(2);
+    // RAW grants no spell save DC bonus — the field must NOT exist (re-drift guard).
+    expect(Object.prototype.hasOwnProperty.call(talisman.bonuses, 'spell_save_dc_bonus')).toBe(false);
+    expect(talisman.bonuses).toStrictEqual({
+      spell_attack_bonus: 2,
+    });
+  });
+
+  it('talisman_of_ultimate_evil carries the RAW +2 spell attack bonus and NOTHING else', () => {
+    const talisman = rowByIndex('talisman_of_ultimate_evil');
+    // DMG "Holy Symbol" (per #994 RAW verification): "You gain a +2 bonus to
+    // spell attack rolls while you wear or hold it." — the item's ONLY passive
+    // bonus (the row's own transcribed description carries the same clause).
+    expect(talisman.bonuses.spell_attack_bonus).toBe(2);
+    // RAW grants no spell save DC bonus — the field must NOT exist (re-drift guard).
+    expect(Object.prototype.hasOwnProperty.call(talisman.bonuses, 'spell_save_dc_bonus')).toBe(false);
+    expect(talisman.bonuses).toStrictEqual({
+      spell_attack_bonus: 2,
     });
   });
 });

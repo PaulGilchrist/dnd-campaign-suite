@@ -21,8 +21,8 @@
  * - damageRollback.js — the storeSpellLastAttack header DEFAULT-SHAPE (spellSchool/
  *   damageFormula nulls etc.) is pinned in its own suite (damageRollback.test.js);
  *   the lastAttack test here pins only the HANDLER-owned fields and per-target rows.
- * - Related, distinct modules (no exact-name dupes): confusionHandler.js (charms
- *   without incapacitated — its own repeat-save lane), charm pair (charmPerson/
+ * - Related, distinct modules (no exact-name dupes): confusionHandler.js (Incapacitated +
+ *   Speed 0 WITHOUT charmed per the 4.3 re-model — its own repeat-save lane), charm pair (charmPerson/
  *   charmMonster), holdMonsterHandler.js (#1924).
  *
  * #1924 holdMonster PROD BUG pattern (abilities ARRAY access): audited here — ABSENT.
@@ -68,6 +68,19 @@ vi.mock('../../../ui/storage.js', () => ({
   },
 }));
 
+// Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+// oracle (isConditionImmune2024) mocked wholesale: this lane owns the handler's
+// CONSULTATION of the per-target gate, not the oracle's faces (charmImmunity.test.js
+// owns those). importActual-spread keeps every other export real (the #990 /
+// DURABLE-INFRA discipline); the false default keeps every pre-existing pin
+// byte-identical. NOTE: damageRollback is REAL here (not mocked), so the immune
+// pin asserts the honest trace via addEntry (mocked) + the no-condition-write
+// face rather than the addTargetResult mock.
+vi.mock('../../../rules/features/charmImmunity.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isConditionImmune2024: vi.fn(() => Promise.resolve(false)),
+}));
+
 vi.spyOn(window, 'dispatchEvent').mockImplementation(() => {});
 
 import { handle } from './hypnoticPatternHandler.js';
@@ -79,6 +92,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import storage from '../../../ui/storage.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -456,6 +470,54 @@ describe('hypnoticPatternHandler.handle', () => {
       expect(store['Goblin::activeConditions']).toEqual(['charmed', 'incapacitated', 'speed_zero']);
       expect(lastAttackWrites()).toHaveLength(3);
       expect(lastAttackWrites()[2][2].targetResults).toHaveLength(2);
+    });
+  });
+
+  // ── Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+  // immunity gate (2024 PHB p.28). Hypnotic Pattern imposes Charmed +
+  // Incapacitated + Speed 0; Charmed and Incapacitated are PHB conditions (Speed
+  // 0 is an app-custom marker), so the OR helper gates on either PHB condition and
+  // names the matched one. Hypnotic Pattern carries NO per-spell immunity clause
+  // in either edition → this 2024 gate STANDS ALONE. PER-TARGET.
+  describe('Ruling 5.7 — 2024 general condition-immunity gate', () => {
+    beforeEach(() => {
+      isConditionImmune2024.mockResolvedValue(false);
+    });
+
+    it('a 2024 Charmed-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, ZERO charmed/incapacitated condition writes', async () => {
+      isConditionImmune2024.mockResolvedValue(true);
+      getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'monster' }, { name: 'TestCaster' }], players: [], placedItems: [] });
+      buildSaveDc.mockReturnValue(15);
+
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The OR helper checks 'charmed' FIRST — the matched condition is named.
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [{ name: 'Goblin' }], 'charmed');
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-hypnotic-pattern',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Hypnotic Pattern (immune to the Charmed condition).',
+      }));
+      // ZERO condition write for the target (the REAL damageRollback ledger writes
+      // 'campaign'/'lastAttack', never the target's activeConditions).
+      expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'activeConditions', expect.anything(), campaignName);
+      expect(addExpiration).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('1 creature(s) saved');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+incapacitated+speed_zero on fail)', async () => {
+      getCombatContext.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'monster' }, { name: 'TestCaster' }], players: [], placedItems: [] });
+      buildSaveDc.mockReturnValue(15);
+      createSaveListener.mockReturnValue({ promptId: 'hypno-config', promise: Promise.resolve({ success: false }) });
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+      expect(isConditionImmune2024).toHaveBeenCalledWith({ name: 'Goblin', type: 'monster' }, [], 'charmed');
+      expect(createSaveListener).toHaveBeenCalled();
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'incapacitated', 'speed_zero'], campaignName);
     });
   });
 });

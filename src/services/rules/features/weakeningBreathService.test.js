@@ -350,12 +350,33 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         });
     });
 
-    it('>= tie boundary succeeds AND sparse te falls back to dc 21 / Strength / key str (no dc/saveType on the te)', async () => {
-        armTe({ dc: undefined, saveType: undefined });
+    // F25 census 2026-12-21 FLIP (no-fallbacks law): the retired `?? 21` was a
+    // FABRICATION on this MULTI-monster lane — the four weakening-breath disk
+    // rows author per-monster statblock DCs (Gold Wyrmling 13 / Young Gold 17 /
+    // Adult Gold 21 / Ancient Gold 24); 21 matched only Adult Gold. A dc-less
+    // te is a data hole: REFUSE that ladder LOUDLY, zero writes — the
+    // strongest form pins BOTH arms (refusal here + the tie boundary surviving
+    // on a dc-bearing te below).
+    it('F25 flip: a dc-less te is REFUSED LOUDLY — handled:false (fully-refused pass adjudicated NOTHING), ZERO writes/logs/prompt rolls, te byte-untouched, loud console.error naming the missing dc', async () => {
+        armTe({ dc: undefined });
         delete runtimeStore['campaign.targetEffects'][0].dc;
+        csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { str: 1 } }];
+
+        const r = await applyWeakeningBreathTurnEnd(CAMPAIGN, TARGET); // NO dice stubbed — a refusal rolls nothing
+
+        expect(r).toEqual({ handled: false });
+        expect(runtimeStore['campaign.targetEffects']).toHaveLength(1); // te untouched — no strip
+        expect(logs).toHaveLength(0);
+        expect(listenerCalls).toEqual([]);
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[weakeningBreathService]'));
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+    });
+
+    it('>= tie boundary succeeds at the AUTHORED dc AND the saveType default rides a dc-bearing sparse te (key str — no saveType on the te)', async () => {
+        armTe({ saveType: undefined });
         delete runtimeStore['campaign.targetEffects'][0].saveType;
         csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { str: 1 } }];
-        stubDice([20, 20]); // min = 20; +1 = 21 === fallback DC 21 → >= tie SUCCEEDS
+        stubDice([20, 20]); // min = 20; +1 = 21 === authored DC 21 → >= tie SUCCEEDS
         const r = await applyWeakeningBreathTurnEnd(CAMPAIGN, TARGET);
         expect(r).toEqual({ handled: true, results: [{ source: ATTACKER, success: true, roll: 20, total: 21 }] });
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []

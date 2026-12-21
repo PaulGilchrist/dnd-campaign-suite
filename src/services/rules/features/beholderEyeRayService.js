@@ -129,9 +129,19 @@ export async function applyEyeRayFailedGrants({ campaignName, attackerName, targ
 }
 
 async function stageParalyzedRay({ campaignName, attackerName, targetName, ray }) {
+    // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` was a
+    // FABRICATION on this MULTI-monster lane — eye-ray rows author per-monster
+    // statblock DCs (Gazer 12 / Spectator 12 / Beholder Zombie 14 / Beholder
+    // 16 / Death Tyrant 17 / Elemental Cataclysm 23); 16 matched only the
+    // Beholder. A ray missing save_dc is a data hole: REFUSE the staging
+    // BEFORE any write (condition/te/clock/logs all stay zero), loud log.
+    if (ray.save_dc == null) {
+        console.error(`[beholderEyeRayService] refusing to stage ${EYE_RAY_PARALYZED_TE} — ray "${ray.name}" carries NO save_dc: no fabricated save DC (the retired ?? 16 matched only the Beholder of the per-monster statblock DCs; the GM must stamp the action row's book DC)`);
+        return;
+    }
     applyCondition(targetName, 'paralyzed', campaignName);
     registerTargetEffect(campaignName, targetName, EYE_RAY_PARALYZED_TE, attackerName, {
-        dc: ray.save_dc ?? 16,
+        dc: ray.save_dc,
         saveType: 'CON',
         stage: 'paralyzed',
         duration: 'repeat_save_each_turn_end',
@@ -159,9 +169,17 @@ async function stageParalyzedRay({ campaignName, attackerName, targetName, ray }
 }
 
 async function stagePetrificationRay({ campaignName, attackerName, targetName, ray }) {
+    // F25 census 2026-12-21 (no-fallbacks law): same fabrication family as
+    // stageParalyzedRay — the Petrification-Ray ladder serves the Beholder
+    // (DC 16) AND the Death Tyrant (DC 17); a dc-less ray is a data hole:
+    // REFUSE the staging BEFORE any write, loud log.
+    if (ray.save_dc == null) {
+        console.error(`[beholderEyeRayService] refusing to stage ${EYE_RAY_PETRIFYING_TE} — ray "${ray.name}" carries NO save_dc: no fabricated save DC (the retired ?? 16 matched only the Beholder, never the Death Tyrant's 17; the GM must stamp the action row's book DC)`);
+        return;
+    }
     applyCondition(targetName, 'restrained', campaignName);
     registerTargetEffect(campaignName, targetName, EYE_RAY_PETRIFYING_TE, attackerName, {
-        dc: ray.save_dc ?? 16,
+        dc: ray.save_dc,
         saveType: 'CON',
         stage: 'restrained',
         duration: 'ladder_until_repeat_save',
@@ -190,7 +208,15 @@ export async function applyEyeRaysTurnEnd(campaignName, targetName, options = {}
     if (!te) return { handled: false };
 
     const skipSync = options.skipSync === true;
-    const saveDc = te.dc ?? 16;
+    // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` was a
+    // FABRICATION (per-monster eye-ray DCs 12-23 — see the grant-leg notes
+    // above). A dc-less staged te is a data hole (sparse GM add or lost
+    // transport bytes): REFUSE the repeat save, zero writes, loud log.
+    const saveDc = te.dc;
+    if (saveDc == null) {
+        console.error(`[beholderEyeRayService] ${te.effect} te on ${targetName} carries NO dc — refusing its repeat save: no fabricated save DC (the GM must stamp the te's dc)`);
+        return { handled: false };
+    }
     const attackerName = te.source;
     const cs = getCombatSummary(campaignName);
     const csCreature = cs?.creatures?.find(c => c.name === targetName);

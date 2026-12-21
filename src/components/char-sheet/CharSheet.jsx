@@ -827,8 +827,6 @@ function CharSheetContent({
                       exhaustionPenalty={exhaustionPenalty}
                       conditionEffects={conditionEffects}
                       isRaging={isRaging}
-                      onReroll={handleRerollWrapped}
-                      onStrokeOfLuck={handleStrokeOfLuckWrapped}
                       characters={characters}
                       luckyDisadvantageActive={luckyDisadvantageActive}
                   ></CharAbilities>

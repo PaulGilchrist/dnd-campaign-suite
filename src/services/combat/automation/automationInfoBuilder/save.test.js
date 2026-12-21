@@ -181,7 +181,7 @@ const BARE = {
         name: NAME,
         saveType: 'WIS',
         saveDc: null,
-        conditionInflicted: 'charmed',
+        conditionInflicted: ['incapacitated', 'speed_zero'],
         duration: CONCENTRATION,
         hasAutomation: true
     },

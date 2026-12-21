@@ -282,6 +282,37 @@ describe('damageReductionHandler - missile-throw lane (redirectAttack)', () => {
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     });
 
+    it('the campaign log row folds the raw bracketed token — ruling 6.6(1): the resolved copy, never the show-your-work token', async () => {
+      // The disk row's AUTHORED face (public/data/classes.json —
+      // '1d[martial_arts_die] + DEX modifier'): logs are read by humans, so
+      // the LOG row rides the SAME folded copy as the #51 display fold —
+      // resolved values ('1d6 + DEX modifier'); the raw token never surfaces
+      // in a campaign log row.
+      automationService.resolveDiceExpression.mockReturnValue('6');
+      const action = makeMissileAction({
+        redirectAttack: { range: '20/60 ft.', damage: '1d[martial_arts_die] + DEX modifier' },
+      });
+      const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
+
+      const outcome = await result.payload.onTargetSelected('Goblin');
+
+      expect(outcome.type).toBe('popup');
+      // The strongest form: the exact resolved log row.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'MonkHero',
+        abilityName: 'Deflect Missiles',
+        targetName: 'Goblin',
+        description: 'MonkHero threw the caught missile at Goblin. Attack d20(12) + 5 = 17 vs AC 15 — HIT; Goblin took 7 Piercing damage (1d6 + DEX modifier = 7).',
+      }));
+      // The token-absence assertion — the #51 display-fold idiom's twin on the
+      // log row (redirect.test.js Q11 shape).
+      const throwRow = logService.addEntry.mock.calls
+        .map(([, entry]) => entry)
+        .find(e => e.type === 'ability_use' && e.description?.includes('threw the caught missile'));
+      expect(throwRow.description).not.toContain('[martial_arts_die]');
+    });
+
     it('consults the book range bands: the long-range gate (60) and the normal band (20)', async () => {
       const result = await handle(makeMissileAction(), makeMonkPlayerStats(), campaignName, null);
       await result.payload.onTargetSelected('Goblin');

@@ -203,4 +203,14 @@ describe('spellCalc2024 — CLA-356 Telekinetic Master (Psi Warrior lv18 Fighter
     const leaked = getSpellAbilities(ALL_SPELLS, lv17Corrupt, {});
     expect(findRow(leaked, 'Telekinesis'), 'pre-fix level:0 leaked a lv17 always-prepared lv5 row').toBeTruthy();
   });
+
+  // F28 (fixpass#972) data byte law — re-reads disk: the concentration_bonus_attack
+  // row authors attacks: 1. 2024 PHB Psi Warrior lv18: "you can make one attack
+  // with a weapon as a Bonus Action." The builder no longer fabricates 2 for an
+  // absent row (old `|| 2` tail — now `?? null` passthrough), so this authored
+  // byte is the count's only source.
+  it('F28 disk law: the concentration_bonus_attack row authors attacks: 1 (the book\'s single strike)', () => {
+    const cbaRow = tmFeature.automation.find(a => a.type === 'concentration_bonus_attack');
+    expect(cbaRow.attacks).toBe(1);
+  });
 });

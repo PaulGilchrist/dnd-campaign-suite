@@ -448,6 +448,19 @@ async function applyHeroismTempHp(activeName, playerStats, effect, campaignName)
     if (tempHpAmount <= 0) return;
 
     setTempHp(activeName, tempHpAmount, campaignName);
+
+    // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+    // digest #7; ruling 4.5 conversion): temp HP is neither the heal hp_change
+    // family nor a bare ability_use — the turn-start re-grant rides temp_hp
+    // with the family's canonical stamps (targetName/amount/sourceName/description).
+    addEntry(campaignName, {
+        type: 'temp_hp',
+        targetName: activeName,
+        amount: tempHpAmount,
+        sourceName: 'Heroism',
+        description: `${activeName} gains ${tempHpAmount} temporary hit points from Heroism.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[turnStartEffects:heroism-temp-hp-log-error]', e); });
 }
 
 async function applyUmbralSightTurnStart(activeName, playerStats, effect, campaignName) {

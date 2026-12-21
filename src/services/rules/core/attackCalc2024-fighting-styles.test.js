@@ -87,6 +87,7 @@ const HANDAXE = {
 // getAttacks' `!= null` guard); array is forwarded verbatim.
 const char = ({ str = 0, dex = 0, styles = [] } = {}) => ({
   level: 1,
+  proficiency: 2, // THEME 2.5 unification: trunk PB (level 1 → 2)
   abilities: [
     { name: 'Strength', bonus: str },
     { name: 'Dexterity', bonus: dex },

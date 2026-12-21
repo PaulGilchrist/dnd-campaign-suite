@@ -5,7 +5,9 @@
 // 'Speed -N' accumulator branches (incl. the 'Speed 0' >=1000 threshold),
 // 'Disadv vs'/'No Adv vs' with guard precedence, '+5 to hit' rider bonus,
 // Insp. Move from inspiringMovementNoOA, the CLA-353 negatives, and the
-// 'No OA' badge carrying te source attribution.
+// 'No OA' badge faces under owner ruling 4.7 (2026-12-21): the
+// defender-side noOpportunityAttacks-carrier positive + the Disengage
+// mover-side negative (the registry generic copy renders instead).
 // Dropped per carried recs: 'Save Disadv' rider row (#822 — common.test.jsx:82-97
 // owns the surviving-badge + tooltip face through the same guard); 'No OA'
 // label row (#827 — no-oa-speedy.test.jsx:90-99 owns the full face through
@@ -116,7 +118,9 @@ describe('ConditionEffectBadges', () => {
 
         // CLA-353: the tactical_shift_no_oa passive is permanent for lv5+ Fighters —
         // it must never render an always-on badge. Protection shows only via the
-        // no_opportunity_attacks te written at Second Wind activation.
+        // no_opportunity_attacks te written at Second Wind activation (owner
+        // ruling 4.7(a): through the registry generic badge, never the 'No OA'
+        // defender-side badge).
         it('does not render any no-OA move badge without inspiringMovementNoOA or the te (CLA-353)', () => {
             renderBadges();
             expect(screen.queryByText('Insp. Move')).not.toBeInTheDocument();
@@ -124,15 +128,32 @@ describe('ConditionEffectBadges', () => {
             expect(screen.queryAllByTestId('creature-badge')).toHaveLength(0);
         });
 
-        it('renders No OA badge with Tactical Shift source from the te (CLA-353)', () => {
+        // Owner ruling 4.7(c) (2026-12-21): the 'No OA' badge is the
+        // DEFENDER-SIDE denial face — the noOpportunityAttacks boolean-field
+        // carrier (the same field the OA engine enforces at the block-check).
+        it('renders No OA badge with the denial source from the noOpportunityAttacks carrier (4.7c)', () => {
             renderBadges({
                 effects: { riderCannotOpportunityAttack: true },
-                targetEffects: [{ target: CREATURE_NAME, source: 'Tactical Shift', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' }],
+                targetEffects: [{ target: CREATURE_NAME, source: 'Open Hand Technique', effect: 'addled', noOpportunityAttacks: true, duration: 'until_start_of_next_turn' }],
             });
             expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
-            // Exact-byte tooltip (#829): buildNoOABadge at jsx:106 authors
+            // Exact-byte tooltip (#829): buildNoOABadge authors
             // 'No Opportunity Attacks (from <sources>)'.
-            expect(screen.getByText('No OA').closest('[title]')).toHaveAttribute('title', 'No Opportunity Attacks (from Tactical Shift)');
+            expect(screen.getByText('No OA').closest('[title]')).toHaveAttribute('title', 'No Opportunity Attacks (from Open Hand Technique)');
+        });
+
+        // Owner ruling 4.7(a) (2026-12-21): the Disengage-family mover-side
+        // row must NOT render the 'No OA' badge (a Disengaging creature CAN
+        // still make its own OAs — RAW). The row renders through the registry
+        // generic path with the definition's own honest copy.
+        it('a mover-side no_opportunity_attacks row never renders the No OA badge — the registry copy renders instead (4.7a)', () => {
+            renderBadges({
+                effects: { riderCannotOpportunityAttack: false },
+                targetEffects: [{ target: CREATURE_NAME, source: 'Tactical Shift', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' }],
+            });
+            expect(screen.queryByText('No OA')).not.toBeInTheDocument();
+            expect(screen.getByText('No Opportunity Attacks')).toBeInTheDocument();
+            expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
         });
     });
 });

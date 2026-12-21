@@ -294,7 +294,25 @@ export async function rollbackSpellEffects(lastAttack, campaignName, featureName
         logDescription: '',
     };
 
-    const targets = lastAttack.affectedTargets || [lastAttack.targetName];
+    // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed): the || fallback was
+    // defeated by a truthy empty affectedTargets ([] is truthy) — a stamp
+    // whose producer left affectedTargets empty (storeSpellLastAttack's
+    // default) rolled back NOTHING while the log still claimed the spell was
+    // countered (the Counterspell-vs-Maze false claim). Empty/missing
+    // affectedTargets now falls through to the stamp's targetName — the
+    // attack lane's own canon (storeCampaignLastAttack: affectedTargets ||
+    // [targetName]). Falsy entries ([undefined] from a faceless stamp) are
+    // dropped, never fabricated into a target. A stamp with no target face
+    // ANYWHERE resolves to an honest empty list: loud refusal below + the log
+    // omits the "on X" clause (buildRollbackLogDescription).
+    const recordedTargets = (Array.isArray(lastAttack.affectedTargets) ? lastAttack.affectedTargets : []).filter(Boolean);
+    const targets = recordedTargets.length > 0
+        ? recordedTargets
+        : (lastAttack.targetName ? [lastAttack.targetName] : []);
+
+    if (targets.length === 0) {
+        console.error(`[${featureName}] Countered-spell stamp carries no target face (affectedTargets empty AND targetName absent) — nothing to roll back against; no target fabricated. Stamp:`, lastAttack);
+    }
 
     rollbackAllTargets({ cs, lastAttack, targets, rolledBack, featureName, campaignName });
 
@@ -316,9 +334,14 @@ function buildRollbackLogDescription(attackerName, spellName, targets, rolledBac
         ? `${rolledBack.conditionsRemoved.length} condition(s) removed`
         : 'no conditions to remove';
     const effectStr = rolledBack.effectsRemoved > 0 ? `${rolledBack.effectsRemoved} target effect(s) cleared` : 'no target effects to clear';
-    const affectedList = targets.join(', ');
+    // Owner ruling 5.1 (2026-12-21, #12): the "on X" clause is emitted only
+    // when the stamp actually carries targets — the dangling "on ." was the
+    // false-claim artifact (a rollback that found nobody to undo still logged
+    // as if it had undone something for someone). Honest absence: omit the
+    // clause; never fabricate a target name.
+    const affectedClause = targets.length > 0 ? ` on ${targets.join(', ')}` : '';
 
-    return `${attackerName}'s spell '${spellName}' was countered — ${damageStr}, ${conditionStr}, ${effectStr} on ${affectedList}.`;
+    return `${attackerName}'s spell '${spellName}' was countered — ${damageStr}, ${conditionStr}, ${effectStr}${affectedClause}.`;
 }
 
 function rollbackAllTargets({ cs, lastAttack, targets, rolledBack, featureName, campaignName }) {

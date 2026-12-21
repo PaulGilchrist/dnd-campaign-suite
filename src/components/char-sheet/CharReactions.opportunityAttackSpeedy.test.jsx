@@ -5,8 +5,9 @@
 // `automation` key — the advisory was unreachable and both sheet OA press
 // lanes rolled mode:'normal' silently. These legs pin the fix: BOTH press
 // lanes (pending-trigger marker lane + legacy free-press lane) consult the
-// defender's DERIVED stats through the characters list (the Initiative
-// "OA Disadv" badge lookup) and, when the defender holds the passive, roll
+// OA TARGET'S DERIVED stats through the characters list (the Initiative
+// "OA Disadv" badge lookup — RAW: the Speedy holder IS the OA's target) and,
+// when the target holds the passive, roll
 // with forced Disadvantage carrying the Agile Movement attribution, plus a
 // `speedy_opportunity_disadvantage` ledger row. Without the passive (or
 // without a characters-list entry) the roll options stay byte-identical to
@@ -299,7 +300,7 @@ describe('Pending-trigger marker lane vs a Speedy mover', () => {
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ automationType: 'opportunity_attack' }));
     });
 
-    it('defender without the passive ⇒ roll options stay byte-identical (no forcedMode, no advantageReason key, no ledger row)', async () => {
+    it('OA target without the passive ⇒ roll options stay byte-identical (no forcedMode, no advantageReason key, no ledger row)', async () => {
         charactersProp = [{ name: MOVER, computedStats: { automation: { passives: [] } } }];
         renderSheet();
         clickOa();

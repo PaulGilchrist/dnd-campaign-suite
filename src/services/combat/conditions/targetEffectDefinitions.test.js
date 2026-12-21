@@ -134,6 +134,11 @@ const CENSUS = [
   ['incite_rampage', 'Incited Rampage', 'fa-fire', 'effect-buff', 'Spells', ['source']],
   ['redirect_attack', 'Redirected Attack', 'fa-right-left', 'effect-buff', 'Spells', ['source']],
   ['summoned', 'Summoned', 'fa-hand-sparkles', 'effect-summoned', 'Spells', ['source']],
+  // THEME 3 (owner ruling 2026-12-21 — Symbol build): the three glyph te keys
+  // (census 140 → 143; golden bytes transcribed verbatim from the live module).
+  ['symbol_discord', 'Symbol: Discord', 'fa-comments', 'effect-debuff', 'Spells', ['source', 'dc']],
+  ['symbol_hopelessness', 'Symbol: Hopelessness', 'fa-heart-crack', 'effect-debuff', 'Spells', ['source', 'dc']],
+  ['symbol_insanity', 'Symbol: Insanity', 'fa-brain', 'effect-debuff', 'Spells', ['source', 'dc']],
   ['wild_shape', 'Wild Shape (Beast Form)', 'fa-paw', 'effect-buff', 'Spells', ['source', 'beastName']],
   ['polymorph', 'Polymorph', 'fa-paw', 'effect-buff', 'Spells', ['source', 'beastName']],
   ['true_polymorph', 'True Polymorph', 'fa-paw', 'effect-buff', 'Spells', ['source', 'beastName', 'mode']],
@@ -258,6 +263,10 @@ describe('description copy guards', () => {
     // the runtime floor follows the CASTER's rules field (resolveBarkskinAcFloor),
     // the registry has no ruleset signal, so the description names BOTH editions.
     ['barkskin', ["Target's AC can't be lowered below Barkskin's floor — 16 in 2014, 17 in 2024"]],
+    // #952 (owner ruling 4.2, 2026-12-21): edition-aware copy — the Charmed
+    // grant is 2024-only (ottosDanceHandler fix#37 book verify); the registry
+    // names BOTH editions in the barkskin #8B idiom, never one as THE value.
+    ['ottos_irresistible_dance', ['Its speed is 0', 'The 2024 spell also grants the Charmed condition; the 5e spell grants none']],
   ])('te "%s" copy stays in force', (effect, phrases) => {
     const def = getEffectDefinition(effect);
     for (const phrase of phrases) {
@@ -269,6 +278,13 @@ describe('description copy guards', () => {
     // 5e's floor is 16 and 2024's is 17 — one edition's number must never be
     // re-asserted as THE value in ruleset-signal-less registry copy.
     expect(getEffectDefinition('barkskin').description).not.toContain('AC becomes 17');
+  });
+
+  it('#952: the retired unconditional "It has the Charmed condition" claim stays out of the Otto\'s copy', () => {
+    // The 5e spell grants NO Charmed condition (ottosDanceHandler fix#37 book
+    // verify 2026-12-20 — no initial save, speed_zero only); the edition-blind
+    // grant claim must never return to ruleset-signal-less registry copy.
+    expect(getEffectDefinition('ottos_irresistible_dance').description).not.toContain('It has the Charmed condition');
   });
 });
 

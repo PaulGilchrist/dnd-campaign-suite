@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { sanitizeHtml } from '../../services/ui/sanitize.js';
 import './WizardStepSubrace.css';
 
-function getSubraceTraits(selectedSubrace) {
+function getSubraceTraits(selectedSubrace, ruleset) {
   if (!selectedSubrace) return [];
   const traits = [];
   if (selectedSubrace.damage_resistance) {
@@ -16,8 +16,18 @@ function getSubraceTraits(selectedSubrace) {
       description: `You have resistance to ${resistanceList} damage.`
     });
   }
-  if (selectedSubrace.traits) {
-    traits.push(...selectedSubrace.traits);
+  // F-993-D: subrace trait text lives under DIFFERENT keys per ruleset — 5e
+  // rows carry `racial_traits` (the key race-rules/5e.js reads exclusively,
+  // and the only trait key 5e subrace rows have), 2024 rows carry `traits`
+  // (the key race-rules/2024.js reads exclusively — the 2024 Goliath
+  // giant-ancestry subraces). ONE canonical read per edition, dispatched on
+  // the ruleset prop the wizard already threads here (steps-config.js step 4)
+  // — no dual-read: the disk census proves the keys are disjoint per row.
+  // The former `traits`-only read made every 5e subrace trait (High Elf
+  // Cantrip, Earth Walk, …) invisible in this card.
+  const editionTraits = ruleset === '2024' ? selectedSubrace.traits : selectedSubrace.racial_traits;
+  if (editionTraits) {
+    traits.push(...editionTraits);
   }
   return traits;
 }
@@ -75,7 +85,7 @@ function SubraceDetailCard({ subrace, traits, expanded, onToggle }) {
   );
 }
 
-function WizardStepSubrace({ stepNumber, formData, errors, racesData, onInputChange }) {
+function WizardStepSubrace({ stepNumber, formData, errors, racesData, ruleset, onInputChange }) {
   const [expanded, setExpanded] = useState(false);
 
   const selectedRaceName = formData.race?.name || '';
@@ -88,7 +98,7 @@ function WizardStepSubrace({ stepNumber, formData, errors, racesData, onInputCha
     ? subraces.find(s => s.name === selectedSubraceName)
     : null;
 
-  const subraceTraits = getSubraceTraits(selectedSubrace);
+  const subraceTraits = getSubraceTraits(selectedSubrace, ruleset);
 
   return (
     <div className="wizard-step wizard-step-subrace">

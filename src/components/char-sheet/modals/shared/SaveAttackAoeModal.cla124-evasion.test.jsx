@@ -19,7 +19,8 @@ import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
 
 // ── Mocked modules ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(() => ({ total: 35, rolls: [5, 5, 4, 3, 3, 2, 6, 1, 6], modifier: 0, formula: '8d6' })),
   rollExpressionMaximized: vi.fn(() => ({ total: 48, rolls: [], modifier: 0, formula: '8d6', maximized: true })),
 }));

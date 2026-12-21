@@ -62,21 +62,28 @@ vi.mock('../../../services/rules/spells/materialComponents.js', () => ({
 
 const CAMPAIGN = 'test-campaign';
 
-const makeStats = (overrides = {}) => ({
-  name: 'Elara',
-  level: 5,
-  class: { name: 'Sorcerer', major: { name: 'Sorcerer' } },
-  abilities: [{ name: 'Charisma', bonus: 3 }],
-  proficiency: 3,
-  spellAbilities: {
-    spell_slots_level_1: 4,
-    spell_slots_level_2: 3,
-    spell_slots_level_3: 2,
-    spells: [],
-  },
-  automation: { passives: [], actions: [] },
-  ...overrides,
-});
+const makeStats = (overrides = {}) => {
+  const level = overrides.level || 5;
+  return {
+    name: 'Elara',
+    level,
+    class: { name: 'Sorcerer', major: { name: 'Sorcerer' } },
+    abilities: [{ name: 'Charisma', bonus: 3 }],
+    // THEME 2.5 unification (owner ruling 2026-12-21): SpellDetailPopup reads
+    // the TRUNK proficiency (playerStats.proficiency). The fixture mirrors the
+    // trunk's level-derived PB, so a level override carries the matching PB;
+    // an explicit proficiency override (the Ioun-Stone face below) wins.
+    proficiency: Math.floor((level - 1) / 4 + 2),
+    spellAbilities: {
+      spell_slots_level_1: 4,
+      spell_slots_level_2: 3,
+      spell_slots_level_3: 2,
+      spells: [],
+    },
+    automation: { passives: [], actions: [] },
+    ...overrides,
+  };
+};
 
 const makeSpell = (overrides = {}) => ({
   name: 'Magic Missile',
@@ -122,10 +129,11 @@ describe('SpellDetailPopup — special feature cast payloads', () => {
     const dispelMagic = () =>
       makeSpell({ name: 'Dispel Magic', level: 3, school: 'Abjuration' });
 
-    // The bonus mirrors the proficiency-bonus ladder: floor((level - 1) / 4) + 2.
-    // Level 1 also pins it against the stats' constant proficiency (3), and the
-    // 4/5 pair pins the tier boundary — a hard-coded constant or a mis-tiered
-    // ladder would fail.
+    // THEME 2.5: the bonus reads the TRUNK proficiency (playerStats.proficiency),
+    // which the fixture derives from level (mirroring the trunk). These cases pin
+    // the RAW proficiency-bonus ladder floor((level-1)/4)+2 — a hard-coded
+    // proficiency or a mis-tiered fixture ladder would fail (the expectedBonus
+    // values are independent of the fixture derivation).
     it.each([
       { level: 1, expectedBonus: 2 },
       { level: 4, expectedBonus: 2 },
@@ -143,10 +151,27 @@ describe('SpellDetailPopup — special feature cast payloads', () => {
       expect(metaCtx.dispelAbilityCheckBonus).toBe(expectedBonus);
     });
 
+    // THEME 2.5 UNIFORMITY (sheet-roll-button family): the component reads the
+    // TRUNK proficiency, NOT a level re-derivation. Level 5 would derive PB 3;
+    // the fixture's proficiency is 4 — exactly the Ioun Stone of Mastery fold
+    // (bonuses.proficiency_bonus +1 over the level base). The bonus must be 4:
+    // a component still deriving from level would read 3 and fail here.
+    it('reads the TRUNK proficiency, not a level re-derivation (Ioun Stone +1 face)', () => {
+      const onCast = vi.fn();
+      renderPopup(dispelMagic(), spellBreakerStats({ level: 5, proficiency: 4 }), onCast);
+
+      fireEvent.click(castSpellButton());
+
+      expect(onCast).toHaveBeenCalledTimes(1);
+      const [castSpell, metaCtx] = onCast.mock.calls[0];
+      expect(castSpell.name).toBe('Dispel Magic');
+      expect(metaCtx.dispelAbilityCheckBonus).toBe(4);
+    });
+
     // CLA-322 is registry-driven at the payload seam too: the bonus must ride
     // ANY spell listed in bonusActionSpells. A hard-coded spell.name ===
     // 'Dispel Magic' check would pass the ladder cases above and fail here.
-    // (Level 9 → PB 4, deliberately distinct from the fixture's proficiency 3.)
+    // (Level 9 → PB 4.)
     it('grants the bonus to any spell listed in bonusActionSpells, not just Dispel Magic', () => {
       const onCast = vi.fn();
       const stats = makeStats({

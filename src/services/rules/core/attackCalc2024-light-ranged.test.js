@@ -73,6 +73,7 @@ const CATALOG = [HAND_CROSSBOW, HEAVY_CROSSBOW, LIGHT_CROSSBOW];
 // lane's automation.passives crossbow_expert fixture was inert decoration.
 const char = (equipped, feats = []) => ({
   level: 1,
+  proficiency: 2, // THEME 2.5 unification: trunk PB (level 1 → 2)
   abilities: [
     { name: 'Strength', bonus: 0 },
     { name: 'Dexterity', bonus: 3 },

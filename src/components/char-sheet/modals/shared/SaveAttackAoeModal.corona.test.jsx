@@ -31,7 +31,8 @@ const { mapDoc } = vi.hoisted(() => ({
 
 // ── Mocked modules (same family kit as damage-resolution.test.jsx) ──
 
-vi.mock('../../../../services/dice/diceRoller.js', () => ({
+vi.mock('../../../../services/dice/diceRoller.js', async (importActual) => ({
+  ...(await importActual()),
   rollExpression: vi.fn(),
   rollExpressionMaximized: vi.fn(),
 }));

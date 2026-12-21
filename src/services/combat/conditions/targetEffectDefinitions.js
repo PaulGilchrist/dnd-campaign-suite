@@ -198,9 +198,14 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     // W-COND-OA #33 (owner ruling 2026-12-20 — the te-key SPLIT): the
     // DEFENDER-SIDE denial — the creature cannot make Opportunity Attacks.
-    // The OA engine (opportunityTrigger.defenderBlockedReason) reads ONLY
-    // this key to block a defender's trigger; the mover-side "movement
-    // doesn't provoke" denial is no_opportunity_attacks (Disengage family).
+    // The OA engine (opportunityTrigger.defenderBlockedReason) blocks a
+    // defender's trigger on this key AND on the rider-lane
+    // `noOpportunityAttacks` boolean field (owner ruling 4.7c 2026-12-21 —
+    // the same strict predicate the conditionEffects display fold uses, so
+    // the 'No OA' badge and the engine denial never diverge; the denial
+    // rides the rider row's OWN effect key, so the block-check reads the
+    // field beside this key). The mover-side "movement doesn't provoke"
+    // denial is no_opportunity_attacks (Disengage family).
     effect: 'cannot_make_opportunity_attacks',
     label: 'Cannot Make Opportunity Attacks',
     description: 'The creature cannot make Opportunity Attacks.',
@@ -649,7 +654,7 @@ const TARGET_EFFECT_DEFINITIONS = [
   {
     effect: 'confusion',
     label: 'Confused',
-    description: 'Target is Confused: can\'t take Bonus Actions or Reactions. At the start of each turn, rolls 1d10 for behavior: 1=move randomly, 2-6=do nothing, 7-8=Attack action, 9-10=choose behavior. End of turn: repeat WIS save to end effect. Concentration, up to 1 minute.',
+    description: 'Target is Confused: Incapacitated and its Speed is 0 (owner ruling 4.3 — the RAW mechanical core, both editions; a confused creature is NOT Charmed). The GM adjudicates its behavior each turn — at the start of each turn roll 1d10 (1=move randomly, 2-6=do nothing, 7-8=Attack action, 9-10=choose behavior). End of turn: repeat WIS save to end effect. Concentration, up to 1 minute.',
     icon: 'fa-circle-notch',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -1011,9 +1016,17 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // #952 (owner ruling 4.2, 2026-12-21): edition-aware copy — the Charmed
+    // grant is 2024-ONLY. otosDanceHandler fix#37 (book-verified 2026-12-20):
+    // the 2014/SRD text grants NO initial save and NO Charmed condition (its
+    // charm line is the immunity clause); PHB'24 p.303 adds the initial WIS
+    // save and the Charmed grant. The registry carries no ruleset signal (#8B
+    // idiom): the description names BOTH editions and never re-asserts one as
+    // THE value; the badge lane resolves the CASTER's rules at runtime
+    // (ConditionEffectBadges buildOttoDanceBadge).
     effect: 'ottos_irresistible_dance',
     label: "Otto's Irresistible Dance",
-    description: 'The target dances comically. It has the Charmed condition, its speed is 0, it has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it. On each of its turns, the target can repeat the WIS save (DC indicated); on a success, the spell ends.',
+    description: 'The target dances comically. Its speed is 0, it has Disadvantage on Dexterity saving throws and attack rolls, and other creatures have Advantage on attack rolls against it. The 2024 spell also grants the Charmed condition; the 5e spell grants none. On each of its turns, the target can repeat the WIS save (DC indicated); on a success, the spell ends.',
     icon: 'fa-music',
     cls: 'effect-debuff',
     group: 'Spells',
@@ -1130,6 +1143,53 @@ const TARGET_EFFECT_DEFINITIONS = [
     cls: 'effect-summoned',
     group: 'Spells',
     fields: ['source'],
+  },
+  {
+    // THEME 3 (owner ruling 2026-12-21 — Symbol build): the Symbol glyph's
+    // bickering clause — no existing condition models it, so it owns its te
+    // key (both editions; the SAVE differs by edition — CON in 2014, WIS in
+    // 2024 — the effect clause is identical). BOTH Disadvantage legs are
+    // engine-enforced, each in its own home: the attack-roll face in
+    // contextBuilder-sync.js accumulateStoredEffectCounts (the pesky_swarm
+    // twin) and the ability-check face in conditionEffects.js
+    // EARLY_TARGET_EFFECT_HANDLERS.symbol_discord (F-991-1 — the
+    // pesky_swarm mechanism, effects.abilityCheckDisadvantage). The
+    // "incapable of meaningful communication" clause stays GM-enforced
+    // (no engine face).
+    effect: 'symbol_discord',
+    label: 'Symbol: Discord',
+    description: 'Symbol glyph (Discord): a creature that failed the glyph\'s saving throw (Constitution in the 2014 rules, Wisdom in the 2024 rules) bickers and argues for 1 minute — it is incapable of meaningful communication and has Disadvantage on attack rolls and ability checks. The 1-minute duration is 10 rounds (1 round = 6 seconds); a new combat or a rest ends it earlier.',
+    icon: 'fa-comments',
+    cls: 'effect-debuff',
+    group: 'Spells',
+    fields: ['source', 'dc'],
+  },
+  {
+    // THEME 3 (owner ruling 2026-12-21): 2014-only glyph (the 2024 rule cut
+    // Hopelessness). The attack/spell denial is enforced in
+    // contextBuilder-sync.js (the blocked-attack face); the spell-side
+    // "can't target with harmful effects" clause is GM-enforced.
+    effect: 'symbol_hopelessness',
+    label: 'Symbol: Hopelessness',
+    description: 'Symbol glyph (Hopelessness, 2014 rules only): a creature that failed the glyph\'s Charisma saving throw is overwhelmed with despair for 1 minute — it can\'t attack or target any creature with harmful abilities, spells, or other magical effects. The 1-minute duration is 10 rounds (1 round = 6 seconds); a new combat or a rest ends it earlier.',
+    icon: 'fa-heart-crack',
+    cls: 'effect-debuff',
+    group: 'Spells',
+    fields: ['source', 'dc'],
+  },
+  {
+    // THEME 3 (owner ruling 2026-12-21): 2014-only glyph (the 2024 rule cut
+    // Insanity). "Can't take actions" is enforced on the attack face in
+    // contextBuilder-sync.js (the blocked-attack face); the full can't-act
+    // clause (understand/read/speech/erratic movement) is GM-enforced — the
+    // DM-controls-movement clause has no engine lane.
+    effect: 'symbol_insanity',
+    label: 'Symbol: Insanity',
+    description: 'Symbol glyph (Insanity, 2014 rules only): a creature that failed the glyph\'s Intelligence saving throw is driven insane for 1 minute — it can\'t take actions, can\'t understand what other creatures say, can\'t read, and speaks only in gibberish. The DM controls its erratic movement (GM-enforced). The 1-minute duration is 10 rounds (1 round = 6 seconds); a new combat or a rest ends it earlier.',
+    icon: 'fa-brain',
+    cls: 'effect-debuff',
+    group: 'Spells',
+    fields: ['source', 'dc'],
   },
   {
     // EG 2026-11-17 improve: while a form is active the card shows TWO paw

@@ -176,6 +176,26 @@ describe('applyFrightfulPresenceTurnEnd (MA-0048 turn-END consumer)', () => {
         expect(await applyFrightfulPresenceTurnEnd(CAMPAIGN, TARGET)).toEqual({ handled: false });
         expect([writes, logs, listenerOpts, expirations, registered]).toEqual([[], [], [], [], []]);
     });
+    // F25 census 2026-12-21 FLIP (no-fallbacks law): the retired `?? 18` was a
+    // FABRICATION on this MULTI-monster lane — FP disk rows author per-monster
+    // statblock DCs (Adult White 14 / Adult Black 17 / Tarrasque 17 / Dracolich
+    // 18 / Ancient White 18 / Ancient Black 21 / Adult Gold 21 / Smaug 22 /
+    // Tiamat 26); 18 matched only Dracolich + Ancient White. A dc-less te is a
+    // data hole: REFUSE the repeat save LOUDLY, zero writes.
+    it('F25 flip: a dc-less te is REFUSED LOUDLY — handled:false, ZERO writes/logs/prompts/clocks, te + condition byte-untouched, loud console.error naming the missing dc', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { wis: -2 } }]; // would succeed at DC 18 — proves no roll happened
+        const dcLess = { ...ARMED_TE };
+        delete dcLess.dc;
+        seed({ 'campaign.targetEffects': [dcLess], [k2(TARGET, 'activeConditions')]: ['frightened'] });
+
+        expect(await applyFrightfulPresenceTurnEnd(CAMPAIGN, TARGET)).toEqual({ handled: false });
+        expect([writes, logs, listenerOpts, expirations, registered]).toEqual([[], [], [], [], []]);
+        expect(runtimeStore[k2(TARGET, 'activeConditions')]).toEqual(['frightened']); // condition untouched
+        expect(teFor(TARGET)).toBe(dcLess); // te byte-untouched (same reference — no mutation, no rewrite)
+        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[frightfulPresenceService]'));
+        expect(errSpy.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+    });
     it('PC success: exact WIS prompt (dcSuccess none), sheds Frightened + strips te (write budget exactly those two keys), registers 24h immunity te + clock, logs save-fp-repeat / condition removed / granted', async () => {
         csCreatures = [{ name: TARGET, type: 'player' }];
         seed({ 'campaign.targetEffects': [ARMED_TE], [k2(TARGET, 'activeConditions')]: ['frightened'] });

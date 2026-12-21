@@ -292,3 +292,62 @@ describe('MA-0374 applyEyeRaysTurnEnd ladders', () => {
         expect(activeConditions()).toContain('paralyzed');
     });
 });
+
+// F25 census 2026-12-21 (no-fallbacks law): the retired `?? 16` backstops on
+// this lane were FABRICATIONS — eye-ray rows author per-monster statblock DCs
+// on the action row (Gazer 12 / Spectator 12 / Beholder Zombie 14 / Beholder
+// 16 / Death Tyrant 17 / Elemental Cataclysm 23); a fabricated 16 was wrong
+// for every monster but the Beholder. A missing save_dc is now refused LOUDLY
+// at BOTH consumption points (grant + turn-end) — zero writes, no guessed DC.
+describe('F25 census flips — missing save_dc refusals (no fabricated DC 16)', () => {
+    it('grant leg: a ray with NO save_dc refuses the Paralyzed ladder — ZERO te/condition/clock/log writes, loud console.error naming the ray', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const para = pickRay(BH_ROW, 'paralyzing'); // the ray itself carries no save_dc — the ROW does
+        await applyEyeRayFailedGrants({ campaignName: C, attackerName: BH, targetName: T, ray: para });
+
+        expect(tes()).toHaveLength(0);
+        expect(activeConditions()).toEqual([]);
+        expect(expirations).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[beholderEyeRayService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO save_dc'))).toBe(true);
+        err.mockRestore();
+    });
+
+    it('grant leg: a ray with NO save_dc refuses the Petrification ladder — ZERO te/condition/clock/log writes, loud console.error naming the ray', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const petr = pickRay(BH_ROW, 'petrification');
+        await applyEyeRayFailedGrants({ campaignName: C, attackerName: BH, targetName: T, ray: petr });
+
+        expect(tes()).toHaveLength(0);
+        expect(activeConditions()).toEqual([]);
+        expect(expirations).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[beholderEyeRayService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO save_dc'))).toBe(true);
+        err.mockRestore();
+    });
+
+    it('turn-end leg: a staged te with NO dc refuses its repeat save — handled:false, ZERO new writes/logs/prompt, condition + te untouched, loud console.error', async () => {
+        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        // Stage the real ladder, then drop the dc byte (the sparse-GM / lost-
+        // transport shape the retired `?? 16` used to paper over).
+        await stage(pickRay(BH_ROW, 'paralyzing'));
+        const [te] = tes();
+        const dcLess = { ...te };
+        delete dcLess.dc;
+        runtimeStore['campaign.targetEffects'] = [dcLess];
+        logs.length = 0;
+        csCreatures = [{ name: T, type: 'monster', saveBonuses: { con: 20 } }]; // would SUCCEED at any DC — proves no roll happened
+
+        const res = await applyEyeRaysTurnEnd(C, T);
+
+        expect(res).toEqual({ handled: false });
+        expect(logs).toHaveLength(0);
+        expect(activeConditions()).toContain('paralyzed'); // condition untouched by the refusal
+        expect(tes()[0]).toBe(dcLess); // te byte-untouched (same reference — no mutation, no rewrite)
+        expect(err).toHaveBeenCalledWith(expect.stringContaining('[beholderEyeRayService]'));
+        expect(err.mock.calls.some(c => String(c[0]).includes('carries NO dc'))).toBe(true);
+        err.mockRestore();
+    });
+});

@@ -9,6 +9,7 @@ import { rollNpcSave } from './charmSpellUtils.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { sweepClassEarlyEndCopy } from '../../../rules/effects/durationLadder.js';
 import { consumeArmedRestoreBalance } from '../../../combat/restoreBalanceState.js';
+import { isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock, SLOT/SPELL-
 // AWARE). The handler is shared by Dominate Person/Beast/Monster and derives the
@@ -186,7 +187,7 @@ function describeSaveMode({ saveAdvantage, saveDisadvantage }) {
     return `${saveAdvantage ? ' with Advantage' : ''}${saveDisadvantage ? ' with Disadvantage' : ''}`;
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -211,6 +212,45 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'automation_info',
                 name: spellName,
                 description: 'No target selected. Dominate has no effect.',
+            },
+        };
+    }
+
+    // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-immunity
+    // rule (2024 PHB p.28): a 2024 creature immune to the Charmed condition
+    // AUTOMATICALLY SUCCEEDS on effects imposing Charmed, regardless of spell
+    // text. Dominate Person/Beast/Monster carry NO per-spell immunity clause in
+    // either edition (Dominate is NOT one of the B2-4 charm-clause spells), so
+    // this 2024 gate STANDS ALONE. Placed BEFORE the Restore Balance consult so
+    // an immune target never consumes the armed reaction (the save never occurs).
+    // Auto-success face mirrors suggestionHandler's landed 5.7 gate (save_result
+    // success + null-roll ledger, immune popup, zero condition writes, no prompt).
+    if (await isConditionImmune2024(targetInfo.target, characters, 'charmed')) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: `save-${spellName.toLowerCase().replace(/\s+/g, '-')}`,
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds on the save against ${spellName} (immune to the Charmed condition).`,
+        }).catch((e) => { console.error(`[${spellName}] Error:`, e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: spellName,
+                description: `${targetName} is immune to the Charmed condition — ${spellName} has no effect.`,
             },
         };
     }

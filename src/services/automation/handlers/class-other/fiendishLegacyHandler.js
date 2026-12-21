@@ -13,22 +13,24 @@ const FIENDISH_LEGACIES = [
     { name: 'Infernal', description: 'Resistance to Fire damage + Fire Bolt cantrip. Level 3: Hellish Rebuke. Level 5: Darkness.', spellcastingAbility: 'Charisma', cantrip: 'Fire Bolt', level3Spell: 'Hellish Rebuke', level5Spell: 'Darkness' },
 ];
 
-// CLA-139: race.subrace IS the legacy in 2024 Tiefling data ("Abyssal Tiefling"
-// etc., races.json:9) — the wizard-persisted subrace is the authoritative channel.
-// The runtime _fiendishLegacySelection keys refine/fallback for sheet-chooser
-// selections made without a subrace (CLA-118 resolve shape).
+// Ruling 5.5(1): race.subrace IS the legacy in 2024 Tiefling data — the subrace
+// name is the fiendish-legacy option name verbatim ("Abyssal"/"Chthonic"/
+// "Infernal"), and the wizard-persisted subrace is the authoritative channel.
+// Exact match only — no suffix stripping. The runtime _fiendishLegacySelection
+// keys refine/fallback for sheet-chooser selections made without a subrace
+// (CLA-118 resolve shape).
 export function resolveFiendishLegacy(playerStats, campaignName) {
     if (playerStats.race?.name !== 'Tiefling') return null;
     const subraceName = playerStats.race?.subrace?.name;
-    if (subraceName) return subraceName.replace(' Tiefling', '');
+    if (subraceName) return subraceName;
     return getRuntimeValue(playerStats.name, LEGACY_KEY, campaignName);
 }
 
-// CLA-139: stamp the runtime legacy keys in ONE merged write when the wizard
+// Ruling 5.5(1): stamp the runtime legacy keys in ONE merged write when the wizard
 // changes a Tiefling's subrace (legacy), so runtime consumers never serve stale grants.
+// The subrace name IS the legacy option name — exact match, no stripping.
 export function stampFiendishLegacyRuntime(characterName, subraceName, campaignName) {
-    const legacyName = (subraceName || '').replace(' Tiefling', '');
-    const legacyData = FIENDISH_LEGACIES.find(l => l.name === legacyName);
+    const legacyData = FIENDISH_LEGACIES.find(l => l.name === subraceName);
     if (!legacyData) {
         console.error('[fiendishLegacyHandler] cannot stamp runtime legacy — unknown tiefling subrace:', subraceName);
         return;

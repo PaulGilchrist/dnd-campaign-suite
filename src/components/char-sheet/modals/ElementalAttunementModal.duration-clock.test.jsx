@@ -156,7 +156,7 @@ const CAMPAIGN = 'test-campaign';
 // Disk-true action row: featureCategorizationUtils buildItemSummary carries
 // {name, description, automation} with the JSON automation object VERBATIM,
 // so the modal sees automation.duration === '10_minutes' exactly as authored.
-const DISK_AUTOMATION = Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action' });
+const DISK_AUTOMATION = Object.freeze({ type: 'elemental_attunement', duration: '10_minutes', casting_time: '1 bonus action', saveDc: 'ability', saveAbility: 'WIS' });
 const baseAction = Object.freeze({ name: 'Elemental Attunement', automation: DISK_AUTOMATION });
 const basePlayerStats = Object.freeze({
     name: PLAYER,
@@ -241,11 +241,20 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         return hit;
     }
 
-    it('2024/classes.json EA row is internally consistent AND its exact disk enum parses to the class-2 law clock: prose + automation both say 10 minutes (Q1 ruling; no "1 minute" residue) and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
+    it('2024/classes.json EA row is book-true (owner ruling 6.5, verified 2026-12-21 against the 2024 PHB) AND its exact disk enum parses to the class-2 law clock: the Warrior of the Elements Reach + Elemental Strikes text (Strength save, 1 Focus Point, 10 minutes or until Incapacitated), the saveDc contract the modal reads, and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
         const row = find2024EARow();
         expect(row, '2024 Elemental Attunement automation row').not.toBeNull();
-        expect(row.description).toContain('The effects last for 10 minutes.');
+        // Book-true description (2024 PHB Warrior of the Elements level 3 — the
+        // zone / DEX-CON manifestation the digest flagged was NEVER the book feature).
+        expect(row.description).toContain('The energy lasts for 10 minutes or until you have the Incapacitated condition.');
+        expect(row.description).toContain('expend 1 Focus Point');
+        expect(row.description).toContain('Strength saving throw');
         expect(row.description).not.toContain('The effects last for 1 minute.');
+        // The save identity + DC contract the modal's computeAttunementSaveDc
+        // reads (ruling 6.5 face 2): a Strength save, ability DC off Wisdom.
+        expect(row.automation.saveType).toBe('STR');
+        expect(row.automation.saveDc).toBe('ability');
+        expect(row.automation.saveAbility).toBe('WIS');
         expect(row.automation.duration).toBe('10_minutes');
         // The disk→parser JOIN on the real row (the parser semantics for the
         // '10_minutes' enum byte itself are zoneDurationClock.test.js's pin).
@@ -285,8 +294,13 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
         expect(expirationLogs[0][1].description).toContain('lasts 1 minute.');
     });
 
+    // The 'no automation at all' arm MOVED to the DC-contract refusal lane
+    // (owner ruling 6.5, pinned in .phase-flow 'save DC contract'): a row with
+    // no saveDc contract now refuses at the validate-first DC seam (the refusal
+    // face replaces every phase) BEFORE any duration parsing runs. The
+    // duration-refusal lane below keeps the sub-minute row, which carries a
+    // resolvable DC contract and so reaches the Close seam.
     it.each([
-        ['no automation at all', Object.freeze({ name: 'Elemental Attunement' })],
         ['sub-minute authored duration', Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '3_rounds' }) })],
     ])('LOUD refusal before ANY write when the row carries %s (no fabricated clock, zero-write census)', async (_label, action) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

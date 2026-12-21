@@ -423,8 +423,12 @@ const INERT = [
 const SHAPES = {
   posRegen: (spell, _meta, stats, svc) => [spell, svc.getTargetInfo, applyRegenerateSpell, stats, CAMPAIGN],
   pos4: (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined],
-  obj: (spell, meta, stats) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined }],
-  objG: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, getTargetInfo: svc.getTargetInfo, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined }],
+  // #1002: the obj/objG call objects now carry the hub's `characters` roster key —
+  // the base lane (no roster in services) pins characters: undefined (toEqual's
+  // undefined tolerance keeps the UNWIRED arms' key-absent faces green); the
+  // transport lane below drives the wired arms with a real roster (same reference).
+  obj: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined, characters: svc.characters }],
+  objG: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, getTargetInfo: svc.getTargetInfo, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined, characters: svc.characters }],
   // handleConjureVolley receives (spell, fullSpell); disk-full Conjure Volley
   // (aoe set, automation null) skips the lookup -> fullSpell IS spell.
   cv: (spell) => [spell, spell],
@@ -460,6 +464,9 @@ async function runCast(row) {
     playerStats: stats,
     getTargetInfo: async () => ({ name: 'Goblin' }),
     campaignName: CAMPAIGN,
+    // #1002 transport lane: rows may carry a roster; the base lane's undefined
+    // is byte-equivalent to today's absent key at every executeSpellCast seam.
+    characters: row.characters,
   };
   const { mock: arm, lane, shape, sync } = CHAIN[row.i];
 
@@ -496,6 +503,12 @@ async function runCast(row) {
     expect(mockCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
   } else {
     expect(arm).toHaveBeenCalledWith(...SHAPES[shape](spell, meta, stats, services));
+    if (row.characters && (shape === 'obj' || shape === 'objG')) {
+      // #1002: the roster rides BY REFERENCE into the arm's call object — no clone,
+      // no fabrication (the service leg forwards it to executeHandler's 5th arg).
+      const [arg] = arm.mock.lastCall;
+      expect(arg.characters).toBe(row.characters);
+    }
   }
 
   // Full first-chain census: every earlier arm ran declined, every later
@@ -613,6 +626,49 @@ describe('executeSpellCast noDamage base chain — LIVE disk route: automation-n
   for (const r of diskRows) {
     it(`${r.rules ?? '5e'} disk bytes "${r.name}" (${r.label}) intercept at CHAIN[${r.i}], full-census decline before, zero after`, async () => {
       await runCast(r);
+    });
+  }
+});
+
+// #1002 (fixpass — Class C transport wiring): the HUB leg of the characters
+// roster transport. Every wired noDamage arm receives the hub's roster as the
+// `characters` key on its call object — BY REFERENCE (runCast asserts the
+// identity) — so the wrapper spreads it into the service metaCtx and the
+// service forwards it to executeHandler's 5th arg (the handler immunity-gate
+// input; per-dispatch service legs pinned in the *Service.test.js lanes, the
+// wrapper spread leg in triggerSpells.transport.test.js, the confusion early
+// leg in earlyReturns-modal.test.js). Stinking Cloud is the LIT precedent arm
+// (handleStinkingCloud :371 idiom) — its row proves the lane end-to-end.
+describe('executeSpellCast noDamage base chain — #1002 characters transport: wired arms receive the hub roster by reference at their exact chain position', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => ({
+      ok: true,
+      json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
+    })));
+    consoleError = vi.spyOn(console, 'error');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    consoleError.mockRestore();
+  });
+
+  const ROSTER = Object.freeze([{ name: 'Goblin' }, { name: 'TestWizard', computedStats: { immunities: ['charmed'] } }]);
+
+  const transportRows = [
+    { i: 4, name: 'Hold Monster', kind: 'disk', label: 'holdMonsterHandler paralyzed gate (5e disk — the 2024 row is generic-arm consumed)' },
+    { i: 12, name: 'Suggestion', kind: 'light', label: 'suggestionHandler charmed gate (lightweight route — the disk row is generic-arm consumed)' },
+    { i: 13, name: 'Command', kind: 'disk', label: 'commandHandler grovel-prone gate (payload metaCtx carries the roster)' },
+    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: 'ottosDanceHandler charmed gate (SERVICE-shielded at the generic arm)' },
+    { i: 18, name: 'Friends', kind: 'disk', label: 'friendsHandler charmed gate' },
+    { i: 21, name: 'Dominate Beast', kind: 'disk', label: 'dominateHandler charmed gate' },
+    { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'dominateHandler charmed gate (save_only automation declined at the generic arm)' },
+    { i: 23, name: 'Dominate Person', kind: 'disk', label: 'dominateHandler charmed gate' },
+    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'the LIT precedent arm — the roster was ALREADY threaded (handleStinkingCloud :371 idiom)' },
+  ];
+
+  for (const r of transportRows) {
+    it(`${r.rules ?? '5e'} "${r.name}" (${r.label}) — CHAIN[${r.i}] call object carries the roster BY REFERENCE, full census intact`, async () => {
+      await runCast({ ...r, characters: ROSTER });
     });
   }
 });

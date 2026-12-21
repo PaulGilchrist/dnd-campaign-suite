@@ -153,10 +153,15 @@ describe('extraActionHandler.handle', () => {
       expectBlocked(result, 'Action Surge has no uses remaining. Recharges on a Short Rest.');
     });
 
-    it('uses custom recharge label from auto.recharge', async () => {
+    // fixpass#961 (hygiene batch 6): the disk rows author snake_case tokens
+    // (Thief's Reflexes 'long_rest', Action Surge 'short_rest' — both
+    // rulesets); the refusal popup must show human copy, never the raw token.
+    // Strongest form: the real disk shape in, human copy out (the pre-fix
+    // pin fed a pre-humanized 'Long Rest' fixture that masked the leak).
+    it('humanizes the disk snake_case recharge token in the refusal popup', async () => {
       seedStore({ actionSurgeUses: 0 });
 
-      const result = await handle(makeAction({ uses: 2, recharge: 'Long Rest' }), playerStats, campaignName);
+      const result = await handle(makeAction({ uses: 2, recharge: 'long_rest' }), playerStats, campaignName);
 
       expect(result.payload.description).toBe(
         'Action Surge has no uses remaining. Recharges on a Long Rest.',

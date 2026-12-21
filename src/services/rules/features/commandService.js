@@ -18,7 +18,12 @@ export async function triggerCommand({ spell, commandChoice, metaCtx, playerStat
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // #1002: metaCtx.characters — the caller's roster, transported like the
+        // stinking-cloud/charm-person lane (the command modal payload rides it in
+        // metaCtx; CommandModal forwards verbatim) and forwarded as the handler's
+        // 5th arg — the grovel-prone immunity gate. Undefined when the cast flow
+        // supplies no roster; the oracle enforces the monster face only.
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[commandService] Failed to execute ${spell.name} handler:`, e);

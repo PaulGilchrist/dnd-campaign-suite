@@ -204,13 +204,24 @@ const classRules = {
             return classLevel.weapon_mastery || 0;
         },
         getMartialArtsDie: (playerStats) => {
-             // 2024 Rules: Get martial arts die for Monk
+             // 2024 Rules: Get martial arts die for Monk. Validate-first (owner
+             // ruling 2026-12-21 THEME 1.3 — Class A / B5-13): the pinned-on-purpose
+             // d4 defaults are DELETED (the no-level `return 4` + the `|| 4`) — an
+             // absent class level or an absent/corrupt martial_arts_die is a data
+             // defect, never a rules-true baseline (the 2024 disk authors the die on
+             // every Monk row — FLAG-C: the default was unreachable via disk).
+             // B1-2 family shape (automationExpressions.js:143): Number()-normalized,
+             // finite-and-positive or loud console.error + null — the consumers
+             // refuse honestly (healingHandler, CharClassFeatures).
              const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-            if (!classLevel) {
-                return 4; // Default d4 if no level found
-            }
-            return classLevel.martial_arts_die || 4;
-        },
+             const rawDie = classLevel?.martial_arts_die;
+             const die = Number(rawDie);
+             if (!Number.isFinite(die) || die <= 0) {
+                 console.error('[classRules2024] getMartialArtsDie: refusing to fabricate a Martial Arts die — the level-matching class_levels entry has no valid martial_arts_die (class:', playerStats.class?.name, 'level:', playerStats.level, 'raw:', rawDie, ')');
+                 return null;
+             }
+             return die;
+         },
         getFocusPoints: (playerStats) => {
              // 2024 Rules: Get focus points (formerly ki points) for Monk
              const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);

@@ -97,9 +97,35 @@ async function handleFaithfulHound(spell, playerStats, campaignName, mapName, ch
     return { handled: false };
 }
 
+// Symbol (BOTH rulesets, lv7 Abjuration whose disk damage/dc bytes are the
+// GLYPH's trigger payload, never a cast burst — owner ruling Theme 3,
+// 2026-12-21): the 2024 row's dc+damage would otherwise roll a bogus
+// 10d10-Necrotic AOE save the moment the glyph is inscribed, long before
+// anything triggers it (the guardian_of_faith misclick class). The early leg
+// consumes the cast and routes to the arm-glyph chooser lane. Neither row
+// carries a disk automation block (census: rows carry none — authoring disk
+// bytes would be a NEW owner sanction, public/** off-limits), so the
+// automation token is SYNTHESIZED in code (this file's standing law).
+async function handleSymbol(spell, playerStats, campaignName, mapName, characters) {
+    if (spell.name && spell.name.toLowerCase() === 'symbol') {
+        const action = {
+            name: 'Symbol',
+            spell: spell,
+            automation: spell.automation || { type: 'symbol' },
+        };
+        const symbolResult = await executeHandler(action, playerStats, campaignName, mapName, characters);
+        if (symbolResult) {
+            return { handled: true, result: { automationPopup: symbolResult } };
+        }
+        return { handled: true };
+    }
+    return { handled: false };
+}
+
 export {
     handleTrueSeeing,
     handleArmorOfAgathys,
     handleGuardianOfFaith,
     handleFaithfulHound,
+    handleSymbol,
 };

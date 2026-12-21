@@ -35,7 +35,20 @@ export const epitomeEmpoweredStrikes = {
         if (latchRound === round) return { data: prevData };
 
         const classLevel = ctx.playerStats.class?.class_levels?.find(cl => cl.level === ctx.playerStats.level);
-        const martialArtsDie = classLevel?.martial_arts_die || 4;
+        // fixpass#935 (owner ruling 2026-12-21 THEME 1.3 — Class A / B5-13): the
+        // `|| 4` fabrication is DELETED — validate-first, the B1-2 family shape
+        // (automationExpressions.js:143): an absent class level or an
+        // absent/corrupt martial_arts_die is a data defect, never a rules-true
+        // baseline. FAIL CLOSED: loud console.error + this lane's pass-through
+        // refusal face (the F7 corrupt-latch gate shape above), ZERO writes (no
+        // latch stamp, no log row) — the die is never fabricated and the roll
+        // never runs.
+        const rawDie = classLevel?.martial_arts_die;
+        const martialArtsDie = Number(rawDie);
+        if (!Number.isFinite(martialArtsDie) || martialArtsDie <= 0) {
+            console.error('[epitomeEmpoweredStrikes] Refusing Empowered Strikes — the level-matching class_levels entry has no valid martial arts die:', ctx.playerStats.name, 'raw:', rawDie);
+            return { data: prevData };
+        }
         const die = `1d${martialArtsDie}`;
 
         // Owner ruling 2026-12-20 [B2-1 fleet-rider-crit]: the Empowered Strikes

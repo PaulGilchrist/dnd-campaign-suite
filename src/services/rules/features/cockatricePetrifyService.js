@@ -193,7 +193,18 @@ export async function applyPetrifyingBiteTurnEnd(campaignName, targetName, optio
     }
 
     const skipSync = options.skipSync === true;
-    const saveDc = stagedEffect.dc ?? 11;
+    // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 11` was a
+    // FABRICATION on this MULTI-monster lane — the staged_petrify rows author
+    // per-monster statblock DCs (Cockatrice 11 / Cockatrice Regent 14 / Gorgon
+    // 15); the suite's own MA-0904 pin states dc/label/source are CARRIED BY
+    // THE TE, never hardcoded to the Cockatrice defaults. A dc-less te is a
+    // data hole: REFUSE the repeat save, zero writes, loud log — the GM must
+    // stamp the te's dc.
+    const saveDc = stagedEffect.dc;
+    if (saveDc == null) {
+        console.error(`[cockatricePetrifyService] ${PETRIFYING_BITE_STAGED_TE} te on ${targetName} carries NO dc — refusing its repeat save: no fabricated save DC (the retired ?? 11 was wrong for the Cockatrice Regent's 14 and the Gorgon's 15; the GM must stamp the te's dc)`);
+        return { handled: false };
+    }
     const casterName = stagedEffect.source;
     const label = stagedEffect.label || 'Petrifying Bite';
     const cs = getCombatSummary(campaignName);

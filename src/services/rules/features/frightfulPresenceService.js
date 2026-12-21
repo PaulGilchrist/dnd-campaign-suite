@@ -229,7 +229,18 @@ export async function applyFrightfulPresenceTurnEnd(campaignName, targetName) {
     const fpEffect = findFrightfulPresenceEffect(targetName, campaignName);
     if (!fpEffect) return { handled: false };
 
-    const saveDc = fpEffect.dc ?? 18;
+    // F25 census 2026-12-21 (no-fallbacks law): the retired `?? 18` was a
+    // FABRICATION on this MULTI-monster lane — FP disk rows author per-monster
+    // statblock DCs (Adult White 14 / Adult Black 17 / Tarrasque 17 / Dracolich
+    // 18 / Ancient White 18 / Ancient Black 21 / Adult Gold 21 / Smaug 22 /
+    // Tiamat 26); 18 matched only Dracolich + Ancient White. A dc-less te is a
+    // data hole: REFUSE the repeat save, zero writes, loud log — the GM must
+    // stamp the te's dc.
+    const saveDc = fpEffect.dc;
+    if (saveDc == null) {
+        console.error(`[frightfulPresenceService] ${FP_TE_EFFECT} te on ${targetName} carries NO dc — refusing its repeat save: no fabricated save DC (the retired ?? 18 matched only Dracolich/Ancient White of the per-monster statblock DCs; the GM must stamp the te's dc)`);
+        return { handled: false };
+    }
     const saveType = fpEffect.saveType || 'WIS';
     const attackerName = fpEffect.source;
     const cs = getCombatSummary(campaignName);

@@ -126,6 +126,18 @@ describe('wildShapeCreatureBuilder', () => {
                 { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Giant Spider' },
             ], campaignName);
             expect(setTempHp).toHaveBeenCalledWith('Maribelle', 2, campaignName);
+            // Ruling 4.5 conversion (2026-12-21): the form's temp-HP grant rides
+            // the dedicated temp_hp row class (W-LOGFAMILY digest #7) — sibling
+            // of the ability_use activation row (spendAndLogWildShapeUse), no
+            // context lost. Full-shape strongest pin.
+            expect(addEntry).toHaveBeenCalledWith(campaignName, {
+                type: 'temp_hp',
+                targetName: 'Maribelle',
+                amount: 2,
+                sourceName: 'Wild Shape',
+                description: 'Maribelle assumes beast form and gains 2 temporary hit points from Wild Shape.',
+                timestamp: expect.any(Number),
+            });
             expect(setRuntimeValue).not.toHaveBeenCalledWith('Maribelle', 'circleFormsAC', expect.any(Number), campaignName);
             expect(result).toEqual({ name: 'Giant Spider', index: 'giant-spider' });
         });

@@ -11,6 +11,31 @@ function resolveBardicMax(playerStats) {
     return playerStats?.proficiency || 0;
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family — #926 Face-1): the
+// fabricated `|| 6` is DELETED. DUAL-KEY read per ruleset — 2024 authors
+// `bardic_die` flat on every Bard row (public/data/2024/classes.json), 5e
+// authors `class_specific.bardic_inspiration_die` (public/data/classes.json);
+// the disk holds the per-level ladder on every row, so the code never
+// duplicates it and never fabricates a flat d6. VALIDATE-FIRST (B5-13 /
+// charter Class A, the #935 getMartialArtsDie shape): the authored face
+// (first key present — undefined means absent; an authored null/0 IS corrupt)
+// is Number-normalized + finite-and-positive, else loud console.error + null.
+// The host refuses honestly (popup, ZERO writes — a missing/corrupt die is
+// NOT a feature row). Finiteness, not typeof. File-local resolver per the
+// fleet idiom (resolveBardicDieSize/getBardicDieSize); extracted from the
+// host to stay at the complexity ratchet.
+function resolveBardicInspirationDie(classLevel, playerStats) {
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[initiativeHandler] Refusing bonus-initiative roll — Bardic Inspiration die is missing or corrupt:', playerStats.name, rawDie);
+        return null;
+    }
+    return die;
+}
+
 async function applyInitiativeBonusToAllies(combatSummary, bonusValue, campaignName) {
     const affected = [];
     for (const creature of combatSummary.creatures) {
@@ -121,8 +146,22 @@ async function handleBonusInitiativeAllies(action, auto, playerStats, campaignNa
         // zero log, zero popup. The roll is side-effect-free, so resolving it
         // (and its honest null guard) ahead of the only write keeps every
         // refusal face write-free.
+        // Owner ruling 1.5: the resolver above owns the dual-key read +
+        // validate-first refusal (loud console.error + null); the host refuses
+        // with its own popup face — ZERO writes before the roll and the spend.
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        const bardicDie = classLevel?.bardic_die || 6;
+        const bardicDie = resolveBardicInspirationDie(classLevel, playerStats);
+        if (bardicDie === null) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: action.name,
+                    automationType: auto.type,
+                    description: `${action.name}: the stored Bardic Inspiration die is missing or corrupt — the bonus could not be rolled. Nothing changed.`,
+                },
+            };
+        }
         const rollResult = rollExpression(`1d${bardicDie}`);
         if (!rollResult) return null;
 

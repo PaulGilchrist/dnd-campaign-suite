@@ -107,7 +107,11 @@ export async function triggerDominateBeast(spell, metaCtx, playerStats, campaign
     };
 
     try {
-        return await executeHandler(action, playerStats, campaignName, mapName);
+        // #1002: metaCtx.characters — the caller's roster, transported like the
+        // stinking-cloud/charm-person lane and forwarded as the handler's 5th arg —
+        // the cast-time immunity gate (charmed consult). Undefined when the cast
+        // flow supplies no roster; the oracle enforces the monster face only.
+        return await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
     } catch (e) {
         console.error('[dominateBeastService] Failed to execute Dominate Beast handler:', e);
         return dominateInfoPopup('Failed to execute Dominate Beast.');

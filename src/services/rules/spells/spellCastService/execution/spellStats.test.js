@@ -536,4 +536,77 @@ describe('executeSpellCast — computeSpellStats producer (index.js:234-274)', (
     await executeSpellCast(diskRow('Friends'), { targetName: 'Goblin' }, services(makeCaster(), { rollDamage: rollDamage2 }));
     expect(rollDamage2.mock.calls[0][0]).toEqual(envelope(17));
   });
+
+  // THEME 2.5 UNIFORMITY (spell-DC family): computeSpellStats reads the ONE trunk
+  // proficiency the Ioun Stone folds +1 into — so the stone raises the spell save
+  // DC by 1. Delta face: makeCaster INT 20 (+5) at proficiency 4 → DC 17; the
+  // stone's fold (proficiency 5) → 18. (The producer census above already pins
+  // DC = 8 + mod + proficiency across W1/W2; this is the stone-delta expression.)
+  it('THEME 2.5 uniformity: +1 trunk proficiency (Ioun Stone) raises the spell save DC by 1', async () => {
+    const base = makeCaster();
+    const stoned = { ...base, proficiency: base.proficiency + 1 };
+    await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(base));
+    const baseDc = handleMassSuggestion.mock.calls.at(-1)[1];
+    await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(stoned));
+    const stonedDc = handleMassSuggestion.mock.calls.at(-1)[1];
+    expect(baseDc).toBe(17);
+    expect(stonedDc).toBe(baseDc + 1);
+  });
+
+  // THEME 2.6 (owner ruling 2026-12-21, item 2.6b): the cast-lane hook.
+  // resolveSpellBonusModifiers folds bonuses.spell_attack_bonus /
+  // bonuses.spell_save_dc_bonus into the DOMINANT cast lane's toHit / saveDc
+  // (computeSpellStats is executeSpellCast's single stats choke point). Until
+  // this hook those RAW claims had ZERO consumers (magicItemsRawBonusAudit.test.js
+  // names this build as their regression backstop). The no-modifier face is the
+  // byte-identical census rows above (fixtures carry NO inventory → fold 0).
+  describe('THEME 2.6 cast-lane hook — magic-item spell_attack_bonus / spell_save_dc_bonus', () => {
+    const withItems = (items) => ({ ...makeCaster(), inventory: { magicItems: items } })
+
+    it('spell_attack_bonus +2 moves spellToHit up 2 in the dominant lane (Staff of Power face: 9 → 11)', async () => {
+      const staff = { name: 'Staff of Power', bonuses: { spell_attack_bonus: 2 } }
+      await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(withItems([staff])))
+      // Fire Bolt (no DC) → no-save seam; INT 5 + prof 4 = 9, +2 item = 11.
+      expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(11)
+    })
+
+    it('spell_save_dc_bonus +2 moves spellSaveDc up 2 in the dominant lane (Robe of the Archmagi face: 17 → 19)', async () => {
+      const robe = { name: 'Robe of the Archmagi', bonuses: { spell_save_dc_bonus: 2 } }
+      await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(withItems([robe])))
+      // 8 + INT 5 + prof 4 = 17, +2 item = 19 — at BOTH the mass-suggestion seam and the cast log.
+      expect(handleMassSuggestion.mock.calls[0][1]).toBe(19)
+      expect(spellLogEntry().saveDC).toBe(19)
+    })
+
+    it('both halves stack from one inventory (Staff attack +2 AND Robe DC +2)', async () => {
+      const staff = { name: 'Staff of Power', bonuses: { spell_attack_bonus: 2 } }
+      const robe = { name: 'Robe of the Archmagi', bonuses: { spell_save_dc_bonus: 2 } }
+      await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(withItems([staff, robe])))
+      expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(11)
+      await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(withItems([staff, robe])))
+      expect(handleMassSuggestion.mock.calls.at(-1)[1]).toBe(19)
+    })
+
+    it('control — an item WITHOUT spell bonuses folds zero (byte-identical to the no-item census rows)', async () => {
+      // Ioun Stone of Protection declares bonuses.ac_bonus only — the hook must
+      // ignore it exactly like a non-declaring item (toHit 9 / DC 17 unchanged).
+      const protection = { name: 'Ioun Stone of Protection', bonuses: { ac_bonus: 1 } }
+      await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(withItems([protection])))
+      expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(9)
+      await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(withItems([protection])))
+      expect(handleMassSuggestion.mock.calls.at(-1)[1]).toBe(17)
+    })
+
+    it('no-fallback — a non-numeric spell_save_dc_bonus is refused loudly with ZERO fold', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        const corrupt = { name: 'Corrupt Rod', bonuses: { spell_save_dc_bonus: 'two' } }
+        await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(withItems([corrupt])))
+        expect(handleMassSuggestion.mock.calls[0][1]).toBe(17) // zero fold — the refused row contributes nothing
+        expect(errorSpy.mock.calls.map(c => String(c[0])).filter(t => t.includes('non-numeric spell_save_dc_bonus'))).toHaveLength(1)
+      } finally {
+        errorSpy.mockRestore()
+      }
+    })
+  });
 });

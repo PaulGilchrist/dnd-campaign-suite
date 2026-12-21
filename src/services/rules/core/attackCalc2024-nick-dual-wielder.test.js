@@ -110,6 +110,7 @@ const dex = (bonus, score) => ({ name: 'Dexterity', baseScore: score, bonus });
 const char = ({ equipped, campaignName, abilities = [str(3, 16), dex(0, 10)], passives = [], bonusActions = [] }) => ({
   name: 'Test Character',
   level: 5,
+  proficiency: 3, // THEME 2.5 unification: trunk PB (level 5 → 3)
   class: { name: 'Fighter' },
   abilities,
   inventory: { equipped },

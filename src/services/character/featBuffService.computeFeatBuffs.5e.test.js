@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-12-11
 // featBuffService.computeFeatBuffs.5e.test.js — LANE #8/9 of the featBuffService
-// nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js:531-577),
+// nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js),
 // 5e TEXT path: the single-feat parser for benefits that are bare STRINGS (5e disk rows).
 // Canonical seam map lives in the lane #1 header
 // (featBuffService.applyFeatBuffsToFormData.test.js, #2016 law) — READ FIRST.
@@ -11,10 +11,10 @@
 //     so table order is behavior. Disk enumeration (2026-10-16: 42 feats / 87 string
 //     benefits) found ZERO multi-leg collisions, so every order-boundary probe below is a
 //     labeled SYNTHETIC dual-match run against the real parser's observed output.
-//     Order canon pinned: OR-pattern (L96) before single-score (L97) before
-//     choose/chosen (L98-99); proficiency-with (L100) before proficiency-choice (L101) and
-//     before save-proficiency (L102); HP-per-level (L105) before HP-flat (L106);
-//     RESISTANCE_PATTERN LAST (L108).
+//     Order canon pinned: OR-pattern before single-score before
+//     choose/chosen; proficiency-with before proficiency-choice and
+//     before save-proficiency; HP-per-level before HP-flat;
+//     RESISTANCE_PATTERN LAST.
 //   - PASSIVE BENEFIT FALLBACK is OURS: 66 of 87 disk benefit strings fall through the
 //     whole table to {name:'Passive Benefit', description:text, type:'passive'} — pinned
 //     inside the disk-row envelopes (Athlete, Linguist), no dedicated probe needed.
@@ -31,12 +31,12 @@
 //     TWO "resistance to" hits (Dungeon Delver's untyped trap row + Elemental Adept's
 //     description "ignore resistance to", which the have|gain prefix never matches)
 //     and ZERO coordinated "resistance to A and B" carriers.
-//   - 5e FEAT-LEVEL AUTOMATION ATTACH (L563-573) is OURS for the SINGLE-OBJECT branch
+//   - 5e FEAT-LEVEL AUTOMATION ATTACH is OURS for the SINGLE-OBJECT branch
 //     (disk Athlete): {name: feat.name, description: feat.description (verbatim ARRAY on
 //     disk 5e rows), type: auto.type || 'passive', automation: auto} appends AFTER the
 //     text-derived features. The ARRAY branch (disk Alert, 3 rows) is pinned by twin
 //     #2019's aggregate test and its 2024-path negation by twin #2022 — not re-pinned here.
-//   - The shared L539 entry guard (null/undefined/benefit-less feats → empty envelope) is
+//   - The shared entry guard (null/undefined/benefit-less feats → empty envelope) is
 //     pinned by twin #2022 for both rulesets; the 5e-specific interaction pinned HERE is
 //     that an orphan automation on a benefits-less feat NEVER reaches the attach.
 //
@@ -47,11 +47,12 @@
 // until the B1-5 seven-feats fix (Tough now carries it — the HP-per-level leg's ONLY
 // disk carrier, pinned in the surfacing block below) and still has NO digit-language
 // row (Linguist's 'three languages' WORD-numeral MISSES the \d+ LANGUAGE
-// leg → Passive Benefit fallback). The L98 choose-leg and L106 HP-flat leg never fire on
-// disk and are probed SYNTHETICALLY only; L101 never fires in any lane (no disk text).
+// leg → Passive Benefit fallback). The choose-leg and HP-flat leg never fire on
+// disk and are probed SYNTHETICALLY only; the proficiency-choice leg never fires in
+// any lane (no disk text).
 //
 // SHED HERE (2026-12-11 trim — duplicate pins; coverage kept in the stronger sibling):
-//   entry-guard null/undefined/{} → #2022 (shared L539 guard, superset of shapes incl.
+//   entry-guard null/undefined/{} → #2022 (shared entry guard, superset of shapes incl.
 //   non-array/empty benefits); Actor / Dungeon Delver / Alert-array / standalone-
 //   initiative disk envelopes → #2019 (identical parse paths, disk-referenced fixtures
 //   plus featName stamps); dedicated passive-fallback probe → the Athlete/Linguist
@@ -84,12 +85,12 @@ const pickFeat = name => {
 };
 
 describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-wins)', () => {
-  describe('entry guard + input tolerance (L539, L553)', () => {
-    it('never reaches the L563-573 attach for an orphan automation on a benefits-less feat', () => {
+  describe('entry guard + input tolerance', () => {
+    it('never reaches the feat-level attach for an orphan automation on a benefits-less feat', () => {
       expect(computeFeatBuffs({ name: 'Orphan', automation: { type: 'orphan' } }, '5e')).toEqual(EMPTY);
     });
 
-    it('skips non-string benefit entries (L553 guard) — only the string entry parses', () => {
+    it('skips non-string benefit entries — only the string entry parses', () => {
       const result = computeFeatBuffs(
         { benefits: ['Increase your Charisma score by 1, to a maximum of 20.', null, 42, {}] },
         '5e'
@@ -106,8 +107,8 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
     });
   });
 
-  describe('ASI legs and table order (L96-99 before everything else)', () => {
-    it('parses disk Athlete: ABILITY_OR leg (L96) claims the or-text before ABILITY, remaining strings fall to Passive Benefit, single automation object attaches last', () => {
+  describe('ASI legs and table order (OR/single-score/choose/chosen before everything else)', () => {
+    it('parses disk Athlete: ABILITY_OR leg claims the or-text before ABILITY, remaining strings fall to Passive Benefit, single automation object attaches last', () => {
       const feat = pickFeat('Athlete');
 
       expect(computeFeatBuffs(feat, '5e')).toEqual({
@@ -141,7 +142,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('parses disk Heavily Armored: ABILITY leg tolerates the disk "by 1 ," spacing quirk; PROFICIENCY leg (L100) title-cases the with-capture', () => {
+    it('parses disk Heavily Armored: ABILITY leg tolerates the disk "by 1 ," spacing quirk; PROFICIENCY leg title-cases the with-capture', () => {
       const feat = pickFeat('Heavily Armored');
       // Disk sanity: the ASI string really carries the stray space before the comma.
       expect(feat.benefits[0]).toBe('Increase your Strength score by 1 , to a maximum of 20.');
@@ -158,7 +159,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC order probe (no disk row collides): OR leg (L96) unanchored-scans past a leading single-score clause and claims the or-text — the ABILITY leg never fires, max_value 30 captured', () => {
+    it('SYNTHETIC order probe (no disk row collides): OR leg unanchored-scans past a leading single-score clause and claims the or-text — the ABILITY leg never fires, max_value 30 captured', () => {
       // Disk enumeration: zero multi-leg texts exist, so this dual-match boundary is
       // fabricated and labeled. Envelope is the real parser's observed output.
       const result = computeFeatBuffs(
@@ -177,7 +178,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC pushAbilityIncrease quirk (L56): isChoice comes from the " or " substring, not from the OR leg — non-contiguous or-text misses ABILITY_OR and yields ONE Strength entry flagged choice', () => {
+    it('SYNTHETIC pushAbilityIncrease quirk: isChoice comes from the " or " substring, not from the OR leg — non-contiguous or-text misses ABILITY_OR and yields ONE Strength entry flagged choice', () => {
       const result = computeFeatBuffs(
         { benefits: ['Increase your Strength score by 1 or Dexterity score by 1'] },
         '5e'
@@ -193,7 +194,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC ABILITY_CHOOSE leg (L98, 0 disk rows): "Increase it by" variant parses as any-choice with verbatim description', () => {
+    it('SYNTHETIC ABILITY_CHOOSE leg (0 disk rows): "Increase it by" variant parses as any-choice with verbatim description', () => {
       const result = computeFeatBuffs(
         { benefits: ['Choose one ability score. Increase it by 1, to a maximum of 20.'] },
         '5e'
@@ -211,8 +212,8 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
     });
   });
 
-  describe('chosen ability + saving throw proficiency (disk Resilient spans L99/L102)', () => {
-    it('parses disk Resilient end-to-end: CHOSEN leg (L99) ASI, "proficiency IN saving throws" misses L100, SAVE_PROFICIENCY leg builds the fallbackTypes feature, feat automation attaches after', () => {
+  describe('chosen ability + saving throw proficiency (disk Resilient spans the choose and save-proficiency legs)', () => {
+    it('parses disk Resilient end-to-end: CHOSEN leg ASI, "proficiency IN saving throws" misses the proficiency-with leg, SAVE_PROFICIENCY leg builds the fallbackTypes feature, feat automation attaches after', () => {
       const feat = pickFeat('Resilient');
 
       expect(computeFeatBuffs(feat, '5e')).toEqual({
@@ -253,7 +254,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       // fallbackTypes stay INTACT at this seam — the resolver that consumes them is #2021.
     });
 
-    it('SYNTHETIC ordering probe: PROFICIENCY leg (L100) claims with-phrases ahead of SAVE_PROFICIENCY (L102, needs the disk "in" wording) and PROFICIENCY_CHOICE (L101, disk-unreachable) — a with-phrase is non-choice even when it contains choice wording', () => {
+    it('SYNTHETIC ordering probe: PROFICIENCY leg claims with-phrases ahead of SAVE_PROFICIENCY (needs the disk "in" wording) and PROFICIENCY_CHOICE (disk-unreachable) — a with-phrase is non-choice even when it contains choice wording', () => {
       const withSave = computeFeatBuffs(
         { benefits: ['You gain proficiency with saving throws using the chosen ability.'] },
         '5e'
@@ -283,7 +284,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
   });
 
   describe('value legs (speed; HP+language legs disk-unreachable)', () => {
-    it('parses disk Mobile verbatim speed text through SPEED_PATTERN (L103)', () => {
+    it('parses disk Mobile verbatim speed text through SPEED_PATTERN', () => {
       const mobile = pickFeat('Mobile');
       const result = computeFeatBuffs({ benefits: [mobile.benefits[0]] }, '5e');
 
@@ -297,7 +298,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC order probe (dual-leg string; the disk HP-text carrier is now Tough — pinned in the surfacing block below): HP_PER_LEVEL (L105) wins over HP_FLAT (L106) and first-match-return kills the flat leg', () => {
+    it('SYNTHETIC order probe (dual-leg string; the disk HP-text carrier is now Tough — pinned in the surfacing block below): HP_PER_LEVEL wins over HP_FLAT and first-match-return kills the flat leg', () => {
       const result = computeFeatBuffs(
         { benefits: ['your hit point maximum increases by an additional 2 hit points; your hit point maximum increases by 10'] },
         '5e'
@@ -318,7 +319,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       });
     });
 
-    it('SYNTHETIC language leg (disk has no digit-language row): LANGUAGE_PATTERN (L107) captures the numeral', () => {
+    it('SYNTHETIC language leg (disk has no digit-language row): LANGUAGE_PATTERN captures the numeral', () => {
       const result = computeFeatBuffs({ benefits: ['You learn 2 languages of your choice'] }, '5e');
 
       expect(result.features).toEqual([
@@ -344,7 +345,7 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
     });
   });
 
-  describe('resistance regex internals (RESISTANCE_PATTERN last, L108)', () => {
+  describe('resistance regex internals (RESISTANCE_PATTERN last)', () => {
     it('SYNTHETIC ordering probe: RESISTANCE is LAST — dual-match texts with chosen-ASI, plain-ASI, or speed wording never reach the resistance leg', () => {
       const chosen = computeFeatBuffs(
         { benefits: ['Increase the chosen ability score by 2 and you have resistance to fire'] },

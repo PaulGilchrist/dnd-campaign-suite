@@ -32,7 +32,11 @@ export async function triggerConfusion(spell, metaCtx, playerStats, campaignName
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // #1002: metaCtx.characters — the caller's roster, transported like the
+        // stinking-cloud/charm-person lane and forwarded as the handler's 5th arg —
+        // the cast-time immunity gate (incapacitated consult). Undefined when the
+        // cast flow supplies no roster; the oracle enforces the monster face only.
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[confusionService] Failed to execute ${spell.name} handler:`, e);

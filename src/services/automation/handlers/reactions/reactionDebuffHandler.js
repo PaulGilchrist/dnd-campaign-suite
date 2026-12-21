@@ -434,9 +434,10 @@ function resolveUsesBudget(auto, playerStats, featureName) {
     // mantleUsesGate precedent: "at CHA≤0 the check was silently skipped and
     // [the feature] had unlimited uses"). The tracked bardic row is the
     // OWNERSHIP signal — owned-only seed (trackedResources.js
-    // addChannelAndInspiration: class Bard ONLY, max = the RAW CHA modifier
-    // `charisma?.bonus || 0`, no floor) — so a CHA≤10 bard seeds {0,0}
-    // ({-1,-1} below 10) and the former raw max made effectiveUsesMax ≤ 0:
+    // addChannelAndInspiration: class Bard ONLY, max = Math.max(charisma?.bonus
+    // || 0, 1) — the W1(a) floor the seed now carries, so a CHA≤10 bard seeds
+    // the floored 1); the pre-floor RAW read seeded {0,0} ({-1,-1} below 10)
+    // and made effectiveUsesMax ≤ 0:
     // BOTH the exhaustion check and the spend skipped → unlimited Cutting
     // Words. The class's own text (classes.json Bardic Inspiration): "a
     // number of times equal to your Charisma modifier (a minimum of once)"
@@ -772,6 +773,31 @@ function gateBardicReaction({ attackEvent, attackResult, attackerName, campaignN
     return { latchKey, appliedAttackKey, currentRound, attackIdentity, isDamageLane };
 }
 
+// Owner ruling 1.5 (2026-12-21, Theme-1 die family): the `|| 6` is DELETED.
+// DUAL-KEY read per ruleset — 2024 authors `bardic_die` flat on every Bard
+// row, 5e authors `class_specific.bardic_inspiration_die` (the 5e Lore rows'
+// bardic_inspiration_die debuffExpression routes through this lane — the old
+// flat-only read fabricated a d6 for every 5e bard). The disk holds the
+// per-level ladder, so the code never duplicates it and never fabricates a
+// flat d6. VALIDATE-FIRST (B5-13 / charter Class A, the #935 shape): the
+// authored face (first key present — undefined means absent; an authored
+// null/0 IS corrupt) is Number-normalized + finite-and-positive, else loud
+// console.error + null. The host refuses with the corrupt-latch face's shape
+// (popup, NO refusal row — a missing/corrupt die is NOT an already-used row),
+// ZERO spend, zero stamp. Finiteness, not typeof. File-local resolver per the
+// fleet idiom; extracted to stay at the complexity ratchet.
+function resolveBardicInspirationDie(classLevel, featureName, playerName) {
+    const rawFlat = classLevel?.bardic_die;
+    const rawSpecific = classLevel?.class_specific?.bardic_inspiration_die;
+    const rawDie = rawFlat !== undefined ? rawFlat : rawSpecific;
+    const die = Number(rawDie);
+    if (!Number.isFinite(die) || die <= 0) {
+        console.error('[reactionDebuffHandler] Refusing ' + featureName + ' — Bardic Inspiration die is missing or corrupt:', playerName, rawDie);
+        return null;
+    }
+    return die;
+}
+
 async function handleBardicRoll({ action, auto, playerStats, playerName, featureName, campaignName, _mapName, combatSummary }) {
     const targetInfo = await resolveTarget(campaignName, playerName);
     if (!targetInfo?.target) {
@@ -822,7 +848,10 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
     }
 
     const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    const bardicDieSize = classLevel?.bardic_die || 6;
+    const bardicDieSize = resolveBardicInspirationDie(classLevel, featureName, playerName);
+    if (bardicDieSize === null) {
+        return refused(infoPopup(action.name, `${featureName} could not be used — its stored Bardic Inspiration die is missing or corrupt. Nothing was spent.`, auto));
+    }
     // Same-class census (fix#169 lane): the bardic inspiration die rolls
     // through the canonical diceRoller scalar-die lane (rollDie).
     const biDieRoll = rollDie(bardicDieSize);
@@ -868,6 +897,20 @@ async function logWardingFlareTail({ action: _action, playerStats, playerName, f
     if (defenderName) {
         const tempHpAmount = await applyImprovedWardingFlare(playerStats, campaignName, defenderName);
         if (tempHpAmount) {
+            // Dedicated temp-HP row class (owner ruling 2026-12-20 W-LOGFAMILY,
+            // digest #7; ruling 4.5 conversion): temp HP is neither the heal
+            // hp_change family nor a bare ability_use — the Improved Warding
+            // Flare grant rides temp_hp with the family's canonical stamps.
+            // The ability_use/condition rows below keep the reaction event;
+            // this is the sibling grant row. Reaction charging is untouched.
+            addEntry(campaignName, {
+                type: 'temp_hp',
+                targetName: defenderName,
+                amount: tempHpAmount,
+                sourceName: 'Improved Warding Flare',
+                description: `${defenderName} gains ${tempHpAmount} temporary hit points from Improved Warding Flare.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[reactionDebuff:log-error]', e); });
             result.payload.description += `<br/><br/>${defenderName} gains ${tempHpAmount} Temporary Hit Points from Improved Warding Flare.`;
         }
     }

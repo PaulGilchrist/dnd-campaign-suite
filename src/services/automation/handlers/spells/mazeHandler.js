@@ -3,7 +3,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
-import { storeSpellLastAttack } from '../../common/damageRollback.js';
+import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
@@ -102,7 +102,7 @@ function isTargetInvisibleButUnseen(targetCreature, casterCreature) {
     return targetInvisible && !hasTruesight && !hasBlindsight;
 }
 
-function applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs }) {
+async function applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs }) {
     // Maze doesn't require a save — the target is simply banished
     // Store spell last attack for rollback tracking
     storeSpellLastAttack(campaignName, {
@@ -125,6 +125,36 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, cas
         // for a no-save caster — the same honest class as the saveType warn.
         // Do not re-add a DC here.
         attackScope: 'single',
+    });
+
+    // Owner ruling 5.1 (2026-12-21, #12 audit-confirmed): record the target
+    // in the Counterspell-recognizable stamp as an EFFECT record — Maze DOES
+    // affect (it imprisons: the target is Incapacitated). Mirrors the fleet's
+    // saveless-application ledger shape (powerWordStunHandler.js:28 /
+    // ottosDanceHandler.js 5e lane — the proven shape for an effect applied
+    // with no save rolled): the entry's payload IS the applied condition,
+    // roll/total 0 — no roll exists at cast time. Maze was the LAST
+    // storeSpellLastAttack lane with no target face at all (every sibling
+    // records via this ledger) — the #12 gap: Counterspell's
+    // rollbackSpellEffects undid NOTHING over the empty affectedTargets while
+    // the log claimed the spell was countered. NOT a save claim — B2-3
+    // no-save-no-claim: the cast logs stay the two rows below (ability_use +
+    // condition), ZERO save_result rows, and the rollback log never surfaces
+    // a save. The entry's saveResult:'failure' is the ledger's inert field —
+    // the rollback reads ONLY conditions/appliedDamage from it, no log line
+    // surfaces it, and the stamp carries NO top-level targetName/saveResult,
+    // so the save-outcome readers (mindCorrosion MonsterCardHelpers.js:1691,
+    // countercharm :35, damageReduction :1184) stay inert. The recomputed
+    // affectedTargets ['Goblin'] + statusEffects ['incapacitated'] are what
+    // rollbackSpellEffects reads to UNDO the banishment (condition removal +
+    // maze targetEffect clear) — closing the false "countered" claim.
+    await addTargetResult(campaignName, {
+        targetName,
+        saveResult: 'failure',
+        roll: 0,
+        total: 0,
+        conditions: ['incapacitated'],
+        appliedDamage: 0,
     });
 
     // Apply maze target effect to track the banishment
@@ -237,7 +267,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return mazePopup(action.name, `${targetName} is invisible. You can't see the target. ${action.name} has no effect.`);
     }
 
-    applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs });
+    await applyMazeBanishment({ campaignName, casterName, action, targetName, casterCreature, playerStats, cs });
 
     return mazePopup(action.name, `${targetName} is banished to a labyrinthine demiplane and is Incapacitated. On its turn, ${targetName} can use its action to Study — a DC 20 Intelligence (Investigation) check — to try to escape. The maze also ends when the caster's concentration ends or the 10-minute duration expires.`);
 }

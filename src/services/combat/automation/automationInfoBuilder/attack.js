@@ -229,7 +229,25 @@ export const attackHandlers = {
         return {
             type: 'bonus_attacks',
             name: feature.name,
-            attacks: auto.attacks || auto.extraAttacks || 2,
+            // F29 (fixpass#973 — charter Class A): the `|| 2` tail FABRICATED a
+            // strike count no book row omits. Producer census (public/data/**,
+            // both rulesets): the ONLY bonus_attacks rows are 2024 Flurry of
+            // Blows (classes.json:5785, attacks: 2), 2024 Heightened Flurry of
+            // Blows (classes.json:6128, attacks: 3), 2014 Flurry of Blows
+            // (classes.json:6514, attacks: 2), and the 2014 Patient Defense row
+            // (classes.json:6537, attacks: 2, attackType 'disengage_dodge') —
+            // every producer authors attacks, and NO row authors extraAttacks
+            // under this type (the dataset's only extraAttacks author is the
+            // dual_wielder_attack row below, carried by its own builder).
+            // Absence is reachable only by a row the books do not yet cover →
+            // the honest envelope value is null (#972's F28 shape for the
+            // sibling concentration_bonus_attack face; #955 dieSize: null
+            // honest-absence). Consumer census: ZERO production readers of this
+            // info row's .attacks — routeCtPassiveBonusOrAction reads
+            // action/casting_time only; the runtime click lane reads the RAW
+            // automation (bonusAttacksHandler.handle — guarded in F29), not
+            // this envelope; no UI list renders it.
+            attacks: auto.attacks ?? auto.extraAttacks ?? null,
             attackType: auto.attackType || 'unarmed_strike',
             cost: auto.cost || null,
             trigger: auto.trigger || 'after_attack_action',
@@ -249,7 +267,21 @@ export const attackHandlers = {
         return {
             type: 'dual_wielder_attack',
             name: feature.name,
-            attacks: auto.attacks || auto.extraAttacks || 1,
+            // F29 (fixpass#973 — charter Class A): the `|| 1` tail FABRICATED
+            // one off-hand attack for any row omitting the count. Producer
+            // census: the ONLY dual_wielder_attack row is 2024 feats.json:1083
+            // (Dual Wielder feat, "Enhanced Dual Wielding") — it authors
+            // extraAttacks: 1, and the count is book-true (2024 PHB: "you can
+            // make one extra attack as a Bonus Action"), so the authored value
+            // is the pass-through — the tail is dead on valid data. Absence is
+            // reachable only by a row the books do not yet cover → the honest
+            // envelope value is null (#972's F28 shape). Consumer census: ZERO
+            // production readers of this info row's .attacks —
+            // dualWielderAttackHandler hardcodes the single attack (reads only
+            // the raw automation's gates/weapon rows); attackCalc2024.js:363
+            // reads .type/.trigger from the collector row; no UI list renders
+            // it.
+            attacks: auto.attacks ?? auto.extraAttacks ?? null,
             attackType: auto.attackType || 'melee',
             cost: auto.cost || null,
             trigger: auto.trigger || 'attack_action_with_light_weapon',
@@ -271,9 +303,40 @@ export const attackHandlers = {
             weaponAttack: !!auto.weaponAttack,
             concentrationSpell: auto.concentrationSpell || '',
             casting_time: auto.casting_time || '1 bonus action',
-            attacks: auto.attacks || 2,
+            // F28 (fixpass#972 — charter Class A): the `|| 2` tail FABRICATED a
+            // strike count the books never authored for an absent row. 2024 PHB
+            // fixes the count per row: Telekinetic Master (2024 classes.json,
+            // Psi Warrior lv18) — "you can make one attack with a weapon as a
+            // Bonus Action" → the disk row now authors attacks: 1 (F28 data
+            // micro); Swift Quiver (2024 spells.json) — "two attacks with a
+            // weapon that fires Arrows or Bolts" — already authors attacks: 2.
+            // Both book producers author the count, so absence is reachable only
+            // by a row the books do not yet cover, and the honest envelope value
+            // for those is null (the #955 dieSize: null honest-absence shape,
+            // mirroring the attack_type face below) — never a fabricated 2.
+            // Consumer census: ZERO production readers of this field —
+            // concentrationBonusAttackHandler hardcodes a single strike via
+            // resolveMeleeWeapon and reads only the raw automation;
+            // routeBonusByAction reads action/casting_time only; no UI list
+            // renders it (CharBonusActions/CharSpecialActions never touch the
+            // envelope's .attacks).
+            attacks: auto.attacks ?? null,
             weaponRequirement: auto.weaponRequirement || null,
-            attack_type: auto.attack_type || 'ranged',
+            // F2 (fixpass#970 — charter Class A): the `|| 'ranged'` tail fabricated
+            // a rules fact on valid production data and is DEAD. Producer census:
+            // Swift Quiver (2024 spells.json) authors 'ranged' (book: "two attacks
+            // with a weapon that fires Arrows or Bolts"); Telekinetic Master (2024
+            // classes.json, Psi Warrior lv18) omits the field FAITHFULLY — the book
+            // says only "you can make one attack with a weapon as a Bonus Action,"
+            // fixing no shape. ABSENCE IS BOOK-LEGAL HERE → the honest envelope
+            // value is null (the #955 dieSize: null honest-absence shape), and there
+            // is deliberately NO loud console.error: the #955 loud face is
+            // conditional on absence being a data defect, and the verbatim book
+            // text proves this absence is not one — a defect claim on book-faithful
+            // data would itself misstate it. Consumer sweep: ZERO production readers
+            // (the runtime handler hardcodes resolveMeleeWeapon() and never reads
+            // this field; every automation.bonusActions reader filters by type).
+            attack_type: auto.attack_type ?? null,
             hasAutomation: true,
             automation: auto,
         }

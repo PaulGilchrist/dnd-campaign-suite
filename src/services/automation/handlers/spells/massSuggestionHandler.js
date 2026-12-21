@@ -6,7 +6,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
-import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
+import { isCharmedImmune, isConditionImmune2024 } from '../../../rules/features/charmImmunity.js';
 
 // LANE G1 (owner ruling D4=A 2026-11-29): Mass Suggestion authors '24 hours'
 // concentration-FALSE on BOTH disk rulesets ⇒ day-scale ladder class:
@@ -133,6 +133,35 @@ export async function handle(action, playerStats, campaignName, _mapName, charac
                 saveType: 'WIS',
                 success: true,
                 description: `${targetName} automatically succeeds on the save against ${action.name} (immune to being charmed).`,
+            }).catch((e) => { console.error("[massSuggestion] Error:", e); });
+            continue;
+        }
+
+        // Ruling 5.7 (owner ruling 2026-12-21) — the 2024 GENERAL condition-
+        // immunity rule (2024 PHB p.28): a 2024 target immune to the Charmed
+        // condition automatically succeeds regardless of spell text (the 5e
+        // clause gate above skips 2024 targets). Auto-success face mirrors the
+        // 5e gate (save_result success + null-roll ledger, zero condition
+        // writes, no prompt) and counts as saved.
+        if (await isConditionImmune2024(target, characters, 'charmed')) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-mass-suggestion',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to the Charmed condition).`,
             }).catch((e) => { console.error("[massSuggestion] Error:", e); });
             continue;
         }
