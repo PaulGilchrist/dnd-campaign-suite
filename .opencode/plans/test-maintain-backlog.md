@@ -1,5 +1,7 @@
 # Source-Bug Backlog — ⚠ / 🗑 / 📌 tiers + batch-flush context
 
+> **⛔ HISTORICAL / SUPERSEDED (2026-12-21) — NOT a live queue.** The ⚠ tier here is FULLY ADJUDICATED (the 101-item record lives in `test-maintain-adjudications.md`, now CLOSED); the 🗑 tier is exhausted; the 📌 tier is the test-maintain program's long-tail tidy-up collection. The LIVE implementation queue is `owner-rulings-2026-12-21.md` (which carries the current 📌 hygiene batch). Do NOT implement from this file; recover it via git if a historical filing is ever needed.
+
 > Split out of .opencode/plans/test-maintain-bugs.md on 2026-12-13 (fix-pass orchestrator).
 > Contains the OPEN ⚠ (adjudication), 🗑 (dead-code) and 📌 (tidy-up) items plus the batch-flush
 > provenance context, in original order. Settled items were removed in the same prune (git history

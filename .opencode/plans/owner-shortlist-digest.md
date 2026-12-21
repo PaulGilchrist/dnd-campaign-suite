@@ -1,5 +1,7 @@
 # OWNER SHORT-LIST DIGEST — batch ruling document
 
+> **⛔ SUPERSEDED / RESOLVED HISTORY (2026-12-21) — NOT a live queue.** Every item here (#1–#58) was adjudicated 2026-12-20 (wave 77) and has since LANDED or been dispositioned. The few items whose premises later broke or whose follow-up traces raised new sub-questions are carried into **`owner-rulings-2026-12-21.md`** (the LIVE implementation queue) with the owner's 2026-12-21 rulings. This file is retained as resolved history — do NOT implement from it and do NOT re-adjudicate anything in it.
+
 Generated 2026-12-20 (SESSION 29, post wave 68). **58 decision points: #1–#58 — wave-recorded (#1–#45), post-re-sort (#46–#50), #51 B1-2, #52–#54 B2-8, #55 Athlete, #56–#57 B1-3, #58 B5-1 (2026-12-20).**
 
 **LEDGER PROVENANCE:** the #1–#12 re-sort ledger was conversation-local and lost to compaction — RECOVERED VERBATIM from the session database (opencode.db, message 12:08:26) and PERSISTED in this file + the handoff record so it survives future compaction. #13–#45 are wave-recorded. Items #46–#50 were filed after the re-sort without a number assigned; they take the next free numbers here.

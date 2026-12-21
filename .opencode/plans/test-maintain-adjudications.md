@@ -1,5 +1,7 @@
 # Test-Maintain ADJUDICATION RECORD — owner-ruled, READY TO IMPLEMENT
 
+> **⛔ COMPLETE / CLOSED HISTORY (2026-12-21) — NOT a live queue.** Every entry in this record (the owner's 2026-12-20 adjudication of the 101-item ⚠ backlog) has LANDED or CLOSED. It is retained as the audit trail of that adjudication round. The LIVE implementation queue is **`owner-rulings-2026-12-21.md`** (the next owner short-list, ruled 2026-12-21). Do NOT implement from this file and do NOT re-open anything in it.
+
 **Purpose:** the owner adjudicated the full ⚠ backlog (101 items) on 2026-12-20 so the NEXT session implements without re-adjudicating or skipping. Each entry: plain description → OWNER RULING → implementation notes. Status is either `READY TO IMPLEMENT` (code/data work remains) or `CLOSED` (adjudicated, no action — do not re-open, do not skip-past-as-open).
 
 **Resume contract:** the next session reads THIS file as the authoritative implementation queue. The backlog ⚠ lines it superseded are marked here by slug + original filing cite (line numbers drift — content-locate by the cite). Tree baseline at adjudication: SWEEP #139-VERIFY GREEN (4027/4027 files · 38,873/38,873 tests · lint clean).
