@@ -15,10 +15,12 @@
 //     Deflect Energy rows author saveDc:'ability' + saveAbility:'WIS' (the
 //     Quivering-Palm/CLA-277 contract shape), resolved by the REAL buildSaveDc
 //     (partial-mock idiom — the CLA-277 sibling file), and the code-side
-//     8+WIS+PB default is retired (no dual reader). #725/Q11 5e branch: a
-//     redirect row authoring NO save model (the 5e Deflect Missiles row — the
-//     2014 ki→ranged-attack mechanic has no saving throw) declines the modal
-//     with nothing spent.)
+//     8+WIS+PB default is retired (no dual reader). #725/Q11 5e branch: the
+//     5e Deflect Missiles row — the 2014 ki→ranged-attack mechanic has no
+//     saving throw — carries NO save model; since B1-2 (2026-12-20) it
+//     DECLARES the 2014 ki→ranged-attack leg (redirectAttack) and rides the
+//     missile-throw modal (the pre-declaration decline face is gone — a row
+//     authoring NEITHER model still declines, pinned in .missile-throw.test.js.)
 //     fixpass#623: the redirect damage TYPE now threads from the triggering attack
 //     (lastAttack.primaryDamageType) — the hardcoded ['Force'] is gone.
 //     Q14 corrupt-face extension (owner ruling 2026-12-19): handleRedirect's
@@ -868,22 +870,28 @@ describe('damageReductionHandler - redirect flow', () => {
     });
   });
 
-  describe('Q11 5e branch — a redirect row authoring no save model declines (nothing spent)', () => {
+  describe('Q11 5e branch — the disk row declares the 2014 ki→ranged-attack model (redirectAttack)', () => {
     const classes5e = JSON.parse(
       readFileSync(resolve(__dirname, '../../../../../public/data/classes.json'), 'utf8')
     );
     const deflectMissiles5e = classes5e.find(c => c.name === 'Monk').class_levels
       .flatMap(l => l.features).find(f => f.name === 'Deflect Missiles');
 
-    it('the disk 5e row carries the 2014 ki-to-ranged-attack shape — NO redirect save model', () => {
+    it('the disk 5e row carries the 2014 ki-to-ranged-attack shape — NO redirect save model, WITH the redirectAttack declaration', () => {
       expect(deflectMissiles5e.automation.redirect).toBe(true);
       expect(deflectMissiles5e.automation.redirectCost).toEqual({ resource: 'ki_points', amount: 1 });
       expect(deflectMissiles5e.automation.redirectSave).toBeUndefined();
       expect(deflectMissiles5e.automation.redirectDamage).toBeUndefined();
       expect(deflectMissiles5e.automation.saveDc).toBeUndefined();
+      // B1-2 (2026-12-20) data declaration — the byte-shape the missile-throw
+      // leg consumes (rangePairToFeet dual notation + the token damage face).
+      expect(deflectMissiles5e.automation.redirectAttack).toEqual({
+        range: '20/60 ft.',
+        damage: '1d[martial_arts_die] + DEX modifier',
+      });
     });
 
-    it('reduced to 0: the plain reduced-to-0 popup stands — no modal, no ki spend, no save listener, the use logged', async () => {
+    it('reduced to 0: the row rides the missile-throw leg — the Throw Missile modal opens, nothing spent at open', async () => {
       // The 5e trigger is ranged_weapon_attack_hit — the stamp must carry
       // weaponType 'ranged' (matchesTrigger).
       damageRollback.findLastAttack.mockResolvedValue({
@@ -898,16 +906,20 @@ describe('damageReductionHandler - redirect flow', () => {
       const action = { name: 'Deflect Missiles', automation: deflectMissiles5e.automation };
       const result = await handle(action, makeMonkPlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Damage reduced to 0');
-      expect(result.modalName).toBeUndefined();
-      // Face-D: the gate sits before the ki spend — nothing spent.
+      // B1-2: the redirectAttack declaration routes the row to the attack leg —
+      // the pre-declaration plain reduced-to-0 popup/decline is gone.
+      expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('deflectRedirect');
+      expect(result.payload.title).toBe('Deflect Missiles — Throw Missile');
+      expect(result.payload.featureDescription).toBe(
+        'Ranged attack with the caught missile — normal range 20 ft, long range 60 ft — dealing 1d[martial_arts_die] + DEX modifier Piercing damage on a hit.',
+      );
+      // W10(a) spend-on-confirm: the OPEN face spends nothing, and the decline
+      // use-row no longer fires (the leg defers its ability_use row to the
+      // modal's resolution — the missile-throw lane pins it there).
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      // Every automation logs the terminal resolution.
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'ability_use',
-        abilityName: 'Deflect Missiles',
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
         description: 'MonkHero used Deflect Missiles to reduce damage to 0.',
       }));
     });

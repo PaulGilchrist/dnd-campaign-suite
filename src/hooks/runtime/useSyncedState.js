@@ -11,7 +11,12 @@ import { getStore, setRuntimeValue, listeners } from './useRuntimeState.js';
  * @param {string} characterKey - The runtime store key (usually character name or campaign name)
  * @param {string} propertyName - The property name within the store
  * @param {*} defaultValue - Only used on first mount when no value exists in the store.
- *   A stored `null` value is NOT replaced by defaultValue.
+ *   A stored `null` value is NOT replaced by defaultValue. A FUNCTION defaultValue
+ *   is a lazy initializer (the useState contract, :27): it resolves at most once
+ *   and every miss-leg — the first render AND the listener path below — hands
+ *   consumers the RESOLVED value, never the raw function (B7-B #44: an
+ *   admin-clear deleting the key after mount used to leak the factory itself
+ *   through the listener's miss leg).
  * @param {string} [campaignName] - Optional campaign name for server persistence via setRuntimeValue
  * @returns {[*, function]} - [value, setValue] tuple identical to useState
  *
@@ -22,7 +27,21 @@ import { getStore, setRuntimeValue, listeners } from './useRuntimeState.js';
 export function useSyncedState(characterKey, propertyName, defaultValue, campaignName) {
   const store = getStore(characterKey);
   const hasKey = store.has(propertyName);
-  const initialValue = hasKey ? store.get(propertyName) : defaultValue;
+  // B7-B #44: memoized function-default resolution. The ref is the single
+  // memo — the factory is never called speculatively (a stored key never
+  // consults it) and never called twice; both miss-legs below read through
+  // it, so the raw function can never reach consumers.
+  const resolvedDefaultRef = useRef({ resolved: false, value: undefined });
+  const getResolvedDefault = () => {
+    if (!resolvedDefaultRef.current.resolved) {
+      resolvedDefaultRef.current = {
+        resolved: true,
+        value: typeof defaultValue === 'function' ? defaultValue() : defaultValue,
+      };
+    }
+    return resolvedDefaultRef.current.value;
+  };
+  const initialValue = hasKey ? store.get(propertyName) : getResolvedDefault();
 
   const [value, setValue] = useState(initialValue);
   // eslint-disable-next-line server-first/no-local-game-state
@@ -31,7 +50,9 @@ export function useSyncedState(characterKey, propertyName, defaultValue, campaig
   useEffect(() => {
     if (!characterKey || !propertyName) return;
     const checkForUpdates = () => {
-      const newVal = store.has(propertyName) ? store.get(propertyName) : defaultValue;
+      // Miss-leg resolves through the memo (admin-clear edge: deleteRuntimeKey
+      // → notify → this listener — the resolved default, never the raw function).
+      const newVal = store.has(propertyName) ? store.get(propertyName) : getResolvedDefault();
       if (newVal === currentValueRef.current) return;
       currentValueRef.current = newVal;
       setValue(newVal);

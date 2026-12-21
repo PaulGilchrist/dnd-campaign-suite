@@ -209,10 +209,14 @@ function makePlayerStats(overrides = {}) {
 }
 
 // Renders the hook and gates a spell, returning the hook result.
-function renderWithSpell(spellName, spellLevel) {
+// playerOverrides threads a caster-ruleset field (B1-3: the Resistance gate is
+// ruleset-aware — the two-stage chooser table below pins the 2024 lane, which
+// needs rules:'2024'; the 5e/ruleset-ABSENT default is the single-stage
+// save-bonus lane pinned in useTwoStageHandlers.resistance.test.js).
+function renderWithSpell(spellName, spellLevel, playerOverrides = {}) {
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
-      playerStats: makePlayerStats(),
+      playerStats: makePlayerStats(playerOverrides),
       campaignName: 'test-campaign',
       onExecute: vi.fn(),
       setSecondaryTargetModal: null,
@@ -282,6 +286,11 @@ const twoStageFlows = [
     confirmArg: 'fire',
     target: 'Goblin C',
     skip: 'handleResistanceSkip',
+    // B1-3: the two-stage target→type chooser IS the 2024 lane (effectMode
+    // 'damage_reduction'). The 5e/ruleset-ABSENT default is the single-stage
+    // save-bonus lane (target-select completes the cast) — pinned in
+    // useTwoStageHandlers.resistance.test.js.
+    playerStats: { rules: '2024' },
   },
 ];
 
@@ -292,7 +301,7 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
 
   for (const flow of twoStageFlows) {
     it(`${flow.spell}: gate opens at '${flow.firstStage}', mid select advances to '${flow.secondStage}', confirm clears state and logs the cast`, async () => {
-      const result = renderWithSpell(flow.spell, flow.level);
+      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats);
 
       // Stage-machine entry: the effect opens the machine at firstStage the
       // moment the gate arms pending.
@@ -319,7 +328,7 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
     });
 
     it(`${flow.spell}: armed skip dismisses with zero writes — clears stage and pending, no cast log, no slot rollback`, () => {
-      const result = renderWithSpell(flow.spell, flow.level);
+      const result = renderWithSpell(flow.spell, flow.level, flow.playerStats);
 
       act(() => {
         result.current[flow.skip]();
@@ -348,7 +357,9 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
   });
 
   it('Resistance has no stage-1 guard — type-select without a target still casts and clears', async () => {
-    const result = renderWithSpell('Resistance', 0);
+    // B1-3: the no-target face is the 2024 chooser lane's contract (run2#1733)
+    // — rigged rules:'2024' (effectMode 'damage_reduction').
+    const result = renderWithSpell('Resistance', 0, { rules: '2024' });
 
     await act(async () => {
       await result.current.handleResistanceTypeSelect('lightning');
@@ -360,5 +371,22 @@ describe('useSpellMetamagicFlow — two-stage gate flow', () => {
       type: 'spell',
       spellName: 'Resistance',
     }));
+  });
+
+  it('Resistance 5e lane: type-select on a save_bonus pending is a misfire — zero writes, stage and pending untouched', async () => {
+    // B1-3: the 2014 lane completes at target-select — the 'type' stage never
+    // arms for it, so a type-select there must NOT apply the 2024
+    // damage-reduction effect (the defect class B1-3 fixes). The misfire is
+    // silent (the no-pending idiom): no cast row, no apply, nothing cleared.
+    const result = renderWithSpell('Resistance', 0);
+    expect(result.current.pendingResistance?.effectMode).toBe('save_bonus');
+
+    await act(async () => {
+      await result.current.handleResistanceTypeSelect('lightning');
+    });
+
+    expect(result.current.resistanceStage).toBe('target');
+    expect(result.current.pendingResistance).not.toBeNull();
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });

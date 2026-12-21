@@ -8,8 +8,10 @@
  *    playerSummary.immunities merge/dedup/sort.
  *  - 2024-race: getRace (lookup, subrace/lineage merge)
  *  - 2024-racial-bonus: getRacialBonus (2024 constant 0)
- *  - 2024-resistances: getResistances (subrace.damage_resistance, Fiendish
- *    Legacy map, "Resistance to X" regex, custom merge)
+ *  - 2024-resistances: getResistances (structured damage_resistance reads at
+ *    race + subrace level — B5-8 convergence; Fiendish Legacy map + runtime
+ *    refinement; custom merge. The old "Resistance to X" prose tokenizer is
+ *    RETIRED — the lane is structured-native.)
  *  - 2024-senses: getSenses (darkvision/tremorsense regex, Feral Senses,
  *    Blind Fighting, Elfish/Gnomish lineage 120 ft. overrides)
  *  - 2024-traits: addTraits/getTraits (categorization, sub_traits, subrace)

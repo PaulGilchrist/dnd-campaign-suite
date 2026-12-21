@@ -35,8 +35,45 @@ import { applyTrueSeeing } from '../../../services/automation/handlers/buffs/tru
 // of the lane) for the Wind Walk confirm runner.
 import { applyWindWalk } from '../../../services/automation/handlers/spells/windWalkHandler.js'
 import { addEntry } from '../../../services/ui/logService.js'
+import { getCombatSummary } from '../../../services/encounters/combatData.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js'
+
+// B4-6b (PP169/#398 Wave 19 — the CONFIRM-LANE gap, the canonical example's
+// real break): cast-event stamp for the gated picker-confirm lane. The gated
+// confirm lane bypasses executeSpellCast (CLA-033), so the central seam's
+// lastSpellCast stamp (#789) never ran for these casts — the
+// creature_within_5ft_casts_spell trigger gate (reactionDamageHandler.js
+// gateNearbySpellCast — the Mage Slayer face) stayed blind to EVERY gated
+// spell family cast (Bless, Aid, Bane, Holy Aura, Haste, Invisibility, …).
+// B4-6 closed the feature-action 'bless:' lane; this closes the picker-confirm
+// lane. Same record shape as both templates: round from the SYNC cached board
+// (getCombatSummary — no per-cast fetch; a cold cache degrades to round 1, the
+// documented round-1 aliasing residual). The key literal is MIRRORED here per
+// the blessHandler.js circular-import precedent: the central seam's
+// stampSpellCastEvent is private to execution/index.js (not exported), and
+// that module imports the automation barrel this file imports. The key is
+// registered in CAMPAIGN_KEYS (campaignKeys.js) so the SSE echo adopts
+// campaign-level on every mounted tab (the casting PC's tab is not the
+// holder's). PROCEEDING-FACE-ONLY (#789: a blocked cast is not a cast): the
+// stamp fires after the effect service resolves; the revivify runner suppresses
+// it on the castRefused refund face (mirroring the deferred cast row). The
+// onExecute hand-off runners (runCureWounds/runAnimalFriendship/runHex/
+// prismatic_spray) stamp NOTHING: they reach executeSpellCast via onExecute →
+// castAction, which stamps at the central seam — a second write there would
+// duplicate the record and mint a phantom cast event when the pipeline's
+// block checks refuse mid-execution (the B4-6 double-stamp idempotency note
+// covers same-record overwrites, not the refuse-after-stamp face).
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
+    setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+        casterName: playerStats.name,
+        spellName,
+        round: getCombatSummary(campaignName)?.round ?? 1,
+        timestamp: Date.now(),
+    }, campaignName);
+}
 
 // Shared runner helpers — every handler body is a small module-level function
 // invoked with (d, pending, result), where d carries the hook's render-scoped
@@ -59,6 +96,7 @@ function showPopupIfPresent(d, popup) {
 const applySpell = (getApplyFn, bodyOf, showPopup = null) => async (d, pending, result) => {
   const applyFn = getApplyFn()
   const returned = await applyFn({ name: pending.spellName, spell: pending.spell, ...bodyOf(pending) }, d.playerStats, d.campaignName, null, result)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   if (showPopup) showPopup(d, returned)
 }
 
@@ -70,6 +108,7 @@ const consumeThenApply = (material, runner) => async (d, pending, result) => {
 const triggerSpell = (getTriggerFn, metaOf, showPopup = null) => async (d, pending, result) => {
   const triggerFn = getTriggerFn()
   const returned = await triggerFn(pending.spell, metaOf(pending, result), d.playerStats, d.campaignName, null)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   if (showPopup) showPopup(d, returned)
 }
 
@@ -87,6 +126,7 @@ const areaExecute = (type, saveType) => async (d, pending, result) => {
   // (executeHandler 5th arg — sleep/spellCastService precedent). Handlers that
   // don't consult it ignore the extra arg.
   await executeHandler(areaAction(d, pending, type, saveType, { targets: result }), d.playerStats, d.campaignName, null, d.characters)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
 }
 
 // Condition-lane Results face (improve-condition-aoe-results-face, 2026-11-24):
@@ -99,6 +139,7 @@ const areaExecute = (type, saveType) => async (d, pending, result) => {
 // threading preserved for the cast-time immunity gate).
 async function runStinkingCloud(d, pending, result) {
   const popup = await executeHandler(areaAction(d, pending, 'stinking_cloud', 'CON', { targets: result }), d.playerStats, d.campaignName, null, d.characters)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPayload(d, popup)
 }
 
@@ -110,12 +151,14 @@ async function runSlow(d, pending, result) {
     metaCtx: { targets: result },
   }
   await executeHandler(action, d.playerStats, d.campaignName, null, null)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
 }
 
 async function runConfusion(d, pending, result) {
   const targetNames = toArray(result)
   const action = areaAction(d, pending, 'confusion', 'WIS', { targets: targetNames, metamagicHeighten: pending.metamagicHeighten })
   const popup = await executeHandler(action, d.playerStats, d.campaignName, null)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPayload(d, popup)
 }
 
@@ -129,6 +172,7 @@ async function runHeal(d, pending, result) {
     d.campaignName,
     null
   )
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
 }
 
 async function runForesight(d, pending, result) {
@@ -141,6 +185,7 @@ async function runForesight(d, pending, result) {
     d.campaignName,
     null
   )
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPayload(d, popup)
 }
 
@@ -154,6 +199,7 @@ async function runRegenerate(d, pending, result) {
     null,
     targetName
   )
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPresent(d, popup)
 }
 
@@ -167,6 +213,7 @@ async function runSanctuary(d, pending, result) {
     metaCtx: { targetName },
   }
   const popup = await handleSanctuary(action, d.playerStats, d.campaignName, null)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPresent(d, popup)
 }
 
@@ -177,6 +224,7 @@ async function runPolymorph(d, pending, result) {
     polymorphTarget: targetName,
     characters: pending.characters || [],
   }, d.playerStats, d.campaignName, null)
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   showPopupIfPayload(d, popup)
 }
 
@@ -213,6 +261,12 @@ async function runRevivify(d, pending, result) {
   if (popup?.payload?.type === 'automation_info') {
     pending.castRefused = true
     rollbackSpellSlot(d.playerStats.name, pending.spellName, pending.spellLevel || 0, d.playerStats, d.campaignName)
+  }
+  // B4-6b: the cast-event stamp is PROCEEDING-FACE-ONLY — a refused+refunded
+  // Revivify is not a cast (#789 principle), so the castRefused flag that
+  // suppresses the deferred cast row suppresses this stamp too.
+  if (!pending.castRefused) {
+    stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   }
   showPopupIfPresent(d, popup)
 }
@@ -253,6 +307,7 @@ async function runHealingWord(d, pending, result) {
     d.campaignName,
     null
   )
+  stampConfirmLaneSpellCast(pending.spellName, d.playerStats, d.campaignName)
   if (healResult && d.setPopupHtml) {
     d.setPopupHtml(buildHealingWordPopup(pending.spellName, healResult))
   }

@@ -32,11 +32,30 @@ vi.mock('../../../combat/conditions/targetEffectDefinitions.js', () => ({
   registerTargetEffect: vi.fn(),
 }));
 
+// B1-3 (2014/5e lane) consume-write seams: the te-bucket drain, the d4 roll,
+// and the combatSummary persistence all assert through these mocks.
+vi.mock('../../../combat/conditions/targetEffectsBucket.js', () => ({
+  writeTargetEffectsBucket: vi.fn(),
+}));
+
+vi.mock('../../../dice/diceRoller.js', () => ({
+  rollExpression: vi.fn(),
+}));
+
+vi.mock('../../../ui/storage.js', () => ({
+  default: {
+    set: vi.fn(),
+    get: vi.fn(),
+  },
+}));
+
 // ── Imports ──────────────────────────────────────────────────────
 
 import {
   handle,
   applyResistance,
+  applyResistanceSaveBonus,
+  consumeResistanceSaveBonus,
   getResistanceDamageType,
   isResistanceUsedThisTurn,
   setResistanceUsedThisTurn,
@@ -48,6 +67,9 @@ import * as logService from '../../../ui/logService.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as targetEffectDefinitions from '../../../combat/conditions/targetEffectDefinitions.js';
+import * as targetEffectsBucket from '../../../combat/conditions/targetEffectsBucket.js';
+import * as diceRoller from '../../../dice/diceRoller.js';
+import storage from '../../../ui/storage.js';
 
 // ── Constants & Helpers ──────────────────────────────────────────
 
@@ -284,6 +306,174 @@ describe('resistanceHandler', () => {
         true,
         CAMPAIGN_NAME
       );
+    });
+  });
+
+  // ── B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the 2014/5e
+  // lane. applyResistanceSaveBonus arms the d4-to-one-save te; the 2024
+  // applyResistance contract above stays byte-identical. ──────────────────
+
+  describe('applyResistanceSaveBonus (2014/5e lane)', () => {
+    const saveBonusAction = { name: 'Resistance', automation: { type: 'resistance_save_bonus' } };
+
+    it('refuses loudly with zero writes when targetName is missing', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await applyResistanceSaveBonus(saveBonusAction, { name: 'Cleric' }, CAMPAIGN_NAME, null);
+
+      expect(result).toBeNull();
+      expect(errorSpy).toHaveBeenCalled();
+      expect(targetEffectDefinitions.registerTargetEffect).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(combatData.getCombatSummary).not.toHaveBeenCalled();
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
+
+    it('writes the full apply contract: te registry, concentration, backstop expiration, log, popup', async () => {
+      const summary = makeCombatSummary(['Cleric', 'Goblin']);
+      combatData.getCombatSummary.mockReturnValue(summary);
+
+      const result = await applyResistanceSaveBonus(saveBonusAction, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin');
+
+      // The armed te row IS the once-state — no runtime latch keys (the 2024
+      // lane's resistanceChosenDamageType/resistanceUsedThisTurn writes never
+      // happen on this lane).
+      expect(targetEffectDefinitions.registerTargetEffect).toHaveBeenCalledWith(
+        CAMPAIGN_NAME,
+        'Goblin',
+        'resistance_save_bonus',
+        'Cleric'
+      );
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+      // Concentration on the caster — the 2024 lane's byte-shape (dc 10).
+      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+        summary,
+        'Cleric',
+        'Resistance',
+        10
+      );
+
+      // Backstop clock: authored 'Up to 1 minute' ⇒ {rounds:10, until:'combat'}
+      // — the same clause clock as the 2024 lane.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'Cleric',
+        targetName: 'Goblin',
+        effects: [
+          { type: 'remove_target_effect', effectKey: 'resistance_save_bonus', source: 'Cleric' },
+        ],
+        campaignName: CAMPAIGN_NAME,
+        rounds: 10,
+        until: 'combat',
+      });
+
+      // Spell-effect log entry.
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'spell_effect',
+        characterName: 'Cleric',
+        spellName: 'Resistance',
+        targetName: 'Goblin',
+        effects: ['Resistance: once before the spell ends, the target can roll a d4 and add the number rolled to one saving throw of its choice — the spell then ends'],
+        timestamp: expect.any(Number),
+      });
+
+      // Execution-report popup (the 2024 lane's popup idiom).
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Resistance',
+          automationType: 'resistance_save_bonus',
+          description: 'Resistance applied to Goblin. Once before the spell ends, they can roll a d4 and add the number rolled to one saving throw of their choice — then the spell ends.',
+          automation: saveBonusAction.automation,
+        },
+      });
+    });
+  });
+
+  describe('consumeResistanceSaveBonus (once-then-ends lifecycle)', () => {
+    it('is byte-inert zero when no te row is armed', () => {
+      useRuntimeState.getRuntimeValue.mockReturnValue([]);
+
+      const result = consumeResistanceSaveBonus('Goblin', CAMPAIGN_NAME, { saveType: 'DEX' });
+
+      expect(result).toEqual({ bonus: 0, applied: false });
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(targetEffectsBucket.writeTargetEffectsBucket).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+    });
+
+    it('is byte-inert zero without a target name', () => {
+      const result = consumeResistanceSaveBonus(null, CAMPAIGN_NAME, { saveType: 'DEX' });
+
+      expect(result).toEqual({ bonus: 0, applied: false });
+      expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('rolls the d4, strips the armed te, ends the caster Resistance concentration, and logs', () => {
+      const armed = [
+        { target: 'Goblin', effect: 'resistance_save_bonus', source: 'Cleric', duration: 'concentration' },
+        { target: 'Orc', effect: 'bless_bonus', source: 'Bard', duration: 'concentration' },
+      ];
+      useRuntimeState.getRuntimeValue.mockReturnValue(armed);
+      diceRoller.rollExpression.mockReturnValue({ total: 3, rolls: [3] });
+      const summary = {
+        creatures: [
+          { name: 'Cleric', concentration: { spell: 'Resistance', dc: 10 } },
+          { name: 'Goblin' },
+        ],
+      };
+      combatData.getCombatSummary.mockReturnValue(summary);
+
+      const result = consumeResistanceSaveBonus('Goblin', CAMPAIGN_NAME, { saveType: 'DEX' });
+
+      expect(result).toEqual({ bonus: 3, applied: true });
+      expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d4');
+
+      // The armed row is stripped; the unrelated bless row survives (the
+      // drain-to-evict canonical bucket writer).
+      expect(targetEffectsBucket.writeTargetEffectsBucket).toHaveBeenCalledWith(
+        [armed[1]],
+        CAMPAIGN_NAME,
+        true
+      );
+
+      // The caster's Resistance concentration ends (the spell is gone).
+      expect(summary.creatures[0].concentration).toBeNull();
+      expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, CAMPAIGN_NAME);
+
+      // The honest end row.
+      expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'spell_effect',
+        characterName: 'Cleric',
+        spellName: 'Resistance',
+        targetName: 'Goblin',
+        effects: ['Resistance: Goblin added 3 to its DEX saving throw — the spell ends.'],
+        timestamp: expect.any(Number),
+      });
+    });
+
+    it('never touches another concentration spell in the caster slot', () => {
+      useRuntimeState.getRuntimeValue.mockReturnValue([
+        { target: 'Goblin', effect: 'resistance_save_bonus', source: 'Cleric', duration: 'concentration' },
+      ]);
+      diceRoller.rollExpression.mockReturnValue({ total: 2, rolls: [2] });
+      const summary = {
+        creatures: [
+          { name: 'Cleric', concentration: { spell: 'Spiritual Weapon', dc: 10 } },
+        ],
+      };
+      combatData.getCombatSummary.mockReturnValue(summary);
+
+      const result = consumeResistanceSaveBonus('Goblin', CAMPAIGN_NAME, { saveType: 'CON' });
+
+      expect(result).toEqual({ bonus: 2, applied: true });
+      // The spell-name guard: the other concentration spell stands.
+      expect(summary.creatures[0].concentration).toEqual({ spell: 'Spiritual Weapon', dc: 10 });
+      expect(storage.set).not.toHaveBeenCalled();
     });
   });
 });

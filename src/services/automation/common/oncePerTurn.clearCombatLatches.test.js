@@ -140,7 +140,7 @@ describe('clearCombatLatches — round-reuse-after-Clear regression', () => {
             _recklessAttack_offeredThisTurn: { round: 1, activeCreature: 'EvasiveFighter' },
         };
         for (const [key, value] of Object.entries(keep)) storeOf('EvasiveFighter').set(key, value);
-        storeOf('EvasiveFighter').set('_SneakAttack_usedRound', 1);
+        storeOf('EvasiveFighter').set('_SneakAttack_usedRound', { round: 1, activeCreature: 'EvasiveFighter' });
 
         expect(clearCombatLatches(CAMPAIGN, ['EvasiveFighter'])).toBe(1);
 

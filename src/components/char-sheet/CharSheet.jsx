@@ -215,6 +215,34 @@ async function applyMovementPassives(stats, playerName, campaignName) {
     }
 }
 
+// B4-6d (PP169/#398 Wave 19 — B4-6c's follow-on #1): the ANIMAL SHAPES CAST
+// face — the last PC-side gap of the Wave-19 cast-event class (#789 → B4-6 →
+// B4-6b → B4-6c → this). The gate-confirm lane (useComplexSpellHandlers
+// handleAnimalShapesTargetConfirm) is a picker-OPENER only — it pays the slot
+// and opens the beast chooser, and a Cancel after it must leave NO record —
+// and the CAST face lives here: handleAnimalShapesBeastConfirm →
+// applyAnimalShapes, a path that never reaches executeSpellCast's central
+// lastSpellCast stamp (#789), so the creature_within_5ft_casts_spell trigger
+// gate (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face)
+// stayed blind to an Animal Shapes cast. PROCEEDING-FACE-ONLY stamp mirroring
+// the B4-6b/c lane-local copies (the blessHandler.js circular-import
+// precedent: the key literal is mirrored locally; it is registered in
+// CAMPAIGN_KEYS (campaignKeys.js) so the SSE echo adopts campaign-level on
+// every mounted tab). Round from the SYNC cached board (getCombatSummary — no
+// per-cast fetch; a cold cache degrades to round 1, the documented round-1
+// aliasing residual). The {ok:false} faces (B3-3's no_targets / aggregate
+// refuse) stamp NOTHING — a refused cast is not a cast.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampAnimalShapesSpellCast(playerStats, campaignName) {
+    setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+        casterName: playerStats.name,
+        spellName: 'Animal Shapes',
+        round: getCombatSummary(campaignName)?.round ?? 1,
+        timestamp: Date.now(),
+    }, campaignName);
+}
+
 function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment, allMagicItems, allRaces, allSpells, allSpells2024, playerSummary, allRaces2024, allMagicItems2024, onDeleteCharacter, onEditCharacter, onUploadClick, onSaveClick, onViewInitiative, campaignName, activeMapName, characters }) {
     const [playerStats, setPlayerStats] = React.useState(null);
     // bug-charsheet-stale-body-minimal-payload: when the rules engine rejects
@@ -317,7 +345,16 @@ function CharSheet({ allAbilityScores, allClasses, allClasses2024, allEquipment,
                     ? 'No allies were selected — the transformation was not applied. Choose at least one ally to transform.'
                     : 'One or more allies could not be transformed. Add them to the initiative tracker first.',
             });
+            // B4-6d: the {ok:false} faces (B3-3's no_targets / aggregate
+            // refuse) stamp NOTHING — a refused cast is not a cast.
+            return;
         }
+        // B4-6d: the CAST face — the campaign lastSpellCast record stamps ONLY
+        // on the {ok:true} proceeding face (#789: a blocked cast is not a
+        // cast). The gate-confirm opener pays + opens the beast chooser and
+        // stamps NOTHING (a Cancel after it would leave a phantom record —
+        // pinned in useSpellMetamagicFlow.animal-shapes-replace.test.js).
+        stampAnimalShapesSpellCast(playerStats, campaignName);
     }, [playerStats, campaignName, setPopupHtml]);
 
     // Q14 (#696 family): the service's {ok:false} settles must SURFACE — the
@@ -628,7 +665,7 @@ function CharSheetContent({
     }, [playerStats, campaignName, characters, popupHtml, setPopupHtml]);
 
     const handleTacticalMindWrapped = React.useCallback(async ({ dieValue, success }) => {
-        await handleTacticalMind(playerStats, campaignName, { ...popupHtml, tacticalMindDie: dieValue, tacticalSuccess: success }, setPopupHtml);
+        return await handleTacticalMind(playerStats, campaignName, { ...popupHtml, tacticalMindDie: dieValue, tacticalSuccess: success }, setPopupHtml);
     }, [playerStats, campaignName, popupHtml, setPopupHtml]);
 
     const handleDarkOnesLuckWrapped = React.useCallback(async (dieValue) => {
@@ -816,8 +853,10 @@ function CharSheetContent({
                     cannotAct={cannotAct}
                     mapName={activeMapName}
                     characters={characters}
+                    conditionAttackMode={effectiveAttackMode}
+                    conditionEffects={conditionEffects}
                 ></CharReactions>
-                <CharSpells playerStats={playerStats} handleTogglePreparedSpells={(spellName) => handleTogglePreparedSpells(spellName)} campaignName={campaignName} exhaustionPenalty={exhaustionPenalty} conditionAttackMode={effectiveAttackMode} cannotAct={cannotActActions} mapName={activeMapName} characters={characters} setModalState={setModalState}></CharSpells>
+                <CharSpells playerStats={playerStats} handleTogglePreparedSpells={(spellName) => handleTogglePreparedSpells(spellName)} campaignName={campaignName} exhaustionPenalty={exhaustionPenalty} conditionAttackMode={effectiveAttackMode} conditionEffects={conditionEffects} cannotAct={cannotActActions} mapName={activeMapName} characters={characters} setModalState={setModalState}></CharSpells>
                 <CharInventory playerStats={playerStats}></CharInventory>
                 <CharSpecialActions playerStats={playerStats} campaignName={campaignName} cannotAct={cannotActActions} characters={characters} mapName={activeMapName}></CharSpecialActions>
                 <div className='no-print'><CharCharacterAdvancement playerStats={playerStats} campaignName={campaignName}></CharCharacterAdvancement></div>

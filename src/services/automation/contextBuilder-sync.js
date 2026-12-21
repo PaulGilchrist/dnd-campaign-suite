@@ -500,7 +500,19 @@ async function computeSneakAttackDice(playerStats, attack, targetName, forcedMod
     const sneakAttackNumD6 = sneakAttackDiceCount(playerStats);
     if (sneakAttackNumD6 <= 0) return 0;
     if (!isSneakAttackWeapon(attack) || forcedMode === 'disadvantage') return 0;
-    const sneakUsedRound = getRuntimeValue(playerStats.name, '_SneakAttack_usedRound', campaignName);
+    // B5-1 single-shape read (2026-12-20): the stamp is the canonical
+    // { round, activeCreature } record (the attackRollDamageCalc sneak step
+    // stamps it); the null leg (never used) resolves to a provably finite 0.
+    // A corrupt face resolves NON-FINITE and the OLD `=== getCurrentCombatRound`
+    // read FAILED OPEN — a corrupt stamp read "not used" and the sneak dice
+    // re-fired. FAIL CLOSED: loud console.error + 0 dice (the skip face) — zero
+    // writes.
+    const sneakLatch = getRuntimeValue(playerStats.name, '_SneakAttack_usedRound', campaignName);
+    const sneakUsedRound = Number(sneakLatch == null ? 0 : sneakLatch.round);
+    if (!Number.isFinite(sneakUsedRound)) {
+        console.error('[contextBuilder-sync] Refusing sneak attack dice — stored _SneakAttack_usedRound is not a finite number:', playerStats.name);
+        return 0;
+    }
     if (sneakUsedRound === getCurrentCombatRound(campaignName)) return 0;
     if (forcedMode === 'advantage') return sneakAttackNumD6;
     const combatSummary = await getCombatContext(campaignName);

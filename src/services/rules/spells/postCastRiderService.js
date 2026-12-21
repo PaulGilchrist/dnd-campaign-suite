@@ -50,10 +50,13 @@ export function getPostCastRiderSaves(playerStats) {
 // from the sibling riderSave dig in this same file (:32
 // `p.type === 'passive_rule' && p.riderSave`) and automationPassives.js:234
 // (`p.type === 'passive_rule' && ... && p.alsoSelfHealing?.extraHealing-
-// Expression`). Census of this file's other passives selectors: soulstitch
-// (:149), empowered_evocation (:214) and bewitching_magic (:246) are FLAT
-// disk automation.type rows (2024/classes.json:13496/:13505/:12224, 5e
-// classes.json:13458) — no same-class nesting-blindness remains here.
+// Expression`). Census of this file's other passives selectors: empowered_evocation
+// and bewitching_magic are FLAT disk automation.type rows (2024/classes.json,
+// 5e classes.json) — no same-class nesting-blindness remains here. The
+// soulstitch flat selector was RETIRED by the B1-1 rename (2026-12-20): the
+// 2024 Evoker row migrated onto the nested passive_rule
+// sculpt_spells_allies_auto_save shape (getSculptSpellsFeatures below), the
+// same shape family as this selector.
 // RESIDUAL (builder owner, outside this row's home): the collector's
 // passive_rule builder (automationInfoBuilder/conditional.js:94-110) copies
 // riderSave/spells by whitelist and still DROPS the nested multi_target_spread
@@ -164,18 +167,25 @@ export async function triggerPostCastRiderSaves(spell, metaCtx, playerStats, cam
 
 const EVOCATION_SCHOOL = 'evocation';
 
-export function getSoulstitchFeatures(playerStats) {
+// Sculpt Spells (B1-1 rename 2026-12-20 — the 2024 row's misnomer key
+// soulstitch_spells migrated onto the shared sculpt_spells_allies_auto_save
+// effect, owner ruling). The selector reads the NESTED passive_rule disk shape
+// (the same shape family as the multi_target_spread selector above — the
+// dedicated buildSculptSpellsEnvelope builder copies the row's
+// count_expression into the passive envelope, so the cast lane can hand the
+// ONE canonical count shape to the handler verbatim).
+export function getSculptSpellsFeatures(playerStats) {
     const rawPassives = playerStats.automation?.passives;
     if (rawPassives == null) {
         console.error('[postCastRiderService] Missing array:', rawPassives);
         throw new Error('Expected array, got ' + rawPassives);
     }
     const passives = rawPassives;
-    return passives.filter(p => p.type === 'soulstitch_spells');
+    return passives.filter(p => p.type === 'passive_rule' && p.effect === 'sculpt_spells_allies_auto_save');
 }
 
-export async function triggerSoulstitchSpells(spell, metaCtx, playerStats, campaignName, mapName) {
-    if (getSoulstitchFeatures(playerStats).length === 0) {
+export async function triggerSculptSpells(spell, metaCtx, playerStats, campaignName, mapName) {
+    if (getSculptSpellsFeatures(playerStats).length === 0) {
         return null;
     }
 
@@ -189,19 +199,26 @@ export async function triggerSoulstitchSpells(spell, metaCtx, playerStats, campa
         return null;
     }
 
-    const soulstitchFeatures = getSoulstitchFeatures(playerStats);
-    if (soulstitchFeatures.length === 0) {
+    const sculptFeatures = getSculptSpellsFeatures(playerStats);
+    if (sculptFeatures.length === 0) {
         return null;
     }
 
-    const feature = soulstitchFeatures[0];
+    const feature = sculptFeatures[0];
     const spellSlotLevel = metaCtx?.slotLevel || spell.level || 0;
 
     const action = {
         name: feature.name,
+        // The row's own automation shape, verbatim: resolveHandler routes
+        // passive_rule + the registered effect to handleSculptSpells, which
+        // binds the count through the cast-context spell_level token (the
+        // trigger's spellSlotLevel carries the cast level — cantrips stay 0,
+        // NO ||1 coercion anywhere in the lane).
         automation: {
-            type: 'soulstitch_spells',
-            casting_time: 'passive',
+            type: 'passive_rule',
+            effect: 'sculpt_spells_allies_auto_save',
+            count_expression: feature.count_expression,
+            casting_time: feature.casting_time,
         },
         spell,
         spellSlotLevel,
@@ -222,7 +239,7 @@ export async function triggerSoulstitchSpells(spell, metaCtx, playerStats, campa
             return result;
         }
     } catch (e) {
-        console.error(`[soulstitch] Failed to execute ${feature.name}:`, e);
+        console.error(`[sculptSpells] Failed to execute ${feature.name}:`, e);
         throw e;
     }
 

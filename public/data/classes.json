@@ -718,7 +718,6 @@
             "description": "You can use soothing music or oration to help revitalize your wounded allies during a short rest. If you or any friendly creatures who can hear your performance regain hit points at the end of the short rest by spending one or more Hit Dice, each of those creatures regains an extra 1d6 hit points.",
             "automation": {
               "type": "healing_bonus",
-              "healExpression": "song_of_rest_die",
               "trigger": "short_rest",
               "target": "allies",
               "casting_time": "1 action"
@@ -997,7 +996,6 @@
             "description": "You can use soothing music or oration to help revitalize your wounded allies during a short rest. If you or any friendly creatures who can hear your performance regain hit points at the end of the short rest by spending one or more Hit Dice, each of those creatures regains an extra 1d8 hit points.",
             "automation": {
               "type": "healing_bonus",
-              "healExpression": "song_of_rest_die",
               "trigger": "short_rest",
               "target": "allies",
               "casting_time": "1 action"
@@ -1180,7 +1178,6 @@
             "description": "You can use soothing music or oration to help revitalize your wounded allies during a short rest. If you or any friendly creatures who can hear your performance regain hit points at the end of the short rest by spending one or more Hit Dice, each of those creatures regains an extra 1d10 hit points.",
             "automation": {
               "type": "healing_bonus",
-              "healExpression": "song_of_rest_die",
               "trigger": "short_rest",
               "target": "allies",
               "casting_time": "1 action"
@@ -1324,7 +1321,6 @@
             "description": "You can use soothing music or oration to help revitalize your wounded allies during a short rest. If you or any friendly creatures who can hear your performance regain hit points at the end of the short rest by spending one or more Hit Dice, each of those creatures regains an extra 1d12 hit points.",
             "automation": {
               "type": "healing_bonus",
-              "healExpression": "song_of_rest_die",
               "trigger": "short_rest",
               "target": "allies",
               "casting_time": "1 action"
@@ -6593,6 +6589,10 @@
               "redirectCost": {
                 "resource": "ki_points",
                 "amount": 1
+              },
+              "redirectAttack": {
+                "range": "20/60 ft.",
+                "damage": "1d[martial_arts_die] + DEX modifier"
               },
               "casting_time": "1 reaction"
             }
@@ -12873,7 +12873,6 @@
                   {
                     "type": "reaction_damage",
                     "trigger": "psychic_damage_received",
-                    "damageExpression": "RAW damage",
                     "damageType": "Psychic",
                     "range": "5_ft",
                     "casting_time": "1 reaction"

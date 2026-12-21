@@ -584,6 +584,31 @@ describe('CharSpells - Target selection modals', () => {
       expect(flow[spell.skip]).toHaveBeenCalledTimes(2);
       expect(flow[spell.targetSelect]).toHaveBeenCalledTimes(1);
     });
+
+    // B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the 5e
+    // save_bonus face carries the 2014 d4-to-one-save copy and the pick routes
+    // straight to target-select (the cast completes there — no type stage ever
+    // arms). The 2024 chooser copy above stays byte-identical for the unmarked
+    // (damage_reduction) pending.
+    it('Resistance 5e save_bonus face: 2014 d4 copy, pick routes to target-select, no damage-type stage', () => {
+      flow = {
+        pendingResistance: { creatureTargets: TARGETS, range: 'Touch', effectMode: 'save_bonus' },
+        resistanceStage: 'target',
+        handleResistanceTargetSelect: vi.fn(),
+        handleResistanceTypeSelect: vi.fn(),
+        handleResistanceSkip: vi.fn(),
+      };
+      renderCharSpells();
+
+      const dialog = screen.getByRole('dialog', { name: 'Resistance' });
+      expect(dialog).toHaveTextContent(/roll a d4 and add the number rolled to one saving throw of its choice/i);
+      expect(dialog).not.toHaveTextContent(/Then choose a damage type to reduce/i);
+
+      fireEvent.click(within(dialog).getByRole('radio', { name: 'Goblin' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cast Resistance' }));
+      expect(flow.handleResistanceTargetSelect).toHaveBeenCalledWith('Goblin');
+      expect(flow.handleResistanceTypeSelect).not.toHaveBeenCalled();
+    });
   });
 
   describe('CreatureSelectionModal spells', () => {

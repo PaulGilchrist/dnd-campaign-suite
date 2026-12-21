@@ -54,7 +54,7 @@ describe('clearCombatLatches — one wire write per creature (no latch resurrect
     it('evicts the live repro bucket (attack-action + Charge skip + Shield Bash stamps) in exactly ONE request whose single body nulls all three', () => {
         // Replay the combat traffic that stamps the three latches (each write
         // legitimately rides its own request).
-        setRuntimeValue('EvasiveFighter', '_attackActionTakenRound', 1, CAMPAIGN);
+        setRuntimeValue('EvasiveFighter', '_attackActionTakenRound', { round: 1, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
         setRuntimeValue('EvasiveFighter', '_Charge_Attack_skippedRound', { round: 1, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
         setRuntimeValue('EvasiveFighter', '_Shield_Bash_usedRound', { round: 1, activeCreature: 'EvasiveFighter' }, CAMPAIGN);
         fetchCalls = [];

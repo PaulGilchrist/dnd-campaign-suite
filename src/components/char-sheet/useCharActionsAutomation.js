@@ -203,7 +203,17 @@ async function gateTriggerRequirement({ auto, action, playerStats, campaignName,
     // consumed zero times so one Attack action arms every FP option (RAW 2024).
     if (auto?.trigger === 'after_attack_action') {
         const currentRound = getCurrentCombatRound(campaignName);
-        const armedRound = Number(getRuntimeValue(playerStats.name, '_attackActionTakenRound', campaignName) ?? 0);
+        // B5-1 single-shape read (2026-12-20): the CLA-143 arm marker is the
+        // canonical { round, activeCreature } record (the useCharActionsAttackHandlers
+        // writer stamps it); the null leg = 0 (never armed, finite by contract). A
+        // corrupt face resolves NON-FINITE — the OLD `Number(... ?? 0)` read already
+        // failed CLOSED here (`NaN !== round` → refuse), but SILENTLY. FAIL CLOSED +
+        // loud: console.error naming the defect; the comparison is unchanged.
+        const armedLatch = getRuntimeValue(playerStats.name, '_attackActionTakenRound', campaignName);
+        const armedRound = Number(armedLatch == null ? 0 : armedLatch.round);
+        if (!Number.isFinite(armedRound)) {
+            console.error('[useCharActionsAutomation] after_attack_action gate — stored _attackActionTakenRound is not a finite number:', playerStats.name);
+        }
         if (armedRound !== currentRound) {
             await refuseTriggerGate({ action, playerStats, campaignName, setPopupHtml, addEntry,
                 message: 'You must take the Attack action first.',

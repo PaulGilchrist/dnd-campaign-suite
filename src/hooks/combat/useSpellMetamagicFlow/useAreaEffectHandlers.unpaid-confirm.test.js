@@ -63,7 +63,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   claimOncePerRoundLatch: vi.fn(() => true),
 }))
 
-const sharedCombatSummary = { creatures: [{ name: CASTER, type: 'player', concentration: null }] }
+const sharedCombatSummary = {
+  creatures: [{ name: CASTER, type: 'player', concentration: null }],
+  // B4-6c: the confirm-lane cast-event stamp reads this cached-board round.
+  round: 3,
+}
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => sharedCombatSummary),
@@ -162,6 +166,10 @@ function makePlayerStats() {
 const slotWrites = () => setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_'))
 const refusalRows = () => addEntry.mock.calls.filter(([, e]) => String(e.automationType || '').endsWith('_refused'))
 const spellRows = () => addEntry.mock.calls.filter(([, e]) => e.type === 'spell')
+// B4-6c: the cast-event record (useAreaEffectHandlers.js
+// stampConfirmLaneSpellCast — B4-6b's confirm-lane stamp mirrored at the
+// area-lane layer).
+const castEventWrites = () => setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')
 
 describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpaid gate (mid-dwell drain race)', () => {
   beforeEach(() => {
@@ -204,6 +212,10 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
       }))
       // Picker stays OPEN: the seam leaves the pending ARMED (re-selection/Skip face).
       expect(result.current.getPending(row.pending)).not.toBeNull()
+      // B4-6c: a refused cast stamps NO cast event — a blocked cast is not a
+      // cast (#789). The seam's SP-005 refusal returns BEFORE the lane applyFn,
+      // so the proceeding-face stamp never runs.
+      expect(castEventWrites()).toHaveLength(0)
     })
 
     it(`${row.spellName}: paid twin spends exactly one slot, stamps one canonical row, executes, clears pending, logs no refusal`, async () => {
@@ -243,6 +255,15 @@ describe('Globe/Forcecage/Antimagic Field raw confirms — SP-005 refuse-on-unpa
         ]
         expect(consumeMaterial.mock.invocationCallOrder[0]).toBeLessThan(spellOrder)
       }
+      // B4-6c: the PROCEEDING face stamps the campaign cast-event record —
+      // exactly ONE write, the #789 record shape, with the SYNC cached-board
+      // round (3, the fixture's) — the Mage Slayer gate now sees the cast.
+      expect(castEventWrites()).toEqual([[
+        'campaign',
+        'lastSpellCast',
+        { casterName: CASTER, spellName: row.spellName, round: 3, timestamp: expect.any(Number) },
+        CAMPAIGN,
+      ]])
     })
   }
 })

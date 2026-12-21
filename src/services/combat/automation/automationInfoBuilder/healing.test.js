@@ -184,22 +184,22 @@ describe('healingHandlers.healing_pool', () => {
         expect(numeric.pool).toBe(10)
     })
 
-    it('honors an explicit isDicePool flag for a non-dice expression, keeping an explicit dieType or falling back to d6', () => {
-        const withDefaultDie = healingHandlers.healing_pool(
-            makeFeature({ type: 'healing_pool', poolExpression: '10', isDicePool: true }),
+    it('honors an explicit isDicePool flag for a non-dice expression, transporting the authored numeric dieType', () => {
+        // B7 residual wave (trace #26): this test formerly carried TWO synthetic
+        // pins — isDicePool-without-dieType expecting the retired '|| 6'
+        // fallback, and dieType: 'd12' expecting string passthrough. NO disk row
+        // authors either face: the sole isDicePool row (2024 classes.json
+        // Celestial "Healing Light") authors dieType: 6, and both fallback legs
+        // were deleted with it. The pin now mirrors the real row shape: flag
+        // honored, authored numeric die transported verbatim, pool evaluated
+        // from the expression ('1 + warlock level' at BASE_STATS level 5 → 6).
+        const result = healingHandlers.healing_pool(
+            makeFeature({ type: 'healing_pool', poolExpression: '1 + warlock level', isDicePool: true, dieType: 6 }),
             BASE_STATS
         )
-        expect(withDefaultDie.isDicePool).toBe(true)
-        expect(withDefaultDie.dieType).toBe(6)
-        expect(withDefaultDie.pool).toBe(10)
-
-        const withExplicitDie = healingHandlers.healing_pool(
-            makeFeature({ type: 'healing_pool', poolExpression: '5', isDicePool: true, dieType: 'd12' }),
-            BASE_STATS
-        )
-        expect(withExplicitDie.isDicePool).toBe(true)
-        expect(withExplicitDie.dieType).toBe('d12')
-        expect(withExplicitDie.pool).toBe(5)
+        expect(result.isDicePool).toBe(true)
+        expect(result.dieType).toBe(6)
+        expect(result.pool).toBe(6)
     })
 
     it('resolves the healing-pool scaling ladder before splitting dice: at level 5, 2d8 scales to 4d8', () => {

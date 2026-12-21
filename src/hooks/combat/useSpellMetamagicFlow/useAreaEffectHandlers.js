@@ -1,6 +1,32 @@
 import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 import { triggerForcecage } from '../../../services/rules/features/forcecageService.js'
+import { getCombatSummary } from '../../../services/encounters/combatData.js'
+import { setRuntimeValue } from '../../runtime/useRuntimeState.js'
+
+// B4-6c (PP169/#398 Wave 19 — B4-6b's follow-on #1): the confirm-lane
+// cast-event gap B4-6b closed for the gated SIMPLE family extends to the three
+// AREA lanes — Globe/Forcecage/AMF ride createConfirmHandler (payment + cast
+// row), but their applyFns dispatch executeHandler/triggerForcecage directly,
+// never reaching executeSpellCast's central lastSpellCast stamp (#789) — the
+// creature_within_5ft_casts_spell trigger gate (reactionDamageHandler.js
+// gateNearbySpellCast — the Mage Slayer face) stayed blind to these casts.
+// PROCEEDING-FACE-ONLY stamp mirroring useSimpleSpellHandlers.js's
+// stampConfirmLaneSpellCast idiom (the blessHandler.js circular-import
+// precedent: the key literal is mirrored locally; it is already registered in
+// CAMPAIGN_KEYS so the SSE echo adopts campaign-level on every mounted tab).
+// The SP-005 unpaid refusal returns at the seam BEFORE the applyFn — a blocked
+// cast is not a cast, nothing to suppress here — and Skip stamps nothing.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
+  setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: playerStats.name,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
 
 // Bug history (2026-12-01 free casts / 2026-12-09 drained-slot free cast): these
 // three area lanes once paid inline via a bespoke payConfirmSlot and stamped
@@ -28,6 +54,7 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
       metaCtx: { creatures: result },
     }
     const popup = await executeHandler(action, playerStats, campaignName, null)
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -47,6 +74,7 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
     // runners in useSimpleSpellHandlers.js, e.g. Banishment → triggerBanishment):
     // same playerStats the sheet renders, one branch producer.
     const popup = await triggerForcecage(pending.spell, { creatures: result }, playerStats, campaignName, null)
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -67,6 +95,7 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
       metaCtx: { creatures: result },
     }
     const popup = await executeHandler(action, playerStats, campaignName, null)
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)

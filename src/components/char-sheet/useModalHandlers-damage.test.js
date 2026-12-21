@@ -120,15 +120,18 @@ describe('useModalHandlers - damage type handlers', () => {
     // Divine Fury and the generic once-per-turn handler share one merge shape: append
     // 'bonusExpr [chosenType.toLowerCase()]', add totals/rolls, spend one runtime key.
     // Divine Fury hardcodes its key; the generic handler spends pending.oncePerTurnKey.
-    // Shape divergence (owner ruling 2026-12-19 BATCH-2, fixpass#847): the Divine
-    // Fury stamp is the canonical { round, activeCreature } record (converged
-    // all-or-nothing with the step lane); the GENERIC oncePerTurnKey writer is
-    // explicitly EXCLUDED from convergence (useModalHandlers.js
-    // handleGenericDamageTypeChoice) and its row's expected stamp stays BARE.
+    // Shape (B5-1 re-census convergence 2026-12-20): BOTH stamps are the canonical
+    // { round, activeCreature } record. The generic oncePerTurnKey writer was formerly
+    // EXCLUDED from convergence (owner ruling 2026-12-19 BATCH-2, fixpass#847) while
+    // the step lane was still bare-on-bare; the WAVE BATCH D reader convergence
+    // (attackRollBonuses weaponHitBonusSpent reads stored.round + NaN-GATE) made the
+    // bare stamp resolve NaN and FAIL CLOSED (the bonus refused for the rest of combat
+    // after the first modal confirm), so B5-1 converged the generic writer onto the
+    // record — its expected stamp is no longer BARE.
     describe('bonus-dice choice handlers (Divine Fury + generic)', () => {
         it.each([
             ['handleDivineFuryDamageType', 'divineFuryChoice', undefined, '_divineFuryUsedRound', { round: 4, activeCreature: 'TestFighter' }],
-            ['handleGenericDamageTypeChoice', 'damageTypeChoice', '_DivineStrike_usedRound', '_DivineStrike_usedRound', 4],
+            ['handleGenericDamageTypeChoice', 'damageTypeChoice', '_DivineStrike_usedRound', '_DivineStrike_usedRound', { round: 4, activeCreature: 'TestFighter' }],
         ])('%s appends the bonus dice with lowercased type, records the used round on %s, then proceeds with combined damage', (handlerName, modalKey, oncePerTurnKey, expectedUsedKey, expectedStamp) => {
             const pending = {
                 attack: { name: 'Fury of the Gods' },

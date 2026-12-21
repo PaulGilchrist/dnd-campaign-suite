@@ -107,9 +107,9 @@ function makeSpell(overrides = {}) {
 
 // Render the hook, run gateMetamagic on one spell synchronously, and return
 // the pendingKey entry it opened (or the whole hook API when key is omitted).
-function gate(spellOverrides, pendingKey) {
+function gate(spellOverrides, pendingKey, playerOverrides = {}) {
   const { result } = renderHook(() =>
-    useSpellMetamagicFlow({ playerStats: makePlayerStats(), campaignName: 'TestCampaign', onExecute: vi.fn() })
+    useSpellMetamagicFlow({ playerStats: makePlayerStats(playerOverrides), campaignName: 'TestCampaign', onExecute: vi.fn() })
   );
   act(() => {
     result.current.gateMetamagic(makeSpell(spellOverrides));
@@ -345,14 +345,9 @@ describe('useSpellMetamagicFlow — Animal Shapes gate', () => {
 
 describe('useSpellMetamagicFlow — damage-type payloads', () => {
   const PFE_DEFAULT = ['Acid', 'Cold', 'Fire', 'Lightning', 'Thunder'];
-  const ALL_TYPES = [
-    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
-    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
-  ];
   const damageTypeCases = [
     { label: 'Protection from Energy prefers the spell automation damageTypes', spell: { name: 'Protection from Energy', level: 3, automation: { damageTypes: ['Psychic'] } }, pendingKey: 'pendingProtectionFromEnergy', expected: ['Psychic'] },
     { label: 'Protection from Energy falls back to the 5-type default list', spell: { name: 'Protection from Energy', level: 3, automation: null }, pendingKey: 'pendingProtectionFromEnergy', expected: PFE_DEFAULT },
-    { label: 'Resistance carries all 11 standard damage types', spell: { name: 'Resistance', level: 0 }, pendingKey: 'pendingResistance', expected: ALL_TYPES },
   ];
 
   it('arms damageTypes: spell automation wins, else the gate default list', () => {
@@ -360,6 +355,39 @@ describe('useSpellMetamagicFlow — damage-type payloads', () => {
       const pending = gate(spell, pendingKey);
       expect(pending?.damageTypes, label).toEqual(expected);
     }
+  });
+});
+
+// B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the Resistance
+// gate arms the RULESET-AWARE lane (the retired "Resistance carries all 11
+// standard damage types" row encoded the 2024 mechanic for EVERY caster — the
+// defect B1-3 fixes). The 2024 caster keeps the damage-type chooser (all 11
+// types + effectMode 'damage_reduction'); the 5e/ruleset-ABSENT caster (the
+// app-wide default, rules-helpers.js:8) gets NO chooser — effectMode
+// 'save_bonus' (the 2014 d4-to-one-save effect, pinned end-to-end in
+// useTwoStageHandlers.resistance.test.js + SavePromptModal.resistance.test.jsx).
+describe('useSpellMetamagicFlow — Resistance ruleset-aware gate (B1-3)', () => {
+  const ALL_TYPES = [
+    'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning',
+    'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
+  ];
+
+  it('2024 caster: damage-type chooser pending — all 11 types + damage_reduction mode', () => {
+    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance', { rules: '2024' });
+    expect(pending?.effectMode).toBe('damage_reduction');
+    expect(pending?.damageTypes).toEqual(ALL_TYPES);
+  });
+
+  it('5e caster (rules ABSENT — the app-wide default): no chooser, save_bonus mode', () => {
+    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance');
+    expect(pending?.effectMode).toBe('save_bonus');
+    expect(pending).not.toHaveProperty('damageTypes');
+  });
+
+  it('explicit 5e caster: same save_bonus face', () => {
+    const pending = gate({ name: 'Resistance', level: 0 }, 'pendingResistance', { rules: '5e' });
+    expect(pending?.effectMode).toBe('save_bonus');
+    expect(pending).not.toHaveProperty('damageTypes');
   });
 });
 

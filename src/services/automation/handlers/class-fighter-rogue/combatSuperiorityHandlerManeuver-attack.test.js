@@ -11,6 +11,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { executeManeuver } from './combatSuperiorityHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -206,6 +207,60 @@ describe('executeManeuver — attack/bonus action effects', () => {
         // action" (the 2024 Sentinel Guardian disjunct's read path), stamped
         // ALONGSIDE the baitAndSwitch state writes (common/disengageEvent.js;
         // cold-cache round 1).
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
+            creatureName: 'TestFighter',
+            sourceName: 'Evasive Footwork',
+            round: 1,
+        }), 'test-campaign');
+    });
+
+    // Owner-rider B4-7b (Charter Class-C AUTO-WAVE — B4-7 follow-on #1,
+    // disengage-state family completion 2026-12-20): the pending-prompt RUNNER
+    // seam of Evasive Footwork — RAW "take the Disengage action" (2024
+    // maneuvers.json ac_bonus_disengage) — writes the no_opportunity_attacks
+    // STATE alongside the event (byte-mirror of the verified
+    // bonusActionChoiceHandler.grantDisengage lane; the bonus-action seam in
+    // executeActionManeuvers.test.js pins the identical contract). The te is
+    // what RAW OA enforcement consumes (opportunityTrigger / CharReactions
+    // buildProtectedRefusal); UNCONDITIONAL within the leg (a gated skip = the
+    // Class-A silent-fail-open shape).
+    it('B4-7b: ac_bonus_disengage writes the self no_opportunity_attacks te + single expiry clock alongside the event', async () => {
+        const existingRow = { target: 'ExistingRow', source: 'Step of the Wind', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' };
+        getRuntimeValue.mockImplementation((_playerName, key, _campaignName) => {
+            if (key === 'superiorityDice') return 4;
+            if (key === SELECTION_KEY) return ['Evasive Footwork'];
+            if (key === 'targetEffects') return [existingRow];
+            return undefined;
+        });
+
+        const result = await executeManeuver(
+            { name: 'Test', automation: { type: 'combat_superiority' } },
+            makePlayerStats(),
+            'test-campaign',
+            'Evasive Footwork'
+        );
+
+        expect(result.payload.description).toContain('Disengage action');
+        // Face 1 — the canonical self-target te row APPENDED through the
+        // canonical bucket seam (forwarded to setRuntimeValue; the pre-existing
+        // row SURVIVES — alongside, never replacing).
+        expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+            existingRow,
+            { target: 'TestFighter', source: 'Evasive Footwork', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+        ], 'test-campaign');
+        // Face 2 — the single expiry clock: remove_target_effect at turn start.
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestFighter',
+            targetName: 'TestFighter',
+            effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Evasive Footwork', target: 'TestFighter' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'TestFighter',
+        });
+        // Alongside, never replacing: the baitAndSwitch AC write + the event
+        // stamp still land (the rider ADDS state; it replaces nothing).
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestFighter', 'baitAndSwitchActive', true, 'test-campaign');
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
             creatureName: 'TestFighter',
             sourceName: 'Evasive Footwork',

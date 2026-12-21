@@ -9,6 +9,33 @@ import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 import { isFreeCastAuthorized, prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
 import { triggerPrimalCompanionSpellShare } from '../../../services/rules/features/primalCompanionSpellShareService.js'
+import { getCombatSummary } from '../../../services/encounters/combatData.js'
+import { setRuntimeValue } from '../../runtime/useRuntimeState.js'
+
+// B4-6c (PP169/#398 Wave 19 — B4-6b's follow-on #1): the confirm-lane
+// cast-event gap B4-6b closed for the gated SIMPLE family extends to the five
+// CUSTOM lanes (barkskin/passWithoutTrace/protectionFromPoison/stoneSkin/
+// wardingBond) — bespoke confirms that dispatch their effect handlers
+// directly, never reaching executeSpellCast's central lastSpellCast stamp
+// (#789) — the creature_within_5ft_casts_spell trigger gate
+// (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face) stayed
+// blind to these casts. PROCEEDING-FACE-ONLY stamp mirroring
+// useSimpleSpellHandlers.js's stampConfirmLaneSpellCast idiom (the
+// blessHandler.js circular-import precedent: the key literal is mirrored
+// locally; it is already registered in CAMPAIGN_KEYS). The no-target guard
+// faces (stoneSkin/wardingBond nullish park, PfP no-target) return before any
+// cast write — a blocked cast is not a cast — and the Skip lanes stamp
+// nothing.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
+  setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: playerStats.name,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
 
 async function consumeProtectionFromPoisonSlot(pending, playerStats, campaignName) {
   const isCantrip = (pending.spell?.level === 0)
@@ -157,6 +184,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       targetNames: result,
       characters,
     })
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -198,6 +226,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       null,
       result
     )
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -262,6 +291,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       null,
       { targetName }
     )
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -332,6 +362,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       campaignName,
       targetName
     )
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)
@@ -429,6 +460,7 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       automation: pending.spell?.automation || { type: 'warding_bond', duration: '1 hour', target: 'willing_creature', casting_time: pending.castingTime },
       metaCtx: { wardingBondTargetName: targetName },
     }, playerStats, campaignName, null, characters)
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)

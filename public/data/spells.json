@@ -10005,14 +10005,7 @@
             "Cleric",
             "Wizard"
         ],
-        "subclasses": [],
-        "automation": {
-            "type": "hypnotic_pattern",
-            "saveType": "WIS",
-            "saveDc": "spell_save_dc",
-            "range": "120 feet",
-            "duration": "Concentration, up to 1 minute"
-        }
+        "subclasses": []
     },
     {
         "index": "tashas-hideous-laughter",

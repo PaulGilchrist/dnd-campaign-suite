@@ -114,7 +114,6 @@
         "automation": {
           "type": "passive_buff",
           "effect": "climb_speed",
-          "bonusExpression": "speed",
           "casting_time": "1 action"
         }
       },
@@ -544,7 +543,6 @@
           "trigger": "reduced_to_0_hp",
           "effect": "survive_and_heal",
           "minHp": 1,
-          "healExpression": "half_max_hp",
           "recharge": "long_rest",
           "casting_time": "1 action"
         }

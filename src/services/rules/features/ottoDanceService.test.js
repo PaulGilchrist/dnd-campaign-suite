@@ -137,8 +137,22 @@ describe('ottoDanceService — triggerOttoDance', () => {
                 fullStats,
                 campaignName,
                 mapName,
+                // B2-4: the 5th arg is metaCtx?.characters (the roster transport for
+                // the handler's charm-immunity gate). The default metaCtx carries no
+                // roster → undefined; the transport itself is pinned below.
+                undefined,
             );
             expect(lastAction().spell).toBe(spell);
+        });
+
+        it('B2-4 roster transport: forwards metaCtx.characters to executeHandler as the 5th arg (the handler charm-immunity gate input)', async () => {
+            const roster = [{ name: 'Bard' }, { name: 'Goblin', computedStats: { immunities: ['charmed'] } }];
+            mockedExecuteHandler.mockResolvedValue(null);
+
+            await call({ name: OTTO, level: 6 }, { characters: roster }, fullStats);
+
+            expect(mockedExecuteHandler).toHaveBeenCalledTimes(1);
+            expect(mockedExecuteHandler.mock.calls[0][4]).toBe(roster);
         });
 
         it.each([

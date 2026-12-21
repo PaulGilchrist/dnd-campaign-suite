@@ -29,6 +29,10 @@ import { monsterAbilitySaveUsesGate } from './monsterAbilityUses.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs } = vi.hoisted(() => ({ store: {}, logs: [] }));
+// B4-5e: the cast-event record the proceeding press stamps (the ghost row is
+// a CAST face — "The ghost casts the <strong>Ethereality</strong> spell"; see
+// monsterSelfBuff.js stampSelfBuffCastFace).
+const CAST_KEY = 'campaign|lastSpellCast|test-campaign';
 
 // Store-faithful runtime (#1137): plain KV semantics only — the REAL
 // registerTargetEffect/getActiveTargetEffect from targetEffectDefinitions.js
@@ -105,6 +109,11 @@ describe('MA-0780 honest double press — ghost-legit prose + ethereality_refuse
     // clause) and of the `ethereality_refused` latch promise it quotes.
     expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'ethereal_granted', characterName: 'Ghost 1', abilityName: 'Ethereality' });
     expect(logs[0].description).toBe("Ghost 1 Ethereality: te `ethereal` armed on itself for 4800 rounds (8 hours) — the ghost enters the Border Ethereal — visible on the Material Plane while on the Border Ethereal and vice versa; plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced. At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `ethereality_refused` / already_ethereal latch.");
+    // B4-5e: the ghost's Ethereality is a CAST face ("The ghost casts the
+    // <strong>Ethereality</strong> spell"), so the proceeding press stamps
+    // the campaign lastSpellCast record (#789 shape; cold board cache →
+    // round 1) — the row's spell name is the record's spellName.
+    expect(store[CAST_KEY]).toEqual({ casterName: 'Ghost 1', spellName: 'Ethereality', round: 1, timestamp: expect.any(Number) });
 
     // Press 2 — latch read off the REAL store bytes press 1 wrote (#949).
     const second = await press();

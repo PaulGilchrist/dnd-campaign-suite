@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import {
   clearRuntimeState,
+  deleteRuntimeKey,
   getAllStoreKeys,
   seedTrackedResources,
   getRuntimeValue,
@@ -206,6 +207,46 @@ describe('useSyncedState', () => {
       });
 
       expect(result.current[0]).toBe(30);
+    });
+
+    // B7-B #44: a FUNCTION defaultValue is a lazy initializer (the useState
+    // contract). The listener path's miss-leg must hand back the RESOLVED
+    // value too — the admin-clear edge (deleteRuntimeKey → store.delete +
+    // notify) used to leak the raw factory into state, flipping the hook's
+    // value shape from T to function. Pre-fix discriminator: the delete leg
+    // asserted the factory reference itself.
+    it('resolves a function defaultValue through the listener miss leg — admin-clear hands back the resolved value, never the factory', async () => {
+      const factory = vi.fn(() => 99);
+      seedTrackedResources('test-char', { hp: 15 });
+      const { result } = renderHook(() =>
+        useSyncedState('test-char', 'hp', factory, 'test-campaign'),
+      );
+      // Stored value wins at mount and the factory is never consulted
+      // speculatively while the key is present.
+      expect(result.current[0]).toBe(15);
+      expect(factory).not.toHaveBeenCalled();
+
+      // The admin-clear lane: delete + notify, exactly as the eviction lanes
+      // drive it. The fetch DELETE is silenced with an honest OK response.
+      vi.mocked(global.fetch).mockResolvedValue({ ok: true, status: 200 });
+      await act(async () => {
+        deleteRuntimeKey('test-char', 'hp', 'test-campaign');
+      });
+
+      // The RESOLVED default — not the raw function.
+      expect(result.current[0]).toBe(99);
+      expect(typeof result.current[0]).not.toBe('function');
+      // Resolved at most once across the whole mount (memo, not per-tick).
+      expect(factory).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves a function defaultValue once at mount when the store lacks the key', () => {
+      const factory = vi.fn(() => 7);
+      const { result } = renderHook(() =>
+        useSyncedState('test-char', 'absent', factory, 'test-campaign'),
+      );
+      expect(result.current[0]).toBe(7);
+      expect(factory).toHaveBeenCalledTimes(1);
     });
   });
 

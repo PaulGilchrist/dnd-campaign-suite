@@ -27,7 +27,7 @@ import SoulstitchSpellsModal from './SoulstitchSpellsModal.jsx';
 
 // ── Mocked modules ──
 
-vi.mock('../../../../services/automation/handlers/class-wizard/soulstitchSpellsHandler.js', () => ({
+vi.mock('../../../../services/automation/handlers/class-wizard/sculptSpellsHandler.js', () => ({
   applySoulstitchSelection: vi.fn(),
 }));
 
@@ -36,7 +36,7 @@ vi.mock('../../../../services/rules/spells/postCastRiderService.js', () => ({
 }));
 
 // Re-import mocked modules after mocking
-import { applySoulstitchSelection } from '../../../../services/automation/handlers/class-wizard/soulstitchSpellsHandler.js';
+import { applySoulstitchSelection } from '../../../../services/automation/handlers/class-wizard/sculptSpellsHandler.js';
 import { confirmSoulstitchSelection } from '../../../../services/rules/spells/postCastRiderService.js';
 
 // ── Fixtures ──
@@ -46,13 +46,13 @@ import { confirmSoulstitchSelection } from '../../../../services/rules/spells/po
 // explicit undefineds reach the component's own default-parameter path verbatim).
 function makeProps(overrides = {}) {
   return {
-    action: { name: 'Soulstitch Spells', automation: { type: 'soulstitch_spells' } },
+    action: { name: 'Sculpt Spells', automation: { type: 'passive_rule', effect: 'sculpt_spells_allies_auto_save' } },
     playerStats: { name: 'Wizard1', level: 5 },
     campaignName: 'test-campaign',
     maxSelections: 2,
     eligibleTargets: ['Orc Warrior', 'Goblin Acolyte', 'Bugbear'],
     spellName: 'Fireball',
-    featureName: 'Soulstitch Spells',
+    featureName: 'Sculpt Spells',
     onClose: vi.fn(),
     ...overrides,
   };
@@ -83,7 +83,7 @@ describe('SoulstitchSpellsModal', () => {
 
   it('renders the selection view: header, spell description, enabled checkboxes, disabled-but-inert Apply, Cancel, and no result controls', () => {
     render(<SoulstitchSpellsModal {...makeProps()} />);
-    expect(screen.getByText('Soulstitch Spells')).toBeInTheDocument();
+    expect(screen.getByText('Sculpt Spells')).toBeInTheDocument();
     expect(screen.getByText('Fireball')).toBeInTheDocument();
     expect(screen.getByText(/automatically succeed on saving throws and take no damage\./)).toBeInTheDocument();
     expect(screen.getByText('Selected: 0 / 2')).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe('SoulstitchSpellsModal', () => {
     // are genuinely absent, not passed as explicit undefined
     render(
       <SoulstitchSpellsModal
-        action={{ name: 'Soulstitch Spells', automation: { type: 'soulstitch_spells' } }}
+        action={{ name: 'Sculpt Spells', automation: { type: 'passive_rule', effect: 'sculpt_spells_allies_auto_save' } }}
         playerStats={{ name: 'Wizard1', level: 5 }}
         campaignName="test-campaign"
         onClose={vi.fn()}
@@ -362,13 +362,14 @@ describe('SoulstitchSpellsModal', () => {
   // Escaped-render regression (injection-audit Wave C #17, 2026-12-15): the
   // result face renders the handler description as JSX text (the old
   // dangerouslySetInnerHTML sink is gone) — markup-laden chosen-creature
-  // names (the GM-authored-data face soulstitchSpellsHandler interpolates via
-  // selectedNames.join) must render LITERALLY, never as injected elements.
+  // names (the GM-authored-data face sculptSpellsHandler's
+  // applySoulstitchSelection interpolates via selectedNames.join) must render
+  // LITERALLY, never as injected elements.
   // Mutant-discriminating against a sink regression: the raw literal copy
   // fails getByText (text split across injected elements) and the element
   // census bites independently.
   it('result copy escapes markup in the chosen creature names — literal text, zero element injection', async () => {
-    const hostile = 'Soulstitch Spells: <b>Bolgor</b>, <i>Goblin Acolyte</i> automatically succeed on saves and take no damage.';
+    const hostile = 'Sculpt Spells: <b>Bolgor</b>, <i>Goblin Acolyte</i> automatically succeed on saves and take no damage.';
     applySoulstitchSelection.mockResolvedValue(stampResult(hostile));
     const { container } = render(<SoulstitchSpellsModal {...makeProps()} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));

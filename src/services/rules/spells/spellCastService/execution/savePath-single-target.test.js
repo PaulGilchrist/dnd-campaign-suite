@@ -7,7 +7,7 @@
 /*  overwrite (and verbatim passthrough when absent — overlay-armed     */
 /*  producer); pre-baked Empowered Evocation consumption (ONE shared    */
 /*  roll, no refold); overchannel routing to the maximized roller +     */
-/*  lv0 slotLevel survival; roller-falsy swallow; soulstitch tuple/     */
+/*  lv0 slotLevel survival; roller-falsy swallow; sculpt tuple/     */
 /*  stamp/non-array/throw-catch; Vicious Mockery local-predicate        */
 /*  stamps; dc ??-chain precedence bytes; innate-sorcery +1; heighten   */
 /*  ride; school fallback arms; isCantrip; #1494 guard-first decline.   */
@@ -15,12 +15,12 @@
 /*  OWNED ELSEWHERE (cited, not re-grown): AoE lanes → savePath-aoe-*;  */
 /*  damageCalculation bake UNIT → damageCalculation-cla120.test.js;     */
 /*  hub chain / auto-miss / caller dc gate → spellCastService.test.js;  */
-/*  soulstitch rider itself → postCastRiderService.test.js; VM          */
+/*  sculpt rider itself → postCastRiderService.test.js; VM          */
 /*  consumer-side gate → handleNpcSaveDamage.viciousMockery.test.js.    */
 /*                                                                      */
 /*  MOCKS: diceRoller (bare vi.fn — every test installs explicit        */
 /*  byte-faithful results, no canned default absorbs an accidental      */
-/*  roll); postCastRiderService (triggerSoulstitchSpells used; EE       */
+/*  roll); postCastRiderService (triggerSculptSpells used; EE       */
 /*  getters are graph-required stubs, never called here);               */
 /*  damageUtils.getCombatContext (null stub — AoE-only on this lane);   */
 /*  useRuntimeState (transitive load-safety only). rangeValidation and  */
@@ -48,7 +48,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 }));
 
 vi.mock('../../postCastRiderService.js', () => ({
-  triggerSoulstitchSpells: vi.fn(),
+  triggerSculptSpells: vi.fn(),
   getEmpoweredEvocationFeatures: vi.fn(),
   getEmpoweredEvocationIntModifier: vi.fn(),
 }));
@@ -63,7 +63,7 @@ vi.mock('../../../combat/damageUtils.js', () => ({
 
 const { handleSavePath } = await import('./savePath.js');
 const { rollExpression, rollExpressionMaximized } = await import('../../../../dice/diceRoller.js');
-const { triggerSoulstitchSpells } = await import('../../postCastRiderService.js');
+const { triggerSculptSpells } = await import('../../postCastRiderService.js');
 
 /* ------------------------------------------------------------------ */
 /*  Disk fixtures — existence-verified, both rulesets                  */
@@ -136,7 +136,7 @@ const rollerResult = (total, rolls, modifier, formula) => ({ total, rolls, modif
 describe('savePath.js — single-target save lane', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    triggerSoulstitchSpells.mockResolvedValue([]);
+    triggerSculptSpells.mockResolvedValue([]);
   });
 
   it('ships an N=1 full-exact rollDamage payload in cast order with no popup, and metaCtx.targetName overwrites getTargetInfo().name', async () => {
@@ -146,8 +146,8 @@ describe('savePath.js — single-target save lane', () => {
     const result = await handleSavePath(args);
 
     expect(result).toBeUndefined();
-    // CLA-321 stamp-before-resolution: soulstitch → target lookup → roll → dispatch.
-    expect(triggerSoulstitchSpells.mock.invocationCallOrder[0]).toBeLessThan(args.getTargetInfo.mock.invocationCallOrder[0]);
+    // CLA-321 stamp-before-resolution: sculpt trigger → target lookup → roll → dispatch.
+    expect(triggerSculptSpells.mock.invocationCallOrder[0]).toBeLessThan(args.getTargetInfo.mock.invocationCallOrder[0]);
     expect(args.getTargetInfo.mock.invocationCallOrder[0]).toBeLessThan(rollExpression.mock.invocationCallOrder[0]);
     expect(rollExpression.mock.invocationCallOrder[0]).toBeLessThan(args.rollDamage.mock.invocationCallOrder[0]);
     expect(args.getTargetInfo).toHaveBeenCalledTimes(1);
@@ -269,7 +269,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(sprayCtx.isCantrip).toBe(true);
   });
 
-  it('silently skips rollDamage when the roller returns falsy, after soulstitch and target resolution already fired', async () => {
+  it('silently skips rollDamage when the roller returns falsy, after the sculpt trigger and target resolution already fired', async () => {
     const args = makeArgs();
     rollExpression.mockReturnValue(null);
 
@@ -278,22 +278,22 @@ describe('savePath.js — single-target save lane', () => {
     expect(result).toBeUndefined();
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(args.rollDamage).not.toHaveBeenCalled();
-    expect(triggerSoulstitchSpells).toHaveBeenCalledTimes(1);
+    expect(triggerSculptSpells).toHaveBeenCalledTimes(1);
     expect(args.getTargetInfo).toHaveBeenCalledTimes(1);
   });
 
-  it('soulstitch: array selection rides the 5-arg tuple with identity and stamps soulstitchCast true; non-array degrades to present-false; rejection logs the exact console tuple and the cast survives to exactly one rollDamage', async () => {
+  it('sculpt trigger: array selection rides the 5-arg tuple with identity and stamps soulstitchCast true; non-array degrades to present-false; rejection logs the exact console tuple and the cast survives to exactly one rollDamage', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     // Arm 1: array selection — tuple identity (fullSpell, metaCtx, playerStats, campaign, map).
     const selection = ['Fireball'];
     const args = makeArgs();
-    triggerSoulstitchSpells.mockResolvedValue(selection);
+    triggerSculptSpells.mockResolvedValue(selection);
     rollExpression.mockReturnValue(rollerResult(10, [4, 6], 0, '2d10'));
 
     await handleSavePath(args);
 
-    const call = triggerSoulstitchSpells.mock.calls[0];
+    const call = triggerSculptSpells.mock.calls[0];
     expect(call).toHaveLength(5);
     expect(call[0]).toBe(args.fullSpell);
     expect(call[1]).toBe(args.metaCtx);
@@ -304,7 +304,7 @@ describe('savePath.js — single-target save lane', () => {
 
     // Arm 2: non-array result (selector-less caster) → [] → soulstitchCast
     // false, KEY PRESENT (toStrictEqual vs absent).
-    triggerSoulstitchSpells.mockResolvedValue(undefined);
+    triggerSculptSpells.mockResolvedValue(undefined);
     const args2 = makeArgs();
 
     await handleSavePath(args2);
@@ -312,14 +312,14 @@ describe('savePath.js — single-target save lane', () => {
     expect(args2.rollDamage.mock.calls[0][0].context).toHaveProperty('soulstitchCast', false);
 
     // Arm 3: rejection — logged loudly, cast survives to exactly one rollDamage.
-    const err = new Error('Soulstitch failed');
-    triggerSoulstitchSpells.mockRejectedValue(err);
+    const err = new Error('Sculpt failed');
+    triggerSculptSpells.mockRejectedValue(err);
     const args3 = makeArgs();
 
     await handleSavePath(args3);
 
     expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy).toHaveBeenCalledWith('[spellCast] Soulstitch Spells trigger failed:', err);
+    expect(consoleSpy).toHaveBeenCalledWith('[spellCast] Sculpt Spells trigger failed:', err);
     expect(args3.rollDamage).toHaveBeenCalledTimes(1);
     expect(args3.rollDamage.mock.calls[0][0].context.soulstitchCast).toBe(false);
     consoleSpy.mockRestore();

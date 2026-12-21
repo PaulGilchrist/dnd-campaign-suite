@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, addElementalAbsorptionResistances, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
+import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, resolveSaveLaneDefenses, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
 import { registerTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
@@ -64,7 +64,7 @@ const ELEMENT_DESCRIPTIONS = {
     Thunder: '5-ft radius burst of sonic energy. Constitution save or 1d6 thunder damage (half on save) and pushed 10 ft.',
 };
 
-function resolveNpcDamageResult({ combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, playerStatsName, campaignName, actionName }) {
+async function resolveNpcDamageResult({ combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, playerStatsName, campaignName, actionName, auraCharacters }) {
     const logEntry = {
         type: 'roll',
         characterName: playerStatsName,
@@ -83,12 +83,13 @@ function resolveNpcDamageResult({ combatSummary, characters, target, targetName,
     const damageRoll = rollExpression(elementData.damage);
     const rawDamage = damageRoll?.total ?? 0;
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
-    // W8(a) owner ruling (2026-12-18): fold the armed Elemental Absorption
-    // (MA-0681) instance-resistance into the lane's OWN pre-reduction — the
-    // engine's NPC fold twin — so a save instance is halved exactly as the
-    // attack lane's canonical pipeline halves it.
-    const absorptionResistances = addElementalAbsorptionResistances(target.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: target.immunities || [] });
+    // B2-8 owner ruling (2026-12-20): the lane's pre-reduction folds the FULL
+    // canonical runtime source list (the W8(a) armed-absorption fold extended:
+    // aura resistances · silence thunder immunity · the NPC absorption channel)
+    // — the same readers, merge order, and immunity-beats-resistance semantics
+    // the attack lane's canonical pipeline uses (resolveSaveLaneDefenses).
+    const { resistances, immunities } = await resolveSaveLaneDefenses({ creature: target, campaignName, characters: auraCharacters });
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances, immunities });
     const finalDamage = resResult.finalDamage;
 
     // fixpass#645 (DOUBLE-RESISTANCE): finalDamage above is ALREADY resistance-reduced, so
@@ -159,16 +160,16 @@ function resolveNpcSpeedReductionResult({ targetName, saveRoll, saveTotal, saveB
     };
 }
 
-function resolveNpcPushDamage({ elementData, success, target, targetName, campaignName }) {
+async function resolveNpcPushDamage({ elementData, success, target, campaignName, auraCharacters }) {
     const damageRoll = rollExpression(elementData.damage);
     const rawDamage = damageRoll?.total ?? 0;
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
-    // W8(a) owner ruling (2026-12-18): same armed-absorption fold + marker
-    // convention as resolveNpcDamageResult — the fold halves the save instance
-    // exactly as the attack lane's pipeline would; the apply carries
-    // preResistanceRawDamage so the absorption consumer sees/consumes.
-    const absorptionResistances = addElementalAbsorptionResistances(target.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: target.immunities || [] });
+    // B2-8 owner ruling (2026-12-20): same full canonical fold as
+    // resolveNpcDamageResult — the fold halves the save instance exactly as the
+    // attack lane's pipeline would; the apply carries preResistanceRawDamage so
+    // the absorption consumer sees/consumes.
+    const { resistances, immunities } = await resolveSaveLaneDefenses({ creature: target, campaignName, characters: auraCharacters });
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances, immunities });
     return { damageRoll, rawDamage, damageAfterSave, finalDamage: resResult.finalDamage };
 }
 
@@ -193,7 +194,7 @@ function applyNpcPush({ targetName, elementData, actionName, campaignName }) {
     });
 }
 
-function resolveNpcPushResult({ combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, playerStatsName, campaignName, actionName }) {
+async function resolveNpcPushResult({ combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, playerStatsName, campaignName, actionName, auraCharacters }) {
     const logEntry = {
         type: 'roll',
         characterName: playerStatsName,
@@ -209,7 +210,7 @@ function resolveNpcPushResult({ combatSummary, characters, target, targetName, s
         timestamp: Date.now(),
     };
 
-    const { damageRoll, rawDamage, damageAfterSave, finalDamage } = resolveNpcPushDamage({ elementData, success, target, targetName, campaignName });
+    const { damageRoll, rawDamage, damageAfterSave, finalDamage } = await resolveNpcPushDamage({ elementData, success, target, targetName, campaignName, auraCharacters });
 
     // fixpass#645: same convention as resolveNpcDamageResult — resolveNpcPushDamage
     // pre-reduced resistance locally, so ignoreResistance:true (the engine must not halve twice).
@@ -276,7 +277,7 @@ function queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, pla
     return null;
 }
 
-function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName }) {
+async function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName, characters }) {
     // run2#1977 leg (a) FIXED — NO re-roll. This lane's damage was rolled ONCE
     // at queue time (queuePlayerSavePrompt) and round-trips on the event echo
     // (SavePromptModal buildResultDispatchDetail echoes current.rawDamage). The
@@ -290,19 +291,28 @@ function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, raw
     // is frozen in this file), so the echoed total IS the die face.
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
     const targetCreature = combatSummary.creatures.find(c => c.name === targetName);
-    // W8(a) owner ruling (2026-12-18): same armed-absorption fold + marker convention
-    // as the NPC sites — the fold is uniform (a player target's engine-side generic
-    // buff channel folds absorption types too, so the save lane mirrors it).
-    const absorptionResistances = addElementalAbsorptionResistances(targetCreature?.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
-    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: absorptionResistances, immunities: (targetCreature?.immunities || []) });
+    // B2-8 owner ruling (2026-12-20): same full canonical fold as the NPC
+    // sites — the player branch folds the generic buff resistanceTypes +
+    // epitome + Boon/Elemental-Affinity chooser channels (all damage-type
+    // scoped, no attack qualifier) plus the Silence thunder immunity and the
+    // aura resistances. A target row missing at resolve time keeps the lane's
+    // pre-B2-8 tolerant read (empty defenses — the engine apply refuses a
+    // missing creature on its own).
+    const { resistances, immunities } = targetCreature
+        ? await resolveSaveLaneDefenses({ creature: targetCreature, campaignName, characters })
+        : { resistances: [], immunities: [] };
+    const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances, immunities });
     const finalDamage = resResult.finalDamage;
 
-    const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
+    // B2-8: the combatSummary player stubs feed the ENGINE apply's characters
+    // option (ignoreResistance:true — the engine re-reads defenses itself);
+    // the FULL-stat characters prop rides the fold above (auraCharacters).
+    const summaryCharacters = combatSummary.creatures.filter(c => c.type === 'player') || [];
     // fixpass#645: same convention as resolveNpcDamageResult — the resistance pre-reduction
     // above is the ONLY halving, so ignoreResistance:true (the engine must not halve twice).
     // W8(a): the preResistanceRawDamage marker tells consumeElementalAbsorptionOnApply the
     // halving already happened upstream, so an armed absorption sees/consumes on save damage.
-    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerName, suppressHpLog: false });
+    applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: summaryCharacters, ignoreResistance: true, preResistanceRawDamage: damageAfterSave, attackerName: playerName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
     logEntry.rolls = [rawDamage];
@@ -557,7 +567,7 @@ function ElementalSummaryResults({ results }) {
     );
 }
 
-function ElementalAttunementModal({ action, playerStats, campaignName, mapName, activeOverlay, onClose }) {
+function ElementalAttunementModal({ action, playerStats, campaignName, mapName, activeOverlay, onClose, characters }) {
     const [phase, setPhase] = useState('element');
     const [chosenElement, setChosenElement] = useState(null);
     const [targets, setTargets] = useState([]);
@@ -655,7 +665,13 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                 return { status: 'noCombat', results: [], prompts: [] };
             }
 
-            const characters = combatSummary.creatures.filter(c => c.type === 'player') || [];
+            // B2-8: the combatSummary player stubs feed the ENGINE apply's
+            // characters option (ignoreResistance:true — the engine re-reads
+            // defenses itself); the FULL-stat characters prop rides npcCtx as
+            // auraCharacters so the lane's own fold can consult the aura
+            // holders' computedStats (the stubs carry none — the aura fold is
+            // inert on them, CLA-237 family).
+            const summaryCharacters = combatSummary.creatures.filter(c => c.type === 'player') || [];
 
             for (const targetName of selectedNames) {
                 const target = combatSummary.creatures.find(c => c.name === targetName);
@@ -672,17 +688,17 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                     const saveRoll = Math.floor(Math.random() * 20) + 1;
                     const saveTotal = saveRoll + saveBonus;
                     const success = saveTotal >= saveDc;
-                    const npcCtx = { combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, chosenElement, playerStatsName: playerStats.name, campaignName, actionName: action.name };
+                    const npcCtx = { combatSummary, characters: summaryCharacters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, chosenElement, playerStatsName: playerStats.name, campaignName, actionName: action.name, auraCharacters: characters };
                     // Thunder dispatch fix (effect BEFORE damage): Thunder carries BOTH damage and
                     // effect:'push', and resolveNpcPushResult composes the two in one lane (damage
                     // roll + applyNpcPush on a failed save + the save-damage log row). Damage-first
                     // used to strand the whole push chain for EVERY element. An
                     // unrecognised effect falls through to the damage branch.
-                    const effectResult = resolveNpcEffectResult(elementData, npcCtx);
+                    const effectResult = await resolveNpcEffectResult(elementData, npcCtx);
                     if (effectResult) {
                         results.push(effectResult);
                     } else if (elementData?.damage) {
-                        results.push(resolveNpcDamageResult(npcCtx));
+                        results.push(await resolveNpcDamageResult(npcCtx));
                     }
                 } else {
                     const prompt = queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, playerStatsName: playerStats.name, elementData });
@@ -695,7 +711,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
         } catch (error) {
             return { status: 'failed', results, prompts, error };
         }
-    }, [campaignName, action.name, playerStats.name, chosenElement, elementData, saveType, saveDc]);
+    }, [campaignName, action.name, playerStats.name, chosenElement, elementData, saveType, saveDc, characters]);
 
     // W10(a) family face 3 failure handling: console disclosure + the
     // table-visible refusal-family log row (EAQ-2 discipline — the failure face
@@ -894,7 +910,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
 
     useEffect(() => {
         if (pendingPrompts.length === 0) return;
-        const handleSaveEvent = (event) => {
+        const handleSaveEvent = async (event) => {
             const detail = event.detail;
             if (!detail || !detail.promptId) return;
 
@@ -974,7 +990,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
             // registerTargetEffect lane as the NPC face — the fixpass#35 documented gap is
             // CLOSED; the damage-first ordering stands.
             if (elementData?.damage) {
-                applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName: playerStats.name });
+                await applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName: playerStats.name, characters });
                 // Player-side push resolver (Wave 7(a) ruling): AFTER the damage (the
                 // adjudicated damage-first order). The resolver's own `!success` +
                 // push-effect gate mirrors the NPC face's push lane — Thunder's 10 ft
@@ -1009,7 +1025,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
             window.removeEventListener('save-result', handleSaveEvent);
             window.removeEventListener('save-dismissed', handleDismissedEvent);
         };
-    }, [pendingPrompts.length, campaignName, action.name, playerStats.name, chosenElement, elementData, saveType, saveDc, pendingPrompts]);
+    }, [pendingPrompts.length, campaignName, action.name, playerStats.name, chosenElement, elementData, saveType, saveDc, pendingPrompts, characters]);
 
     const handleSkip = useCallback(() => {
         onClose();

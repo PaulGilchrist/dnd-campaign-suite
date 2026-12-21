@@ -59,10 +59,14 @@ function makeCtx(overrides = {}) {
 // (armed this round, no BA press stamp, latch unset, no existing condition meta).
 function armStore({ round, armed = round, ba = null, used = null, meta = null }) {
   getCurrentCombatRound.mockReturnValue(round);
+  // B5-1 convergence (2026-12-20): the arm markers + the once-per-turn latch
+  // are the canonical { round, activeCreature } records — seed the record shape
+  // (holder = 'Monk1'); null = unset (the reader's provably-finite null leg).
+  const latch = (r) => (r == null ? null : { round: r, activeCreature: 'Monk1' });
   getRuntimeValue.mockImplementation((_store, key) => {
-    if (key === '_attackActionTakenRound') return armed;
-    if (key === '_bonusActionAttackRound') return ba;
-    if (key === '_Grappler_usedRound') return used;
+    if (key === '_attackActionTakenRound') return latch(armed);
+    if (key === '_bonusActionAttackRound') return latch(ba);
+    if (key === '_Grappler_usedRound') return latch(used);
     if (key === 'activeConditionMeta') return meta;
     return null;
   });
@@ -131,7 +135,7 @@ describe('grappler — qualifying Attack-action unarmed hit', () => {
     expect(setRuntimeValue).toHaveBeenCalledTimes(2);
     expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'Bandit 1', 'activeConditionMeta',
       { grappled: { source: 'Grappler' } }, 'test-campaign');
-    expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'Monk1', '_Grappler_usedRound', 3, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'Monk1', '_Grappler_usedRound', { round: 3, activeCreature: 'Monk1' }, 'test-campaign');
 
     expect(addEntry).toHaveBeenCalledTimes(1);
     const [campaign, applied] = addEntry.mock.calls[0];
@@ -156,7 +160,7 @@ describe('grappler — qualifying Attack-action unarmed hit', () => {
     armStore({ round: 4, meta: { grappled: { source: 'Grappler' } } });
     await grappler.handler(makeCtx(), { total: 6 });
     expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'activeConditionMeta')).toHaveLength(0);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Monk1', '_Grappler_usedRound', 4, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Monk1', '_Grappler_usedRound', { round: 4, activeCreature: 'Monk1' }, 'test-campaign');
   });
 });
 
@@ -177,6 +181,37 @@ describe('grappler — RAW gate battery (refusal, zero side-effect)', () => {
     expect(getCombatContext).not.toHaveBeenCalled(); // gate short-circuits before target resolution
     expect(addCondition).not.toHaveBeenCalled();
     expectRefused(reason);
+  });
+
+  // B5-1 NaN gate (fleet #849 shape): a corrupt _Grappler_usedRound fails CLOSED
+  // ('once_per_turn' refusal, zero writes, one loud console.error) — the OLD bare
+  // `=== round` read FAILED OPEN (a corrupt stamp read "not used" and Punch and
+  // Grab re-fired). The gate-1 arm markers are held valid so the corrupt face is
+  // isolated to the used latch.
+  it('round-latch NaN gate: a corrupt _Grappler_usedRound fails closed — once_per_turn refusal, zero writes, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      getCurrentCombatRound.mockReturnValue(3);
+      for (const face of ['grappler', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        getRuntimeValue.mockImplementation((_store, key) => {
+          if (key === '_attackActionTakenRound') return { round: 3, activeCreature: 'Monk1' };
+          if (key === '_bonusActionAttackRound') return null;
+          if (key === '_Grappler_usedRound') return face;
+          return null;
+        });
+        errSpy.mockClear();
+        addEntry.mockClear();
+        const res = await grappler.handler(makeCtx(), { total: 6 });
+        expect(res).toEqual({ data: { total: 6 } });
+        expect(getCombatContext).not.toHaveBeenCalled(); // gate short-circuits before target resolution
+        expect(setRuntimeValue).not.toHaveBeenCalled(); // zero writes (no grapple, no latch)
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1].reason).toBe('once_per_turn');
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });
 

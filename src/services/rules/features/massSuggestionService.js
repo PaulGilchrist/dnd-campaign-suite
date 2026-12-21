@@ -36,7 +36,15 @@ export async function triggerMassSuggestion(spell, metaCtx, playerStats, campaig
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // B2-4: metaCtx.characters — the caller's roster, transported like the
+        // stinking-cloud/charm-person lane and forwarded as the handler's 5th arg
+        // — the cast-time charm-immunity gate (W12(a) precedent). Undefined when
+        // the cast flow supplies no roster; the oracle then enforces the monster
+        // face (monsters.json) only. NOTE: the live SHEET cast of Mass Suggestion
+        // routes through MassSuggestionModal.jsx (modalSpells.handleMassSuggestion
+        // intercepts at the early chain), which resolves saves inline — this
+        // service lane is the dispatch-table/automationRouter path.
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[massSuggestionService] Failed to execute ${spell.name} handler:`, e);

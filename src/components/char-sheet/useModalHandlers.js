@@ -101,7 +101,16 @@ export default function useModalHandlers({
         const newTotal = total + bonusTotal;
         const newRolls = [...rolls, ...bonusRolls];
         if (oncePerTurnKey) {
-            setRuntimeValue(playerStats.name, oncePerTurnKey, getCurrentCombatRound(campaignName), campaignName);
+            // B5-1 convergence (2026-12-20): the canonical { round, activeCreature }
+            // record (activeCreature = the HOLDER, FT-082 / markOncePerTurn twin) —
+            // the reader (attackRollBonuses weaponHitBonusSpent, WAVE BATCH D) reads
+            // stored.round with the NaN-GATE fail-closed matrix. This writer formerly
+            // stamped a BARE round, so the record-only reader resolved it NaN and
+            // FAILED CLOSED — the weapon-hit bonus was refused for the REST of combat
+            // after the first modal confirm (Blessed/Elemental Strikes, the shipped
+            // " or "-damageType oncePerTurn rows). Same idiom as the divineFury /
+            // damageTypeModifier siblings below.
+            setRuntimeValue(playerStats.name, oncePerTurnKey, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
         }
         setModalState({ damageTypeChoice: null });
         setPendingDamage(null);

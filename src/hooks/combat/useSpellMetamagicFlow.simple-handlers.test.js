@@ -62,6 +62,8 @@ vi.mock('../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => ({
     // Goblin A is a dying PC (runtime 0 HP) so the SP-110 Spare the Dying gate arms pending.
     creatures: [{ name: 'Goblin A', type: 'player' }, { name: 'Goblin B' }],
+    // B4-6b: the confirm-lane cast-event stamp reads this cached-board round.
+    round: 3,
   })),
 }));
 
@@ -172,17 +174,18 @@ function makeSpell(overrides = {}) {
 }
 
 function renderFlow() {
+  const onExecute = vi.fn();
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
       playerStats: makePlayerStats(),
       campaignName: CAMPAIGN,
-      onExecute: vi.fn(),
+      onExecute,
       setSecondaryTargetModal: null,
       characters: [],
       setPopupHtml: vi.fn(),
     })
   );
-  return { result };
+  return { result, onExecute };
 }
 
 // One row per SIMPLE_SPELL_SPECS member owned by this flow lane.
@@ -290,7 +293,96 @@ describe('useSpellMetamagicFlow — simple handlers', () => {
       // No bypass-side state fields may ride the action (no inline publish).
       expect(action.buff).toBeUndefined();
       expect(action.targetEffects).toBeUndefined();
-      // Bypass call site performs zero direct store writes.
+      // Bypass call site performs zero direct store writes — the ONLY write is
+      // the B4-6b cast-event stamp (a campaign-level cast record, not
+      // spell-effect state; the census's zero-state law governs the effect
+      // lanes, and the stamp is the lane's #789 face, pinned below).
+      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      const castEventWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'lastSpellCast');
+      const effectWrites = setRuntimeValue.mock.calls.filter((c) => c[1] !== 'lastSpellCast');
+      expect(effectWrites).toEqual([]);
+      expect(castEventWrites).toEqual([[
+        'campaign',
+        'lastSpellCast',
+        { casterName: 'TestSorcerer', spellName: 'Slow', round: 3, timestamp: expect.any(Number) },
+        CAMPAIGN,
+      ]]);
+    });
+  });
+
+  // B4-6b (PP169/#398 Wave 19 — the CONFIRM-LANE gap): the gated picker-confirm
+  // lane bypasses executeSpellCast (CLA-033), so the runner stamps the campaign
+  // lastSpellCast record itself (useSimpleSpellHandlers.js
+  // stampConfirmLaneSpellCast — B4-6's blessHandler template mirrored at the
+  // runner layer) — the cast-event gate (reactionDamageHandler.js
+  // gateNearbySpellCast, the Mage Slayer face) now sees every gated spell
+  // family cast. Pins: the confirm face stamps the cached-board round; the
+  // SP-005 unpaid refusal stamps NOTHING (a blocked cast is not a cast); Skip
+  // stamps NOTHING; the onExecute hand-off lanes stamp NOTHING at the runner
+  // (the pipeline's central seam owns their stamp — no double-stamp, and no
+  // phantom record when executeSpellCast's block checks refuse mid-execution).
+  describe('B4-6b cast-event stamp — gated confirm lane', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it('confirm stamps the campaign lastSpellCast record with the cached-board round', async () => {
+      const { result } = renderFlow();
+      await armPending(result, { spell: 'Bless', level: 1, key: 'Bless' });
+      await act(async () => {
+        await result.current.handleBlessConfirm(TARGETS);
+      });
+
+      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      // The stamp is the ONLY store write on this lane (the mocked apply fn
+      // writes none) — and it carries the SYNC cached-board round (3).
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+        casterName: 'TestSorcerer',
+        spellName: 'Bless',
+        round: 3,
+        timestamp: expect.any(Number),
+      }, CAMPAIGN);
+    });
+
+    it('SP-005 unpaid refusal stamps NOTHING — the refused cast never reached the runner', async () => {
+      const { prepareSpellCast } = await import('../../services/rules/spells/spellPreparationService.js');
+      vi.mocked(prepareSpellCast).mockResolvedValueOnce({ modifiedSpell: {}, metaCtx: { slotConsumed: false } });
+      const { result } = renderFlow();
+      await armPending(result, { spell: 'Bless', level: 1, key: 'Bless' });
+
+      let refusal;
+      await act(async () => {
+        refusal = await result.current.handleBlessConfirm(TARGETS);
+      });
+
+      expect(refusal).toContain('refused');
+      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('skip stamps NOTHING — a dismissal is not a cast', async () => {
+      const { result } = renderFlow();
+      await armPending(result, { spell: 'Bless', level: 1, key: 'Bless' });
+      await act(async () => {
+        result.current.handleBlessSkip();
+      });
+
+      const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('onExecute hand-off (cureWounds): the runner stamps NOTHING — the central seam owns the stamp (no double-stamp)', async () => {
+      const { result, onExecute } = renderFlow();
+      await armPending(result, { spell: 'Cure Wounds', level: 1, key: 'CureWounds' });
+      await act(async () => {
+        await result.current.handleCureWoundsConfirm({ targetName: 'Goblin A' });
+      });
+
+      // The hand-off ran (onExecute → castAction → executeSpellCast, which
+      // stamps at the central seam in production) — and the runner itself
+      // wrote NOTHING to the store: no twin record, no phantom face.
+      expect(onExecute).toHaveBeenCalledTimes(1);
       const { setRuntimeValue } = await import('../runtime/useRuntimeState.js');
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });

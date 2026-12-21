@@ -1,5 +1,5 @@
 import { rollExpression, rollExpressionMaximized } from '../../../../dice/diceRoller.js';
-import { triggerSoulstitchSpells } from '../../postCastRiderService.js';
+import { triggerSculptSpells } from '../../postCastRiderService.js';
 import { rangeToFeet } from '../../../combat/rangeValidation.js';
 import { getCombatContext } from '../../../combat/damageUtils.js';
 import { computeEmpoweredEvocation } from './damageCalculation.js';
@@ -17,12 +17,12 @@ async function handleSavePath(opts) {
     // cast so single-target save consumers consume (clear) the stamp at cast resolution.
     let soulstitchSelection = [];
     try {
-        const soulstitchResult = await triggerSoulstitchSpells(fullSpell, metaCtx, playerStats, campaignName, mapName);
+        const soulstitchResult = await triggerSculptSpells(fullSpell, metaCtx, playerStats, campaignName, mapName);
         if (Array.isArray(soulstitchResult)) {
             soulstitchSelection = soulstitchResult;
         }
     } catch (e) {
-        console.error('[spellCast] Soulstitch Spells trigger failed:', e);
+        console.error('[spellCast] Sculpt Spells trigger failed:', e);
     }
 
     // AoE spells without dedicated automation: show modal for creature selection

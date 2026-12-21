@@ -103,6 +103,16 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
   applyManeuveringAllyGrant: vi.fn(),
 }));
 
+// B4-8 (2026-12-20) mock-completeness repair (cantripPicker template) — the seam's
+// executeActionManeuvers import (B4-4b spend-on-confirm) transitively loads
+// combatSuperiorityUtils → applyDamage → sleepService → automation/index, which
+// reads `handle` off the combatSuperiorityHandler mock above (absent → vitest
+// collection error). This test never confirms a Maneuvering Attack
+// (spendSuperityDieOnConfirm), so the chain-root module is mocked at the boundary.
+vi.mock('../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js', () => ({
+  spendSuperityDieOnConfirm: vi.fn(),
+}));
+
 vi.mock('../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve({})),
 }));

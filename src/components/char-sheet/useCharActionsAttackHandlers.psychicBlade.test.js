@@ -121,7 +121,7 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
         useCharActionsAttackHandlers(deps).handleAttackClick(row);
 
         expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
-        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_PsychicBlade_attack_round', 5, campaignName);
+        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_PsychicBlade_attack_round', { round: 5, activeCreature: playerName }, campaignName);
         // The gate must not burn the second-blade latch on an Action row.
         expect(deps.setRuntimeValue).not.toHaveBeenCalledWith(playerName, '_PsychicBlade_secondBlade_round', expect.anything(), campaignName);
         expect(deps.setPopupHtml).not.toHaveBeenCalled();
@@ -131,7 +131,7 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
 
     it.each([
         ['no blade attack stamped yet this round', {}],
-        ['blade attack stamped on a stale earlier round', { '_PsychicBlade_attack_round': 1 }],
+        ['blade attack stamped on a stale earlier round', { '_PsychicBlade_attack_round': { round: 1, activeCreature: playerName } }],
     ])('refuses the second-blade Bonus Action with the manifest popup — %s', (_case, storeOverrides) => {
         getCurrentCombatRound.mockReturnValue(4);
         const deps = createDeps({ getRuntimeValue: makeRuntimeStore(storeOverrides) });
@@ -147,7 +147,7 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
 
     it('refuses a second same-round second-blade attack — the consumed latch, no roll, zero writes', () => {
         const deps = createDeps({
-            getRuntimeValue: makeRuntimeStore({ '_PsychicBlade_attack_round': 3, '_PsychicBlade_secondBlade_round': 3 }),
+            getRuntimeValue: makeRuntimeStore({ '_PsychicBlade_attack_round': { round: 3, activeCreature: playerName }, '_PsychicBlade_secondBlade_round': { round: 3, activeCreature: playerName } }),
         });
 
         useCharActionsAttackHandlers(deps).handleAttackClick(makeBonusBladeRow());
@@ -158,9 +158,35 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
         expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     });
 
+    // B5-1 NaN gate (fleet #849 shape): a corrupt second-blade latch fails CLOSED
+    // (the spent popup, one loud console.error, zero writes) — the OLD bare
+    // `=== currentRound` read FAILED OPEN (NaN === round is false → the gate fell
+    // through and could allow a second blade off a corrupt latch).
     it.each([
-        ['armed fresh in the same round', 3, { '_PsychicBlade_attack_round': 3 }],
-        ['re-armed on a fresh round while the old latch sits on round 1', 4, { '_PsychicBlade_attack_round': 4, '_PsychicBlade_secondBlade_round': 1 }],
+        ['a non-numeric string', 'blade'],
+        ['a bare number', 1],
+        ['a corrupt-.round record', { round: 'abc' }],
+        ['a literal NaN', { round: NaN }],
+        ['an infinite number', { round: Infinity }],
+    ])('second-blade NaN gate: a corrupt _PsychicBlade_secondBlade_round (%s) fails closed — spent popup, one loud console.error, zero writes', (_label, face) => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const deps = createDeps({
+                getRuntimeValue: makeRuntimeStore({ '_PsychicBlade_secondBlade_round': face }),
+            });
+            useCharActionsAttackHandlers(deps).handleAttackClick(makeBonusBladeRow());
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(POPUP_SPENT);
+            expect(deps.rollAttack).not.toHaveBeenCalled();
+            expect(deps.setRuntimeValue).not.toHaveBeenCalled(); // zero writes
+            expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+        } finally {
+            errSpy.mockRestore();
+        }
+    });
+
+    it.each([
+        ['armed fresh in the same round', 3, { '_PsychicBlade_attack_round': { round: 3, activeCreature: playerName } }],
+        ['re-armed on a fresh round while the old latch sits on round 1', 4, { '_PsychicBlade_attack_round': { round: 4, activeCreature: playerName }, '_PsychicBlade_secondBlade_round': { round: 1, activeCreature: playerName } }],
     ])('allows the second-blade Bonus Action once and consumes the latch — %s', async (_case, round, storeOverrides) => {
         getCurrentCombatRound.mockReturnValue(round);
         const row = makeBonusBladeRow();
@@ -169,7 +195,7 @@ describe('CLA-274 Psychic Blades second-blade gating', () => {
         useCharActionsAttackHandlers(deps).handleAttackClick(row);
 
         expect(deps.setPopupHtml).not.toHaveBeenCalled();
-        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_PsychicBlade_secondBlade_round', round, campaignName);
+        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_PsychicBlade_secondBlade_round', { round, activeCreature: playerName }, campaignName);
         // Positive-leg-gated absence: the click ran through the full stamp block
         // (FT-036 _bonusActionAttackRound + the consumed second-blade latch), so
         // the missing psionic keys are real zero-cost gating, not a short-circuit.

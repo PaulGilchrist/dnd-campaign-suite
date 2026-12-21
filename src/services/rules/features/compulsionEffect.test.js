@@ -26,6 +26,7 @@ import { addEntry } from '../../ui/logService.js';
 import { addExpiration } from '../effects/expirations.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { isCharmedImmune } from './charmImmunity.js';
 
 vi.mock('../combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
@@ -50,6 +51,14 @@ vi.mock('../../combat/conditions/conditionSaveService.js', () => ({
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
+}));
+
+// B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
+// file owns the service's CONSULTATION of the gate (immune → auto-success), not
+// the oracle's two faces (charmImmunity.test.js owns those). Default false keeps
+// every pre-existing pin byte-identical (resetAllMocks restores this factory impl).
+vi.mock('./charmImmunity.js', () => ({
+    isCharmedImmune: vi.fn(() => Promise.resolve(false)),
 }));
 
 describe('applyCompulsionEffect (multi-target confirm lane)', () => {
@@ -120,6 +129,42 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
             disadvantage: false,
             condition: 'charmed',
         });
+    });
+
+    // ── B2-4 charm-immunity-service-law (W12(a) precedent) ───────────────────
+    it('a charm-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success, counted saved, NO charmed/expiration write', async () => {
+        isCharmedImmune.mockResolvedValue(true);
+
+        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+
+        // The oracle is consulted with the NAME row (no cs row — this lane's
+        // fetch-times-1 ledger pin forbids an extra getCombatContext read).
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' });
+        // No save prompt is armed for an immune target.
+        expect(createSaveListener).not.toHaveBeenCalled();
+        // Auto-success save_result; NO charmed condition, NO expiration.
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'save_result',
+            rollType: 'save-compulsion',
+            targetName: 'Goblin',
+            success: true,
+            description: 'Goblin automatically succeeds on the save against Compulsion (immune to being charmed).',
+        }));
+        expect(addCondition).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        // The summary counts the immune target as saved (0 affected of 1).
+        expect(result.payload.description).toBe('0 of 1 target(s) affected by Compulsion and became Charmed.');
+    });
+
+    it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
+        isCharmedImmune.mockResolvedValue(false);
+        seedSaves(['Goblin']);  // Goblin fails its save
+
+        await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
+
+        expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' });
+        expect(createSaveListener).toHaveBeenCalled();
+        expect(addCondition).toHaveBeenCalled();
     });
 
     it('single failed save: pins every log entry, condition write, expiration and popup', async () => {

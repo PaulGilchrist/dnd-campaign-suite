@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 /*  savePath.js imports: diceRoller (NEVER rolled on the AoE lane —   */
 /*  mocked as bare vi.fn so an accidental cast-time roll is caught by  */
 /*  not.toHaveBeenCalled, not absorbed by a stubbed total),            */
-/*  postCastRiderService.triggerSoulstitchSpells + ./damageCalculation */
+/*  postCastRiderService.triggerSculptSpells + ./damageCalculation */
 /*  (REAL leaf — its computeEmpoweredEvocation pulls                   */
 /*  getEmpoweredEvocationFeatures/IntModifier from postCastRiderService */
 /*  and setRuntimeValue from useRuntimeState, so those mock exports are */
@@ -64,7 +64,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 }));
 
 vi.mock('../../postCastRiderService.js', () => ({
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve()),
+  triggerSculptSpells: vi.fn(() => Promise.resolve()),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }));
@@ -76,7 +76,7 @@ vi.mock('../../../combat/damageUtils.js', () => ({
 const { handleSavePath } = await import('./savePath.js');
 const { rollExpression, rollExpressionMaximized } = await import('../../../../dice/diceRoller.js');
 const { getCombatContext } = await import('../../../combat/damageUtils.js');
-const { triggerSoulstitchSpells } = await import('../../postCastRiderService.js');
+const { triggerSculptSpells } = await import('../../postCastRiderService.js');
 
 /* ------------------------------------------------------------------ */
 /*  DISK ROW — verbatim keys the span reads, copied from               */
@@ -187,7 +187,7 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
     vi.clearAllMocks();
     consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatContext.mockResolvedValue(null);
-    triggerSoulstitchSpells.mockImplementation(() => Promise.resolve());
+    triggerSculptSpells.mockImplementation(() => Promise.resolve());
     fetchSpy.mockImplementation(() => Promise.resolve({
       ok: false,
       json: () => Promise.resolve({ overlays: [] }),
@@ -211,7 +211,7 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
   it('ships the full saveAttackAoe payload for the REAL disk 5e Fireball: uppercase DEX byte, half-on-save dcSuccess, raw dice (never rolled here), exact key-set, identity refs — and discards an armed non-empty soulstitch selection', async () => {
     // Arm the chooser selection NON-EMPTY: the AoE lane must drop it —
     // the exact key-set below is the leak proof (M21).
-    triggerSoulstitchSpells.mockResolvedValue(['Choice A', 'Choice B']);
+    triggerSculptSpells.mockResolvedValue(['Choice A', 'Choice B']);
     const args = makeSavePathArgs();
     const playerStats = args.playerStats;
 
@@ -261,7 +261,7 @@ describe('savePath.js — damageful AoE save path → saveAttackAoe payload + ov
     // fires first with the exact 5-arg tuple (#1480 ordered-tap form) and
     // its non-empty result touches nothing else on this lane.
     expect(getCombatContext.mock.calls).toEqual([['test-campaign']]);
-    expect(triggerSoulstitchSpells.mock.calls).toEqual([[DISK_FIREBALL_5E, {}, playerStats, 'test-campaign', null]]);
+    expect(triggerSculptSpells.mock.calls).toEqual([[DISK_FIREBALL_5E, {}, playerStats, 'test-campaign', null]]);
     expect(fetchSpy).not.toHaveBeenCalled(); // no overlay target → no network
   });
 

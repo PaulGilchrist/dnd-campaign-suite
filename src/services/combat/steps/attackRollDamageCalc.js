@@ -163,7 +163,12 @@ export function buildSneakAttackStep() {
           formula += ` + ${wasCrit ? markCritDoubledGroups(sneakFormula) : sneakFormula} [Sneak Attack]`;
           total += result.total;
           rolls = [...rolls, ...result.rolls];
-          await setRuntimeValue(ctx.playerStats.name, '_SneakAttack_usedRound', getCurrentCombatRound(ctx.campaignName), ctx.campaignName);
+          // B5-1 convergence (2026-12-20): canonical { round, activeCreature } record
+          // (activeCreature = the HOLDER, FT-082 / markOncePerTurn twin). The gate
+          // reader (contextBuilder-sync computeSneakAttackDice) reads stored.round with
+          // the NaN-GATE fail-closed matrix. The stamp is post-damage (no CLAIM
+          // semantics) — the server latch guard's first-write-wins face is inert here.
+          await setRuntimeValue(ctx.playerStats.name, '_SneakAttack_usedRound', { round: getCurrentCombatRound(ctx.campaignName), activeCreature: ctx.playerStats.name }, ctx.campaignName);
         }
       }
 

@@ -279,7 +279,7 @@ assign(ROUTES, pushTo('passives'), [
     'dark_ones_luck', 'superior_hunter_prey',
     'stroke_of_luck', 'supreme_sneak', 'save_proficiency', 'expert_divination',
     'radiant_soul', 'hurl_through_hell', 'create_thrall_temp_hp', 'arcane_ward',
-    'potent_cantrip', 'soulstitch_spells', 'empowered_evocation', 'improved_illusions',
+    'potent_cantrip', 'empowered_evocation', 'improved_illusions',
     'overchannel', 'pass_without_trace', 'wild_magic_surge', 'wild_magic_tamed',
     'feats_of_chaos', 'phantasmal_creatures', 'shadow_arts',
 ])

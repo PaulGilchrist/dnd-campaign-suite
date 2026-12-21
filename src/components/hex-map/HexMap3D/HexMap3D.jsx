@@ -43,6 +43,17 @@ function HexMap3D({
                 setReady(true);
             } catch (e) {
                 console.error('[HexMap3D] Failed to initialize WebGL:', e);
+                // B7-B #45: a LATE init throw (after hex3dScene.init() has
+                // allocated the WebGLRenderer at hex3dScene.js:521 — e.g. the
+                // OrbitControls constructor or the sky-texture bake failing)
+                // leaves a live renderer + appended canvas that nothing else
+                // ever releases: the browser's ~16-context cap then starves
+                // every subsequent mount. dispose() is the release — idempotent
+                // (this.disposed guard) and partial-state safe (the unmount
+                // cleanup below already exercises dispose-on-partial). A throw
+                // BEFORE renderer allocation leaves this.renderer null and
+                // dispose is a no-op on that leg.
+                if (scene) scene.dispose();
                 if (!disposed) setInitError('WebGL is not available in this browser.');
             }
         })();

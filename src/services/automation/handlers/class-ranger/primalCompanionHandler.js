@@ -742,6 +742,17 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
     // action"), not the ranger who commanded it. This is the lane's commit
     // seam (the modal is the chooser; "the row is the commit" — the modal's
     // own #481-family comment), stamped alongside the command row below.
+    // Owner-rider B4-7b trace verdict (2026-12-20, Charter Class-C AUTO-WAVE
+    // follow-on #2): the no_opportunity_attacks te is deliberately NOT written
+    // here — the companion exists only as a combatSummary creature (never a map
+    // token; the summon lane writes combatSummary + the 'summoned' te +
+    // storage only), so it never becomes an OA-consumption target:
+    // CharReactions.buildProtectedRefusal reads te rows by the OA press's
+    // target (an armed target / marked mover — the companion is never one),
+    // and opportunityTrigger.defenderBlockedReason reads defender map TOKENS
+    // (the companion is never a token; NPC-to-NPC never provokes). A companion
+    // te row would have no honest reader — do NOT force one (an inert-state
+    // fabrication); the event stamp is this lane's only runtime write.
     if (selectedAction === 'Disengage') {
         stampDisengageActionEvent({ creatureName: companionType, sourceName: action.name, campaignName });
     }

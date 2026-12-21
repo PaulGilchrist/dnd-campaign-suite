@@ -57,6 +57,18 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
   applyManeuveringAllyGrant: vi.fn(),
 }));
 
+// B4-8 (2026-12-20) mock-completeness repair — the seam's executeActionManeuvers
+// import (B4-4b spend-on-confirm) transitively loads combatSuperiorityUtils →
+// applyDamage → sleepService → automation/index, which reads `handle` off the
+// combatSuperiorityHandler mock above (absent → vitest collection error). The
+// cantrip-picker path never touches spendSuperityDieOnConfirm (the Maneuvering
+// Attack ally picker), so the chain-root module is mocked at the boundary — the
+// test's existing isolation strategy (it already mocks steps/index). Pre-existing
+// committed regression at HEAD, surfaced while verifying the B4-8 seam routing.
+vi.mock('../../services/automation/handlers/class-fighter-rogue/executeActionManeuvers.js', () => ({
+  spendSuperityDieOnConfirm: vi.fn(),
+}));
+
 vi.mock('../../services/combat/steps/index.js', async () => {
   const { createPipeline } = await vi.importActual('../../services/combat/actionPipeline.js');
   const { cantripBonuses } = await vi.importActual('../../services/combat/steps/features/cantripBonuses.js');

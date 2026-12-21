@@ -55,6 +55,19 @@ vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
+// Owner-rider B4-7 (2026-12-20): the disengage leg's state-rider seams are
+// mocked AT THE SEAM (the #839 base-click rig idiom) — the leg's contract is
+// "append the self no_opportunity_attacks te row + single expiry clock"; the
+// bucket/clock mechanics live in their own modules' tests. Kept inert for the
+// non-disengage legs (they never reach these seams).
+vi.mock('../../../rules/effects/expirations.js', () => ({
+    addExpiration: vi.fn(),
+}));
+
+vi.mock('../../../combat/conditions/targetEffectsBucket.js', () => ({
+    writeTargetEffectsBucket: vi.fn(),
+}));
+
 // ── Re-imports after mocking ───────────────────────────────────
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -64,6 +77,8 @@ import { MELEE_REACH_FEET } from '../../../combat/baseCombatActions.js';
 import { automationInfoPopup } from '../../../shared/popupResponse.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import { addExpiration } from '../../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js';
 
 // ── Constants ──────────────────────────────────────────────────
 
@@ -109,7 +124,8 @@ function armCombat(targetName = 'Goblin') {
 function armCombatPole(round = 1) {
     getCombatContext.mockResolvedValue({ round });
     const prev = getRuntimeValue.getMockImplementation() || (() => null);
-    getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? round : prev(name, key)));
+    // B5-1: the CLA-143 arm marker is the canonical { round, activeCreature } record.
+    getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round, activeCreature: 'TestHero' } : prev(name, key)));
 }
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -754,7 +770,7 @@ describe('bonusActionAttackHandler', () => {
             it('should run the polearm gate via weaponRequirement alone (no trigger)', async () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 getCombatContext.mockResolvedValue({ round: 1 });
-                getRuntimeValue.mockImplementation((_name, key) => (key === '_attackActionTakenRound' ? 1 : null));
+                getRuntimeValue.mockImplementation((_name, key) => (key === '_attackActionTakenRound' ? { round: 1, activeCreature: 'TestHero' } : null));
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', attackName: 'Pike', bonus: 8 }, targetName: 'Dragon' });
                 const action = makeAction({
                     automation: {
@@ -785,7 +801,9 @@ describe('bonusActionAttackHandler', () => {
                 isPolearmWeapon.mockResolvedValue(true);
                 getCombatContext.mockResolvedValue({ round: 2 });
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
-                getRuntimeValue.mockReturnValue(2);
+                // B5-1: the CLA-143 arm marker is the canonical { round, activeCreature }
+                // record; every OTHER key keeps the blanket 2 this test relied on.
+                getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round: 2, activeCreature: 'TestHero' } : 2));
                 const action = makeAction({
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
@@ -816,7 +834,7 @@ describe('bonusActionAttackHandler', () => {
                 findLastAttack.mockResolvedValue({ attackEvent: { rollType: 'attack', attackerName: 'TestHero', bonus: 5 }, targetName: 'Goblin' });
                 // FT-102: latch armed this round; uses exhausted — gate passes,
                 // uses check pays the pinned refusal message.
-                getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? 1 : 0));
+                getRuntimeValue.mockImplementation((name, key) => (key === '_attackActionTakenRound' ? { round: 1, activeCreature: 'TestHero' } : 0));
                 const action = makeAction({
                     automation: {
                         trigger: 'after_attack_action_with_polearm',
@@ -897,6 +915,48 @@ describe('bonusActionAttackHandler', () => {
                     CAMPAIGN_NAME,
                 );
                 // Alongside, never replacing: the Grappled removal still lands.
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'TestHero', 'activeConditions', [], CAMPAIGN_NAME,
+                );
+            });
+
+            it('realizes the declared noOpportunityAttacks:true — writes the self no_opportunity_attacks te + expiry clock alongside the event (owner ruling B4-7, 2026-12-20)', async () => {
+                getRuntimeValue.mockImplementation((name, key) => {
+                    if (key === 'activeConditions') return ['grappled'];
+                    return null;
+                });
+                // The production row shape carries the declared field (2024
+                // feats.json — Boon Of Speed → Escape Artist, the only
+                // disengage_end_grappled row); the leg realizes it via the #839
+                // base-click rider shape — byte-mirror of the verified
+                // bonusActionChoiceHandler.grantDisengage lane.
+                const action = makeAction({
+                    name: 'Escape Artist',
+                    automation: { effect: 'disengage_end_grappled', noOpportunityAttacks: true },
+                });
+
+                await handle(action, makePlayerStats(), CAMPAIGN_NAME, 'map', []);
+
+                // Face 1 — the canonical self-target te row appended through
+                // the canonical bucket seam (the rig's getter returns null →
+                // the bucket starts empty).
+                expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN_NAME);
+                expect(writeTargetEffectsBucket).toHaveBeenCalledWith([
+                    { target: 'TestHero', source: 'Escape Artist', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+                ], CAMPAIGN_NAME);
+                // Face 2 — the single until-start-of-next-turn expiry clock
+                // (round-seam channel — the lifetime follows the duration
+                // policy, no game timers).
+                expect(addExpiration).toHaveBeenCalledWith({
+                    attackerName: 'TestHero',
+                    targetName: 'TestHero',
+                    effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Escape Artist', target: 'TestHero' }],
+                    campaignName: CAMPAIGN_NAME,
+                    rounds: undefined,
+                    expireOnCreatureName: 'TestHero',
+                });
+                // Alongside, never replacing: the Grappled removal + event stamp
+                // still land (pinned above).
                 expect(setRuntimeValue).toHaveBeenCalledWith(
                     'TestHero', 'activeConditions', [], CAMPAIGN_NAME,
                 );

@@ -15,6 +15,7 @@ import { useSpellMetamagicFlow } from '../../../hooks/combat/useSpellMetamagicFl
 import { useSpellUpcastFlow } from '../../../hooks/combat/useSpellUpcastFlow.js'
 import { useSpellCastExecutor } from '../../../hooks/combat/useSpellCastExecutor.js';
 import { buildAttackContext } from '../../../services/automation/contextBuilder.js';
+import { applyAttackFeatureContext } from '../CharActions.attackFeatureContext.js';
 import { useSpellPositionResolver } from '../../../hooks/combat/useSpellPositionResolver.js';
 import { isInnateSorceryActive } from '../../../services/combat/buffs/buffService.js';
 import { getTargetFromAttacker, getCombatContext, getAttackerTargetName } from '../../../services/rules/combat/damageUtils.js';
@@ -132,7 +133,7 @@ function SpellRow({ spell, is2024, isWizard, showPreparedColumn, setSelectedSpel
     </tr>;
 }
 
-const CharSpells = function CharSpells({ playerStats, handleTogglePreparedSpells, campaignName, exhaustionPenalty = 0, conditionAttackMode, cannotAct, mapName, characters, setModalState }) {
+const CharSpells = function CharSpells({ playerStats, handleTogglePreparedSpells, campaignName, exhaustionPenalty = 0, conditionAttackMode, conditionEffects, cannotAct, mapName, characters, setModalState }) {
     const _activeBuffs = useRuntimeValue(playerStats.name, 'activeBuffs', campaignName); (void _activeBuffs); // subscribe to activeBuffs changes for re-render
     const innateSorceryActive = isInnateSorceryActive(playerStats.name, campaignName);
     useActionPopup('spell');
@@ -169,17 +170,16 @@ const CharSpells = function CharSpells({ playerStats, handleTogglePreparedSpells
     // PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold;
     // see CharActions' actionCastWithRollFlags for the full law). Carrier
     // source = the canonical buildCtx shape on THIS lane's inputs: the
-    // map-variant builder (delegates to the sync builder when gridless),
-    // featRangeEffects null (the legitimate un-wired face). This lane has no
-    // conditionEffects prop (CharSheet owns the CE pipeline prop and is
-    // outside this fence), so the CLA-216 Lucky triple is a reported
-    // follow-on here; the forcedMode/advantageReason leg (Moonlight Step /
-    // Blur / the runtime-store faces) folds today. The provider is LAZY —
-    // the hub fires it only at the roll decision point (#820 latch-theft
-    // law), so save/heal/blocked casts never consume the attack latches.
+    // map-variant builder (delegates to the sync builder when gridless) +
+    // the CLA-216 Lucky arm (applyAttackFeatureContext — B4-10: conditionEffects
+    // rides the additive prop from CharSheet, the sheet's CE pipeline owner,
+    // mirroring CharBonusActions' buildBonusSpellRollFlags). featRangeEffects
+    // null (the legitimate un-wired face). The provider is LAZY — the hub fires
+    // it only at the roll decision point (#820 latch-theft law), so
+    // save/heal/blocked casts never consume the attack latches.
     const buildSpellRollFlags = React.useCallback(async (attack) => buildAttackContext({
         attack, playerStats, campaignName, mapName, conditionAttackMode, featRangeEffects: null,
-    }), [playerStats, campaignName, mapName, conditionAttackMode]);
+    }).then(ctx => applyAttackFeatureContext(ctx, conditionEffects)), [playerStats, campaignName, mapName, conditionAttackMode, conditionEffects]);
 
     const castWithRollFlags = React.useCallback((spell, metaCtx) => {
         castAction(spell, { ...metaCtx, attackRollFlags: () => buildSpellRollFlags(spell) });

@@ -3,8 +3,36 @@ import { addEntry } from '../../../services/ui/logService.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { applyEnhanceAbilityEffect } from '../../../services/automation/index.js'
 import { applyProtectionFromEnergyHandler } from '../../../services/automation/index.js'
-import { applyResistanceEffect } from '../../../services/automation/index.js'
+import { applyResistanceEffect, applyResistanceSaveBonusEffect } from '../../../services/automation/index.js'
 import { isFreeCastAuthorized, prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+import { getCombatSummary } from '../../../services/encounters/combatData.js'
+import { setRuntimeValue } from '../../runtime/useRuntimeState.js'
+
+// B4-6c (PP169/#398 Wave 19 — B4-6b's follow-on #1): the confirm-lane
+// cast-event gap B4-6b closed for the gated SIMPLE family extends to the three
+// TWO-STAGE lanes (resistance/protectionFromEnergy/enhanceAbility) — bespoke
+// stage-machine confirms that dispatch their effect handlers directly, never
+// reaching executeSpellCast's central lastSpellCast stamp (#789) — the
+// creature_within_5ft_casts_spell trigger gate (reactionDamageHandler.js
+// gateNearbySpellCast — the Mage Slayer face) stayed blind to these casts.
+// PROCEEDING-FACE-ONLY stamp mirroring useSimpleSpellHandlers.js's
+// stampConfirmLaneSpellCast idiom (the blessHandler.js circular-import
+// precedent: the key literal is mirrored locally; it is already registered in
+// CAMPAIGN_KEYS). The no-target guard faces (EA ability/target parks, PfE
+// no-target) return before any cast write — a blocked cast is not a cast —
+// and the Skip lanes stamp nothing. Resistance's no-target face is NOT a
+// blocked face: the lane logs its cast row on both faces (run2#1733 law —
+// "every automation logs"), so the stamp follows the row there too.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
+  setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: playerStats.name,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
 
 // Slot-owe fix (bug-enhance-ability-stone-skin-confirms-never-pay, owner ruling
 // 2026-11-15): the EA confirm previously consumed NOTHING — a 2nd-level
@@ -67,13 +95,44 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
   }, [getPending, enhanceAbilityStage])
 
   const handleResistanceTargetSelect = React.useCallback(async (targetName) => {
+    const pending = getPending('resistance')
+    // B1-3 (2014/5e lane — owner ruling 2026-12-20): no damage-type chooser —
+    // the cast COMPLETES at target-select (the target adds a d4 to one saving
+    // throw of its choice, then the spell ends). The 2024 chooser lane advances
+    // to the 'type' stage exactly as before (effectMode 'damage_reduction', or
+    // an unmarked pending — the gate is the sole producer and always stamps).
+    if (pending?.effectMode === 'save_bonus') {
+      cfClearPending('resistance')
+      setResistanceStage(null)
+      addEntry(campaignName, {
+        type: 'spell',
+        characterName: playerStats.name,
+        targetName,
+        targets: [targetName],
+        spellName: pending.spellName,
+        spellLevel: pending.spellLevel || 0,
+        castingTime: pending.castingTime,
+        timestamp: Date.now(),
+      }).catch((e) => { console.error("[useTwoStageHandlers:log-error]", e); })
+      await applyResistanceSaveBonusEffect(
+        { name: pending.spellName, spell: pending.spell, automation: { type: 'resistance_save_bonus' } },
+        playerStats,
+        campaignName,
+        targetName
+      )
+      stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
+      return
+    }
     setResistanceSelectedTargets([targetName])
     setResistanceStage('type')
-  }, [])
+  }, [playerStats, campaignName, cfClearPending, getPending])
 
   const handleResistanceTypeSelect = React.useCallback(async (damageType) => {
     const pending = getPending('resistance')
     if (!pending) return
+    // B1-3: the 2014 lane completes at target-select — a type-select on it is
+    // a stage-machine misfire (the 'type' stage never arms for it); zero writes.
+    if (pending.effectMode === 'save_bonus') return
 
     // Resistance target normalization (test-maintain-bugs run2#1733): the selection
     // state is ALWAYS an array ([] at rest, [targetName] after the stage-1 select),
@@ -107,6 +166,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
         damageType
       )
     }
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
   }, [playerStats, campaignName, cfClearPending, getPending, resistanceSelectedTargets])
 
   const handleResistanceSkip = React.useCallback(() => {
@@ -189,6 +249,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       targetName,
       damageType
     )
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
   }, [playerStats, campaignName, cfClearPending, getPending, protectionFromEnergySelectedTarget])
 
   const handleProtectionFromEnergySkip = React.useCallback(() => {
@@ -275,6 +336,7 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
       targetNames: targets,
       ability,
     })
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
 
     if (popup && setPopupHtml) {
       setPopupHtml(popup.payload)

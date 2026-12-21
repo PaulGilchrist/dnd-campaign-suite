@@ -40,6 +40,11 @@ const SHORT_REST_TARGET_EFFECT_CLEAR_KEYS = [
   ['regenerate'],
   ['beacon_of_hope'],
   ['resistance_damage_reduction'],
+  // B1-3 (owner ruling 2026-12-20): the 2014/5e Resistance lane's te — the
+  // same 'Up to 1 minute' combat-class rung as its 2024 sibling (a short rest
+  // clears it; the armed {rounds:10,'combat'} backstop clock coexists under
+  // the whichever-first law).
+  ['resistance_save_bonus'],
   ['barkskin'],
   ['enhance_ability'],
   ['circle_of_power'],

@@ -4,6 +4,46 @@ import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPrepar
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
 import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from '../useConfirmableFlow.js'
 import { applyTruePolymorph } from '../../../services/automation/handlers/spells/truePolymorphService.js'
+import { getCombatSummary } from '../../../services/encounters/combatData.js'
+import { setRuntimeValue } from '../../runtime/useRuntimeState.js'
+
+// B4-6c (PP169/#398 Wave 19 — B4-6b's follow-on #1): the confirm-lane
+// cast-event gap B4-6b closed for the gated SIMPLE family extends to this
+// lane's TRUE-POLYMORPH confirm faces — the path-select object leg and the
+// target-confirm applyFn dispatch applyTruePolymorph (→ truePolymorphHandler)
+// directly, never reaching executeSpellCast's central lastSpellCast stamp
+// (#789) — the creature_within_5ft_casts_spell trigger gate
+// (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face) stayed
+// blind to these casts. PROCEEDING-FACE-ONLY stamp mirroring
+// useSimpleSpellHandlers.js's stampConfirmLaneSpellCast idiom (the
+// blessHandler.js circular-import precedent: the key literal is mirrored
+// locally; it is already registered in CAMPAIGN_KEYS so the SSE echo adopts
+// campaign-level on every mounted tab). The SP-005 unpaid refusal on the
+// object leg RETURNS before applyTruePolymorph — a blocked cast is not a
+// cast — and the target-confirm's unpaid refusal returns at the shared seam
+// before its applyFn.
+//
+// EXCLUDED by the same trace (do NOT stamp here — B4-6b's four-exclusion
+// pattern): magicMissile's confirm hands off via onExecute → castAction →
+// executeSpellCast, which stamps at the central seam — a runner stamp would
+// double-record the record and mint a phantom cast event when the pipeline's
+// block checks refuse mid-execution (the SP-005 unpaid face returns before
+// onExecute, so it stamps nothing too). animalShapes' target-confirm is a
+// picker-OPENER (setPopupHtml only — no cast, no effect dispatch inside this
+// lane): the cast face lives in CharSheet.jsx handleAnimalShapesBeastConfirm
+// → applyAnimalShapes, OUTSIDE this wave's fence — stamping the opener would
+// mint a record before the beast selection (a Cancel would leave a phantom
+// stamp). Follow-on reported, not touched here.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampConfirmLaneSpellCast(spellName, playerStats, campaignName) {
+  setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: playerStats.name,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
 
 // SP-005 unpaid-commit gate (bug-magic-missile-dart-confirm-commits-unpaid-at-
 // zero-slots, 2026-12-03): this lane pays at dart-popup Confirm (CLA-389), so a
@@ -120,6 +160,7 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
           truePolymorphPath: path,
           characters: pending.characters || [],
         }, playerStats, campaignName, null)
+        stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
         if (popup?.payload && setPopupHtml) {
           setPopupHtml(popup.payload)
         }
@@ -150,6 +191,7 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
       characters: pending.characters || [],
       slotLevel: pending.spellLevel || pending.spell.level || 9,
     }, playerStats, campaignName, null)
+    stampConfirmLaneSpellCast(pending.spellName, playerStats, campaignName)
     if (popup?.payload && setPopupHtml) {
       setPopupHtml(popup.payload)
     }

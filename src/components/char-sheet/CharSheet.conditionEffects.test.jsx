@@ -66,9 +66,11 @@ vi.mock('./CharInventory.jsx', () => ({
 }));
 
 vi.mock('./CharReactions.jsx', () => ({
-  default: vi.fn(({ cannotAct }) => (
+  default: vi.fn(({ cannotAct, conditionAttackMode, conditionEffects }) => (
     <div data-testid="char-reactions">
       <span data-testid="reactions-cannot-act">{String(cannotAct)}</span>
+      <span data-testid="reactions-attack-mode">{conditionAttackMode}</span>
+      {conditionEffects && <span data-testid="reactions-condition-effects">{JSON.stringify(conditionEffects)}</span>}
     </div>
   )),
 }));
@@ -88,11 +90,12 @@ vi.mock('./CharCharacterAdvancement.jsx', () => ({
 }));
 
 vi.mock('./char-spells/CharSpells.jsx', () => ({
-  default: vi.fn(({ playerStats, cannotAct, conditionAttackMode }) => (
+  default: vi.fn(({ playerStats, cannotAct, conditionAttackMode, conditionEffects }) => (
     <div data-testid="char-spells">
       <span>{playerStats?.name || 'none'}</span>
       <span data-testid="spells-cannot-act">{String(cannotAct)}</span>
       <span data-testid="spells-attack-mode">{conditionAttackMode}</span>
+      {conditionEffects && <span data-testid="spells-condition-effects">{JSON.stringify(conditionEffects)}</span>}
     </div>
   )),
 }));
@@ -301,6 +304,49 @@ describe('CharSheet condition effects prop flow', () => {
     expect(screen.getByTestId('spells-attack-mode')).toHaveTextContent('advantage');
     expect(JSON.parse(screen.getByTestId('condition-effects').textContent)).toEqual(effects);
     expect(JSON.parse(screen.getByTestId('abilities-condition-effects').textContent)).toEqual(effects);
+  });
+
+  // B4-10 (pp127-lucky-prop-plumbing — owner ruling "plumb the props"): the
+  // FULL conditionEffects object (the CLA-216 Lucky arm rides it) reaches
+  // CharSpells AND CharReactions — the two lanes whose lazy roll-flags
+  // carriers fold it at the hub's roll decision point (noSavePath.js).
+  // CharReactions additionally receives the ATTACKER-OWN-CONDITION face
+  // (conditionAttackMode — a blinded attacker's reaction spell attack rolls
+  // at disadvantage). CharSheet passes effectiveAttackMode (the
+  // lucky-advantage override) to both, so the Lucky-advantage face rides the
+  // same prop.
+  it('plumbs the full conditionEffects to CharSpells AND CharReactions + the attack mode to CharReactions (B4-10)', async () => {
+    const effects = {
+      autoRerollForAttack: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '1d4',
+      attackAdvantageCount: 0,
+      attackDisadvantageCount: 0,
+    };
+    mockStore.set('activeConditions', []);
+    const { computeConditionEffects, getNetAttackMode } = await import('../../services/combat/conditions/conditionEffects.js');
+    computeConditionEffects.mockImplementation(() => ({ ...effects }));
+    getNetAttackMode.mockReturnValue('normal');
+
+    await renderSheet();
+
+    expect(JSON.parse(screen.getByTestId('spells-condition-effects').textContent)).toEqual(effects);
+    expect(JSON.parse(screen.getByTestId('reactions-condition-effects').textContent)).toEqual(effects);
+    expect(screen.getByTestId('reactions-attack-mode').textContent).toBe('normal');
+  });
+
+  it('CharReactions receives the lucky-advantage override as its attack mode, exact (B4-10)', async () => {
+    mockStore.set('activeConditions', []);
+    mockStore.set('luckyAdvantageActive', true);
+    const { computeConditionEffects, getNetAttackMode } = await import('../../services/combat/conditions/conditionEffects.js');
+    computeConditionEffects.mockImplementation(() => ({ attackAdvantageCount: 0, attackDisadvantageCount: 1 }));
+    getNetAttackMode.mockReturnValue('disadvantage');
+
+    await renderSheet();
+
+    // EXACT match, never toHaveTextContent: 'disadvantage' CONTAINS
+    // 'advantage' — a substring pin would pass even if the override broke.
+    expect(screen.getByTestId('reactions-attack-mode').textContent).toBe('advantage');
   });
 
   // Sheet-side post-compute flags in CharSheet.conditionEffects.js. Elusive stamps

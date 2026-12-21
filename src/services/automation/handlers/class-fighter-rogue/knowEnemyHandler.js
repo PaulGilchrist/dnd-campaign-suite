@@ -154,6 +154,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const spend = await spendSuperiorityOrRelentless({ auto, playerStats, campaignName, usesKey, currentUses, relentlessAvailable, currentRound });
+    // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
+    // wave): null is the helper's corrupt-roll refusal (it logged the defect
+    // loudly) — refuse with the defect-naming popup idiom (the A8
+    // protectiveFieldHandler / A13 hurlThroughHell templates) BEFORE the log row
+    // and every write. Nothing was spent: the roll precedes the latch write and
+    // the relentless leg never decrements the bucket. Explicit face: null is a
+    // refusal, never a coercible spend shape (an unchecked `spend.dieValue`
+    // would crash the lane instead of refusing it).
+    if (spend == null) {
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${action.name} could not be used — its Relentless die roll could not be resolved. Nothing was spent.`,
+                automation: auto,
+            },
+        };
+    }
     const dieValue = spend.dieValue;
     const usedRelentless = spend.usedRelentless;
 

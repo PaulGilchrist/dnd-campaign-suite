@@ -773,6 +773,33 @@ function legendaryRowHasNumericMechanic(action) {
   return !!(formula && canRollExpression(formula));
 }
 
+// B4-5 (owner ruling 2026-12-20 — "extend the stamp (the Wave 19 'any creature'
+// intent)"): the cast-event source extended to the monster-card ADVISORY cast
+// seams (this file owns two: the handleSpellCast CLA-325 utility face + the
+// legendary advisory row). Same campaign-level lastSpellCast record as the
+// central PC seam (#789, execution/index.js) and the monster utility lane
+// (monsterUtilitySpellCast.js) — the gate legs (reactionDamageHandler.js
+// readFreshSpellCastCaster + spellCastTriggerCandidates) are
+// creature-kind-agnostic, so a monster caster satisfies the same legs a PC
+// stamp does. IDENTICAL shape: round from the SYNC cached board
+// (getCombatSummary — never the async fetcher; a cold cache degrades to round
+// 1, the documented round-1 aliasing residual). PROCEEDING face only at every
+// call site (#789's "a blocked cast is not a cast"): the uses-gate/attack-
+// plan/save-leg refusals and the spend failures above each return before the
+// stamps. Key literal MIRRORED per the blessHandler.js B4-6 circular-import
+// precedent; 'lastSpellCast' is registered in CAMPAIGN_KEYS so the SSE echo
+// adopts campaign-level on every mounted tab.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampMonsterSpellCastEvent({ monsterName, spellName, campaignName }) {
+  setRuntimeValue('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: monsterName,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
+
 function resolveLegendaryRowMechanic(action, { monsterName, handledActionName, handleAttack, handleSaveRoll, handleDamage, setPopupHtml, campaignName }) {
   if (action.attack_bonus != null) handleAttack(handledActionName ?? action.name, action.attack_bonus, action);
   // MA-1071 twin: DC0 decoy never routes the save leg (MA-0551 >0 convention).
@@ -784,6 +811,14 @@ function resolveLegendaryRowMechanic(action, { monsterName, handledActionName, h
     setPopupHtml(buildLegendaryAdvisoryPopup({ monsterName, action }));
     addEntry(campaignName, buildLegendaryAdvisoryLog({ monsterName, action }))
       .catch((e) => { console.error('[MonsterCardModal] Error logging legendary advisory row:', e); });
+    // B4-5: the legendary spend already happened upstream (expendLegendaryUse
+    // in resolveLegendaryRow — this branch is the proceeding face; the
+    // spend/refusal returns never reach it). CAST FACE ONLY: MA-0270/0271
+    // advisory_message rows record their own effect copy — no cast claim, no
+    // spell name to record — so they stamp NOTHING.
+    if (!action.advisory_message) {
+      stampMonsterSpellCastEvent({ monsterName, spellName: String(action.advisory).replace(/_/g, ' '), campaignName });
+    }
   }
   else if (isMonsterSelfBuffRow(action)) {
     // MA-0694: legendary self-buff child (Empyrean Bolster) — the shared
@@ -3058,6 +3093,12 @@ function MonsterCardModal({ monster, onClose, campaignName, creatures, creatureN
     // there is no wind-line/zone engine consumer, so the effect is adjudicated by the GM.
     await addEntry(campaignName, buildMonsterSpellCastEntry({ monsterName, spellName, spell, action, usesNote }))
       .catch((e) => { console.error('[MonsterCardModal] Error logging monster spell cast:', e); });
+    // B4-5: this advisory face IS a monster utility cast — the stamp is its
+    // ONLY gate visibility (the attack-roll + save-lane forks above return
+    // before here and stay visible via the lastAttack leg; this face stamps no
+    // lastAttack). Uses-gated refusals, attack-plan failures, and the MA-0049
+    // unarmed refusal all returned above the spend: a blocked cast is not a cast.
+    stampMonsterSpellCastEvent({ monsterName, spellName, campaignName });
   }, [campaignName, monsterName, handleSaveRoll, getTarget, setPopupHtml]);
 
   // MA-0006: gated monster reactions (Feather Fall 1/Day) — consumer of the

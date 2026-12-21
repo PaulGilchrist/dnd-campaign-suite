@@ -125,10 +125,12 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
         setStep('result');
 
         // CLA-175: round-keyed once-per-turn latch (CLA-109/CLA-273 pattern) —
-        // stamps the current round number so later rounds self-re-arm; the
-        // never-written 'currentTurn'/'unknown' sentinel falsified every turn.
+        // B5-1 convergence (2026-12-20): the canonical { round, activeCreature }
+        // record (activeCreature = the HOLDER, FT-082 / markOncePerTurn twin) so
+        // later rounds self-re-arm off stored.round; the never-written
+        // 'currentTurn'/'unknown' sentinel falsified every turn.
         const currentRound = getCurrentCombatRound(campaignName);
-        await setRuntimeValue(playerName, 'hurlThroughHellTurnUsed', currentRound, campaignName);
+        await setRuntimeValue(playerName, 'hurlThroughHellTurnUsed', { round: currentRound, activeCreature: playerName }, campaignName);
 
         if (hasUse) {
             await setRuntimeValue(playerName, 'hurlThroughHellUses', currentUses + 1, campaignName);

@@ -64,16 +64,11 @@ describe('rollManeuverDie — Relentless free roll die size', () => {
         expect(result.dieDescription).toBe('Rolled d8 for 5 (Relentless).');
         expect(result.dieValue).toBe(5);
     });
-
-    it('defaults free roll value to 8 when rollExpression returns null', () => {
-        setCombatSummaryCache({ round: 1 }, CAMPAIGN);
-        mockStoredRound(null);
-        rollExpression.mockReturnValueOnce(null);
-
-        const result = rollManeuverDie({ dieExpression: 'superiority_die' }, relentlessStats(), CAMPAIGN);
-
-        expect(result.dieValue).toBe(8);
-    });
+    // B7 dead-code deletion: the former pin "defaults free roll value to 8 when
+    // rollExpression returns null" mocked a null roll on the constant '1d8'
+    // formula — a state rollExpression can never produce (always parseable,
+    // total >= 1). The `|| 8` fabrication tail it pinned is gone from
+    // rollManeuverDie; no mock-only pin of dead code remains.
 });
 
 // ── CLA-286: round-keyed self-re-arming latch ─────────────────────────

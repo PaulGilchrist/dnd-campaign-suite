@@ -47,10 +47,12 @@
 // DISK CANON (read programmatically, BOTH rulesets, 2026-10-20): each spells.json holds
 // exactly ONE name row 'Hypnotic Pattern': level 3, Illusion, concentration true, duration up
 // to 1 minute (combat-scoped, NO CLOCK stamped by this lane), dc.dc_type WIS == stamped
-// saveType 'WIS' (#1365 save-parity). FOUND FACT: automation.type 'hypnotic_pattern' is
-// SHARED with lv7 'Symbol' in BOTH rulesets — so disk name (== this service's name gate),
-// NOT automation.type, is the producer discriminator. REAL near-miss disk names gate-refused
-// (read from disk, never invented): 'Charm Person','Confusion','Dominate Monster','Hold
+// saveType 'WIS' (#1365 save-parity). FOUND FACT (post-D1 Symbol data-strip, 2026-12-20):
+// automation.type 'hypnotic_pattern' is UNIQUE to this row in BOTH rulesets — the former lv7
+// 'Symbol' co-holder was STRIPPED to a description-only GM-adjudication row (Enthrall
+// precedent shape; pinned by T2). The disk name (== this service's name gate) remains the
+// producer discriminator. REAL near-miss disk names gate-refused (read from disk, never
+// invented): 'Charm Person','Confusion','Dominate Monster','Hold
 // Person','Sleep','Suggestion','Fear','Symbol'. NOTE: disk has NO 'Cause Fear' row in either
 // ruleset (#1362 precedent) — 'Fear' is the real adjacent name; none invented here.
 //
@@ -112,9 +114,9 @@ describe('triggerHypnoticPattern (PRODUCER)', () => {
     // the `|| ''` fallback (:49, un-executed-guard audit), and accepts case variants.
     it('refuses real disk near-miss and falsy spell names; accepts case variants', async () => {
         const diskNames = spells5e.map(s => s.name);
-        // REAL disk near-misses. 'Symbol' is the sharpest: BOTH rulesets stamp it with the
-        // SAME automation.type 'hypnotic_pattern' (lv7 Abjuration, verified in T2 below), so
-        // automation.type is NOT the producer discriminator — this service's NAME gate is.
+        // REAL disk near-misses. 'Symbol' is the sharpest: it used to share this
+        // automation.type, but the D1 data-strip (2026-12-20) made it a description-only
+        // GM-adjudication row (T2 pins the strip) — this service's NAME gate refuses it.
         const nearMiss = ['Charm Person', 'Confusion', 'Dominate Monster', 'Hold Person', 'Sleep', 'Suggestion', 'Fear', 'Symbol'];
         for (const name of nearMiss) {
             expect(diskNames).toContain(name); // REAL-name gate (#1362 precedent: never invent)
@@ -164,9 +166,10 @@ describe('triggerHypnoticPattern (PRODUCER)', () => {
 
         // disk canon parity BOTH rulesets (#1365 GOLD class): exactly ONE 'Hypnotic Pattern'
         // name row each, WIS save, lv3, concentration up to 1 minute => combat-scoped, NO
-        // CLOCK stamped by this lane. ALSO pinned: automation.type 'hypnotic_pattern' is
-        // SHARED with lv7 'Symbol' in BOTH rulesets — the name gate (T1) is the only
-        // discriminator keeping Symbol out of this producer lane.
+        // CLOCK stamped by this lane. ALSO pinned: the D1 data-strip (2026-12-20) — lv7
+        // 'Symbol' carries NO automation block in EITHER ruleset anymore (description-only
+        // GM-adjudication row, Enthrall precedent shape); 'hypnotic_pattern' is unique to
+        // this disk row, and the name gate (T1) keeps Symbol out of this producer lane.
         for (const arr of [spells5e, spells2024]) {
             const rows = diskRows(arr);
             expect(rows.length).toBe(1);
@@ -177,7 +180,7 @@ describe('triggerHypnoticPattern (PRODUCER)', () => {
             expect(rows[0].automation.type).toBe('hypnotic_pattern');
             expect(rows[0].automation.saveType).toBe('WIS');
             const symbol = arr.find(s => s.name === 'Symbol');
-            expect(symbol.automation.type).toBe('hypnotic_pattern'); // shared-type fact
+            expect(symbol.automation).toBeUndefined(); // D1 data-strip: Symbol is description-only
             expect(symbol.level).toBe(7);
         }
     });

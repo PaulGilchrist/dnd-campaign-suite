@@ -506,7 +506,9 @@ const TARGET_SPELL_POPUP_RENDERERS = [
             targets={p.pendingResistance.creatureTargets.map(name => ({ name, type: 'creature' }))}
             onTargetSelected={p.handleResistanceTargetSelect}
             onSkip={p.handleResistanceSkip}
-            description={`Choose a creature within <strong>${p.pendingResistance.range}</strong>. Then choose a damage type to reduce.`}
+            description={p.pendingResistance.effectMode === 'save_bonus'
+                ? `Choose a creature within <strong>${p.pendingResistance.range}</strong>. Once before the spell ends, it can roll a d4 and add the number rolled to one saving throw of its choice — then the spell ends.`
+                : `Choose a creature within <strong>${p.pendingResistance.range}</strong>. Then choose a damage type to reduce.`}
             confirmLabel="Cast Resistance"
             confirmIcon="fa-shield-halved"
         />

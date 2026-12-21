@@ -34,10 +34,24 @@ function hasCreateThrallFeature(playerStats) {
 function evaluateThrallTempHp(expr) {
     try {
         const result = new Function(`"use strict"; return (${expr})`)();
-        if (typeof result === 'number' && !isNaN(result)) {
-            return Math.max(0, result);
+        // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
+        // wave, the A13 catch-arm guard below as template — this is its
+        // arithmetic-arm twin): validate-first on the arithmetic RESULT. The
+        // expression EVALUATED (new Function did not throw), but a corrupt/
+        // non-finite face — a quoted string ("10"), a boolean, NaN (0 / 0), or
+        // Infinity (1e999, which the old typeof/!isNaN gate ACCEPTED and the
+        // caller wrote straight into the runtime store) — made the old
+        // `return 0` FABRICATE a silent zero temp-HP value out of the defect:
+        // a no-op that hid the corrupt expression. Refuse LOUDLY (the error
+        // names the expression + the result face) and return null — the
+        // caller's refusal grants nothing (zero writes, no log row). Finiteness,
+        // not typeof — the family idiom. The roll is NEVER attempted on this
+        // arm (the expression evaluated) — its RESULT is what gets refused.
+        if (!Number.isFinite(result)) {
+            console.error('[createThrallTempHp] temp HP expression evaluated to a non-finite value — refusing to fabricate a value:', expr, result);
+            return null;
         }
-        return 0;
+        return Math.max(0, result);
     } catch (_e) {
         // If expression evaluation fails, try rolling
         const dieRoll = rollExpression(expr);

@@ -8,13 +8,15 @@
 // (full-set identity), rider envelope shapes BOTH formats (inline unique producer —
 // save creation delegates to generic savePrompt lane via post_cast_rider →
 // handlePostCastRider, automation/index.js:363; this service stamps NO te.repeatSave),
-// soulstitch/bewitching gates + envelopes + modal bridges, CLA-325 inertness, and the
+// soulstitch→sculpt (B1-1 rename 2026-12-20)/bewitching gates + envelopes + modal bridges, CLA-325 inertness, and the
 // multi_target_spread selector — nested passive_rule disk shape ONLY (fix#356(c);
 // the flat type clause was retired 2026-11-29 with its last builder producer,
 // fix#17 — full history lives in the service header).
 // Disk provenance (2024/classes.json): riderSave producer = Bard "Beguiling Magic"
-// (riderSave byte-faithful below); bewitching = Warlock automation[0]; soulstitch /
-// empowered_evocation = Wizard; spell_thief = Rogue automation (INT save — never
+// (riderSave byte-faithful below); bewitching = Warlock automation[0]; sculpt_spells_allies_auto_save /
+// empowered_evocation = Wizard (the sculpt row migrated off the retired soulstitch_spells
+// misnomer key with the B1-1 rename — nested passive_rule shape, count_expression-carrying);
+// spell_thief = Rogue automation (INT save — never
 // reached here, inert CLA-325); multi_target_spread = Bard "Words of Creation"
 // (nested under passive_rule; top-level type has ZERO disk rows). No clock stored
 // by this service: duration bytes ('1_minute', '1_round') pass through verbatim to
@@ -27,8 +29,8 @@ import {
   getMultiTargetSpreads,
   getMultiTargetSpreadForSpell,
   triggerPostCastRiderSaves,
-  getSoulstitchFeatures,
-  triggerSoulstitchSpells,
+  getSculptSpellsFeatures,
+  triggerSculptSpells,
   getEmpoweredEvocationFeatures,
   getEmpoweredEvocationIntModifier,
   triggerSpellThief,
@@ -92,11 +94,12 @@ describe('postCastRiderService', () => {
   })
 
   describe('flat-type passive selectors', () => {
-    // Same one-line filter contract, three instances (disk-flat passive rows:
-    // 2024/classes.json Wizard/Warlock). Noise rejection is the unique arm —
+    // Same one-line filter contract, two instances (disk-flat passive rows:
+    // 2024/classes.json Warlock). Noise rejection is the unique arm —
     // the trigger gates/dispatch tests only ever see empty or exact fixtures.
+    // (The soulstitch_spells flat instance was RETIRED with the B1-1 rename —
+    // its selector now reads the nested passive_rule sculpt shape below.)
     it.each([
-      ['soulstitch_spells', getSoulstitchFeatures],
       ['empowered_evocation', getEmpoweredEvocationFeatures],
       ['bewitching_magic', getBewitchingMagicFeatures],
     ])('%s selects only its own type, by identity', (type, getter) => {
@@ -105,6 +108,22 @@ describe('postCastRiderService', () => {
       const result = getter({ automation: { passives: [noise, feature] } })
       expect(result).toHaveLength(1)
       expect(result[0]).toBe(feature)
+    })
+  })
+
+  describe('getSculptSpellsFeatures — nested passive_rule sculpt selector', () => {
+    // B1-1 rename: the selector reads the NESTED disk shape (the same family
+    // as the multi_target_spread selector above) — type 'passive_rule' AND the
+    // registered sculpt effect. The retired flat soulstitch_spells key and a
+    // passive_rule row with a different effect must NOT be selected.
+    it('selects only the passive_rule + sculpt-effect row, by identity', () => {
+      const diskSculpt = { type: 'passive_rule', name: 'Sculpt Spells', effect: 'sculpt_spells_allies_auto_save', count_expression: '1 + spell_level', casting_time: 'passive' }
+      const retiredFlatGhost = { type: 'soulstitch_spells', name: 'Retired Flat Ghost' }
+      const otherRule = { type: 'passive_rule', name: 'Other Rule', effect: 'always_prepared_spells' }
+      const noise = { type: 'post_cast_rider', name: 'Noise' }
+      const result = getSculptSpellsFeatures({ automation: { passives: [noise, retiredFlatGhost, otherRule, diskSculpt] } })
+      expect(result).toHaveLength(1)
+      expect(result[0]).toBe(diskSculpt)
     })
   })
 
@@ -243,19 +262,22 @@ describe('postCastRiderService', () => {
     })
   })
 
-  describe('soulstitch lane (2024 Wizard)', () => {
+  describe('sculpt spells lane (2024 Evoker)', () => {
     const evocationSpell = () => ({ name: 'Fireball', school: 'Evocation', level: 3, dc: { dc_type: 'CON' } })
-    const soulstitchStats = () => ({ automation: { passives: [{ type: 'soulstitch_spells', name: 'Soulstitch Spells', casting_time: 'passive' }] } })
+    // The B1-1-renamed 2024 disk row's passive envelope — buildSculptSpellsEnvelope
+    // copies the row's count_expression, so the ONE canonical count shape rides
+    // the trigger action into handleSculptSpells' spell_level binding.
+    const sculptStats = () => ({ automation: { passives: [{ type: 'passive_rule', name: 'Sculpt Spells', effect: 'sculpt_spells_allies_auto_save', count_expression: '1 + spell_level', casting_time: 'passive' }] } })
 
     it('gates out no-features, non-evocation, missing school, and save-less spells before dispatch', async () => {
       const cases = [
         [evocationSpell(), { automation: { passives: [] } }],
-        [{ name: 'Charm Person', school: 'Enchantment', dc: { dc_type: 'WIS' } }, soulstitchStats()],
-        [{ name: 'Mystery', level: 3, dc: { dc_type: 'CON' } }, soulstitchStats()],
-        [{ name: 'Fireball', school: 'evocation', level: 3 }, soulstitchStats()],
+        [{ name: 'Charm Person', school: 'Enchantment', dc: { dc_type: 'WIS' } }, sculptStats()],
+        [{ name: 'Mystery', level: 3, dc: { dc_type: 'CON' } }, sculptStats()],
+        [{ name: 'Fireball', school: 'evocation', level: 3 }, sculptStats()],
       ]
       for (const [spell, ps] of cases) {
-        expect(await triggerSoulstitchSpells(spell, {}, ps, CAMP, MAP)).toBeNull()
+        expect(await triggerSculptSpells(spell, {}, ps, CAMP, MAP)).toBeNull()
       }
       expect(executeHandler).not.toHaveBeenCalled()
     })
@@ -268,17 +290,22 @@ describe('postCastRiderService', () => {
       ]
       for (const [metaCtx, spell, expectedSlot, school] of cases) {
         executeHandler.mockClear()
-        const ps = soulstitchStats()
+        const ps = sculptStats()
         const sentSpell = { ...spell, school }
         const handlerResult = { type: 'popup', payload: { slot: expectedSlot } }
         executeHandler.mockImplementation(async () => handlerResult)
-        const result = await triggerSoulstitchSpells(sentSpell, metaCtx, ps, CAMP, MAP)
+        const result = await triggerSculptSpells(sentSpell, metaCtx, ps, CAMP, MAP)
         expect(executeHandler).toHaveBeenCalledTimes(1)
         const [action, argStats, argCamp, argMap] = executeHandler.mock.calls[0]
         expect(executeHandler.mock.calls[0]).toHaveLength(4)
         expect(action).toStrictEqual({
-          name: 'Soulstitch Spells',
-          automation: { type: 'soulstitch_spells', casting_time: 'passive' },
+          name: 'Sculpt Spells',
+          automation: {
+            type: 'passive_rule',
+            effect: 'sculpt_spells_allies_auto_save',
+            count_expression: '1 + spell_level',
+            casting_time: 'passive',
+          },
           spell: sentSpell,
           spellSlotLevel: expectedSlot,
         })
@@ -290,7 +317,7 @@ describe('postCastRiderService', () => {
         expect(result).toBe(handlerResult)
       }
       executeHandler.mockResolvedValue(null)
-      expect(await triggerSoulstitchSpells(evocationSpell(), {}, soulstitchStats(), CAMP, MAP)).toBeNull()
+      expect(await triggerSculptSpells(evocationSpell(), {}, sculptStats(), CAMP, MAP)).toBeNull()
     })
 
     it('modal result bridges to soulstitch-modal-show and resolves with selection, decline, or [] for non-array (CLA-321)', async () => {
@@ -308,7 +335,7 @@ describe('postCastRiderService', () => {
         const modalShown = new Promise((resolve) => { releaseModal = resolve })
         const listener = (e) => { seen.push(e.detail); releaseModal() }
         window.addEventListener('soulstitch-modal-show', listener)
-        const triggerPromise = triggerSoulstitchSpells(evocationSpell(), {}, soulstitchStats(), CAMP, MAP)
+        const triggerPromise = triggerSculptSpells(evocationSpell(), {}, sculptStats(), CAMP, MAP)
         await modalShown
         // Event dispatched with the exact payload reference before the await seam.
         expect(seen[0]).toBe(modalResult.payload)
@@ -412,14 +439,14 @@ describe('postCastRiderService', () => {
     })
   })
 
-  describe('async error propagation (not swallowed by soulstitch/bewitching lanes)', () => {
+  describe('async error propagation (not swallowed by sculpt/bewitching lanes)', () => {
     it('rejects and logs when executeHandler rejects (rider-lane rethrow owned by combat twin)', async () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
       const boom = new Error('handler broke')
       executeHandler.mockRejectedValue(boom)
-      await expect(triggerSoulstitchSpells({ name: 'Fireball', school: 'evocation', dc: { dc_type: 'CON' } }, {}, { automation: { passives: [{ type: 'soulstitch_spells', name: 'Soulstitch Spells' }] } }, CAMP, MAP)).rejects.toBe(boom)
+      await expect(triggerSculptSpells({ name: 'Fireball', school: 'evocation', dc: { dc_type: 'CON' } }, {}, { automation: { passives: [{ type: 'passive_rule', name: 'Sculpt Spells', effect: 'sculpt_spells_allies_auto_save', count_expression: '1 + spell_level', casting_time: 'passive' }] } }, CAMP, MAP)).rejects.toBe(boom)
       await expect(triggerBewitchingMagic({ name: 'Charm Person', school: 'enchantment', level: 1, casting_time: '1 action' }, { slotLevel: 1 }, { automation: { passives: [{ type: 'bewitching_magic', name: 'Bewitching Magic' }] } }, CAMP, MAP)).rejects.toBe(boom)
-      expect(spy).toHaveBeenCalledWith('[soulstitch] Failed to execute Soulstitch Spells:', boom)
+      expect(spy).toHaveBeenCalledWith('[sculptSpells] Failed to execute Sculpt Spells:', boom)
       expect(spy).toHaveBeenCalledWith('[bewitchingMagic] Failed to execute Bewitching Magic:', boom)
     })
   })

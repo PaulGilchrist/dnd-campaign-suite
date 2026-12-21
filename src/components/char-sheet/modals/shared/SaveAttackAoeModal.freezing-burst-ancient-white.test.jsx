@@ -58,7 +58,7 @@ vi.mock('../../../../services/rules/combat/applyDamage.js', async () => {
     return 0;
   };
   return {
-    addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
+    resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
     applyDamageToTarget: vi.fn(),
     computeDamageAfterSave: vi.fn(computeDamageAfterSave),
     computeDamageAfterEvasion: vi.fn((rawDamage, saveSuccess, dcSuccess, evasionActive) => {

@@ -99,8 +99,12 @@ export function rollManeuverDie(maneuver, playerStats, campaignName, featureDieE
 
     if (relentless && !relentlessUsed) {
         // CLA-286: canonical Relentless rolls a fixed d8, not the superiority die size.
+        // B7 dead-code deletion: the formula is the constant literal '1d8' — always
+        // parseable, so rollExpression can never return null here and the old
+        // `|| 8` fabrication tail was unreachable. No fallback (A13's guard applies
+        // to the DATA-derived face in the else branch only).
         const relentlessRoll = rollExpression('1d8');
-        dieValue = relentlessRoll?.total || 8;
+        dieValue = relentlessRoll.total;
         dieDescription = `Rolled d8 for ${dieValue} (Relentless).`;
         setRelentlessUsed(playerStats, campaignName, currentRound);
         expendedDie = false;

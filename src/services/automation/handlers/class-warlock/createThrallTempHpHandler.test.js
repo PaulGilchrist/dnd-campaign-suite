@@ -189,15 +189,67 @@ describe('createThrallTempHpHandler', () => {
             expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
-        it('should return null when expression evaluates to NaN', async () => {
-            const result = await handle(
-                makeAction({ tempHpExpression: '0 / 0' }),
-                makePlayerStats(),
-                campaignName
-            );
+        // Arithmetic-arm twin of the roll-arm refusal below (A14 roll-tail
+        // residual wave, the A13 catch-arm guard as template): NaN EVALUATED
+        // without throwing, so the old typeof/isNaN gate clamped it to a silent
+        // 0 — a no-op that hid the corrupt expression. Number.isFinite refuses
+        // it LOUDLY now (finiteness, not typeof — the family idiom). The roll is
+        // NEVER attempted on this arm (the expression evaluated) — its RESULT is
+        // what gets refused.
+        it('should refuse loudly when the expression evaluates to NaN instead of fabricating a 0', async () => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ tempHpExpression: '0 / 0' }),
+                    makePlayerStats(),
+                    campaignName
+                );
 
-            expect(result).toBeNull();
-            expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[createThrallTempHp] temp HP expression evaluated to a non-finite value — refusing to fabricate a value:',
+                    '0 / 0', NaN,
+                );
+                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+                expect(result).toBeNull();
+                expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
+        });
+
+        // The pure non-numeric arithmetic faces (the old bare `return 0`) and
+        // the Infinity gate leak (the old typeof/!isNaN gate ACCEPTED Infinity
+        // and the caller wrote it into the runtime store via setTempHpOnKey).
+        // Both refuse loudly on the arithmetic arm — zero writes, no roll.
+        it.each([
+            ['a quoted-string result', "'10'", '10'],
+            ['an Infinity result', '1e999', Infinity],
+        ])('should refuse loudly when the expression evaluates to %s — no silent zero, no store write', async (_label, expression, resultFace) => {
+            const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ tempHpExpression: expression }),
+                    makePlayerStats(),
+                    campaignName
+                );
+
+                expect(errSpy).toHaveBeenCalledWith(
+                    '[createThrallTempHp] temp HP expression evaluated to a non-finite value — refusing to fabricate a value:',
+                    expression, resultFace,
+                );
+                // Arithmetic-arm discrimination: the expression EVALUATED, so
+                // the catch-arm roll is never attempted on this face.
+                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+                expect(result).toBeNull();
+                // The refusal lands before combat-context resolution — zero writes.
+                expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+                expect(logService.addEntry).not.toHaveBeenCalled();
+            } finally {
+                errSpy.mockRestore();
+            }
         });
 
         it('should fall back to diceRoller when expression syntax is invalid', async () => {

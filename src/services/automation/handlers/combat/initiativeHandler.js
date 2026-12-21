@@ -114,12 +114,19 @@ async function handleBonusInitiativeAllies(action, auto, playerStats, campaignNa
             };
         }
 
-        await setRuntimeValue(playerStats.name, 'bardicInspirationUses', currentBI - 1, campaignName);
-
+        // B7-B #23: ROLL BEFORE THE SPEND. The old order decremented the BI
+        // bucket first and rolled after — a falsy rollResult (an unresolvable
+        // 1d<die> formula, e.g. a corrupt bardic_die) returned null AFTER the
+        // spend already wrote: the use was silently eaten with zero benefit,
+        // zero log, zero popup. The roll is side-effect-free, so resolving it
+        // (and its honest null guard) ahead of the only write keeps every
+        // refusal face write-free.
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
         const bardicDie = classLevel?.bardic_die || 6;
         const rollResult = rollExpression(`1d${bardicDie}`);
         if (!rollResult) return null;
+
+        await setRuntimeValue(playerStats.name, 'bardicInspirationUses', currentBI - 1, campaignName);
 
         const bonusValue = rollResult.total;
 

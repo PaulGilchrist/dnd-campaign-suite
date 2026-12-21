@@ -45,7 +45,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
 // Canonical damage folds are MIRRORED here (applyDamage.js:89-128) so the
 // evasion math under test is the real formula; only the apply seam is stubbed.
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
+  resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
   applyDamageToTarget: vi.fn((cs, name, dmg) => ({ finalDamage: dmg, newHp: 100 - dmg })),
   computeDamageAfterEvasion: vi.fn((raw, success, dcSuccess, evasionActive) => {
     if (evasionActive && dcSuccess === 'half') {

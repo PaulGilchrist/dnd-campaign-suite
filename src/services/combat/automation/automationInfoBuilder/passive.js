@@ -158,17 +158,6 @@ export const passiveHandlers = {
         }
     },
 
-    'soulstitch_spells': (feature, _playerStats) => {
-        const auto = feature.automation
-        return {
-            type: 'soulstitch_spells',
-            name: feature.name,
-            effect: 'soulstitch_spells',
-            casting_time: auto.casting_time || 'passive',
-            hasAutomation: true
-        }
-    },
-
     'empowered_evocation': (feature, _playerStats) => {
         const auto = feature.automation
         return {

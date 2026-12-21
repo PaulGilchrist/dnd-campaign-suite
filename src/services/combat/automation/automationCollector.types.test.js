@@ -209,7 +209,7 @@ describe('collectAutomationFromFeatures – passive types', () => {
         'save_proficiency',
         'damage_type_choice', 'radiant_soul', 'hurl_through_hell',
         'create_thrall_temp_hp', 'potent_cantrip',
-        'soulstitch_spells', 'empowered_evocation', 'improved_illusions',
+        'empowered_evocation', 'improved_illusions',
         'overchannel', 'pass_without_trace', 'phantasmal_creatures',
         'primal_companion_double_strike', 'primal_companion_spell_share',
         'primal_companion_dodge', 'auto_effect',

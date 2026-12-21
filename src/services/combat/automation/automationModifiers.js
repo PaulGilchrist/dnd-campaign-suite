@@ -164,12 +164,6 @@ const SAVE_MODIFIER_BUILDERS = {
         condition: '',
         effect: 'potent_cantrip',
     }],
-    soulstitch_spells: (feature) => [{
-        source: feature.name,
-        target: 'saving_throw',
-        condition: '',
-        effect: 'soulstitch_spells',
-    }],
     empowered_evocation: (feature) => [{
         source: feature.name,
         target: 'damage',

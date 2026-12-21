@@ -169,13 +169,13 @@ global.fetch = vi.fn(() =>
 
 // ── Factories ──────────────────────────────────────────────────────────────────
 
-function renderWithSpell(spellName, level, overrides = {}) {
+function renderWithSpell(spellName, level, overrides = {}, playerOverrides = {}) {
   const setPopupHtml = vi.fn();
   const onExecute = vi.fn();
   const spell = { name: spellName, level, casting_time: '1 Action', range: 'Touch', ...overrides };
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
-      playerStats: { name: 'TestSorcerer', class: { name: 'Sorcerer' }, level: 17 },
+      playerStats: { name: 'TestSorcerer', class: { name: 'Sorcerer' }, level: 17, ...playerOverrides },
       campaignName: 'test-campaign',
       onExecute,
       setSecondaryTargetModal: null,
@@ -319,10 +319,13 @@ describe('useSpellMetamagicFlow — confirm payload authority', () => {
   });
 
   // ── Two-stage Resistance (no per-handler lane elsewhere): target→type stages,
-  // per-target apply, result discarded (no popup by design) ─────────────────────
+  // per-target apply, result discarded (no popup by design). B1-3: the
+  // target→type chooser IS the 2024 lane (effectMode 'damage_reduction') —
+  // rigged rules:'2024'; the 5e/ruleset-ABSENT default is the single-stage
+  // save-bonus lane (useTwoStageHandlers.resistance.test.js). ─────────────────
 
   it('Resistance lv0: target→type two-stage applies per target, shows no popup', async () => {
-    const { result, setPopupHtml } = renderWithSpell('Resistance', 0);
+    const { result, setPopupHtml } = renderWithSpell('Resistance', 0, {}, { rules: '2024' });
 
     expect(result.current.resistanceStage).toBe('target');
     act(() => {

@@ -206,6 +206,37 @@ describe('CalmEmotionsModal - Cast Flow', () => {
         expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
     });
 
+    // B4-1 fleet sweep (fixpass#728 PLAYER-check canon, ruling 2026-12-20) —
+    // C2 census miss: this file was OUTSIDE the ruling's seven-list and still
+    // carried the `type === 'npc'` allowlist at the routing seam. ONLY an
+    // exact 'player' type takes the player-prompt branch; the former allowlist
+    // misrouted 'monster'-typed AND type-less creatures into the PLAYER prompt
+    // (the #560-traced quirk) — these two arms pin the fixed routing: both
+    // auto-roll on the MONSTER branch (the seeded nat 1 fails DC 14) and NO
+    // prompt is sent; the failed save lands the target's own chosen effect.
+    it.each([
+        { label: 'a "monster"-typed creature', creature: { name: 'Monster M', type: 'monster', currentHp: 5, maxHp: 7, saveBonuses: { cha: 0 } } },
+        { label: 'a type-less creature', creature: { name: 'Mystery M', currentHp: 5, maxHp: 7, saveBonuses: { cha: 0 } } },
+    ])('routing: $label auto-rolls on the MONSTER branch — chosen effect lands, no prompt', async ({ creature }) => {
+        getCombatSummary.mockReturnValue({ creatures: [creature] });
+        // Constant low roll: the creature fails DC 14 on the monster branch.
+        vi.spyOn(Math, 'random').mockReturnValue(0.01);
+        render(<CalmEmotionsModal {...makeProps()} />);
+
+        await castAll();
+
+        await waitFor(() => {
+            expect(applyCalmEmotionsImmunity).toHaveBeenCalledWith(expect.objectContaining({
+                targetName: creature.name, casterName: 'Wizard1', campaignName, dc: 14,
+            }));
+        });
+        // The monster branch fired: NO player prompt was sent (the pre-C2
+        // misroute would have queued one), and the failed save logged its row.
+        expect(sendSavePrompt).not.toHaveBeenCalled();
+        expect(saveResultCalls(creature.name)[0][1].success).toBe(false);
+        expect(applyCalmEmotionsIndifferent).not.toHaveBeenCalled();
+    });
+
     it('heightened target saves at disadvantage and still fails on a high first draw', async () => {
         // Draw order: Goblin +0 → 20 (succeeds); heightened Orc +2 draws twice →
         // min(13, 1) = 1 + 2 = 3 < DC 14, so it fails even though its first

@@ -126,6 +126,7 @@ const CENSUS = [
   ['ottos_irresistible_dance', "Otto's Irresistible Dance", 'fa-music', 'effect-debuff', 'Spells', ['source', 'dc']],
   ['regenerate', 'Regenerate', 'fa-heart-pulse', 'effect-buff', 'Spells', ['source']],
   ['resistance_damage_reduction', 'Resistance', 'fa-shield-halved', 'effect-buff', 'Spells', ['source']],
+  ['resistance_save_bonus', 'Resistance (Save Bonus)', 'fa-shield-halved', 'effect-buff', 'Spells', ['source']],
   ['ray_of_enfeeble_debuff', 'Ray of Enfeeblement', 'fa-hand-fist', 'effect-disadvantage', 'Spells', ['source']],
   ['resilient_sphere', 'Resilient Sphere', 'fa-circle', 'effect-debuff', 'Spells', ['source']],
   ['silenced', 'Silenced', 'fa-volume-xmark', 'effect-disadvantage', 'Spells', ['source']],

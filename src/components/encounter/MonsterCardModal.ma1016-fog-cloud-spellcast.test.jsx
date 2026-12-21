@@ -115,13 +115,19 @@ describe('MA-1016 modal: Fog Cloud chip → 1/Day-gated advisory cast', () => {
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('first press spends the 1/Day use + logs the RAW advisory cast, no save/attack/recharge route', async () => {
+  it('first press spends the 1/Day use + logs the RAW advisory cast + B4-5 cast-event stamp, no save/attack/recharge route', async () => {
     renderMephit();
     await waitFor(() => expect(chip()).toBeTruthy());
     await pressChip();
     await waitFor(() => expect(abilityUses('Fog Cloud').length).toBe(2));
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
     expect(runtime.store[`${MONSTER_NAME}.monsterRecharge`] ?? null).toBeNull();
+    // B4-5: the utility cast stamps the campaign cast-event record (#789
+    // shape — the gate's second leg; monster utility casts were invisible to
+    // it pre-fix). Cold board cache → round 1.
+    expect(runtime.store['campaign.lastSpellCast']).toEqual({
+      casterName: MONSTER_NAME, spellName: 'Fog Cloud', round: 1, timestamp: expect.any(Number),
+    });
     const spend = abilityUses('Fog Cloud')[0];
     expect(spend.description).toMatch(/uses Fog Cloud — 1 use spent, 0 left today/);
     const cast = abilityUses('Fog Cloud')[1];
@@ -156,5 +162,8 @@ describe('MA-1016 modal: Fog Cloud chip → 1/Day-gated advisory cast', () => {
     await waitFor(() => expect(abilityUses('Fog Cloud').length).toBe(4));
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
     expect(refusals().length).toBe(1);
+    // B4-5: two proceeding presses stamp twice; the exhausted refusal stamps
+    // nothing (the proceeding-face principle).
+    expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')).toHaveLength(2);
   });
 });

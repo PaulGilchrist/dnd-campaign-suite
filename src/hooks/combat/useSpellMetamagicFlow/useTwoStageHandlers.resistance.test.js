@@ -23,8 +23,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useTwoStageHandlers } from './useTwoStageHandlers.js'
 import { rollbackSpellSlot } from '../useConfirmableFlow.js'
 import { addEntry } from '../../../services/ui/logService.js'
-import { applyResistanceEffect } from '../../../services/automation/index.js'
+import { applyResistanceEffect, applyResistanceSaveBonusEffect } from '../../../services/automation/index.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
+import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 
 vi.mock('../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -37,6 +38,7 @@ vi.mock('../useConfirmableFlow.js', () => ({
 vi.mock('../../../services/automation/index.js', () => ({
   applyProtectionFromEnergyHandler: vi.fn(() => Promise.resolve(null)),
   applyResistanceEffect: vi.fn(() => Promise.resolve(null)),
+  applyResistanceSaveBonusEffect: vi.fn(() => Promise.resolve(null)),
   applyEnhanceAbilityEffect: vi.fn(() => Promise.resolve(null)),
 }))
 
@@ -44,6 +46,19 @@ vi.mock('../../../services/rules/spells/spellPreparationService.js', () => ({
   prepareSpellCast: vi.fn(() => Promise.resolve({ slotConsumed: true, modifiedSpell: {} })),
   isFreeCastAuthorized: vi.fn(() => false),
   isWizardRitualAdeptSpell: vi.fn(() => false),
+}))
+
+// B4-6c: the two-stage confirm lanes stamp the campaign cast-event record
+// (useTwoStageHandlers.js stampConfirmLaneSpellCast — B4-6b's confirm-lane
+// stamp mirrored at the two-stage layer) — the store is observed here, and the
+// stamp's round comes from the SYNC cached board (3).
+vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
+  getRuntimeValue: vi.fn(),
+  setRuntimeValue: vi.fn(),
+}))
+
+vi.mock('../../../services/encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(() => ({ creatures: [], round: 3 })),
 }))
 
 const CAMPAIGN = 'test-campaign'
@@ -204,5 +219,157 @@ describe('handleResistanceTypeSelect — run2#1733 target normalization', () => 
     // The second confirm found pending already cleared (misfire guard) — it
     // logged no extra row beyond the with-target cast.
     expect(addEntry).toHaveBeenCalledTimes(1)
+  })
+})
+
+// B4-6c (PP169/#398 Wave 19 — B4-6b's follow-on #1): the two-stage confirm
+// lanes bypass executeSpellCast, so the runner layer stamps the campaign
+// lastSpellCast record itself (useTwoStageHandlers.js stampConfirmLaneSpellCast
+// — B4-6b's gated-confirm stamp mirrored at this layer). The cast-event gate
+// (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face) now
+// sees Resistance/PfE/EA casts.
+describe('B4-6c cast-event stamp — two-stage confirm lanes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('with-target type-select stamps the campaign lastSpellCast record with the cached-board round', async () => {
+    const { result } = renderResistance()
+    expect(result.current.resistanceStage).toBe('target')
+
+    await act(async () => {
+      result.current.handleResistanceTargetSelect(TARGET)
+    })
+    await act(async () => {
+      await result.current.handleResistanceTypeSelect('Fire')
+    })
+
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+      casterName: CASTER,
+      spellName: 'Resistance',
+      round: 3,
+      timestamp: expect.any(Number),
+    }, CAMPAIGN)
+  })
+
+  it('the no-target face ALSO stamps — the lane logs its cast row on BOTH faces (run2#1733 law), the stamp follows the row', async () => {
+    const { result } = renderResistance()
+    // No stage-1 select — the normalized empty face (cast row targetName:null).
+    await act(async () => {
+      await result.current.handleResistanceTypeSelect('Fire')
+    })
+
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+      casterName: CASTER,
+      spellName: 'Resistance',
+      round: 3,
+      timestamp: expect.any(Number),
+    }, CAMPAIGN)
+  })
+
+  it('skip stamps NOTHING — a dismissal is not a cast', () => {
+    const { result } = renderResistance()
+    // The gate arms UNPAID — the skip's paid-state gate returns at once.
+    result.current.handleResistanceSkip()
+
+    expect(setRuntimeValue).not.toHaveBeenCalled()
+  })
+})
+
+// B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the 2014/5e lane.
+// The gate arms effectMode 'save_bonus' for 5e/ruleset-ABSENT casters (the
+// app-wide default) — NO damage-type chooser: the cast COMPLETES at
+// target-select (the target adds a d4 to one saving throw of its choice, then
+// the spell ends). The 2024 chooser lane above stays byte-identical.
+function renderResistanceLane(pendingExtra = {}) {
+  const playerStats = { name: CASTER, class: { name: 'Cleric' }, level: 3, spellAbilities: { saveDc: 13 } }
+  const pending = {
+    spell: resistanceSpell,
+    spellName: resistanceSpell.name,
+    spellLevel: resistanceSpell.level,
+    castingTime: resistanceSpell.casting_time,
+    range: resistanceSpell.range,
+    creatureTargets: [CASTER, TARGET],
+    ...pendingExtra,
+  }
+  let cleared = false
+  const getPending = (type) => (type === 'resistance' && !cleared ? pending : null)
+  const { result } = renderHook(() =>
+    useTwoStageHandlers({
+      playerStats,
+      campaignName: CAMPAIGN,
+      cfClearPending: () => { cleared = true },
+      getPending,
+      setPopupHtml: vi.fn(),
+    })
+  )
+  return { result, playerStats }
+}
+
+describe('B1-3 — 2014/5e save-bonus lane (effectMode save_bonus)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('target-select COMPLETES the cast — single stage, the 2014 apply, the cast row, the stamp', async () => {
+    const { result, playerStats } = renderResistanceLane({ effectMode: 'save_bonus' })
+    expect(result.current.resistanceStage).toBe('target')
+
+    await act(async () => {
+      await result.current.handleResistanceTargetSelect(TARGET)
+    })
+
+    // Single-stage completion: the stage machine never opens 'type' and the
+    // selection state stays at rest ([]).
+    expect(result.current.resistanceStage).toBeNull()
+    expect(result.current.resistanceSelectedTargets).toEqual([])
+
+    // The cast row lands with the selected target — the 2024 lane's row shape.
+    expect(addEntry).toHaveBeenCalledTimes(1)
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'spell',
+      characterName: CASTER,
+      targetName: TARGET,
+      targets: [TARGET],
+      spellName: 'Resistance',
+      spellLevel: 0,
+      castingTime: '1 action',
+      timestamp: expect.any(Number),
+    })
+
+    // The 2014 apply dispatches with the NEW automation type — never the 2024
+    // damage_reduction applier (the defect class B1-3 fixes).
+    expect(applyResistanceSaveBonusEffect).toHaveBeenCalledTimes(1)
+    expect(applyResistanceSaveBonusEffect).toHaveBeenCalledWith(
+      { name: 'Resistance', spell: resistanceSpell, automation: { type: 'resistance_save_bonus' } },
+      playerStats,
+      CAMPAIGN,
+      TARGET
+    )
+    expect(applyResistanceEffect).not.toHaveBeenCalled()
+
+    // The B4-6c cast-event stamp follows the row (confirm-lane idiom).
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+      casterName: CASTER,
+      spellName: 'Resistance',
+      round: 3,
+      timestamp: expect.any(Number),
+    }, CAMPAIGN)
+  })
+
+  it('the 2024 chooser lane is unchanged — explicit damage_reduction mode advances to the type stage', async () => {
+    // The canonical 2024 pending shape (the gate stamps effectMode on every
+    // arm): target-select advances exactly as the unmarked rig above.
+    const { result } = renderResistanceLane({ effectMode: 'damage_reduction', damageTypes: ['Fire', 'Cold'] })
+    expect(result.current.resistanceStage).toBe('target')
+
+    await act(async () => {
+      result.current.handleResistanceTargetSelect(TARGET)
+    })
+
+    expect(result.current.resistanceStage).toBe('type')
+    expect(result.current.resistanceSelectedTargets).toEqual([TARGET])
+    expect(applyResistanceSaveBonusEffect).not.toHaveBeenCalled()
+    expect(addEntry).not.toHaveBeenCalled()
   })
 })

@@ -13,7 +13,6 @@ const SAVE_ALWAYS_APPLIES_EFFECTS = new Set([
   'dark_ones_luck',
   'portent',
   'potent_cantrip',
-  'soulstitch_spells',
 ])
 
 const SAVE_GATE_TARGETS = new Set([
@@ -411,9 +410,6 @@ const SAVE_EFFECT_APPLIERS = {
   },
   potent_cantrip: (effects) => {
     effects.potentCantrip = true;
-  },
-  soulstitch_spells: (effects) => {
-    effects.soulstitchSpells = true;
   },
   pass_without_trace: (effects, mod) => {
     effects.passWithoutTraceBonus = mod.bonusExpression || '10';

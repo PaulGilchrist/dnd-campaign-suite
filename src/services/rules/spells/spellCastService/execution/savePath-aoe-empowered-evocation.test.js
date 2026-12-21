@@ -56,7 +56,7 @@
 //   diceRoller            bare vi.fn — NEVER rolled on the AoE lane; accidental cast-time
 //                         rolls die on not.toHaveBeenCalled (sibling canon
 //                         savePath-aoe-damage.test.js).
-//   postCastRiderService  triggerSoulstitchSpells stubbed (graph-required, savePath.js
+//   postCastRiderService  triggerSculptSpells stubbed (graph-required, savePath.js
 //                         :20); the two EE selectors are BYTE-FAITHFUL COPIES of the real
 //                         :241-254 (incl. throw arm) so the collaborator cannot lie about
 //                         the holder fixture — canned mocks would make every gate vacuous.
@@ -101,7 +101,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 }));
 
 vi.mock('../../postCastRiderService.js', () => ({
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve([])),
+  triggerSculptSpells: vi.fn(() => Promise.resolve([])),
   // BYTE-FAITHFUL copies of postCastRiderService.js:241-254 — real gate logic runs
   // against the fixture; a canned mock cannot make the deny table vacuous.
   getEmpoweredEvocationFeatures: vi.fn((playerStats) => {

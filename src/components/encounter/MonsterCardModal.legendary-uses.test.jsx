@@ -553,7 +553,7 @@ describe('MonsterCardModal legendary gated seams', () => {
     expect(ROLLERS.rollAttack.mock.calls.length).toBe(2);
   });
 
-  it('MA-0173 ancient blue Cloaked Flight advisory row: click spends 1 + stamps cloaked_flight + advisory popup + ability_use log, no roll; same-boundary re-click refuses, later boundary once-per-turn refuses, refusals never log advisories', async () => {
+  it('MA-0173 ancient blue Cloaked Flight advisory row: click spends 1 + stamps cloaked_flight + advisory popup + ability_use log + B4-5 cast-event stamp, no roll; same-boundary re-click refuses, later boundary once-per-turn refuses, refusals never log advisories and never re-stamp', async () => {
     const creatureName = renderDiskLegendary('ancient-blue-dragon', { max: 3, used: 0 }, [ANCIENT_BLUE_REND], 22);
     fireEvent.click(legendaryChip('Cloaked Flight'));
     await waitFor(() => expect(runtime.store[`${creatureName}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 }));
@@ -565,6 +565,13 @@ describe('MonsterCardModal legendary gated seams', () => {
     expect(html).toMatch(/GM-enforced/);
     await waitFor(() => expect(logged(e =>
       e.type === 'ability_use' && e.abilityName === 'Cloaked Flight' && /casts invisibility on itself.*GM-enforced/s.test(e.description))).toBe(true));
+    // B4-5: the cast-face legendary advisory stamps the campaign cast-event
+    // record (#789 shape — the gate's second leg; the row's advisory key is
+    // the spell name; cold board cache → round 1). The legendary spend
+    // already happened upstream — this branch is the proceeding face.
+    expect(runtime.store['campaign.lastSpellCast']).toEqual({
+      casterName: creatureName, spellName: 'invisibility', round: 1, timestamp: expect.any(Number),
+    });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
@@ -575,6 +582,10 @@ describe('MonsterCardModal legendary gated seams', () => {
     fireEvent.click(legendaryChip('Cloaked Flight'));
     await waitFor(() => expect(logged(e => e.automationType === 'cloaked_flight_refused (once per turn)')).toBe(true));
     expect(runtime.store[`${creatureName}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 });
+    // B4-5: both refusal faces stamp NOTHING — the single cast-event write is
+    // the proceeding press's (the spend/cooldown refusals return before the
+    // mechanic resolver).
+    expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')).toHaveLength(1);
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
   });
 

@@ -591,13 +591,26 @@ function gateProtectionFromEnergy({ spell, campaignName, cfSetPending }) {
   return false;
 }
 
-function gateResistance({ spell, campaignName, cfSetPending }) {
+// B1-3 (owner ruling 2026-12-20 — resistance-ruleset-aware): the gate arms the
+// RULESET-AWARE lane. The 2024 Resistance is damage reduction + a damage-type
+// chooser (effectMode 'damage_reduction' + damageTypes — byte-identical to the
+// pre-B1-3 pending). The 2014 (5e) Resistance is a SAVE BONUS — "the target can
+// roll a d4 and add the number rolled to one saving throw of its choice … then
+// the spell ends" (effectMode 'save_bonus', NO chooser: the two-stage lane
+// completes the cast at target-select). The ruleset signal is the caster's
+// `rules` field — rules-ABSENT defaults to 5e (the app-wide canonical:
+// rules-helpers.js:8 getRulesType, the #695/B5-7 precedent).
+function gateResistance({ spell, campaignName, cfSetPending, playerStats }) {
   const { creatureTargets } = getCsAndTargets(campaignName);
   if (creatureTargets.length > 0) {
+    const is2024 = (playerStats?.rules || '5e') === '2024';
     cfSetPending('resistance', makePending('resistance', spell, {
       range: spell.range || 'Touch',
       creatureTargets,
-      damageTypes: ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder'],
+      effectMode: is2024 ? 'damage_reduction' : 'save_bonus',
+      ...(is2024 ? {
+        damageTypes: ['Acid', 'Bludgeoning', 'Cold', 'Fire', 'Lightning', 'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder'],
+      } : {}),
     }));
     return true;
   }

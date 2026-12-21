@@ -50,6 +50,19 @@ vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
+// Owner-rider B4-7 (2026-12-20): link-safety seam mocks — the disengage leg
+// (the ONLY consumer of these seams in the handler) never runs in this
+// gate-only file; the mocks keep the module graph deterministic per this
+// file's every-dependency-mocked law. The leg's contract is pinned in the
+// main lane bonusActionAttackHandler.test.js.
+vi.mock('../../../rules/effects/expirations.js', () => ({
+    addExpiration: vi.fn(),
+}));
+
+vi.mock('../../../combat/conditions/targetEffectsBucket.js', () => ({
+    writeTargetEffectsBucket: vi.fn(),
+}));
+
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { isPolearmWeapon } from '../../common/polearmUtils.js';
@@ -83,7 +96,8 @@ function armFreshPoleAttack({ round = 2, weapon = 'Glaive' } = {}) {
     isPolearmWeapon.mockResolvedValue(true);
     getCombatContext.mockResolvedValue({ round });
     getRuntimeValue.mockImplementation((name, key) => (
-        key === '_attackActionTakenRound' ? round : null
+        // B5-1: the CLA-143 arm marker is the canonical { round, activeCreature } record.
+        key === '_attackActionTakenRound' ? { round, activeCreature: PLAYER } : null
     ));
     findLastAttack.mockResolvedValue({
         attackEvent: { rollType: 'attack', attackerName: PLAYER, attackName: weapon, bonus: 8, hit: true },

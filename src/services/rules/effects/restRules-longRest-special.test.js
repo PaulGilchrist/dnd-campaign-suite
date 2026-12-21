@@ -226,6 +226,7 @@ describe('restRules - long rest special features', () => {
         owned('regenerate'),
         owned('beacon_of_hope'),
         owned('resistance_damage_reduction'),
+        owned('resistance_save_bonus'),
         owned('barkskin'),
         owned('enhance_ability'),
         owned('circle_of_power'),

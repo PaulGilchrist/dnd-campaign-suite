@@ -28,8 +28,20 @@
 //     zero-store-reads guard pin (#1035); the sibling ma1016 copy of this
 //     guard press was already removed per #1157 (its header now delegates the
 //     guard press here as the stronger copy).
+// B4-5 (2026-12-20): the proceeding press now ALSO stamps the campaign-level
+// lastSpellCast cast-event record (#789 shape — the creature_within_5ft_casts_spell
+// gate's second leg; monster utility casts were invisible to it pre-fix). The
+// spend-write census pins below filter by key so the "single merged recharge
+// write" (MA-0005) intent survives alongside the stamp; the refusal presses
+// still write NOTHING (proceeding-face principle).
 import { describe, it, expect, vi } from 'vitest';
 import { resolveUtilitySpellCastRow } from './monsterUtilitySpellCast.js';
+import { getCombatSummary } from './combatData.js';
+
+// B4-5: the stamp's round source — the SYNC cached board (combatData.js
+// getCombatSummary), controlled per test (the castEventSource.test.js idiom);
+// the default null face is the documented cold-cache round-1 degrade.
+vi.mock('./combatData.js', () => ({ getCombatSummary: vi.fn(() => null) }));
 
 const MONSTER = 'Ice Devil 1';
 const CAMPAIGN = 'test-campaign';
@@ -65,6 +77,10 @@ function press(deps, setPopupHtml = vi.fn()) {
   });
 }
 
+// B4-5: the cast-event stamp writes — filtered by key so the spend-write
+// census pins below keep their "single merged write" (MA-0005) intent.
+const stampWrites = (deps) => deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast');
+
 describe('MA-1014 Ice Wall chip — available press spends at resolve', () => {
   // Gate-available faces (monsterRecharge.js:63): no entry, or a recovered
   // recharged:true entry — the chip re-spends with a fresh charge.
@@ -78,10 +94,19 @@ describe('MA-1014 Ice Wall chip — available press spends at resolve', () => {
 
     expect(res).toEqual({ resolved: true, rechargeKey: 'Ice Wall' });
     expect(setPopupHtml).not.toHaveBeenCalled();
-    // Single merged map write (MA-0005), campaign-keyed, exact stamp bytes.
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(deps.setRuntimeValue).toHaveBeenCalledWith(MONSTER, 'monsterRecharge', SPENT_ENTRY, CAMPAIGN);
+    // B4-5: the proceeding press writes TWO campaign-keyed records — the
+    // single merged recharge spend (MA-0005 recipe: still EXACTLY ONE write
+    // under that key) + the cast-event stamp (#789 lastSpellCast shape; the
+    // cold board cache degrades the record round to 1).
+    const rechargeWrites = deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'monsterRecharge');
+    expect(rechargeWrites).toEqual([[MONSTER, 'monsterRecharge', SPENT_ENTRY, CAMPAIGN]]);
     expect(store[`${MONSTER}.monsterRecharge`]).toEqual(SPENT_ENTRY);
+    expect(stampWrites(deps)).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: MONSTER, spellName: 'Wall of Ice', round: 1, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]]);
 
     // Ordered log tuple, all campaign-keyed: recharge spend (recharge CANON
     // #1132 owns these bytes — light pin here) then the advisory cast.
@@ -114,7 +139,8 @@ describe('MA-1014 Ice Wall chip — spent press refuses, latch holds', () => {
 
     const first = await press(deps, setPopupHtml);
     expect(first).toEqual({ resolved: true, rechargeKey: 'Ice Wall' });
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
+    // B4-5: spend + cast-event stamp — two writes on the proceeding press.
+    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2);
 
     // Refusal seeded by the REAL spend bytes (latch #949), not hand-authored.
     const second = await press(deps, setPopupHtml);
@@ -124,7 +150,8 @@ describe('MA-1014 Ice Wall chip — spent press refuses, latch holds', () => {
     expect(setPopupHtml.mock.calls[0][0]).toContain('Ice Wall');
     expect(setPopupHtml.mock.calls[0][0]).toContain('nothing spent');
 
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1); // refusal writes nothing
+    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2); // refusal writes nothing — the stamp stays at the first press's single write
+    expect(stampWrites(deps)).toHaveLength(1);
     expect(store[`${MONSTER}.monsterRecharge`]).toEqual(SPENT_ENTRY);
 
     const logs = deps.addEntry.mock.calls.map(c => c[1]);
@@ -150,5 +177,22 @@ describe('MA-1014 utility guard — non-utility rows never arm this route', () =
     expect(deps.getRuntimeValue).not.toHaveBeenCalled(); // guard short-circuits before any gate read (#1035)
     expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     expect(deps.addEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe('B4-5 cast-event stamp — round source (the #789 cached-board face)', () => {
+  it('the stamp round comes from the SYNC cached board (round 3) — never the async fetcher', async () => {
+    getCombatSummary.mockReturnValueOnce({ round: 3, creatures: [] });
+    const { deps } = makeDeps(null);
+    const res = await press(deps, vi.fn());
+
+    expect(res).toEqual({ resolved: true, rechargeKey: 'Ice Wall' });
+    expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
+    expect(stampWrites(deps)).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: MONSTER, spellName: 'Wall of Ice', round: 3, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]]);
   });
 });

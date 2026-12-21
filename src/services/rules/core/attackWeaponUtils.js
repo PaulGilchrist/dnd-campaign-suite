@@ -1,3 +1,5 @@
+import { checkAnyArmor, checkShieldEquipped } from './speedUtils.js';
+
 /**
  * Shared pure helpers for the dual-ruleset attack builders
  * (attackCalc.js / attackCalc2024.js).
@@ -56,6 +58,44 @@ export function resolveWeapon(allEquipment, itemName) {
  */
 export function weaponHasLight(weapon) {
     return Boolean(weapon && weapon.properties && weapon.properties.some(p => p.toLowerCase() === 'light'));
+}
+
+/**
+ * True if the given weapon has the Monk property (B2-5 Martial Arts ability
+ * substitution gate). The disk 'Monk' property list (public/data/
+ * equipment.json, shared by both rulesets) matches the 2014 derived monk-weapon
+ * set exactly: shortsword + the simple melee weapons without two-handed/heavy.
+ * @param {Object} weapon
+ * @returns {boolean}
+ */
+export function weaponHasMonk(weapon) {
+    return Boolean(weapon && weapon.properties && weapon.properties.some(p => p.toLowerCase() === 'monk'));
+}
+
+/**
+ * CLA-225 / B2-5: the canonical Martial Arts gate, shared by BOTH rulesets'
+ * attack lanes (moved here from attackCalc2024.js so the 5e lane can reuse the
+ * one gate instead of duplicating it). Book text, both editions:
+ * - 2014 PHB: "You gain the following benefits while you are unarmed or
+ *   wielding only monk weapons and you aren't wearing armor or wielding a
+ *   shield."
+ * - 2024 PHB: "You gain the following benefits while you are unarmed or
+ *   wielding only Monk weapons and not wearing armor or wielding a Shield."
+ * The gate closes on armor/shield OR any equipped weapon lacking the Monk
+ * property; non-weapon equipped items (Bedroll etc.) never close it.
+ * @param {Object} playerStats
+ * @param {Array} allEquipment
+ * @returns {boolean}
+ */
+export function canUseMartialArts(playerStats, allEquipment) {
+    if (playerStats.class?.name !== 'Monk') return false;
+    const equippedItems = playerStats.inventory?.equipped || [];
+    if (checkAnyArmor(equippedItems, allEquipment) || checkShieldEquipped(equippedItems)) return false;
+    return equippedItems.every(itemName => {
+        const { weapon } = resolveWeapon(allEquipment, itemName);
+        const isWeapon = weapon && weapon.equipment_category === 'Weapon';
+        return !isWeapon || weaponHasMonk(weapon);
+    });
 }
 
 /**

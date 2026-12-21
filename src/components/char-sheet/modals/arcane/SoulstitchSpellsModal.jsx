@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { applySoulstitchSelection } from '../../../../services/automation/handlers/class-wizard/soulstitchSpellsHandler.js';
+import { applySoulstitchSelection } from '../../../../services/automation/handlers/class-wizard/sculptSpellsHandler.js';
 import { confirmSoulstitchSelection } from '../../../../services/rules/spells/postCastRiderService.js';
 import '../../CharSheet.css';
 import './SoulstitchSpellsModal.css';
@@ -68,7 +68,7 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
                     <div className="sp-header">
                         <i className="fa-solid fa-shield-halved"></i> {featureName}
                     </div>
-                    {/* JSX text render — soulstitchSpellsHandler builds PLAIN prose
+                    {/* JSX text render — sculptSpellsHandler builds PLAIN prose
                         (featureName + chosen-creature names + static outcome
                         clauses); zero intentional markup. Never
                         dangerouslySetInnerHTML: selectedNames are GM-authored-data

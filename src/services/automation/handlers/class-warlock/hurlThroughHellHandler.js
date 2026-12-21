@@ -25,10 +25,25 @@ function hurlPopup(featureName, auto, description) {
 // and target selection. Returns a refusal popup, or { targetName } to proceed.
 async function gateHurlTrigger(playerName, campaignName, featureName, auto) {
     // CLA-175: round-keyed once-per-turn latch (CLA-109/CLA-273 pattern) —
-    // compares the stored round number against the current round so the latch
-    // self-re-arms each round instead of treating any sentinel as "used".
-    const turnUsed = getRuntimeValue(playerName, TURN_USED_KEY, campaignName);
-    if (turnUsed != null && Number(turnUsed) === getCurrentCombatRound(campaignName)) {
+    // B5-1 single-shape read (2026-12-20): the stamp is the canonical
+    // { round, activeCreature } record; compares stored.round against the
+    // current round so the latch self-re-arms each round instead of treating
+    // any sentinel as "used". The null leg (never stamped) resolves to a
+    // provably finite 0 — never a corruption face.
+    const storedLatch = getRuntimeValue(playerName, TURN_USED_KEY, campaignName);
+    const latchRound = Number(storedLatch == null ? 0 : storedLatch.round);
+    // Validate-first guard (B5-1 — fleet NaN-gate idiom, attackRollBonuses
+    // readLatchRound #849 Batch D): a corrupt stored face resolves to a
+    // non-finite round and the old `Number(turnUsed) === round` FAILED OPEN —
+    // the feature re-fired on a corrupt latch. FAIL CLOSED: loud console.error +
+    // a DEFECT-NAMING popup (the file's corrupt-uses idiom — a corrupt store is
+    // NOT an "already used this turn" face, so the used-claim is never
+    // fabricated), ZERO writes, no W13=A row.
+    if (!Number.isFinite(latchRound)) {
+        console.error('[hurlThroughHellHandler] Refusing Hurl Through Hell trigger — stored round latch is not a finite number:', playerName, TURN_USED_KEY);
+        return hurlPopup(featureName, auto, `${featureName} could not be used — its stored round latch is invalid. Nothing was spent.`);
+    }
+    if (latchRound === getCurrentCombatRound(campaignName)) {
         // W13=A closure sweep (unlogged-refusal residue part (iii)): the round-keyed
         // once-per-turn latch denial was popup-only (this file had no refusal log at
         // all) — log the '<feature>_refused' row before the popup (fleet turn-latch

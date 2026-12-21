@@ -50,7 +50,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn((name, key, value) => { store[key] = value }),
 }))
 
-const sharedCombatSummary = { creatures: [{ name: CASTER, type: 'player', concentration: null }] }
+const sharedCombatSummary = {
+  creatures: [{ name: CASTER, type: 'player', concentration: null }],
+  // B4-6c: the confirm-lane cast-event stamp reads this cached-board round.
+  round: 3,
+}
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => sharedCombatSummary),
@@ -124,6 +128,10 @@ function renderTP(spell = makeSpell()) {
 }
 
 const slotWrites = () => setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_'))
+// B4-6c: the cast-event record (useComplexSpellHandlers.js
+// stampConfirmLaneSpellCast — B4-6b's confirm-lane stamp mirrored at the
+// complex-lane layer).
+const castEventWrites = () => setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')
 
 describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (mid-dwell drain race)', () => {
   beforeEach(() => {
@@ -162,6 +170,10 @@ describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (
     }))
     // Path modal stays OPEN: pending is NOT cleared (re-selection/Cancel face).
     expect(cfClearPending).not.toHaveBeenCalled()
+    // B4-6c: the refused cast stamps NO cast event — the SP-005 refusal returns
+    // BEFORE applyTruePolymorph, so the proceeding-face stamp never runs
+    // (a blocked cast is not a cast, #789).
+    expect(castEventWrites()).toHaveLength(0)
   })
 
   it('paid twin: one lv9 slot spent (1→0, single −1 write), apply runs, pending cleared, no refusal row', async () => {
@@ -186,6 +198,16 @@ describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (
     expect(cfClearPending).toHaveBeenCalledWith('truePolymorph')
     // The hook lane logs nothing on success (the service owns outcome rows).
     expect(addEntry).not.toHaveBeenCalled()
+    // B4-6c: the PROCEEDING face stamps the campaign cast-event record —
+    // exactly ONE write, the #789 record shape, with the SYNC cached-board
+    // round (3, the fixture's) — the Mage Slayer gate now sees the object-leg
+    // cast.
+    expect(castEventWrites()).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: CASTER, spellName: 'True Polymorph', round: 3, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]])
   })
 
   it('non-object paths never pay at path-select (chooser stays unpaid until target confirm)', async () => {
@@ -201,5 +223,9 @@ describe('TP path-select object_into_creature — SP-005 refuse-on-unpaid gate (
     expect(addEntry).not.toHaveBeenCalled()
     expect(cfClearPending).not.toHaveBeenCalled()
     expect(applyTruePolymorph).not.toHaveBeenCalled()
+    // B4-6c: path-select only persists the path (cfSetPending) — no cast, no
+    // stamp; the object-leg stamp rides the paid apply, the target-confirm
+    // stamp rides the shared seam's applyFn.
+    expect(castEventWrites()).toHaveLength(0)
   })
 })

@@ -427,7 +427,7 @@ describe('useCharActionsAttackHandlers — handleAttackClick', () => {
             expect(oncePerTurnService.markOncePerTurn).not.toHaveBeenCalled();
             // The one permitted write on this route is the CLA-143 round stamp.
             expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', 1, campaignName);
+            expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', { round: 1, activeCreature: playerName }, campaignName);
         });
 
         it('rolls straight through when there is no reckless feature', async () => {

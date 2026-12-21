@@ -203,7 +203,7 @@ describe('useAttackDamageResolution — Cunning Strike pipeline resume (CLA-188)
 
     // Bookkeeping: sneak marked used this round (round pinned to mocked 1);
     // the cost accumulator is reset only when dice were actually spent.
-    expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', { round: 1, activeCreature: CHAR }, 'test-campaign');
     if (cunningStrikeCostUsed > 0) {
       expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_cunningStrikeCostUsed', 0, 'test-campaign');
     } else {

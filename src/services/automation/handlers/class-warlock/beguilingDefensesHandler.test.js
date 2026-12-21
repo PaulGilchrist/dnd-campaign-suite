@@ -66,7 +66,27 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+// B2-9(b) (owner ruling 2026-12-20): the handler is ruleset-gated — this
+// file's fixtures pin the 2024 lane (the pre-ruling behavior), so the factory
+// defaults to rules:'2024'. The 5e charm-reflection lane (rules ABSENT → the
+// canonical '5e' default, or explicit '5e') is pinned in the B2-9 describe
+// below; its save-result listener lane lives in
+// beguilingDefensesHandler.save-results.test.js.
 function makePlayerStats(overrides = {}) {
+    return {
+        name: playerName,
+        abilities: [{ name: 'CHA', bonus: 4 }],
+        proficiency: 3,
+        rules: '2024',
+        ...overrides,
+    };
+}
+
+// The rules-ABSENT fixture — no `rules` key at all → the handler's canonical
+// '5e' default leg (rulesFactory.js:27 idiom). The 5e charm-reflection tests
+// use this for the ABSENT-default pin; explicit-'5e' coverage rides
+// makePlayerStats({ rules: '5e' }).
+function make5ePlayerStats(overrides = {}) {
     return {
         name: playerName,
         abilities: [{ name: 'CHA', bonus: 4 }],
@@ -500,5 +520,129 @@ describe('beguilingDefensesHandler', () => {
             errorSpy.mockRestore();
         });
 
+    });
+
+    // B2-9(b) (owner ruling 2026-12-20) — the 2014 charm-reflection lane for
+    // 5e characters (rules ABSENT → the canonical '5e' default per
+    // rulesFactory.js:27, or explicit '5e'). PHB 2014 Archfey 10: a creature
+    // that attempts to charm you → your Reaction turns the charm back on it —
+    // WIS save vs your warlock spell DC or Charmed by you for 1 minute or
+    // until it takes any damage. Trigger evidence: the save lane stamps the
+    // charm attempt's condition onto lastAttack.saveConditions (the
+    // countercharm/beguilingTwist precedent face). The resolution listener
+    // (charm application + clock) is pinned in the save-results file.
+    describe('B2-9(b) 5e charm reflection activation', () => {
+        const charmAttempt = (overrides = {}) => makeAttackResult({
+            attackEvent: { timestamp: Date.now(), targetName: playerName, rollType: 'save', saveResult: 'failure', saveConditions: ['charmed'] },
+            attackerName: 'Dryad',
+            targetName: playerName,
+            ...overrides,
+        });
+
+        function setup5e(attackResult) {
+            findLastAttack.mockResolvedValue(attackResult || charmAttempt());
+            getRuntimeValue.mockReturnValue(0);
+            buildSaveDc.mockReturnValue(16);
+            createSaveListener.mockReturnValue({ promptId: '5e-prompt-id' });
+        }
+
+        it('charm attempt → reflection save prompt against the charmer (rules ABSENT → 5e default)', async () => {
+            setup5e();
+            const action = makeAction();
+            const result = await handle(action, make5ePlayerStats(), campaignName, null, []);
+
+            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                targetName: 'Dryad',
+                saveType: 'WIS',
+                saveDc: 16,
+            }));
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'beguilingDefensesUses', 1, campaignName);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'ability_use',
+                characterName: playerName,
+                abilityName: 'Beguiling Defenses',
+                targetName: 'Dryad',
+                promptId: '5e-prompt-id',
+            }));
+            expect(result.payload.name).toBe('Beguiling Defenses');
+            expect(result.payload.targetName).toBe('Dryad');
+            expect(result.payload.description).toContain('Charmer: <b>Dryad</b>');
+            // No heal — the 2014 reflection is a save + charm, not damage halving.
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+        });
+
+        it('explicit rules:"5e" — same charm-reflection lane', async () => {
+            setup5e();
+            await handle(makeAction(), makePlayerStats({ rules: '5e' }), campaignName, null, []);
+            expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'Dryad' }));
+        });
+
+        it('no recent event → refusal, zero writes', async () => {
+            findLastAttack.mockResolvedValue(makeAttackResult());
+            getRuntimeValue.mockReturnValue(0);
+
+            const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain('No recent charm attempt against you found');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('last event targeted someone else → refusal, zero writes', async () => {
+            setup5e(makeAttackResult({
+                attackEvent: { timestamp: Date.now(), targetName: 'OtherPlayer', rollType: 'save', saveConditions: ['charmed'] },
+                attackerName: 'Dryad',
+                targetName: 'OtherPlayer',
+            }));
+
+            const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain('No recent charm attempt against you found');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('last event was not a charm attempt → refusal, zero writes', async () => {
+            setup5e(charmAttempt({
+                attackEvent: { timestamp: Date.now(), targetName: playerName, rollType: 'save', saveResult: 'failure', saveConditions: ['frightened'] },
+            }));
+
+            const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain('was not a charm attempt');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+        });
+
+        it('charm attempt with no attackerName → loud refusal naming the defect, zero writes', async () => {
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            setup5e(charmAttempt({ attackerName: null }));
+
+            const result = await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            expect(errorSpy).toHaveBeenCalledWith(
+                '[beguilingDefenses] Refusing Beguiling Defenses — the charm attempt record carries no attackerName:',
+                playerName
+            );
+            expect(result.payload.description).toContain('no identifiable creature');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(createSaveListener).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            errorSpy.mockRestore();
+        });
+
+        it('uses exhausted → refusal before any write (shared gate)', async () => {
+            setup5e();
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'beguilingDefensesUses' ? 1 : null));
+
+            const action = makeAction({ automation: { uses: 1, pactMagicRecharge: false } });
+            const result = await handle(action, make5ePlayerStats(), campaignName, null, []);
+
+            expect(result.payload.description).toContain('no uses remaining');
+            expect(createSaveListener).not.toHaveBeenCalled();
+        });
     });
 });

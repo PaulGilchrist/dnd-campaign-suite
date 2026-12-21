@@ -122,6 +122,8 @@ describe('SP-100 Revivify confirm refusal — slot rollback + spell log target',
         { name: 'Cleric', type: 'player' },
         DEAD_TARGET,
       ],
+      // B4-6b: the cast-event stamp's round source (cached board).
+      round: 2,
     });
   });
 
@@ -144,6 +146,11 @@ describe('SP-100 Revivify confirm refusal — slot rollback + spell log target',
       type: 'spell',
     }));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ type: 'automation_info' }));
+    // B4-6b: a refused+refunded Revivify is NOT a cast — the runner suppresses
+    // the cast-event stamp on the castRefused face (mirroring the deferred
+    // cast row's suppression; #789's "a blocked cast is not a cast").
+    const castEventWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'lastSpellCast');
+    expect(castEventWrites).toEqual([]);
   });
 
   it('success: does NOT roll the slot back and still stamps the spell cast row', async () => {
@@ -164,5 +171,15 @@ describe('SP-100 Revivify confirm refusal — slot rollback + spell log target',
       spellName: 'Revivify',
       spellLevel: 3,
     }));
+    // B4-6b: the PROCEEDING face stamps the campaign cast-event record — the
+    // gated confirm lane's #789 face, with the cached-board round (2). It is
+    // the ONLY store write on this lane (the success face refunds nothing).
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+      casterName: 'Cleric',
+      spellName: 'Revivify',
+      round: 2,
+      timestamp: expect.any(Number),
+    }, 'test-campaign');
   });
 });

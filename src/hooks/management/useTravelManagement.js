@@ -466,7 +466,7 @@ export default function useTravelManagement({
   // - never CLEARS the flag — camp / forced march / pace change own that.
   // Event-driven (deps churn), no game timers.
   useEffect(() => {
-    if (dayExhausted || !partyPosition || typeof dailyBudget !== 'number') return;
+    if (dayExhausted || !partyPosition) return;
     const neighborCosts = [];
     for (const nb of offsetNeighbors(partyPosition.col, partyPosition.row)) {
       if (nb.col < 0 || nb.col >= hexCols || nb.row < 0 || nb.row >= hexRows) continue;

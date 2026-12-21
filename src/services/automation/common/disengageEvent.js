@@ -6,15 +6,24 @@ import { getCombatSummary } from '../../encounters/combatData.js';
 // stamped at EVERY producer lane that grants the Disengage action:
 //   - the base-action seam (useCharActionsBaseActions.handleDisengageAction —
 //     the CharActions.jsx base-action row's Disengage span click),
-//   - the bonus-action lanes ALONGSIDE their existing no_opportunity_attacks
-//     state writes (the state writes STAY — OA enforcement consumes them via
+//   - the bonus-action lanes ALONGSIDE their no_opportunity_attacks state
+//     writes (the state writes STAY — OA enforcement consumes them via
 //     opportunityTrigger.js; the event is the disjunct's OWN read path, never
 //     a dual reader of the state):
 //     bonusActionChoiceHandler (Cunning Action Disengage option),
 //     stepOfTheWindHandler (FP upgrade), attackRiderHandler (Withdraw option),
-//     healingHandler (Tactical Shift), primalCompanionHandler (companion
-//     command), executeManeuver + executeActionManeuvers (Evasive Footwork,
-//     ac_bonus_disengage — both execution seams).
+//     healingHandler (Tactical Shift), executeManeuver +
+//     executeActionManeuvers (Evasive Footwork, ac_bonus_disengage — both
+//     execution seams; their self-target te rider landed with owner-rider
+//     B4-7b, 2026-12-20 — pre-B4-7b they stamped WITHOUT state).
+//     The ONE event-only lane: primalCompanionHandler (companion command) —
+//     traced inert-face verdict (B4-7b #2, 2026-12-20): the companion exists
+//     only as a combatSummary creature (never a map token), so it never
+//     becomes an OA-consumption target (CharReactions.buildProtectedRefusal
+//     reads te rows by the OA press's target — an armed/marked mover;
+//     opportunityTrigger.defenderBlockedReason reads defender map TOKENS;
+//     NPC-to-NPC never provokes). A companion te row would have no honest
+//     reader — do NOT force one.
 // Consumer: the 2024 Sentinel Guardian disjunct gate
 // (reactionDamageHandler.js gateGuardianAllyDefense — trigger
 // creature_disengages_or_hits_other_within_5ft: "Immediately after a creature

@@ -14,6 +14,7 @@ import {
 } from './automationExpressions.js'
 import { canRollExpression, rollExpression } from '../../dice/diceRoller.js'
 import classes5e from '../../../../public/data/classes.json'
+import classes2024 from '../../../../public/data/2024/classes.json'
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -576,6 +577,92 @@ describe('Sculpt Spells count_expression disk row', () => {
     const stats = makePlayerStats()
     const resolved = resolveDiceExpression(sculptSpells.automation.count_expression, stats, undefined, { spellLevel: 0 })
     expect(evaluateAutoExpression(resolved, stats)).toBe(1)
+  })
+})
+
+// ── 2024 Evoker Sculpt Spells count_expression disk row (B1-1 rename 2026-12-20) ──
+// The 2024 Evoker major's lv6 feature was authored as the misnomer "Soulstitch
+// Spells" / effect key soulstitch_spells with NO count formula. The owner ruling
+// renamed it to the book's "Sculpt Spells" and migrated the effect key onto the
+// ONE canonical sculpt_spells_allies_auto_save shape shared with 5e, adding the
+// '1 + spell_level' count. This pin walks the ACTUAL 2024 disk row (majors field,
+// not subclasses — 2024 vocabulary) and proves name + key + count landed + the
+// count binds (cantrip level 0 → exactly 1 creature, no ||1 coercion).
+
+describe('2024 Evoker Sculpt Spells count_expression disk row', () => {
+  it('pins the renamed disk row (name + effect key + count) and evaluates the cantrip face exactly', () => {
+    const sculptSpells = classes2024
+      .find(c => c.name === 'Wizard')
+      ?.majors?.find(m => m.name === 'Evoker')
+      ?.features?.find(f => f.name === 'Sculpt Spells')
+    expect(sculptSpells, '2024 Evoker Sculpt Spells row exists on disk (renamed off the soulstitch misnomer)').toBeDefined()
+    expect(sculptSpells.automation.type).toBe('passive_rule')
+    expect(sculptSpells.automation.effect).toBe('sculpt_spells_allies_auto_save')
+    expect(sculptSpells.automation.count_expression).toBe('1 + spell_level')
+    // Cantrip face, exact value: the spell data's level 0 → 1 + 0 = 1 creature.
+    const stats = makePlayerStats()
+    const resolved = resolveDiceExpression(sculptSpells.automation.count_expression, stats, undefined, { spellLevel: 0 })
+    expect(evaluateAutoExpression(resolved, stats)).toBe(1)
+  })
+})
+
+// ── martial_arts_die token — the dual-ruleset disk ladders (B1-2, 2026-12-20) ──
+// The token read took ONLY the flat 2024 field (martial_arts_die on the
+// class_levels entry), so every 5e monk — whose disk rows carry the ladder as
+// class_specific.martial_arts {dice_count, dice_value} — fell through to the
+// default d4 at EVERY level. The fix resolves the 5e shape; these pins walk
+// BOTH ACTUAL disk ladders verbatim. Ladder sources (web-verified 2026-12-20,
+// dnd5e.wikidot.com/monk + the 2024-vs-2014 comparisons): the 2014 PHB Monk
+// table tops at d10 (d4 L1-4 → d6 L5-10 → d8 L11-16 → d10 L17-20 — there is
+// NO d12 in the 2014 ladder); the d12 belongs to the 2024 ladder (d6 L1-4 →
+// d8 L5-10 → d10 L11-16 → d12 L17-20). The dispatch's "d12@20" parenthetical
+// conflated the two rulesets; each disk ladder matches its book, so the pins
+// pin the disk verbatim (2014: level 20 → d10).
+
+describe('martial_arts_die token — 5e class_specific ladder (disk-verbatim)', () => {
+  const monk5e = classes5e.find(c => c.name === 'Monk')
+
+  it.each([
+    [1, '4'], [4, '4'], [5, '6'], [10, '6'], [11, '8'], [16, '8'], [17, '10'], [20, '10'],
+  ])('resolves the 5e disk ladder at level %i → %s', (level, expected) => {
+    const stats = { level, class: { name: 'Monk', class_levels: monk5e.class_levels } }
+    expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe(expected)
+  })
+
+  it('the Deflect Missiles redirectAttack damage expression folds + stays rollable per the disk ladder', () => {
+    const deflectMissiles = monk5e.class_levels
+      .flatMap(l => l.features)
+      .find(f => f.name === 'Deflect Missiles')
+    // B1-2 data declaration — the byte-shape the missile-throw leg consumes
+    // (damageReductionHandler.js handleRedirectAttack: rangePairToFeet dual
+    // notation + evaluateAutoExpression rollable face).
+    expect(deflectMissiles.automation.redirectAttack).toEqual({
+      range: '20/60 ft.',
+      damage: '1d[martial_arts_die] + DEX modifier',
+    })
+    const stats = {
+      level: 5,
+      abilities: [{ name: 'Dexterity', bonus: 2 }],
+      class: { name: 'Monk', class_levels: monk5e.class_levels },
+    }
+    const resolved = resolveDiceExpression(deflectMissiles.automation.redirectAttack.damage, stats, 1)
+    // The bracketed token face folds to the die SIZE inside the dice group
+    // ('1d6 + 2') — NOT '1d[6]' (diceRoller strips '[...]' with its content;
+    // the consumer's canRollExpression gate would refuse the bracketed face).
+    expect(resolved).toBe('1d6 + 2')
+    expect(canRollExpression(resolved)).toBe(true)
+    expect(evaluateAutoExpression(resolved, stats)).toBe('1d6 + 2')
+  })
+})
+
+describe('martial_arts_die token — 2024 flat field non-regression (disk-verbatim)', () => {
+  const monk2024 = classes2024.find(c => c.name === 'Monk')
+
+  it.each([
+    [1, '6'], [4, '6'], [5, '8'], [10, '8'], [11, '10'], [16, '10'], [17, '12'], [20, '12'],
+  ])('resolves the 2024 disk ladder at level %i → %s', (level, expected) => {
+    const stats = { level, class: { name: 'Monk', class_levels: monk2024.class_levels } }
+    expect(resolveDiceExpression('martial_arts_die', stats, 1)).toBe(expected)
   })
 })
 

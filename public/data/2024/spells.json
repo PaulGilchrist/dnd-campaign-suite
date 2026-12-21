@@ -13287,13 +13287,6 @@
         "dc": {
             "dc_type": "WIS",
             "dc_success": "none"
-        },
-        "automation": {
-            "type": "hypnotic_pattern",
-            "saveType": "WIS",
-            "saveDc": "spell_save_dc",
-            "range": "120 feet",
-            "duration": "Concentration, up to 1 minute"
         }
     },
     {

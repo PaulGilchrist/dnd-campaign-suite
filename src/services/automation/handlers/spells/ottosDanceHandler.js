@@ -7,6 +7,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Otto's
 // Irresistible Dance (2024-only spell; 5e disk carries no row) authored
@@ -54,7 +55,7 @@ async function processOttoDanceSuccessSave(casterName, targetName, spellName, ca
     };
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -90,6 +91,45 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'automation_info',
                 name: action.name,
                 description: 'No target selected. Otto\'s Irresistible Dance has no effect.',
+            },
+        };
+    }
+
+    // B2-4 charm-immunity-service-law (W12(a) precedent — sleepService.js
+    // isSleepImmune): the 5e Irresistible Dance text ("Creatures that can't be
+    // charmed are immune to this spell") is SERVICE-LAW — a charm-immune target
+    // in 5e context is UNAFFECTED (the spell does nothing), not a GM reminder.
+    // The 2024 text carries no charm clause (is5eCharmContext skips it). This
+    // gate BYPASSES BOTH legs — the success leg's speed_zero AND the failed
+    // leg's Charmed+speed_zero — the auto-success face mirrors
+    // sleepHandler.handleSleepImmuneTarget (save_result success + ledger, zero
+    // condition/effect writes).
+    if (await isCharmedImmune(targetInfo.target, characters)) {
+        await addTargetResult(campaignName, {
+            targetName,
+            saveResult: 'success',
+            roll: null,
+            total: null,
+            conditions: [],
+            appliedDamage: 0,
+        });
+        addEntry(campaignName, {
+            type: 'save_result',
+            characterName: casterName,
+            rollType: 'save-ottos-dance',
+            targetName,
+            saveDc: dc,
+            saveType: 'WIS',
+            success: true,
+            description: `${targetName} automatically succeeds against ${action.name} (immune to being charmed) — the spell has no effect.`,
+        }).catch((e) => { console.error("[ottosDance] Error:", e); });
+
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: `${targetName} is immune to being charmed — ${action.name} has no effect.`,
             },
         };
     }

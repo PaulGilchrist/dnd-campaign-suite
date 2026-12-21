@@ -7,6 +7,8 @@
 // { name, totalScore, bonus } rows with standard-modifier math; the score-16 face pins the rules
 // value 3 against BOTH retired numbers (7 = old formula on 16, 4 = old constant), and the
 // absent-Charisma face pins the loud console.error + disabled rolls (never a silent fallback).
+// @maintained-by-ai 2026-12-20 B7-A residual wave: corrupt-dieType validate-first guard face
+// (B5-13 family) — a non-integer dieType refuses loudly with zero writes; the roll never fires.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -27,6 +29,10 @@ import HealingPoolModal from './HealingPoolModal.jsx';
 // zero-CD heals-anyway quirk (HealingPoolModal.jsx:417-425): the once-per-
 // mount latch is set BEFORE the charge check, so exhausted charges log
 // console.error exactly once per mount and every roll still spends a die.
+// And owns the corrupt-dieType validate-first guard: a non-integer dieType
+// (string/null/zero/non-integer) refuses loudly with zero writes — no pool
+// deduction, no bucket/charge write, no log row, RNG untouched (B7-A residual
+// wave, B5-13 family).
 // Deferred to owners (re-verified against current sibling tests, 2026-11-27):
 // - HealingPoolModal.overheal.test.jsx — the noHealCapacity FULL-HP dice gate
 //   :175-241 (disabled roll at max target, "already at full HP. No die spent."
@@ -476,5 +482,43 @@ describe('HealingPoolModal - Dice Pool', () => {
     // Dice still spend and accumulate anyway.
     expect(poolUpdate.mock.calls).toEqual([[3], [2]]);
     expect(rollDetails()).toEqual({ formula: 'Rolled 2d12: ', faces: '4 + 2', total: ' = 6 HP to restore' });
+  });
+
+  // ── Corrupt-dieType validate-first guard (B7-A residual wave, B5-13 family) ──
+  // The roll math is Math.floor(Math.random() * dieType) + 1: a non-integer
+  // dieType rides into it as NaN. Disk law — every dice-pool producer authors
+  // an integer die (2024 Healing Light dieType 6; the NdN-expression rows parse
+  // to integers) — so integer strictness is the contract: the 'd12'-string
+  // passthrough shape (the retired healing.test synthetic pin), the null
+  // default-prop face, zero, a non-integer, and even a numeric string (never
+  // coerced through) all refuse loudly with ZERO writes; the roll never fires.
+
+  it.each([
+    ['the \'d12\' string passthrough shape', 'd12'],
+    ['the null default-prop face', null],
+    ['zero', 0],
+    ['a non-integer', 6.5],
+    ['a numeric string (contract-strict: never coerced through)', '8'],
+  ])('refuses loudly with zero writes and never rolls when dieType is %s', async (_label, corruptDie) => {
+    // Bare spy (no frozen faces): the guard must return BEFORE any RNG call.
+    randomSpy = vi.spyOn(Math, 'random');
+    await renderModal({ dieType: corruptDie }, { current: 4, max: 4 });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Roll a d/ }));
+
+    // Loud refusal naming the defect + the corrupt face — exactly once.
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[HealingPoolModal] Refusing dice roll — dieType is not a finite positive integer:',
+      corruptDie,
+    );
+    // Zero writes: no pool deduction, no bucket/charge write, no log row.
+    expect(poolUpdate).not.toHaveBeenCalled();
+    expect(poolStore.current).toBe(4);
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
+    // The roll never fires — RNG untouched, no face accumulated.
+    expect(randomSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('.healing-roll-details')).toBeNull();
   });
 });

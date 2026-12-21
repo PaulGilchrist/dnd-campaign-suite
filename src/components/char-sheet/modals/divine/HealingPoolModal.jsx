@@ -659,6 +659,23 @@ function HealingPoolModal({ playerStats, campaignName, name: featureName = 'Lay 
         if (effectiveMaxDicePerUse < Infinity && rolledFaces.length >= effectiveMaxDicePerUse) return;
         if (noHealCapacity) return;
 
+        // Validate-first guard (B5-13 no-fallback family — the B7-A residual
+        // wave's filed NaN face): a non-integer dieType rides into
+        // Math.floor(Math.random() * dieType) → NaN roll faces that poison the
+        // accumulated total, the "HP to restore" copy and the commit log rows
+        // (NaN passes `<= 0` gates and fails `> 0` gates — the asymmetry the
+        // HP-bucket guards name). Disk law: every dice-pool producer authors an
+        // integer die (2024 Healing Light dieType 6; the NdN-expression rows
+        // parse to integers), so integer strictness IS the contract — a numeric
+        // string is still corrupt, never coerced through. Refuse loudly naming
+        // the defect, ZERO writes (the guard sits BEFORE consumeChannelDivinity),
+        // the roll never fires. No refusal note rides here — the dice lane
+        // renders none (the commit-time refund refusal below is the same stance).
+        if (!Number.isInteger(dieType) || dieType <= 0) {
+            console.error('[HealingPoolModal] Refusing dice roll — dieType is not a finite positive integer:', dieType);
+            return;
+        }
+
         consumeChannelDivinity();
         const roll = Math.floor(Math.random() * dieType) + 1;
         const newPool = safePool - 1;

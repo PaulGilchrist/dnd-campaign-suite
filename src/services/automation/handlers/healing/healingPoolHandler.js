@@ -99,8 +99,8 @@ function resolveHealingPool({ auto, action, playerStats, resolvedExpression, pro
         ? (diceMatch ? parseInt(diceMatch[1], 10) : (explicitDicePool ? evaluateAutoExpression(resolvedExpression, playerStats, prof, level) || 0 : (auto.pool ?? 0)))
         : (auto.pool ?? 0)
     const dieType = isDicePool
-        ? (explicitDicePool ? (auto.dieType || null) : (diceMatch ? parseInt(diceMatch[2], 10) : null))
-        : (auto.dieType || null)
+        ? (explicitDicePool ? auto.dieType : (diceMatch ? parseInt(diceMatch[2], 10) : null))
+        : null
     const resourceKey = auto.resourceKey || (isDicePool ? action.name.toLowerCase().replace(/\s+/g, '') + 'Pool' : null)
     return { pool, dieType, resourceKey, isDicePool }
 }

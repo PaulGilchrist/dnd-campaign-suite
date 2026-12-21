@@ -41,6 +41,14 @@
 // dream-plane). MA-0140/0151/0221/0265/1207/1208/1060/0380 advisory logs →
 // advisory route contract + whole-disk advisory census. Per-ticket
 // "sibling untouched" guards → golden census (any drift re-flags here).
+//
+// B4-5 (2026-12-20): the cast-face advisory press (the MA-0024 "casts X" copy
+// face — no advisory_message) now stamps the campaign lastSpellCast cast-event
+// record (#789 shape — the creature_within_5ft_casts_spell gate's second leg;
+// lair-action casts were invisible to it pre-fix). The MA-0380
+// advisory_message face (own effect copy, no cast claim), the unresolvable
+// refusals, and the save/attack/zone/damage lanes stamp NOTHING. Pinned
+// per-row in the whole-DB sweep + the advisory/refusal contract tests.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isLairRowClickable,
@@ -54,6 +62,21 @@ import { extractConditionsFromSaveEffect, parseDreamPlaneBanishClause, parseBani
 import monstersData from '../../../public/data/monsters.json';
 
 vi.mock('../ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
+
+// B4-5: the stamp's round source — the SYNC cached board (combatData.js
+// getCombatSummary), controlled per test; the default null face is the
+// documented cold-cache round-1 degrade. importActual spread keeps the
+// sibling exports real (the MonsterCardHelpers graph reaches
+// combatData.getCurrentCombatRound via expirationQueue).
+vi.mock('./combatData.js', async (importActual) => ({
+  ...(await importActual()),
+  getCombatSummary: vi.fn(() => null),
+}));
+
+// B4-5: the cast-event stamp writes on an injected spy (the lane's deps
+// idiom — production callers pass no deps, so the module import carries the
+// real campaign-keyed write; the modal tests mock useRuntimeState instead).
+const stampWrites = (spy) => spy.mock.calls.filter(c => c[1] === 'lastSpellCast');
 
 const PHANTASMAL = {
   name: 'Phantasmal Force',
@@ -128,15 +151,26 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(h.setPopupHtml).not.toHaveBeenCalled();
   });
 
-  it('advisory row: popup + exactly one spell-named ability_use log, zero rolls (CLA-325)', async () => {
+  it('advisory row: popup + exactly one spell-named ability_use log + B4-5 cast-event stamp, zero rolls (CLA-325)', async () => {
     const logs = [];
     const h = handlers();
+    const setRuntimeValue = vi.fn();
     const res = await resolveLairRow({
       action: PHANTASMAL, monsterName: 'Aboleth 1', campaignName: 'test-campaign', ...h,
-      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
+      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue },
     });
     expect(res).toEqual({ resolved: true, affordance: 'advisory' });
     expectHandlersUntouched(h, undefined, HANDLER_LANES);
+    // B4-5: the cast-face advisory record stamps the campaign cast-event
+    // record (#789 shape — the gate's second leg; the advisory key is the
+    // spell name; cold board cache → round 1). The creature_within_5ft_casts_spell
+    // gate was blind to this cast pre-fix.
+    expect(stampWrites(setRuntimeValue)).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: 'Aboleth 1', spellName: 'phantasmal force', round: 1, timestamp: expect.any(Number) },
+      'test-campaign',
+    ]]);
     // default illusion-engine popup copy (MA-0024 rows without advisory_message):
     expect(String(h.setPopupHtml.mock.calls[0][0])).toContain('casts phantasmal force (save DC 16 Intelligence), no components required, concentration');
     expect(logs).toHaveLength(1);
@@ -155,9 +189,10 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
   ])('unresolvable %s: refusal popup + lair_action_refused log, zero handlers', async (_label, row, expectedAbility) => {
     const logs = [];
     const h = handlers();
+    const setRuntimeValue = vi.fn();
     const res = await resolveLairRow({
       action: row, monsterName: 'Test 1', campaignName: 'test-campaign', ...h,
-      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
+      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue },
     });
     expect(res).toEqual({ resolved: false, reason: 'unresolvable' });
     expect(String(h.setPopupHtml.mock.calls[0][0])).toContain('Lair Action Refused');
@@ -167,6 +202,9 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(logs[0].characterName).toBe('Test 1');
     expect(logs[0].description).toContain('Zero effect');
     expectHandlersUntouched(h, undefined, HANDLER_LANES);
+    // B4-5: the refusal face stamps NOTHING (the proceeding-face principle —
+    // a blocked cast is not a cast).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
   it('MA-0380: rows with advisory_message log/popup their own honest copy; default rows keep the MA-0024 illusion byte-copy', async () => {
@@ -174,9 +212,10 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     const msg = 'rolls d10 for ONE random eye ray; GM adjudicates';
     const row = { name: 'Surfaced Eye', advisory: 'eye_rays', advisory_message: msg, description: 'x' };
     const h = handlers();
+    const setRuntimeValue = vi.fn();
     const res = await resolveLairRow({
       action: row, monsterName: 'Beholder 1', campaignName: 'test-campaign', ...h,
-      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
+      deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue },
     });
     expect(res).toEqual({ resolved: true, affordance: 'advisory' });
     expect(logs).toHaveLength(1);
@@ -184,6 +223,10 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(logs[0].description).toMatch(/initiative 20 \(GM-enforced/i);
     expect(String(h.setPopupHtml.mock.calls[0][0])).toContain(msg);
     expect(String(h.setPopupHtml.mock.calls[0][0])).not.toMatch(/no components required, concentration/i);
+    // B4-5: the advisory_message face records the row's OWN effect copy — no
+    // cast claim, no spell name to record — so it stamps NOTHING (a fabricated
+    // cast-event record would fire the spell-cast gate on a non-cast).
+    expect(setRuntimeValue).not.toHaveBeenCalled();
     // default copy preserved byte-identical for rows WITHOUT advisory_message:
     expect(buildLairAdvisoryLog({ monsterName: 'Aboleth 1', action: PHANTASMAL }).description)
       .toContain('casts phantasmal force (save DC 16 Intelligence) — advisory record');
@@ -216,10 +259,11 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
     for (const { key, la } of ALL_ROWS) {
       const h = handlers();
       const logs = [];
+      const setRuntimeValue = vi.fn();
       const res = await resolveLairRow({
         action: la, monsterName: `Census ${key}`, campaignName: 'test-campaign', ...h,
         saveDamageFormula: '1d4', saveConditions: ['prone'],
-        deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
+        deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); }, setRuntimeValue },
       });
       const aff = lairRowAffordance(la);
       if (!aff) {
@@ -249,6 +293,13 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
         expect(res, key).toEqual({ resolved: true, affordance: 'advisory' });
       }
       expect(logs, key).toHaveLength(aff === 'advisory' || aff === null ? 1 : 0);
+      // B4-5 census: ONLY the cast-face advisory rows (the MA-0024 "casts X"
+      // copy face — no advisory_message) stamp the campaign cast-event record;
+      // MA-0380 advisory_message rows (own effect copy, no cast claim), the
+      // save/attack/zone/damage lanes (the lastAttack leg owns them) and the
+      // inert refusals stamp NOTHING.
+      const castFace = aff === 'advisory' && !la.advisory_message;
+      expect(stampWrites(setRuntimeValue), key).toHaveLength(castFace ? 1 : 0);
     }
   });
 

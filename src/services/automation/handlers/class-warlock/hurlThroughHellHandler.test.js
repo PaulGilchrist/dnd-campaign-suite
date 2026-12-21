@@ -152,7 +152,7 @@ describe('hurlThroughHellHandler.handle', () => {
         const gates = [
             {
                 label: 'once-per-turn latch holds the current round',
-                runtime: { turnUsed: 5, lastAttack: null },
+                runtime: { turnUsed: { round: 5, activeCreature: PLAYER_NAME }, lastAttack: null },
                 popup: 'Already used this turn',
                 token: 'already_used_this_turn',
                 readPin: [PLAYER_NAME, 'hurlThroughHellTurnUsed', CAMPAIGN],
@@ -288,6 +288,39 @@ describe('hurlThroughHellHandler.handle', () => {
         }
     });
 
+    // B5-1 NaN gate (fleet #849 shape — the corrupt-uses idiom above): a corrupt
+    // turnUsed latch fails CLOSED with a defect-naming popup, one loud
+    // console.error, ZERO writes, and NO refusal-log row (a corrupt store is NOT
+    // an already-used-this-turn face, so the used-claim is never fabricated).
+    // The OLD bare `Number(turnUsed) === round` read FAILED OPEN — a corrupt
+    // stamp read "not used" and the feature re-fired.
+    it.each([
+        ['a non-numeric string', 'hurl'],
+        ['a bare number', 1],
+        ['a corrupt-.round record', { round: 'abc' }],
+        ['a literal NaN', { round: NaN }],
+        ['an infinite number', { round: Infinity }],
+    ])('refuses a corrupt turnUsed latch (%s) with a defect-naming popup — no used-claim, no writes, no refusal row', async (_label, turnUsed) => {
+        mockRuntime({ turnUsed });
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const action = makeAction();
+            const result = await handle(action, makePlayerStats(), CAMPAIGN, MAP);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toBe(
+                'Hurl Through Hell could not be used — its stored round latch is invalid. Nothing was spent.'
+            );
+            expect(result.payload.automation).toEqual(action.automation);
+            expect(consoleErrorSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+            expect(setRuntimeValue).not.toHaveBeenCalled(); // zero writes
+            expect(addEntry).not.toHaveBeenCalled(); // NO refusal row — corrupt ≠ already-used
+        } finally {
+            consoleErrorSpy.mockRestore();
+        }
+    });
+
     it('the pact-arm face is dead on a corrupt counter: refuses even with pactMagicRecharge and a slot available — no slot read, no spend', async () => {
         // Pre-fix NaN failed BOTH arms (NaN < maxUses FALSE; hasPactSlotAvailable
         // requires currentUses >= maxUses — FALSE) and refused with a fabricated
@@ -328,7 +361,7 @@ describe('hurlThroughHellHandler.handle', () => {
     });
 
     it('re-arms on the next round: a stored latch from a previous round allows use', async () => {
-        mockRuntime({ turnUsed: 4 }); // current round is 5
+        mockRuntime({ turnUsed: { round: 4, activeCreature: PLAYER_NAME } }); // current round is 5
 
         const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, MAP);
 

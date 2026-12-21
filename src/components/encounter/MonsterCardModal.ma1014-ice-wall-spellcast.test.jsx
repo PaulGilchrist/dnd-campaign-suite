@@ -88,12 +88,18 @@ describe('MA-1014 modal: Ice Wall chip → recharge-gated advisory cast', () => 
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('first press spends recharge + logs the RAW advisory cast, no save/attack route', async () => {
+  it('first press spends recharge + logs the RAW advisory cast + B4-5 cast-event stamp, no save/attack route', async () => {
     renderDevil();
     await waitFor(() => expect(chip()).toBeTruthy());
     await act(async () => { fireEvent.click(chip()); });
     await waitFor(() => expect(abilityUses('Wall of Ice').length).toBe(1));
     expect(runtime.store[`${MONSTER_NAME}.monsterRecharge`]).toEqual({ 'Ice Wall': { recharged: false, threshold: 6 } });
+    // B4-5: the utility cast stamps the campaign cast-event record (#789
+    // shape — the gate's second leg; monster utility casts were invisible to
+    // it pre-fix). Cold board cache → round 1.
+    expect(runtime.store['campaign.lastSpellCast']).toEqual({
+      casterName: MONSTER_NAME, spellName: 'Wall of Ice', round: 1, timestamp: expect.any(Number),
+    });
     const cast = abilityUses('Wall of Ice')[0];
     expect(cast.description).toContain('(spell save DC 17, Intelligence)');
     // modal-side castLevel parse (spellCastLevelFromSpellcasting on the row text)
@@ -119,5 +125,8 @@ describe('MA-1014 modal: Ice Wall chip → recharge-gated advisory cast', () => 
     expect(abilityUses('Wall of Ice').length).toBe(1);
     expect(abilityUses('Ice Wall').length).toBe(1);
     expect(_setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('mc-recharge-refusal'));
+    // B4-5: the refusal press stamps NOTHING — the single cast-event write is
+    // the first (proceeding) press's (the proceeding-face principle).
+    expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast')).toHaveLength(1);
   });
 });

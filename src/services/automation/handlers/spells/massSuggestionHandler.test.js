@@ -78,6 +78,14 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
 
+// B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
+// file owns the handler's CONSULTATION of the gate (immune → auto-succeed), not
+// the oracle's two faces (charmImmunity.test.js owns those). The beforeEach
+// re-stubs it to false so a gate test's true never leaks.
+vi.mock('../../../rules/features/charmImmunity.js', () => ({
+  isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './massSuggestionHandler.js';
@@ -87,6 +95,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -198,6 +207,9 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
     addTargetResult.mockReset().mockResolvedValue(undefined);
     addEntry.mockReset().mockResolvedValue(undefined);
     createSaveListener.mockReset();
+    // B2-4: re-stub the charm-immunity oracle to the non-immune default so a
+    // gate test's mockResolvedValue(true) never leaks into the next test.
+    isCharmedImmune.mockReset().mockResolvedValue(false);
     stubSaves();
   });
 
@@ -488,6 +500,42 @@ describe('massSuggestionHandler — happy-path orchestration lane', () => {
         campaignName,
         promptConfig(targetName),
       ]));
+    });
+  });
+
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
+  describe('charm-immunity gate', () => {
+    it('a charm-immune target AUTOMATICALLY SUCCEEDS (no prompt, save_result success + null-roll ledger, counted saved, NO charmed) while non-immune targets take the normal save', async () => {
+      // Only Goblin is charm-immune; the oracle is consulted per target with the
+      // cs row + the transported roster (5th arg).
+      isCharmedImmune.mockImplementation(async (csCreature) => csCreature?.name === 'Goblin');
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+      // The oracle ran for the immune target with the transported roster.
+      expect(isCharmedImmune).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), [{ name: 'Goblin' }]);
+      // Goblin (immune) is NOT prompted; the non-immune targets are (combat order).
+      expect(promptTargets()).not.toContain('Goblin');
+      expect(promptTargets()).toEqual(['Orc', 'Bugbear', 'Kobold']);
+      // Goblin auto-succeeds: save_result success + null-roll ledger.
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'save_result',
+        rollType: 'save-mass-suggestion',
+        targetName: 'Goblin',
+        success: true,
+        description: 'Goblin automatically succeeds on the save against Mass Suggestion (immune to being charmed).',
+      }));
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: null,
+        total: null,
+        conditions: [],
+      }));
+      // NO charmed write for Goblin; the non-immune targets still fail (stubSaves
+      // default) → charmed.
+      expect(charmedWrites().map(c => c[0])).not.toContain('Goblin');
+      expect(charmedWrites().map(c => c[0])).toEqual(['Orc', 'Bugbear', 'Kobold']);
     });
   });
 });

@@ -132,13 +132,6 @@ const BARE = {
         casting_time: 'passive',
         hasAutomation: true
     },
-    soulstitch_spells: {
-        type: 'soulstitch_spells',
-        name: NAME,
-        effect: 'soulstitch_spells',
-        casting_time: 'passive',
-        hasAutomation: true
-    },
     empowered_evocation: {
         type: 'empowered_evocation',
         name: NAME,
@@ -381,7 +374,6 @@ describe('passiveHandlers', () => {
             'supreme_sneak',
             'ritual_spells',
             'potent_cantrip',
-            'soulstitch_spells',
             'empowered_evocation',
             'concentration_disadvantage_on_damage_dealt',
             'tavern_brawler_push',

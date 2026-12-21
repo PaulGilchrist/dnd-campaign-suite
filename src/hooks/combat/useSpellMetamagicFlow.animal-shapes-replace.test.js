@@ -337,5 +337,12 @@ describe('ASLAN-3 — 5e Animal Shapes replace-before-arm witness (cast lane)', 
     // the base-lane twice-persist quirk — exact-of-2 census pinned by
     // spellPreparationService.test.js T2; here only "replace persists"):
     expect(storageModule.default.set).toHaveBeenCalledWith('combatSummary', csFixture, CAMPAIGN);
+
+    // B4-6d: the OPENER (target-confirm) pays + arms the beast chooser but
+    // stamps NO cast event — the campaign lastSpellCast record is minted only
+    // at the CharSheet CAST face when applyAnimalShapes settles {ok:true}
+    // (CharSheet.actionHandlers.test.jsx owns that pin). A Cancel after this
+    // opener must leave no phantom record, so the opener stays stamp-free.
+    expect(__mem.has('lastSpellCast')).toBe(false);
   });
 });

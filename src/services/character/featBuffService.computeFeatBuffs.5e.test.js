@@ -129,7 +129,11 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
               type: 'passive_buff',
               target: 'self',
               effect: 'climbing_speed',
-              bonusExpression: 'speed',
+              // B1-9 follow-through 2026-12-20: disk deleted the inert
+              // bonusExpression:'speed' (the climb-speed reader at
+              // CharSheet.jsx:197-200 checks effect PRESENCE only, never
+              // bonusExpression) — pin flipped with the deletion as ONE unit
+              // (Data Authority law: code follows corrected data, same change).
               casting_time: '1 action',
             },
           },

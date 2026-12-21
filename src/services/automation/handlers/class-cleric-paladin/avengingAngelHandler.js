@@ -195,6 +195,28 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
     const allies = getAllyList(playerName);
     const auraTargets = [];
 
+    // B7-B #22: EVERY write to the aura-tracking key rides ONE promise chain,
+    // each step reading the CURRENT store value at write time (§6-#18 —
+    // un-awaited same-tick POSTs race last-write-wins on the server; the local
+    // store.set is synchronous, so a read-at-write inside the chain sees every
+    // prior step's value). Two real race faces this closes:
+    //  (1) a fast responder's player-save append can settle while this loop is
+    //      still awaiting isWithinRange — the old un-awaited append was then
+    //      CLOBBERED by the baseline write at the end of this loop;
+    //  (2) two players answering simultaneously both read the same list and
+    //      both appended only their own name — the losing POST dropped the
+    //      other's entry (the list feeds contextBuilder's advantage-on-aura-
+    //      target flag, so a dropped entry is a rules-relevant gap).
+    let auraWriteChain = Promise.resolve();
+    const appendAuraTarget = (creatureName) => {
+        auraWriteChain = auraWriteChain.then(async () => {
+            const currentTargets = getRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, campaignName) || [];
+            if (currentTargets.includes(creatureName)) return;
+            await setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, [...currentTargets, creatureName], campaignName);
+        });
+        return auraWriteChain;
+    };
+
     for (const creature of combatSummary.creatures) {
         if (creature.name === playerName) continue;
         if (allies.includes(creature.name)) continue;
@@ -236,20 +258,20 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
                 dcSuccess: false,
             });
 
-            promise.then((result) => {
+            // B7-B #22: async callback — the frightened write and the aura
+            // append are AWAITED (§6-#18). A throw inside still lands on the
+            // .catch below (async callbacks reject into it), so the rejected-
+            // listener swallow leg is unchanged.
+            promise.then(async (result) => {
                 if (result.success === false) {
-                    applyFrightenedToCreature(creature.name, saveDc, campaignName);
+                    await applyFrightenedToCreature(creature.name, saveDc, campaignName);
 
                     addExpiration({ attackerName: playerName, targetName: creature.name, effects: [
                         { type: 'condition', condition: 'frightened' },
                         { type: 'avenging_angel_aura' },
                     ], campaignName, rounds: featWindow.rounds, until: sweepClassForRounds(featWindow.rounds) });
 
-                    const currentTargets = getRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, campaignName) || [];
-                    const newTargets = currentTargets.includes(creature.name)
-                        ? currentTargets
-                        : [...currentTargets, creature.name];
-                    setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, newTargets, campaignName);
+                    await appendAuraTarget(creature.name);
 
                     addEntry(campaignName, {
                         type: 'save_result',
@@ -275,14 +297,26 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
         }
     }
 
-    await setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, auraTargets, campaignName);
+    // Baseline: the NPC-failure list MERGES through the same chain — an append
+    // that landed during the loop survives (read-at-write inside the chain),
+    // and appends queued after this step (slow responders) stack on top.
+    auraWriteChain = auraWriteChain.then(async () => {
+        const currentTargets = getRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, campaignName) || [];
+        const merged = [...new Set([...currentTargets, ...auraTargets])];
+        await setRuntimeValue(playerName, AVENGING_ANGEL_AURA_KEY, merged, campaignName);
+    });
+    await auraWriteChain;
 }
 
 async function applyFrightenedToCreature(targetName, saveDc, campaignName) {
     const conditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     // Don't duplicate
     if (conditions.some(c => String(c).toLowerCase() === 'frightened')) return;
-    setRuntimeValue(targetName, 'activeConditions', [...conditions, 'frightened'], campaignName);
+    // B7-B #22: AWAIT the write (§6-#18) — the un-awaited same-tick POST could
+    // race another activeConditions writer on the same target and the server's
+    // last-write-wins would drop one condition. Both call sites await this
+    // function (the NPC branch already did; the player .then is now async).
+    await setRuntimeValue(targetName, 'activeConditions', [...conditions, 'frightened'], campaignName);
 }
 
 

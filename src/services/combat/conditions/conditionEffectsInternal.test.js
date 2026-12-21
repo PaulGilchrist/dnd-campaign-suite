@@ -65,7 +65,7 @@ describe('saveModifierApplies — short-circuits, target gate, fall-through', ()
   // would otherwise return false, the always-set wins (pre-gate ordering).
   it.each([
     ['replacement'], ['reliable_talent'], ['dex_jump'], ['dark_ones_luck'],
-    ['portent'], ['potent_cantrip'], ['soulstitch_spells'],
+    ['portent'], ['potent_cantrip'],
   ])('effect %s short-circuits true past the gate and all conditions', (effect) => {
     expect(applies({ target: 'not_a_gate_target', condition: 'raging', effect })).toBe(true);
   });

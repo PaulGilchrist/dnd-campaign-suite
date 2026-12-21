@@ -7,9 +7,11 @@ import {
     parseDamageDice,
     resolveWeapon,
     weaponHasLight,
+    weaponHasMonk,
     pickHighestDamageWeapon,
     pushWeaponAttacks,
     buildFallbackUnarmedAttacks,
+    canUseMartialArts,
 } from './attackWeaponUtils.js';
 
 export { parseMagicItemName, parseDamageDice };
@@ -381,8 +383,9 @@ function buildLightMeleeOffHandAttack(allEquipment, weaponName, offCtx) {
     if (!offHandWeapon) return null;
     const appliesTwoWeapon = offCtx.isTwoWeapon && offCtx.mainHandIsLight && !offCtx.hasShield;
     const extraHitBonus = offCtx.hasBlessedWarrior ? 2 : 0;
-    // W12(a): the off-hand row reads its own weapon's gated ability pair.
-    const { bonus, abilityName } = resolveMeleeAbilityPair(offCtx.strength, offCtx.dexterity, offHandWeapon);
+    // W12(a): the off-hand row reads its own weapon's gated ability pair
+    // (+ B2-5 MA substitution — same gate state as the main hand).
+    const { bonus, abilityName } = resolveMeleeAbilityPair(offCtx.strength, offCtx.dexterity, offHandWeapon, offCtx.martialArtsOpen);
     return buildWeaponAttack({
         weapon: offHandWeapon,
         weaponName,
@@ -422,24 +425,38 @@ function buildLightOffHandAttacks(allEquipment, lightMelee, bestWeapon, offCtx) 
 }
 
 /**
- * W12(a) FINESSE GATE (owner ruling, run2#2731/#2732/#2733): only FINESSE
- * weapons take the STR-or-DEX choice (max, tie → Dexterity); non-finesse
- * melee reads Strength only (5e rules). Twin of attackCalc2024.js's resolver
- * WITHOUT the #1243 strict-presence refuse lane — the 5e twin is unguarded by
- * design (abilities-guard.test.js pins the throw parity); a missing ability
- * row throws TypeError exactly as the pre-gate ctx.strength/ctx.dexterity
- * derefs did.
+ * W12(a) FINESSE GATE (owner ruling, run2#2731/#2732/#2733) + B2-5 MARTIAL
+ * ARTS SUBSTITUTION. Only FINESSE weapons take the STR-or-DEX choice (max,
+ * tie → Dexterity); non-finesse melee reads Strength only — UNLESS the B2-5
+ * Martial Arts gate is open and the weapon is a monk weapon, which then reads
+ * DEX for attack AND damage (2014 PHB: "You can use Dexterity instead of
+ * Strength for the attack and damage rolls of your unarmed strikes and monk
+ * weapons"). Branch order: finesse first (a finesse MONK weapon keeps its
+ * choice — both grants point the same way), then the MA substitution (a
+ * substitution, not a choice — DEX applies even when STR is higher; #736
+ * no-max law: no max() laundering back into the lane), then Strength.
+ * Twin of attackCalc2024.js's resolver WITHOUT the #1243 strict-presence
+ * refuse lane — the 5e twin is unguarded by design (abilities-guard.test.js
+ * pins the throw parity); a missing ability row throws TypeError exactly as
+ * the pre-gate ctx.strength/ctx.dexterity derefs did.
  * @param {Object} strength
  * @param {Object} dexterity
  * @param {Object} weapon the weapon whose properties decide the gate
+ * @param {boolean} [martialArtsOpen] the canonical Martial Arts gate state
+ *   (canUseMartialArts — computed once in getAttacks)
  * @returns {{ bonus: number, abilityName: string }}
  */
-function resolveMeleeAbilityPair(strength, dexterity, weapon) {
+function resolveMeleeAbilityPair(strength, dexterity, weapon, martialArtsOpen) {
     const isFinesse = (weapon.properties || []).some(p => String(p).toLowerCase() === 'finesse');
-    if (!isFinesse) return { bonus: strength.bonus, abilityName: 'Strength' };
-    const bonus = Math.max(strength.bonus, dexterity.bonus);
-    const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
-    return { bonus, abilityName };
+    if (isFinesse) {
+        const bonus = Math.max(strength.bonus, dexterity.bonus);
+        const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
+        return { bonus, abilityName };
+    }
+    if (martialArtsOpen && weaponHasMonk(weapon)) {
+        return { bonus: dexterity.bonus, abilityName: 'Dexterity' };
+    }
+    return { bonus: strength.bonus, abilityName: 'Strength' };
 }
 
 /**
@@ -454,10 +471,11 @@ function buildMeleeAttacks(ctx) {
     if (meleeWeaponNames.length === 0) return attacks;
 
     const isDueling = fightingStyles.includes('Dueling') && meleeWeaponNames.length === 1 && rangedCount === 0;
-    // W12(a) Finesse gate: every melee row resolves its OWN gated ability pair
-    // — Finesse weapons take max(STR, DEX) (tie → Dexterity), non-finesse
-    // melee reads Strength only.
-    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon) });
+    // W12(a) Finesse gate + B2-5 MA substitution: every melee row resolves its
+    // OWN gated ability pair — Finesse weapons take max(STR, DEX) (tie →
+    // Dexterity), non-finesse monk weapons read DEX while the Martial Arts
+    // gate is open, everything else reads Strength only.
+    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon, ctx.martialArtsOpen) });
     const mainHandBuilder = (weapon, name) => buildMeleeMainHandAttack(weapon, name, meleeCtx(weapon), isDueling);
 
     // Separate non-light and light melee weapons
@@ -495,6 +513,7 @@ function buildMeleeAttacks(ctx) {
         isTwoWeapon: fightingStyles.includes('Two-Weapon Fighting'),
         mainHandIsLight: weaponHasLight(bestWeapon?.weapon),
         hasShield: hasEquippedShield(playerStats),
+        martialArtsOpen: ctx.martialArtsOpen,
     };
     attacks.push(...buildLightOffHandAttacks(allEquipment, lightMelee, bestWeapon, offCtx));
     return attacks;
@@ -513,6 +532,13 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
     const proficiency = Math.floor((playerStats.level - 1) / 4 + 2);
     const fightingStyles = playerStats.class?.fightingStyles != null ? playerStats.class.fightingStyles : [];
 
+    // B2-5: the canonical Martial Arts gate (shared with the 2024 lane —
+    // attackWeaponUtils.canUseMartialArts) drives the monk-weapon ability
+    // substitution below. NOTE: the 5e unarmed rows below remain UNGATED
+    // (pre-existing lane behavior, reported as a follow-on) — this gate feeds
+    // the weapon-row substitution only.
+    const martialArtsOpen = canUseMartialArts(playerStats, allEquipment);
+
     const ctx = {
         allEquipment,
         playerStats,
@@ -523,6 +549,7 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
         hasBlessedWarrior: fightingStyles.includes('Blessed Warrior'),
         hasDruidicWarrior: fightingStyles.includes('Druidic Warrior'),
         hasThrownWeaponFighting: false,
+        martialArtsOpen,
         rangedCount: 0,
     };
 

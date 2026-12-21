@@ -350,9 +350,9 @@ describe('sneakAttack — sneak dice fold into the running damage payload', () =
       rolls: [8, 3, 4, 4],
       effectiveSneakDice: 2,
     });
-    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_SneakAttack_usedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_SneakAttack_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
     expect(setRuntimeValue).not.toHaveBeenCalledWith('TestChar', '_cunningStrikeCostUsed', 0, 'test-campaign');
-    expect(runtimeStore.get('_SneakAttack_usedRound')).toBe(1); // stateful store observed the stamp
+    expect(runtimeStore.get('_SneakAttack_usedRound')).toEqual({ round: 1, activeCreature: 'TestChar' }); // stateful store observed the stamp
 
     // Missing rolls array → output carries only the sneak rolls.
     rollExpression.mockReturnValueOnce(ROLL_TABLE['1d6']);
@@ -408,7 +408,7 @@ describe('sneakAttack — sneak dice fold into the running damage payload', () =
     expect(rollExpressionDoubled).not.toHaveBeenCalled();
     expect(clamped.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3], effectiveSneakDice: 0 });
     expect(setRuntimeValue).toHaveBeenCalledWith('TestChar', '_cunningStrikeCostUsed', 0, 'test-campaign');
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestChar', '_SneakAttack_usedRound', 1, 'test-campaign');
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestChar', '_SneakAttack_usedRound', { round: 1, activeCreature: 'TestChar' }, 'test-campaign');
   });
 
   it('a null roll leaves formula, total, and stamps untouched (honest skip, #945)', async () => {

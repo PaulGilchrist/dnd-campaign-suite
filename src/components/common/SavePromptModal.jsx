@@ -21,6 +21,7 @@ import storage from '../../services/ui/storage.js';
 import './SavePromptModal.css';
 import { getPendingPopupSetter } from '../../services/combat/auras/pendingPopupRegistry.js';
 import { isCircleOfPowerActive } from '../../services/automation/handlers/buffs/circleOfPowerHandler.js';
+import { consumeResistanceSaveBonus } from '../../services/automation/handlers/buffs/resistanceHandler.js';
 import { useSaveRerollHandlers } from './useSaveRerollHandlers.js';
 import { buildSaveStakesLine } from './promptStakes.js';
 import './promptStakes.css';
@@ -115,7 +116,7 @@ function resolveWardingBondSaveBonus(current, campaignName) {
   return highest === null ? 0 : highest;
 }
 
-function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus }) {
+function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus, resistanceSaveRoll }) {
   const bonusDetailParts = [auraBonusStr, cosmicOmenDetail];
   if (baneSaveRoll) {
     bonusDetailParts.push(`-${baneSaveRoll} [Bane]`);
@@ -125,6 +126,12 @@ function buildBonusDetail({ auraBonusStr, cosmicOmenDetail, baneSaveRoll, baneAt
   }
   if (blessSaveRoll) {
     bonusDetailParts.push(`+${blessSaveRoll} [Bless]`);
+  }
+  // B1-3 (2014/5e Resistance): the d4 that landed on THIS save — the spell
+  // ended the moment it folded (consumeResistanceSaveBonus), so the token
+  // rides the same '+N [Bless]' effect-die idiom.
+  if (resistanceSaveRoll) {
+    bonusDetailParts.push(`+${resistanceSaveRoll} [Resistance]`);
   }
   // Signed token: the roll reader folds ANY truthy saveBonus (a dialled/GM-
   // stamped bond can be negative), so the display must render the negative
@@ -233,8 +240,15 @@ async function computeSaveRollOutcome({ current, characters, campaignName, activ
   const { bonus: cosmicOmenAppliedBonus, detail: cosmicOmenDetail } = consumeCosmicOmen(campaignName);
 
   // Bane (target + attacker) and bless effect dice, then Warding Bond flat bonus.
+  const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
   const { baneSaveRoll, baneSavePenalty, baneAttackerBonus, baneAttackerRoll, blessSaveBonus, blessSaveRoll } =
-    rollEffectDieContributions(getRuntimeValue('campaign', 'targetEffects') || [], current);
+    rollEffectDieContributions(allTargetEffects, current);
+
+  // B1-3 (2014/5e Resistance — owner ruling 2026-12-20): the armed d4-to-one-
+  // save — rolled AND consumed at this seam (once-then-ends: the spell ends the
+  // moment the d4 lands on a save). Unarmed ⇒ byte-inert zero (the burst-of-
+  // ingenuity §214 idiom); the 2024 damage-reduction lane never arms this te.
+  const resistanceSave = consumeResistanceSaveBonus(current.targetName, campaignName, { saveType: normalizeSaveType(current.saveType) });
 
   // Warding Bond: +1 flat bonus to saving throws — the highest single bond
   // governs (owner ruling 2026-12-18: MAX, not sum/first).
@@ -245,10 +259,10 @@ async function computeSaveRollOutcome({ current, characters, campaignName, activ
   // this save (arm→next-resolve-consume §214, playbook §76 live seam).
   const burstSave = consumeBurstOfIngenuityBuff(current.targetName, campaignName, { rollType: 'save', rollName: current.name || current.sourceName });
 
-  const saveBonusTotal = saveBonus + auraBonus + cosmicOmenAppliedBonus + baneSavePenalty + blessSaveBonus + baneAttackerBonus + wardingBondSaveBonus + burstSave.bonus;
+  const saveBonusTotal = saveBonus + auraBonus + cosmicOmenAppliedBonus + baneSavePenalty + blessSaveBonus + baneAttackerBonus + wardingBondSaveBonus + burstSave.bonus + resistanceSave.bonus;
   const total = finalRoll + saveBonusTotal;
   const success = total >= current.saveDc;
-  const bonusDetail = buildBonusDetail({ auraBonusStr: auraBonusString(aura), cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus });
+  const bonusDetail = buildBonusDetail({ auraBonusStr: auraBonusString(aura), cosmicOmenDetail, baneSaveRoll, baneAttackerRoll, blessSaveRoll, wardingBondSaveBonus, resistanceSaveRoll: resistanceSave.applied ? resistanceSave.bonus : null });
   const rollMode = saveRollMode(hasAdvantage, hasDisadvantage);
 
   return {

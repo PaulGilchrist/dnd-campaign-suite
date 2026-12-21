@@ -115,8 +115,19 @@ describe('SP-011 bless spec (#1340) — paid-slot forwarding, hook -> blessServi
 
     await realApplyBlessEffect(action, { name: CASTER }, CAMPAIGN_NAME, null, ['Goblin', 'Orc']);
 
-    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    const [scope, key, effects, campaign, skipSync] = setRuntimeValue.mock.calls[0];
+    // B4-6b: the applySpell runner stamps the campaign cast-event record
+    // BEFORE the service's own writes — two writes now, each pinned: the
+    // stamp first (this file does not mock combatData — the cold cache
+    // degrades the round to 1, the documented residual), then the service's
+    // targetEffects census below.
+    expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(setRuntimeValue.mock.calls[0]).toEqual([
+      'campaign',
+      'lastSpellCast',
+      { casterName: CASTER, spellName: 'Bless', round: 1, timestamp: expect.any(Number) },
+      CAMPAIGN_NAME,
+    ]);
+    const [scope, key, effects, campaign, skipSync] = setRuntimeValue.mock.calls[1];
     expect(scope).toBe('campaign');
     expect(key).toBe('targetEffects');
     expect(campaign).toBe(CAMPAIGN_NAME);
@@ -159,7 +170,10 @@ describe('SP-011 bless spec (#1340) — paid-slot forwarding, hook -> blessServi
     expect(action.automation).toEqual({ type: 'bless', range: '30 feet', maxTargets: 3 });
 
     await realApplyBlessEffect(action, { name: CASTER }, CAMPAIGN_NAME, null, ['Goblin']);
-    expect(setRuntimeValue.mock.calls[0][2]).toEqual([
+    // B4-6b: calls[0] is now the runner's cast-event stamp — the effect
+    // census reads the service's targetEffects write.
+    const effectWrite = setRuntimeValue.mock.calls.find((c) => c[1] === 'targetEffects');
+    expect(effectWrite[2]).toEqual([
       { target: 'Goblin', effect: BLESS_TE, source: CASTER, slotLevel: 1, duration: 'concentration' },
     ]);
     expect(addEntry.mock.calls.map(c => c[1].spellLevel)).toEqual([1, 1]);

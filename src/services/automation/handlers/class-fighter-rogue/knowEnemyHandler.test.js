@@ -529,18 +529,89 @@ describe('knowEnemyHandler', () => {
             expect(result.payload.description).toContain('Rolled d2 for 2');
         });
 
-        it('handles rollExpression returning null for relentless', async () => {
+        // No-fallback law (B5-13 family / charter Class A — A14 roll-tail residual
+        // wave, the A13 combatSuperiorityUtils rollManeuverDie guard (the IDENTICAL
+        // `1d<face>` + `|| dieSize` shape) + the A8 rollProtectiveFieldDie guard as
+        // template): this pin previously asserted the fabrication tail — a null
+        // roll made `relentlessRoll?.total || superiorityDieSize` substitute the
+        // die size (4) as the roll value, and the fabricated value paid the popup +
+        // campaign log ("Rolled d4 for 4" claiming a roll that never happened). The
+        // tail is gone: the roll IS attempted — its RESULT is what gets refused —
+        // and the helper returns null BEFORE the latch write; handle()'s
+        // defect-naming popup is the terminal surface: zero writes, no log row.
+        it('refuses when the relentless die roll returns no result — loud error, roll attempted, zero writes', async () => {
             getRuntimeValue
                 .mockReturnValueOnce(0)
                 .mockReturnValueOnce(null);
             getCurrentCombatRound.mockReturnValue(1);
             evaluateAutoExpression.mockReturnValue(4);
             rollExpression.mockReturnValue(null);
-            getCombatContext.mockResolvedValue(null);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
 
-            const result = await handle(makeAction(), makePlayerWithRelentless(), 'test-campaign', null);
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:',
+                    4,
+                    null,
+                );
+                // Attempted-roll discrimination: the roll WAS attempted — its
+                // result is what gets refused.
+                expect(rollExpression).toHaveBeenCalledWith('1d4');
+                // The defect-naming refusal popup — never a fabricated "Rolled d4 for 4".
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.name).toBe('Know Enemy');
+                expect(result.payload.description).toContain('could not be used');
+                expect(result.payload.description).toContain('Nothing was spent');
+                expect(result.payload.description).not.toContain('Rolled');
+                // Zero writes: no latch stamp, no bucket decrement, no log row.
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                // The refusal lands before the combat-context read.
+                expect(getCombatContext).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
+        });
 
-            expect(result.payload.description).toContain('Rolled d4 for 4');
+        // Data-derived corrupt-face producibility (A14 trace): an authored
+        // `dieExpression` rides evaluateAutoExpression verbatim (a dice-notation
+        // string like '2d8' is returned unevaluated — as is garbage, after its
+        // warn), and `1d2d8` fails the parse contract's integer-sides
+        // requirement → a null roll. The roll is attempted ON the corrupt face;
+        // its null result is refused — the die face never pays.
+        it('refuses when an authored dieExpression produces an unparseable roll face', async () => {
+            getRuntimeValue
+                .mockReturnValueOnce(0)
+                .mockReturnValueOnce(null);
+            getCurrentCombatRound.mockReturnValue(1);
+            evaluateAutoExpression.mockReturnValue('2d8');
+            rollExpression.mockReturnValue(null);
+            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            try {
+                const result = await handle(
+                    makeAction({ automation: { dieExpression: '2d8' } }),
+                    makePlayerWithRelentless(),
+                    'test-campaign',
+                    null
+                );
+
+                expect(evaluateAutoExpression).toHaveBeenCalledWith('2d8', expect.any(Object));
+                expect(rollExpression).toHaveBeenCalledWith('1d2d8');
+                expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    '[knowEnemyHandler] relentless die roll returned no valid result — refusing to fabricate a roll value:',
+                    '2d8',
+                    null,
+                );
+                expect(result.type).toBe('popup');
+                expect(result.payload.description).toContain('could not be used');
+                expect(result.payload.description).not.toContain('Rolled');
+                expect(setRuntimeValue).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+            } finally {
+                consoleErrorSpy.mockRestore();
+            }
         });
     });
 });

@@ -187,11 +187,19 @@ describe('attackCalc', () => {
   });
 
   describe('getAttacks', () => {
+    // B2-5: disk-verbatim additions (public/data/equipment.json, re-verified
+    // 2026-12-20) — the 'Monk' property joins the fixture Shortsword (as on
+    // disk) and the non-finesse monk weapons + Light armor join the catalog
+    // for the Martial Arts ability-substitution pins below.
     const allEquipment = [
       { name: 'Longsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d8', damage_type: 'Slashing' }, range: { normal: 5 }, properties: [] },
       { name: 'Shortbow', equipment_category: 'Weapon', weapon_range: 'Ranged', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 80 } },
       { name: 'Dagger', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Light'] },
-      { name: 'Shortsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Light', 'Finesse'] },
+      { name: 'Shortsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Piercing' }, range: { normal: 5 }, properties: ['Light', 'Finesse', 'Monk'] },
+      { name: 'Club', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Bludgeoning' }, range: { normal: 5 }, properties: ['Light', 'Monk'] },
+      { name: 'Sickle', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d4', damage_type: 'Slashing' }, range: { normal: 5 }, properties: ['Light', 'Monk'] },
+      { name: 'Quarterstaff', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d6', damage_type: 'Bludgeoning' }, range: { normal: 5 }, properties: ['Versatile', 'Monk'] },
+      { name: 'Leather', equipment_category: 'Armor', armor_category: 'Light' },
     ];
 
     // NOTE: getAttacks derives proficiency from level
@@ -396,6 +404,92 @@ describe('attackCalc', () => {
       expect(result[0].weaponType).toBe('unarmed');
       expect(result[0].type).toBe('Action');
       expect(result[1].type).toBe('Bonus Action');
+    });
+
+    // B2-5 MARTIAL ARTS ABILITY SUBSTITUTION (owner ruling 2026-12-20; 2014
+    // PHB: "You can use Dexterity instead of Strength for the attack and
+    // damage rolls of your unarmed strikes and monk weapons", gated — "while
+    // you are unarmed or wielding only monk weapons and you aren't wearing
+    // armor or wielding a shield"). The 5e twin of the 2024 lane's cla225
+    // pins; the gate is the shared canUseMartialArts (attackWeaponUtils.js).
+    // Fixture abilities: STR 3 > DEX 2 — the substitution must read DEX (the
+    // LOWER modifier), which falsifies any max() laundering (#736 law).
+    describe('Martial Arts ability substitution (B2-5)', () => {
+      const monkClass = () => ({
+        name: 'Monk',
+        fightingStyles: [],
+        class_levels: { 4: { class_specific: { martial_arts: { dice_count: 1, dice_value: 6 } } } },
+      });
+      const rowFor = (result, name) => result.find(a => a.name === name);
+
+      it('gated-open non-finesse monk weapon reads DEX for attack AND damage (DEX 2 < STR 3 — not max)', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({
+          equipped: ['Quarterstaff'],
+          class: monkClass(),
+        }));
+
+        const staff = rowFor(result, 'Quarterstaff');
+        expect(staff.damage).toBe('1d6+2'); // max() laundering would read STR '1d6+3'
+        expect(staff.hitBonus).toBe(5); // dex(2) + prof(3)
+        expect(staff.hitBonusFormula).toContain('Dexterity Bonus (2)');
+        expect(staff.damageFormula).toContain('Dexterity Bonus (2)');
+      });
+
+      it('finesse keeps its choice: FINESSE monk weapon reads max = Strength while DEX is lower', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({
+          equipped: ['Shortsword'],
+          class: monkClass(),
+        }));
+
+        const sword = rowFor(result, 'Shortsword');
+        // Finesse branch wins (branch order): max(3,2) = STR +3. A forced-DEX
+        // reading (+2) would mean the MA substitution overrode the finesse choice.
+        expect(sword.damage).toBe('1d6+3');
+        expect(sword.hitBonus).toBe(6);
+        expect(sword.hitBonusFormula).toContain('Strength Bonus (3)');
+      });
+
+      it('non-Monk class unaffected: Fighter with the same monk weapon reads Strength', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({ equipped: ['Quarterstaff'] }));
+
+        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
+        expect(rowFor(result, 'Quarterstaff').hitBonusFormula).toContain('Strength Bonus (3)');
+      });
+
+      it('gate closes with armor: monk Quarterstaff reverts to Strength', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({
+          equipped: ['Quarterstaff', 'Leather'],
+          class: monkClass(),
+        }));
+
+        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
+        expect(rowFor(result, 'Quarterstaff').hitBonusFormula).toContain('Strength Bonus (3)');
+      });
+
+      it('gate closes while wielding a non-monk weapon: Longsword + Quarterstaff both read Strength', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({
+          equipped: ['Longsword', 'Quarterstaff'],
+          class: monkClass(),
+        }));
+
+        expect(rowFor(result, 'Longsword').damage).toBe('1d8+3');
+        expect(rowFor(result, 'Quarterstaff').damage).toBe('1d6+3');
+      });
+
+      it('gate threads to the off-hand light row: Club main + Sickle off-hand both read DEX', () => {
+        const result = getAttacks(allEquipment, [], makePlayerStats({
+          equipped: ['Club', 'Sickle'],
+          class: monkClass(),
+        }));
+
+        const club = rowFor(result, 'Club');
+        const sickle = result.find(a => a.name === 'Sickle' && a.type === 'Bonus Action');
+        expect(club.damage).toBe('1d4+2');
+        expect(sickle).toBeDefined();
+        // Un-threaded offCtx would read STR +3 → hit 6 / 'Strength Bonus (3)'.
+        expect(sickle.hitBonus).toBe(5); // dex(2) + prof(3)
+        expect(sickle.hitBonusFormula).toContain('Dexterity Bonus (2)');
+      });
     });
 
     it('does not build spell attacks from spellAbilities', () => {

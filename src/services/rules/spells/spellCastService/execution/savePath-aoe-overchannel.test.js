@@ -58,7 +58,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 }));
 
 vi.mock('../../postCastRiderService.js', () => ({
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve([])),
+  triggerSculptSpells: vi.fn(() => Promise.resolve([])),
   // BYTE-FAITHFUL copies of postCastRiderService.js:241-254 — the real gate runs
   // against the fixture; canned []/0 selectors would vacuate the school gates.
   getEmpoweredEvocationFeatures: vi.fn((playerStats) => {

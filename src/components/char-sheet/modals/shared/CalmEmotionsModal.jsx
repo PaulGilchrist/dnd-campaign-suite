@@ -21,8 +21,9 @@ import {
     logAbilityUseSelection,
     dropPendingPrompt,
 } from './AreaEffectSaveFlow.utils.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
+import Subscriber from '../../../common/Subscriber.jsx';
 
 async function resolveCalmNpcSave(ctx, targetName, target) {
     const { campaignName, casterName, saveType, saveDc, isCarefulSpell, isCarefulAlly, choice } = ctx;
@@ -105,6 +106,19 @@ function CalmEmotionsModal({
     // SP-020 B2/B4: Humanoid-only + sphere gate, resolved async.
     const [gate, setGate] = useState({ ready: false, eligible: [], ineligible: [], advisory: [] });
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom;
+    // B4-9 #875-template adoption): the external-clear terminal face + the
+    // once-per-face synchronous gate. This file's normal terminal is the
+    // drain-to-close (dropPendingPrompt → onClose), so the terminal is a
+    // minimal sp-overlay face in the app's modal vocabulary — Cancel-only
+    // (the zero-progress doctrine gates Retry off). The ref mutation is
+    // synchronous, so two retire echoes inside ONE flush raise the aggregate
+    // disclosure row EXACTLY ONCE (the claimedPromptIdsRef same-flush
+    // doctrine). Never needs a reset: the face is terminal and the ref dies
+    // with the component on close.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+
     const { isCarefulSpell, isCarefulAlly } = useCarefulSpellSelection(metamagicCareful, playerStats.name);
 
     const combatSummary = getCombatSummary(campaignName);
@@ -164,7 +178,13 @@ function CalmEmotionsModal({
             const ctx = { ...saveCtx, choice };
 
             // SP-020 B1: everyone saves first — effects only on a failed save.
-            if (target.type === 'npc') {
+            // fixpass#728 fleet canon (B4-1 ruling 2026-12-20): ONLY an exact
+            // 'player' type takes the player-prompt branch — 'monster'-typed and
+            // type-less targets auto-roll on the monster branch (the former
+            // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
+            const isNpc = target.type !== 'player';
+
+            if (isNpc) {
                 await resolveCalmNpcSave(ctx, targetName, target);
             } else {
                 // Player — send save prompt
@@ -266,6 +286,47 @@ function CalmEmotionsModal({
     useSaveResultListener(pendingPrompts, handleSaveResult);
     useSaveDismissedListener(pendingPrompts, handleSaveDismissed);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit; B4-9):
+    // the admin-clear / campaign-DELETE lanes null-echo every live
+    // savePrompt-* key before the wipe (campaigns-admin.js
+    // publishPromptRetireEchoes) and SavePromptModal retires its queued
+    // prompt SILENTLY on that echo — no save-result / save-dismissed reaches
+    // this producer, so the pending row used to strand: the drain-to-close
+    // terminal (dropPendingPrompt → onClose) never fired and the committed
+    // cast dwelled forever with NO exit. Detection rides the ONE shared
+    // campaign SSE connection (Subscriber; never a second EventSource). A
+    // normal save can NEVER false-positive: the drain runs synchronously on
+    // the window event BEFORE SavePromptModal's clearPrompt DELETE publishes
+    // the cleared-key echo — the membership check misses a drained prompt
+    // (the #816 falsifier, pinned per-face). Honest exit: refuse-drain (queue
+    // drain + save_refused per-prompt log row) + the TERMINAL Cancel-only
+    // face. No immunity/indifference applied to the refused target(s).
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[calmEmotions] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: playerStats.name, abilityName: action.name, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[calmEmotions]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${action.name} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[calmEmotions] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, pendingPrompts]);
+
     // fixpass#522 CLASS-A A1 dispatch latch (#481 modal latch idiom —
     // OpenHandTechniqueModal/BastionOfLawSpendModal family): Cast dispatches
     // the whole cast — the ability_use log plus resolveAllSaves (eligibility
@@ -334,6 +395,14 @@ function CalmEmotionsModal({
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
+    // fixpass#871 (B4-9 #875-template): the external-clear TERMINAL face is a
+    // second sp-overlay surface mounting on the clearedExternally flip — its
+    // own ref + the ready-gated tier (the MassSuggestionModal terminal-face
+    // precedent) pull entrance focus to the face's Cancel and restore a
+    // stranded focus on close; the main selection face keeps the ungated call
+    // above untouched.
+    const terminalOverlayRef = React.useRef(null);
+    useOverlayEntranceFocus(terminalOverlayRef, clearedExternally);
 
     if (isOverlayTargeted && activeOverlay) {
         return (
@@ -343,118 +412,153 @@ function CalmEmotionsModal({
         );
     }
 
+    // fixpass#871: the external-clear TERMINAL face — this file's normal
+    // terminal is the drain-to-close, so the terminal is a minimal sp-overlay
+    // in the app's modal vocabulary: honest note + Cancel-only (the
+    // zero-progress doctrine gates Retry off). The committed cast face never
+    // presents for a refused cast.
+    if (clearedExternally) {
+        return (
+            <>
+                <div className="sp-overlay" ref={terminalOverlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-hand-holding-heart"></i> {action.name}
+                        </div>
+                        <div className="sp-body">
+                            <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                                <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                            </p>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
+        );
+    }
+
     const displayedTargets = gate.ready
         ? eligibleTargets.filter(c => gate.eligible.includes(c.name))
         : eligibleTargets;
     const includedTargets = displayedTargets.filter(c => !excludedTargets[c.name]);
 
     return (
-        <div className="sp-overlay" ref={overlayRef}>
-            <div className="sp-modal">
-                <div className="sp-header">
-                    <i className="fa-solid fa-hand-holding-heart"></i> Calm Emotions
-                </div>
-                <div className="sp-body">
-                    <p>Select <strong>Humanoid</strong> creatures in the <strong>20-foot-radius sphere</strong>. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}).</p>
-                    <p className="sp-note">On a failed save, choose the effect for each creature. Indifference is a GM-enforced attitude (it ends if the target takes damage or witnesses an ally take damage).</p>
-                    <div className="secondary-target-list">
-                        {displayedTargets.map((target) => {
-                            const name = target.name;
-                            const isIncluded = !excludedTargets[name];
-                            const choice = targetChoices[name] === 'indifferent' ? 'indifferent' : 'immunity';
-                            const isPlayer = target.type === 'player';
-                            const hpDisplay = (!isPlayer && target.currentHp != null && target.maxHp != null)
-                                ? `${Math.round((target.currentHp / target.maxHp) * 100)}%`
-                                : null;
-                            return (
-                                <div key={name} className={`secondary-target-row ${isIncluded ? 'secondary-target-selected' : ''}`}>
-                                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', width: '100%' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={isIncluded}
-                                            onChange={() => handleToggleTarget(name)}
-                                            onClick={e => e.stopPropagation()}
-                                        />
-                                        <span className="secondary-target-name">
-                                            <strong>{name}</strong>
-                                            {hpDisplay && (
-                                                <span className="secondary-target-hp">
-                                                    ({hpDisplay} HP)
-                                                </span>
-                                            )}
-                                        </span>
-                                        {target.carefulSpellProtected && (
-                                            <span style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful</span>
-                                        )}
-                                    </label>
-                                    {isIncluded && (
-                                        <div style={{ display: 'flex', gap: '8px', marginLeft: '24px', marginTop: '4px' }}>
-                                            <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                <input
-                                                    type="radio"
-                                                    name={`choice-${name}`}
-                                                    checked={choice === 'immunity'}
-                                                    onChange={() => handleToggleChoice(name, 'immunity')}
-                                                    onClick={e => e.stopPropagation()}
-                                                />
-                                                Grant Immunity
-                                            </label>
-                                            <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                <input
-                                                    type="radio"
-                                                    name={`choice-${name}`}
-                                                    checked={choice === 'indifferent'}
-                                                    onChange={() => handleToggleChoice(name, 'indifferent')}
-                                                    onClick={e => e.stopPropagation()}
-                                                />
-                                                Become Indifferent
-                                            </label>
-                                        </div>
-                                    )}
-                                    {metamagicHeighten && (
-                                        <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '24px' }}>
+        <>
+            <div className="sp-overlay" ref={overlayRef}>
+                <div className="sp-modal">
+                    <div className="sp-header">
+                        <i className="fa-solid fa-hand-holding-heart"></i> Calm Emotions
+                    </div>
+                    <div className="sp-body">
+                        <p>Select <strong>Humanoid</strong> creatures in the <strong>20-foot-radius sphere</strong>. Each must make a <strong>{saveType}</strong> saving throw (DC {saveDc}).</p>
+                        <p className="sp-note">On a failed save, choose the effect for each creature. Indifference is a GM-enforced attitude (it ends if the target takes damage or witnesses an ally take damage).</p>
+                        <div className="secondary-target-list">
+                            {displayedTargets.map((target) => {
+                                const name = target.name;
+                                const isIncluded = !excludedTargets[name];
+                                const choice = targetChoices[name] === 'indifferent' ? 'indifferent' : 'immunity';
+                                const isPlayer = target.type === 'player';
+                                const hpDisplay = (!isPlayer && target.currentHp != null && target.maxHp != null)
+                                    ? `${Math.round((target.currentHp / target.maxHp) * 100)}%`
+                                    : null;
+                                return (
+                                    <div key={name} className={`secondary-target-row ${isIncluded ? 'secondary-target-selected' : ''}`}>
+                                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', width: '100%' }}>
                                             <input
-                                                type="radio"
-                                                name="heightenTarget"
-                                                checked={heightenTarget === name}
-                                                onChange={(e) => { e.stopPropagation(); setHeightenTarget(name); }}
-                                                title="Select this target for Heightened Spell disadvantage"
+                                                type="checkbox"
+                                                checked={isIncluded}
+                                                onChange={() => handleToggleTarget(name)}
                                                 onClick={e => e.stopPropagation()}
                                             />
-                                            Heighten
-                                        </span>
-                                    )}
-                                </div>
-                            );
-                        })}
-                        {displayedTargets.length === 0 && (
-                            <p className="sp-note">No Humanoid targets available in the sphere.</p>
+                                            <span className="secondary-target-name">
+                                                <strong>{name}</strong>
+                                                {hpDisplay && (
+                                                    <span className="secondary-target-hp">
+                                                        ({hpDisplay} HP)
+                                                    </span>
+                                                )}
+                                            </span>
+                                            {target.carefulSpellProtected && (
+                                                <span style={{ fontSize: '0.85em', color: '#4ade80', marginLeft: '4px' }}>✓ Careful</span>
+                                            )}
+                                        </label>
+                                        {isIncluded && (
+                                            <div style={{ display: 'flex', gap: '8px', marginLeft: '24px', marginTop: '4px' }}>
+                                                <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <input
+                                                        type="radio"
+                                                        name={`choice-${name}`}
+                                                        checked={choice === 'immunity'}
+                                                        onChange={() => handleToggleChoice(name, 'immunity')}
+                                                        onClick={e => e.stopPropagation()}
+                                                    />
+                                                    Grant Immunity
+                                                </label>
+                                                <label style={{ fontSize: '0.9em', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <input
+                                                        type="radio"
+                                                        name={`choice-${name}`}
+                                                        checked={choice === 'indifferent'}
+                                                        onChange={() => handleToggleChoice(name, 'indifferent')}
+                                                        onClick={e => e.stopPropagation()}
+                                                    />
+                                                    Become Indifferent
+                                                </label>
+                                            </div>
+                                        )}
+                                        {metamagicHeighten && (
+                                            <span style={{ fontSize: '0.85em', color: '#60a5fa', display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: '24px' }}>
+                                                <input
+                                                    type="radio"
+                                                    name="heightenTarget"
+                                                    checked={heightenTarget === name}
+                                                    onChange={(e) => { e.stopPropagation(); setHeightenTarget(name); }}
+                                                    title="Select this target for Heightened Spell disadvantage"
+                                                    onClick={e => e.stopPropagation()}
+                                                />
+                                                Heighten
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                            {displayedTargets.length === 0 && (
+                                <p className="sp-note">No Humanoid targets available in the sphere.</p>
+                            )}
+                        </div>
+                        {/* Family committed-note (OpenHandTechniqueModal/BastionOfLawSpendModal
+                            generic face): the pending dispatch + the indefinite player-save
+                            wait behind it are why both action faces are inert. */}
+                        {dispatched && (
+                            <p className="sp-note">
+                                Effects are being applied — this choice is already committed.
+                            </p>
                         )}
                     </div>
-                    {/* Family committed-note (OpenHandTechniqueModal/BastionOfLawSpendModal
-                        generic face): the pending dispatch + the indefinite player-save
-                        wait behind it are why both action faces are inert. */}
-                    {dispatched && (
-                        <p className="sp-note">
-                            Effects are being applied — this choice is already committed.
-                        </p>
-                    )}
-                </div>
-                <div className="sp-actions">
-                    <button
-                        className="sp-roll-btn"
-                        onClick={() => handleCreatureSelectionConfirm(includedTargets.map(c => c.name))}
-                        disabled={includedTargets.length === 0 || dispatched}
-                        type="button"
-                    >
-                        <i className="fa-solid fa-hand-holding-heart"></i> Cast Calm Emotions ({includedTargets.length})
-                    </button>
-                    <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched} type="button">
-                        Skip
-                    </button>
+                    <div className="sp-actions">
+                        <button
+                            className="sp-roll-btn"
+                            onClick={() => handleCreatureSelectionConfirm(includedTargets.map(c => c.name))}
+                            disabled={includedTargets.length === 0 || dispatched}
+                            type="button"
+                        >
+                            <i className="fa-solid fa-hand-holding-heart"></i> Cast Calm Emotions ({includedTargets.length})
+                        </button>
+                        <button className="sp-dismiss-btn" onClick={onClose} disabled={dispatched} type="button">
+                            Skip
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
+            {/* fixpass#871: the prompt-retire-echo detection lane — the cast
+                dwells post-confirm while the queue drains, so the Subscriber
+                stays mounted for the modal's whole life (orphan echoes drain
+                one prompt each against the live queue). */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

@@ -89,7 +89,10 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
 
     // Mirrors CONCENTRATION_SOURCE_EFFECTS (useInitiativeEffects.js:18): spell whose
     // concentration break must purge the caster-sourced campaign targetEffect.
-    // Blade Ward intentionally shares bane_penalty with Bane.
+    // Blade Ward intentionally shares bane_penalty with Bane. B1-3: Resistance
+    // shares its spell name across both rulesets' te keys (2024 damage-reduction
+    // + 2014 d4-to-one-save) — both rows match together, each a no-op for the
+    // other ruleset's bucket.
     const SOURCE_TABLE = [
         ['Bane', 'bane_penalty'],
         ['Blade Ward', 'bane_penalty'],
@@ -97,6 +100,7 @@ describe('useInitiativeEffects - concentration clearing at the initiative seam',
         ['Ray of Enfeeblement', 'ray_of_enfeeble_debuff'],
         ['Compelled Duel', 'compelled_duel'],
         ['Resistance', 'resistance_damage_reduction'],
+        ['Resistance', 'resistance_save_bonus'],
     ];
     const ALL_SOURCE_KEYS = [...new Set(SOURCE_TABLE.map(([, key]) => key))];
 

@@ -1,20 +1,27 @@
-// Sculpt Spells (5e Evocation wizard, public/data/classes.json — the level-2
-// subclass feature) execution lane — owner ruling 2026-12-19 BATCH 5 (:1097).
-// The row's automation.count_expression ('1 + spell_level') is the ONE canonical
-// count shape, resolved through the house extraTokens idiom (tempHpBuffHandler
-// Q4 2026-12-19 precedent; the spell_level token landed fixpass#780) with the
-// CAST CONTEXT binding — the level the spell is cast AT. Cantrips carry their
-// data level 0 (PHB p.117: '1 + the spell's level' → a cantrip protects
-// exactly 1 creature; NO ||1 coercion — that made cantrips and 1st-level slots
-// indistinguishable, the #755 residual). Unresolvable count → LOUD refusal,
-// zero writes, never a fabricated value.
+// Sculpt Spells (5e + 2024 Evocation wizard, public/data/classes.json +
+// public/data/2024/classes.json — the book feature, registered
+// sculpt_spells_allies_auto_save in PASSIVE_RULE_EFFECTS for BOTH rulesets;
+// owner ruling 2026-12-19 BATCH 5 (:1097) + B1-1 rename 2026-12-20) execution
+// lane. The row's automation.count_expression ('1 + spell_level') is the ONE
+// canonical count shape, resolved through the house extraTokens idiom
+// (tempHpBuffHandler Q4 2026-12-19 precedent; the spell_level token landed
+// fixpass#780) with the CAST CONTEXT binding — the level the spell is cast AT.
+// Cantrips carry their data level 0 (PHB p.117: '1 + the spell's level' → a
+// cantrip protects exactly 1 creature; NO ||1 coercion — that made cantrips
+// and 1st-level slots indistinguishable, the #755 residual). Unresolvable
+// count → LOUD refusal, zero writes, never a fabricated value.
 // The chooser/stamp/save-protection leg is the EXISTING soulstitch modal lane
-// (the 2024 twin of this same book feature): modalName 'soulstitchSpells' →
-// SoulstitchSpellsModal → applySoulstitchSelection stamp → the stamp-driven
-// save-side consumption (hasSoulstitchProtection in handleNpcSaveDamage /
-// useLoggedDiceRollEventHandlers / handleAoeDamage / aoeService) is
-// feature-name-agnostic — the log/popup carry action.name ('Sculpt Spells').
+// (the name-agnostic chooser #870 built this handler on): modalName
+// 'soulstitchSpells' → SoulstitchSpellsModal → applySoulstitchSelection stamp
+// (this file owns the apply counterpart, the confirm* pattern's handler-file
+// home) → the stamp-driven save-side consumption (hasSoulstitchProtection in
+// handleNpcSaveDamage / useLoggedDiceRollEventHandlers / handleAoeDamage /
+// aoeService) is feature-name-agnostic — the log/popup carry action.name
+// ('Sculpt Spells').
+import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
+import { addEntry } from '../../../../services/ui/logService.js';
+import { soulstitchStampKey } from '../../../../hooks/combat/loggedDiceRollUtils.js';
 import { resolveDiceExpression, evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 
 const EVOCATION_SCHOOL = 'evocation';
@@ -93,6 +100,54 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             eligibleTargets,
             spellName: spell?.name || 'Unknown',
             spellSchool,
+        },
+    };
+}
+
+// The chooser modal's single-writer apply leg (CLA-321) — the soulstitch-named
+// STAMP lane (soulstitchStampKey / hasSoulstitchProtection / clearSoulstitchStamp
+// in loggedDiceRollUtils.js) is the shared, feature-name-agnostic mechanism both
+// rulesets' Sculpt Spells rows ride; this is its write counterpart, owned here
+// per the confirm* pattern (massHealHandler / searingVengeanceHandler precedent).
+// Migrated from the retired soulstitchSpellsHandler.js with the B1-1 rename
+// (owner ruling 2026-12-20: the misnomer name dies everywhere it is the
+// FEATURE's name; the stamp lane keeps its lane identity).
+export async function applySoulstitchSelection(action, playerStats, campaignName, selectedNames) {
+    const featureName = action.name || 'Sculpt Spells';
+    const playerName = playerStats.name;
+
+    const persistentKey = soulstitchStampKey(playerName);
+
+    if (!selectedNames || selectedNames.length === 0) {
+        // CLA-321: declining the chooser protects no one this cast — clear any stale stamp.
+        await setRuntimeValue(playerName, persistentKey, [], campaignName);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: No creatures chosen.`,
+            },
+        };
+    }
+
+    // CLA-321: per-cast stamp; consumed (cleared) when the cast resolves.
+    await setRuntimeValue(playerName, persistentKey, selectedNames, campaignName);
+
+    addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: `${featureName}: ${selectedNames.length} creature(s) chosen for automatic save success: ${selectedNames.join(', ')}`,
+    }).catch((e) => { console.error("[sculptSpellsHandler:log-error]", e); });
+
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `${featureName}: ${selectedNames.join(', ')} automatically succeed on saves and take no damage.`,
+            automation: action.automation,
         },
     };
 }

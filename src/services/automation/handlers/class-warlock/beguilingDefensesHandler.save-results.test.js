@@ -46,6 +46,18 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
     applyDamageToTarget: vi.fn(),
 }));
 
+// B2-9(b) 5e charm-reflection seams (the condition + clock application mirrors
+// the compulsionService charm lane — compulsionEffect.test.js mocks them the
+// same way). clauseDurationClock stays REAL (pure parser — the owner-duration-
+// law conversion '1 minute' → {rounds:10, until:'combat'} is pinned through it).
+vi.mock('../../../combat/conditions/conditionSaveService.js', () => ({
+    addCondition: vi.fn(),
+}));
+
+vi.mock('../../../rules/effects/expirations.js', () => ({
+    addExpiration: vi.fn(),
+}));
+
 const { getRuntimeValue, setRuntimeValue } = await import('../../../../hooks/runtime/useRuntimeState.js');
 const { findLastAttack } = await import('../../common/damageRollback.js');
 const { addEntry } = await import('../../../ui/logService.js');
@@ -53,6 +65,8 @@ const { getCombatContext } = await import('../../../rules/combat/damageUtils.js'
 const { buildSaveDc, createSaveListener } = await import('../../common/savePrompt.js');
 const { applyHealingToTarget } = await import('../../../rules/combat/applyHealing.js');
 const { applyDamageToTarget } = await import('../../../rules/combat/applyDamage.js');
+const { addCondition } = await import('../../../combat/conditions/conditionSaveService.js');
+const { addExpiration } = await import('../../../rules/effects/expirations.js');
 
 const campaignName = 'test-campaign';
 const playerName = 'WarlockGirl';
@@ -65,7 +79,24 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+// B2-9(b) (owner ruling 2026-12-20): the handler is ruleset-gated — this
+// file's pre-existing fixtures pin the 2024 listener lane (psychic
+// retaliation), so the factory defaults to rules:'2024'. The 5e
+// charm-reflection listener lane is pinned in the B2-9 describe below.
 function makePlayerStats(overrides = {}) {
+    return {
+        name: playerName,
+        abilities: [{ name: 'CHA', bonus: 4 }],
+        proficiency: 3,
+        rules: '2024',
+        ...overrides,
+    };
+}
+
+// The rules-ABSENT fixture — no `rules` key at all → the handler's canonical
+// '5e' default leg (rulesFactory.js:27 idiom). The 5e charm-reflection
+// listener tests below use this for the ABSENT-default pin.
+function make5ePlayerStats(overrides = {}) {
     return {
         name: playerName,
         abilities: [{ name: 'CHA', bonus: 4 }],
@@ -416,5 +447,148 @@ describe('beguilingDefensesHandler - save-result listener', () => {
         await vi.waitFor(() => {
             expect(removeSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
         }, { timeout: 100 });
+    });
+
+    // B2-9(b) (owner ruling 2026-12-20) — the 2014 charm-reflection resolution
+    // lane for 5e characters: on a FAILED reflection save the charmer is
+    // Charmed by the warlock — addCondition + the canonical 1-minute clock
+    // (finite 10 rounds, 'combat' sweep marker per the owner duration law,
+    // converted by the REAL clauseDurationClock parser); the "or until the
+    // creature takes any damage" early-ender rides as an advisory note in the
+    // condition row (the app's damage-end-clause pattern — dominate /
+    // hypnoticPattern lanes), GM-adjudicated. On success: a save_result row,
+    // no charm. Each test mints a UNIQUE promptId — stale listeners from
+    // earlier tests can never cross-react.
+    describe('B2-9(b) 5e charm reflection — save-result listener', () => {
+        function makeCharmAttempt() {
+            return makeAttackResult({
+                attackEvent: { timestamp: Date.now(), targetName: playerName, rollType: 'save', saveResult: 'failure', saveConditions: ['charmed'] },
+                attackerName: 'Dryad',
+                targetName: playerName,
+            });
+        }
+
+        function setup5eListener(promptId) {
+            findLastAttack.mockResolvedValue(makeCharmAttempt());
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'beguilingDefensesUses') return 0;
+                if (key === 'lastAttack') return { attackId: 'charm-attempt' };
+                return null;
+            });
+            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Dryad' }, { name: playerName }] });
+            buildSaveDc.mockReturnValue(16);
+            createSaveListener.mockReturnValue({ promptId });
+        }
+
+        it('failed save → charmer Charmed: addCondition + 10-round combat clock + condition row (no psychic retaliation)', async () => {
+            const promptId = '5e-reflect-fail';
+            setup5eListener(promptId);
+
+            const spy = vi.spyOn(window, 'addEventListener');
+            // rules ABSENT → the canonical 5e default (rulesFactory.js:27).
+            await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            const handler = getSaveResultHandler(spy);
+            handler({ detail: { promptId, success: false, total: 10, roll: 6, bonus: 4 } });
+
+            await vi.waitFor(() => {
+                expect(addCondition).toHaveBeenCalledWith(expect.objectContaining({
+                    creatureName: 'Dryad',
+                    conditionDef: { key: 'charmed', label: 'Charmed' },
+                    dc: 16,
+                    ability: 'WIS',
+                    campaignName,
+                }));
+            }, { timeout: 100 });
+
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                attackerName: playerName,
+                targetName: 'Dryad',
+                effects: [{ type: 'charmed', condition: 'charmed' }],
+                campaignName,
+                rounds: 10,
+                until: 'combat',
+            }));
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'condition',
+                action: 'applied',
+                characterName: 'Dryad',
+                condition: 'Charmed',
+                reason: 'Beguiling Defenses',
+            }));
+            // The 2014 reflection is NOT the 2024 psychic retaliation.
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+        });
+
+        it('failed save → stamps the reflection save onto lastAttack', async () => {
+            const promptId = '5e-reflect-stamp';
+            setup5eListener(promptId);
+
+            const spy = vi.spyOn(window, 'addEventListener');
+            await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            const handler = getSaveResultHandler(spy);
+            handler({ detail: { promptId, success: false, total: 10, roll: 6, bonus: 4 } });
+
+            await vi.waitFor(() => {
+                expect(setRuntimeValue).toHaveBeenCalledWith(
+                    'campaign',
+                    'lastAttack',
+                    expect.objectContaining({
+                        attackId: 'charm-attempt',
+                        saveResult: 'failure',
+                        saveDc: 16,
+                        saveType: 'WIS',
+                        saveRoll: 6,
+                        saveBonus: 4,
+                        saveTotal: 10,
+                    }),
+                    campaignName
+                );
+            }, { timeout: 100 });
+        });
+
+        it('successful save → save_result row, NO charm applied', async () => {
+            const promptId = '5e-reflect-success';
+            setup5eListener(promptId);
+
+            const spy = vi.spyOn(window, 'addEventListener');
+            await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            const handler = getSaveResultHandler(spy);
+            handler({ detail: { promptId, success: true, total: 18, roll: 14, bonus: 4 } });
+
+            await vi.waitFor(() => {
+                expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'save_result',
+                    targetName: 'Dryad',
+                    saveDc: 16,
+                    saveType: 'WIS',
+                    success: true,
+                }));
+            }, { timeout: 100 });
+
+            expect(addCondition).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
+        });
+
+        it('ignores wrong promptId and removes the listener after handling', async () => {
+            const promptId = '5e-reflect-guard';
+            setup5eListener(promptId);
+
+            const addSpy = vi.spyOn(window, 'addEventListener');
+            const removeSpy = vi.spyOn(window, 'removeEventListener');
+            await handle(makeAction(), make5ePlayerStats(), campaignName, null, []);
+
+            const handler = getSaveResultHandler(addSpy);
+            handler({ detail: { promptId: 'wrong-prompt-id', success: false, total: 10, roll: 6, bonus: 4 } });
+            expect(addCondition).not.toHaveBeenCalled();
+
+            handler({ detail: { promptId, success: false, total: 10, roll: 6, bonus: 4 } });
+            await vi.waitFor(() => {
+                expect(removeSpy).toHaveBeenCalledWith('save-result', expect.any(Function));
+            }, { timeout: 100 });
+        });
     });
 });

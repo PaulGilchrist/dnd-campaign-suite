@@ -1166,6 +1166,21 @@ describe('reactionDamageHandler', () => {
             ]]);
         });
 
+        it('a monster utility cast (the B4-5 seams — monsterUtilitySpellCast.js, the MonsterCardModal CLA-325 advisory route, and the lair/legendary advisory faces — now stamp this record) fires the reaction against the monster caster: the gate legs are creature-kind-agnostic (the Wave 19 "any creature" intent)', async () => {
+            // findLastAttack stays at its lane default (attackEvent null) — the
+            // monster utility cast stamped NO lastAttack record; the cast-event
+            // leg is its ONLY gate visibility.
+            armCastEvent({ casterName: 'Ice Devil 1', spellName: 'Wall of Ice', round: 1, timestamp: FROZEN_NOW });
+
+            const result = await handle(makeMageSlayer(), makeHero(), 'test-campaign', null, []);
+
+            expect(result).toEqual({
+                type: 'attack_roll',
+                payload: { attack: LONGSWORD, targetName: 'Ice Devil 1', sourceName: 'Mage Slayer' },
+            });
+            expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Ice Devil 1', 5]]);
+        });
+
         it('a cast from a previous combat (record round above the board round) does not satisfy existence — refuses with the no-cast face, zero spend', async () => {
             armCastEvent({ ...CAST_EVENT, round: 5 }); // board is at round 1 (lane default)
 

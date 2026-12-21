@@ -28,6 +28,7 @@ import CharSpells from './CharSpells.jsx';
 import { mockPlayerStats } from './CharSpells.test-utils.js';
 import { useSpellMetamagicFlow } from '../../../hooks/combat/useSpellMetamagicFlow.js';
 import { useSpellCastExecutor } from '../../../hooks/combat/useSpellCastExecutor.js';
+import { buildAttackContext } from '../../../services/automation/contextBuilder.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -62,6 +63,20 @@ vi.mock('../../../hooks/combat/useSpellPositionResolver.js', () => ({
 vi.mock('../../../hooks/combat/useSpellCastExecutor.js', () => ({
   useSpellCastExecutor: vi.fn(() => ({ castAction: vi.fn() })),
 }));
+
+// B4-10 (pp127-lucky-prop-plumbing): the contextBuilder stub makes the FIRED
+// carrier deterministic — the lane's contract is what the carrier ADDS on top
+// of the builder's output (the CLA-216 Lucky arm) + what it passes THROUGH to
+// the builder (the lane's inputs). The builder's internal folds are pinned by
+// contextBuilder's own suites. importOriginal keeps every other export real —
+// CharSpells.jsx already loads this module in every test of this file.
+vi.mock('../../../services/automation/contextBuilder.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    buildAttackContext: vi.fn(async (args) => ({ attackName: args.attack.name })),
+  };
+});
 
 // The component destructures many names from this result; all stay undefined
 // because no cast flow is ever triggered from this table-only suite.
@@ -299,9 +314,9 @@ describe('CharSpells - 2024 wizard castability gating', () => {
 // executor for the spellbook-modal cast path. The hub (noSavePath.js) folds
 // it at the roll decision point (pinned in noSavePath.test.js); this pin owns
 // the delivery wiring — the carrier is attached, NOT fired here (#820
-// latch-theft law). This lane carries no conditionEffects prop (CharSheet
-// owns it, outside this fence), so the CLA-216 Lucky triple is a reported
-// follow-on; the forcedMode/advantageReason leg folds today.
+// latch-theft law). B4-10 (owner: "plumb the props"): conditionEffects now
+// rides the additive prop from CharSheet and the FIRED carrier folds the
+// CLA-216 Lucky arm (applyAttackFeatureContext) — pinned below.
 describe('CharSpells - PP127 carrier delivery', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -319,5 +334,50 @@ describe('CharSpells - PP127 carrier delivery', () => {
       expect.objectContaining({ name: 'Fire Bolt' }),
       expect.objectContaining({ attackRollFlags: expect.any(Function) }),
     );
+  });
+
+  // B4-10 — the Lucky triple FOLDS on this lane: the fired carrier's output
+  // is the builder's ctx PLUS the armed triple, exact (no fabricated keys).
+  it('B4-10: the FIRED carrier folds the CLA-216 Lucky triple from the conditionEffects prop — exact keys', async () => {
+    const conditionEffects = { autoRerollForAttack: true, autoRerollCondition: 'roll_equals_1', autoRerollBonus: '1d4' };
+    renderCharSpells(makeStats(tableSpells()), { conditionEffects });
+
+    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+    flowProps.onExecute({ name: 'Fire Bolt', level: 0 }, {});
+
+    const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+    const flags = await attackRollFlags();
+
+    // The builder received THIS lane's inputs (conditionAttackMode pass-through
+    // survives the plumbing; featRangeEffects stays the un-wired null face).
+    expect(buildAttackContext).toHaveBeenCalledWith(expect.objectContaining({
+      attack: expect.objectContaining({ name: 'Fire Bolt' }),
+      featRangeEffects: null,
+    }));
+    expect(flags).toEqual({
+      attackName: 'Fire Bolt',
+      autoReroll: true,
+      autoRerollCondition: 'roll_equals_1',
+      autoRerollBonus: '1d4',
+    });
+  });
+
+  // B4-10 falsifier — the unarmed face: WITHOUT conditionEffects the carrier
+  // output is the builder's ctx byte-identical (applyAttackFeatureContext's
+  // absent-flag no-op); no triple key is ever fabricated.
+  it('B4-10: without conditionEffects the fired carrier fabricates NO triple key', async () => {
+    renderCharSpells(makeStats(tableSpells()));
+
+    const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+    const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+    flowProps.onExecute({ name: 'Fire Bolt', level: 0 }, {});
+
+    const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+    const flags = await attackRollFlags();
+
+    expect(flags).toEqual({ attackName: 'Fire Bolt' });
   });
 });

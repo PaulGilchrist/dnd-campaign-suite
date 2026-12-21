@@ -226,7 +226,7 @@ describe('HurlThroughHellModal', () => {
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 
     // 4-arg write-side campaign pins (#1878).
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', 7, 'test-campaign');
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', { round: 7, activeCreature: 'Throg' }, 'test-campaign');
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellUses', 2, 'test-campaign');
     // Trigger row links the minted prompt to the log.
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
@@ -284,7 +284,7 @@ describe('HurlThroughHellModal', () => {
     // ONE chain: turnUsed + uses stamps (baseline round 5), one save listener,
     // one trigger row.
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', 5, 'test-campaign');
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellTurnUsed', { round: 5, activeCreature: 'Throg' }, 'test-campaign');
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Throg', 'hurlThroughHellUses', 2, 'test-campaign');
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledTimes(1);

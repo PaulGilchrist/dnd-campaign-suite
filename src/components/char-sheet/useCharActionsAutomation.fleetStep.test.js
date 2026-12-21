@@ -93,7 +93,7 @@ function createHarness(overrides = {}) {
     const { armedRound = 3, executeResult = EXECUTE_RESULT } = overrides;
     const getRuntimeValue = vi.fn((charKey, key) => {
         if (key === 'activeBuffs') return [];
-        if (key === '_attackActionTakenRound') return armedRound;
+        if (key === '_attackActionTakenRound') return armedRound == null ? null : { round: armedRound, activeCreature: 'Disciplined_Monk' };
         return undefined;
     });
     const hooks = {

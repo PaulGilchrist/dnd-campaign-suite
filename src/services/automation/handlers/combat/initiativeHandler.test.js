@@ -396,6 +396,10 @@ describe('initiativeHandler.handle', () => {
       expect(result.payload.formula).toBe('1d6');
     });
 
+    // B7-B #23 regression: the roll resolves BEFORE the BI spend, so an
+    // unresolvable roll is a zero-write refusal — the pre-fix order decremented
+    // the bucket first and the null-return ate the use silently. The name's
+    // "nothing persisted" is now literally true for the BI bucket too.
     it('returns null when the dice roll is unavailable — no popup, nothing persisted', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
@@ -409,6 +413,7 @@ describe('initiativeHandler.handle', () => {
 
       expect(result).toBeNull();
       expect(storage.set).not.toHaveBeenCalled();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('buffs allies with existing initiative, voids their arrival key, re-sorts and persists', async () => {

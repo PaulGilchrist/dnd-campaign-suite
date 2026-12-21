@@ -1,25 +1,40 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-20
 /**
  * Lane: getResistances (2024.js) per FAMILY SEAM MAP in 2024-immunities.test.js —
- * subrace.damage_resistance, Fiendish Legacy map + runtime refinement (CLA-139),
- * "Resistance to ..." clause regex (one prefix may coordinate several types),
- * custom playerSummary.resistances merge. Do not re-pin other lanes here.
+ * structured damage_resistance reads (race + subrace level, B5-8 convergence —
+ * the #840 canonical shape mirrored from 5e.js), Fiendish Legacy map + runtime
+ * refinement (CLA-139), custom playerSummary.resistances merge. Do not re-pin
+ * other lanes here.
  *
- * DISK ANCHOR: public/data/2024/races.json (2024 phrasing IS "Resistance to", so
- * this lane is regex-native — unlike the immunities lane). Verbatim rows used:
- * Dragonborn subrace damage_resistance strings (singular field; disk never uses
- * 'resistances'), Dwarf race-level 'Poison' (which the code IGNORES — it reads
- * subrace.damage_resistance only; the Dwarf value flows via the trait regex),
- * Dwarf 'Dwarven Resilience', Dragonborn 'Damage Resistance' (the 'the' guard's
- * disk reason), Aasimar 'Celestial Resistance' (verbatim 2024 PHB — one prefix
- * coordinates two types, see test), Tiefling 'Fiendish Legacies' table +
- * Abyssal/Chthonic/Infernal subrace rows.
+ * CONVERGENCE (B5-8, fixpass#840 follow-on 1): the trait-prose tokenizer
+ * (/Resistance to .../) is RETIRED — this lane is STRUCTURED-native now. The
+ * disk census (public/data/2024/races.json) proves every 2024 resistance grant
+ * carries the structured field: Aasimar race-level ["Necrotic","Radiant"],
+ * Dwarf race-level "Poison", Dragonborn/Tiefling subrace-level. The tokenizer's
+ * only disk matches duplicated field values (Celestial Resistance, Dwarven
+ * Resilience) or were guarded dead weight (the 'the' guard on the Dragonborn
+ * "Resistance to the ..." clause, the Fiendish Legacies table skip) — and its
+ * one unguarded hit leaked ALL THREE Tiefling legacies for an unresolved choice
+ * (now [] — rules-true: "You gain the level 1 benefit of the chosen legacy").
+ * No prose-only face exists in 2024 data, so convergence needed no data
+ * authorship (contrast the 5e Stout Halfling prose-ONLY face, kept + reported
+ * by #840 — convergence there would need a data migration).
  *
- * SHARED EXTRACTOR: subrace.damage_resistance normalization lives in
+ * DISK ANCHOR: public/data/2024/races.json — verbatim rows used: Aasimar
+ * race-level damage_resistance ["Necrotic","Radiant"] + 'Celestial Resistance'
+ * trait prose (inert now), Dwarf race-level 'Poison' + 'Dwarven Resilience'
+ * prose (inert now — the Dwarf grant is the field), Dragonborn 'Damage
+ * Resistance' trait (the 'the' clause — inert with the tokenizer) + subrace
+ * damage_resistance strings (singular field; disk never uses 'resistances'),
+ * Tiefling 'Fiendish Legacies' table trait (inert now) + Abyssal/Chthonic/
+ * Infernal subrace rows.
+ *
+ * SHARED EXTRACTOR: damage_resistance normalization lives in
  * damageResistanceTypes.js (no dedicated test file). The 2024 wiring (scalar +
- * string-array flattening) is pinned here; the loud console.error contract for
- * shapes disk never carries is owned by sibling 5e-resistances.test.js ("shapes
- * disk never carries are loud") — not re-pinned here.
+ * string-array flattening at race AND subrace level) is pinned here; the loud
+ * console.error contract for shapes disk never carries is owned by sibling
+ * 5e-resistances.test.js ("shapes disk never carries are loud") — not re-pinned
+ * here.
  *
  * CONSUMERS (liveness): rules-senses.js and rulesFactory.js assign output to
  * playerStats.resistances; damageUtils.js consumes it for damage application —
@@ -41,7 +56,8 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null)
 }));
 
-// public/data/2024/races.json — verbatim trait descriptions
+// public/data/2024/races.json — verbatim trait descriptions (inert with the
+// tokenizer retired; they ride along to prove prose contributes nothing)
 const DWARVEN_RESILIENCE = {
   name: 'Dwarven Resilience',
   description: 'You have Resistance to Poison damage. You also have Advantage on saving throws you make to avoid or end the Poisoned condition.'
@@ -54,8 +70,9 @@ const CELESTIAL_RESISTANCE = {
   name: 'Celestial Resistance',
   description: 'You have Resistance to Necrotic damage and Radiant damage.'
 };
-// First table cell is Abyssal→"Resistance to Poison damage." — the regex would
-// leak 'Poison' for an unresolved legacy if the skip branch didn't fire.
+// The verbatim disk table carries ALL THREE legacies' resistance prose
+// ("Resistance to Poison damage." / "... Necrotic ..." / "... Fire ..."). With
+// the tokenizer retired it cannot leak; an unresolved legacy grants nothing.
 const FIENDISH_LEGACIES_TABLE = {
   name: 'Fiendish Legacies',
   description: "<table  class='table table-condensed table-striped table-hover'><caption>Fiendish Legacies</caption><thead><tr><th>Legacy</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Abyssal</td><td>You have Resistance to Poison damage."
@@ -66,7 +83,7 @@ afterEach(() => {
 });
 
 describe('raceRules 2024 - getResistances', () => {
-  it('returns [] for empty and malformed input (no race, null traits, keyword-less text, race-level damage_resistance is not a channel)', () => {
+  it('returns [] for empty and malformed input (no race, null traits, no structured field anywhere)', () => {
     expect(raceRules.getResistances({})).toEqual([]);
     expect(raceRules.getResistances({ race: { traits: null } })).toEqual([]);
     expect(raceRules.getResistances({ race: { traits: [{ name: 'Some Trait' }] } })).toEqual([]);
@@ -74,20 +91,22 @@ describe('raceRules 2024 - getResistances', () => {
     expect(raceRules.getResistances({
       race: { traits: [{ description: 'You have darkvision with a range of 60 feet.' }] }
     })).toEqual([]);
-    // race-level damage_resistance (Dwarf, races.json) is NOT the channel —
-    // only subrace.damage_resistance is read
-    expect(raceRules.getResistances({ race: { damage_resistance: 'Poison' } })).toEqual([]);
   });
 
-  it('Dwarf "Dwarven Resilience" (verbatim) extracts Poison; the "the" guard drops Dragonborn "Resistance to the ..."', () => {
-    expect(raceRules.getResistances({ race: { traits: [DWARVEN_RESILIENCE] } }))
+  it('race-level damage_resistance channel (B5-8 flip): disk-verbatim Dwarf "Poison" scalar + Aasimar ["Necrotic","Radiant"] array flatten through the shared extractor', () => {
+    // The #840 canonical shape mirrored from 5e.js: race-level read, independent
+    // of the subrace read. The old pin had it INVERTED ("race-level
+    // damage_resistance is NOT the channel") while the tokenizer re-derived the
+    // same values from trait prose — the field is the canonical grant now.
+    expect(raceRules.getResistances({ race: { name: 'Dwarf', damage_resistance: 'Poison' } }))
       .toEqual(['Poison']);
-    // verbatim Dragonborn trait matches the regex on "the" — the guard must drop it
-    expect(raceRules.getResistances({ race: { traits: [DRAGONBORN_DAMAGE_RESISTANCE] } }))
-      .toEqual([]);
+    expect(raceRules.getResistances({ race: { name: 'Aasimar', damage_resistance: ['Necrotic', 'Radiant'] } }))
+      .toEqual(['Necrotic', 'Radiant']);
   });
 
   it('subrace damage_resistance channel: disk scalar rows and array shapes flatten to canonical individual type strings (#2052)', () => {
+    // Unchanged by convergence (still green) — the DRAGONBORN_DAMAGE_RESISTANCE
+    // trait rides along to prove the trait prose is inert beside the field.
     const dragonbornRows = [
       ['Black Dragonborn', 'Acid'],
       ['Red Dragonborn', 'Fire'],
@@ -107,22 +126,21 @@ describe('raceRules 2024 - getResistances', () => {
     })).toEqual(['Acid', 'Cold']);
   });
 
-  it('Aasimar "Celestial Resistance" (verbatim PHB): one prefix coordinating TWO types grants BOTH (FLIPPED from the pinned single-token defect, run2#2499)', () => {
-    // Disk text is verbatim 2024 PHB and the rules grant necrotic AND radiant
-    // resistance. ONE "Resistance to" prefix coordinates TWO types, so the clause
-    // capture splits on "and" and strips the trailing "damage" from each part —
-    // the 2024 PHB grants BOTH. This is the flip of the former known-defect pin
-    // (the single-token regex captured only 'Necrotic'); Data Authority: the code
-    // follows the rules. Order is prose order (Necrotic before Radiant).
-    expect(raceRules.getResistances({ race: { traits: [CELESTIAL_RESISTANCE] } }))
-      .toEqual(['Necrotic', 'Radiant']);
+  it('Aasimar full disk shape: the structured field grants BOTH types exactly once; the Celestial Resistance prose is inert (B5-8 flip)', () => {
+    // Was: the prose tokenizer extracted Necrotic + Radiant from the verbatim
+    // PHB clause. Now the race-level field is the sole carrier; the trait clause
+    // beside it adds nothing and causes no duplicate.
+    expect(raceRules.getResistances({
+      race: { name: 'Aasimar', damage_resistance: ['Necrotic', 'Radiant'], traits: [CELESTIAL_RESISTANCE] }
+    })).toEqual(['Necrotic', 'Radiant']);
   });
 
-  it('coordinated "and" list with a non-Aasimar type pair flattens to canonical individual strings', () => {
-    // Synthetic variant of the disk Aasimar shape (the only coordinated "and"
-    // phrasing disk carries): a DIFFERENT type pair proves the capture is
-    // generic, not pinned to Necrotic/Radiant. Each part keeps its own trailing
-    // "damage" stripped; individual title-case strings, prose order.
+  it('prose retirement: trait clauses alone grant NOTHING — Dwarven Resilience, the Dragonborn "the" clause, and a synthetic coordinated "and" list are all inert', () => {
+    // Structural retirement pins: the tokenizer is GONE, so any regression that
+    // re-adds a prose reader fails these. The synthetic variant (a DIFFERENT
+    // type pair) proves the retirement is generic, not Aasimar-specific.
+    expect(raceRules.getResistances({ race: { traits: [DWARVEN_RESILIENCE] } })).toEqual([]);
+    expect(raceRules.getResistances({ race: { traits: [DRAGONBORN_DAMAGE_RESISTANCE] } })).toEqual([]);
     expect(raceRules.getResistances({
       race: {
         traits: [{
@@ -130,42 +148,57 @@ describe('raceRules 2024 - getResistances', () => {
           description: 'You have Resistance to Fire damage and Cold damage.'
         }]
       }
-    })).toEqual(['Fire', 'Cold']);
+    })).toEqual([]);
   });
 
-  it('combines subrace, trait, and custom sources: case-insensitive keyword, dedup, ASCII sort', () => {
+  it('combines race + subrace fields and custom resistances: independent reads merge, dedup, ASCII sort; trait prose contributes nothing', () => {
+    // SYNTHETIC race+subrace pair (no disk race carries both faces — the same
+    // independence proof the 5e sibling pins): race-level 'Poison' and
+    // subrace-level 'Fire' are read INDEPENDENTLY (no else-if shadowing).
     const input = {
       race: {
+        name: 'Dwarf',
+        damage_resistance: 'Poison',
         subrace: { name: 'Red Dragonborn', damage_resistance: 'Fire' },
         traits: [
-          DWARVEN_RESILIENCE, // 'Poison'
-          { description: 'You have resistance to cold.' } // lowercase keyword still matches; case preserved
+          DWARVEN_RESILIENCE, // inert — the 'Poison' grant rides the race-level field
+          { description: 'You have resistance to cold.' } // inert — lowercase prose is not a channel
         ]
       },
-      resistances: ['cold', 'Acid'] // 'cold' duplicates the trait hit
+      resistances: ['cold', 'Poison'] // 'Poison' duplicates the race-field hit
     };
     // deduplicateAndSort drops the dup and ASCII-sorts (uppercase precedes
     // lowercase — that ordering is the contract)
-    expect(raceRules.getResistances(input)).toEqual(['Acid', 'Fire', 'Poison', 'cold']);
+    expect(raceRules.getResistances(input)).toEqual(['Fire', 'Poison', 'cold']);
   });
 
-  it('Tiefling Fiendish Legacy: subrace row wins, table is skipped when resolved, sheet chooser refines when not', () => {
+  it('Tiefling Fiendish Legacy: subrace field carries the resolved legacy; the table prose is inert; the runtime chooser refines when no subrace is set', () => {
     const tieflingRows = [
       [{ name: 'Abyssal Tiefling', damage_resistance: 'Poison' }, 'Poison'],
       [{ name: 'Chthonic Tiefling', damage_resistance: 'Necrotic' }, 'Necrotic'],
       [{ name: 'Infernal Tiefling', damage_resistance: 'Fire' }, 'Fire']
     ];
     for (const [subrace, expected] of tieflingRows) {
-      // exactly ONE entry: subrace dr + legacy-map dedup, and verbatim table
-      // skipped (an unguarded table regex would leak a second 'Poison' for Abyssal)
+      // exactly ONE entry: subrace field + legacy-map dedup; the verbatim table
+      // trait contributes NOTHING (tokenizer retired — no leak path exists)
       expect(raceRules.getResistances({
         race: { name: 'Tiefling', subrace, traits: [FIENDISH_LEGACIES_TABLE] }
       })).toEqual([expected]);
     }
 
-    // No subrace: runtime '_fiendishLegacySelection' drives the resistance (CLA-139).
-    // Pin the exact key/args — the sheet chooser and fiendishLegacyHandler.js read
-    // and write this same runtime key.
+    // Unresolved legacy (no subrace, no chooser selection): [] — the retired
+    // tokenizer used to leak ALL THREE legacies from the table here; the rules
+    // grant the CHOSEN legacy's benefit only ("You gain the level 1 benefit of
+    // the chosen legacy" — verbatim disk trait).
+    expect(raceRules.getResistances({
+      name: 'Zara',
+      campaignName: 'test-campaign',
+      race: { name: 'Tiefling', traits: [FIENDISH_LEGACIES_TABLE] }
+    })).toEqual([]);
+
+    // No subrace + a chooser selection: the runtime '_fiendishLegacySelection'
+    // drives the resistance (CLA-139). Pin the exact key/args — the sheet
+    // chooser and fiendishLegacyHandler.js read and write this same runtime key.
     getRuntimeValue.mockReturnValueOnce('Chthonic');
     expect(raceRules.getResistances({
       name: 'Zara',

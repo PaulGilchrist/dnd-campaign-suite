@@ -17,6 +17,18 @@ import { writeTargetEffectsBucket } from '../../services/combat/conditions/targe
 // leaf — static-safe). The persisted-record helper (follow-on 1) is resolved
 // dynamically inside the seam — see resolveMissManeuverStandalone.
 import { computeFinalRoll } from './DiceRollResult.computed.js';
+// B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
+// synthesis-family pause continuations (divineFury / damageTypeChoice) compose
+// the rolled bonus onto the base formula and land it through the seam's own
+// proceedWithDamage — the standalone twin of the hook lane's pendingDamage
+// handlers (useModalHandlers.js handleDivineFuryDamageType /
+// handleGenericDamageTypeChoice / handleDamageTypeModifierChoice /
+// handleEnhancedUnarmedChoice). Same imports the hook twin already carries from
+// this directory (cycle-safe — useModalHandlers.js proves the graph).
+import { rollExpression, rollExpressionDoubled } from '../../services/dice/diceRoller.js';
+import { markCritDoubledGroups } from '../../services/combat/critFormulaStamp.js';
+import { resolveDiceExpression } from '../../services/combat/automation/automationExpressions.js';
+import { getCurrentCombatRound } from '../../services/encounters/combatData.js';
 
 function pipelineCtxValue(pipelineCtx, pendingCtxOverrides, key) {
     return pipelineCtx?.[key] || pendingCtxOverrides?.[key] || null;
@@ -53,6 +65,109 @@ function mergeDamagePipelineCtx(ctx, pendingCtxOverrides, pipelineCtx) {
     };
 }
 
+// ============================================================================
+// B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
+// SYNTHESIS-family pause continuations. These two pause subclasses (divineFury /
+// damageTypeChoice) do NOT resume the pipeline — the hook lane resolves them
+// through the pendingDamage lane (useModalHandlers.js): the rolled bonus is
+// composed onto the base formula and landed with proceedWithDamage, and the
+// paused chain is abandoned (the bonus step already rolled; resuming would
+// double-apply or skip it). The standalone seam carries the SAME continuation
+// as wired faces on the modal payload (the #869 mechanic — the faces close the
+// modal and land the damage through the seam's own proceedWithDamage closure),
+// byte-mirroring the hook twins' latch stamps + composition. Reachability proof
+// (B4-8 facet-1 trace): both pauses fire ONLY on the CharReactions opportunity-
+// attack lane — automationBonuses/weaponHitBonuses/damageTypeModifiers run
+// pre-proceedToDamage, so an unwired pause stranded the ENTIRE OA damage.
+// ============================================================================
+
+// divineFury — the hook twin is useModalHandlers.handleDivineFuryDamageType /
+// handleDivineFurySkip (the latch is the canonical { round, activeCreature }
+// record; skip burns nothing and lands the base formula). Producer:
+// attackRollBonuses.js applyDivineFuryBonuses (Path of the Zealot lv3+).
+function buildDivineFuryPayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) {
+    const { attack, formula, total, rolls, modifier, bonusExpr, bonusTotal, bonusRolls } = paused;
+    const close = () => setModalState({ divineFuryChoice: null });
+    return {
+        ...paused._modalProps,
+        onChoose: (chosenType) => {
+            setRuntimeValue(playerStats.name, '_divineFuryUsedRound', { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
+            close();
+            proceedWithDamage({ attack, formula: `${formula} + ${bonusExpr} [${chosenType.toLowerCase()}]`, total: total + bonusTotal, rolls: [...rolls, ...bonusRolls], modifier });
+        },
+        onSkip: () => {
+            close();
+            proceedWithDamage({ attack, formula, total, rolls, modifier });
+        },
+    };
+}
+
+// damageTypeChoice — three producer faces, routed by the pause-snapshot key the
+// hook lane's InlineChoiceModals branches on (pendingDamage._attackRider /
+// ._damageTypeModifier / generic):
+//   - unarmed rider (Unarmed Fighting feat): token-resolved + crit-doubled +
+//     REPLACEMENT composition (W6(a)) — mirror handleEnhancedUnarmedChoice.
+//   - damage-type modifier (Monk lv6 Empowered Strikes): bracket rewrite +
+//     record latch — mirror handleDamageTypeModifierChoice.
+//   - generic weapon-hit bonus (Blessed/Elemental Strikes): bonusExpr append +
+//     canonical { round, activeCreature } record stamp (B5-1 convergence 2026-12-20 —
+//     formerly bare) — mirror handleGenericDamageTypeChoice.
+// Skip faces mirror the hook twins exactly (generic skip stamps nothing; the
+// modifier + rider skips stamp the record latch).
+function buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) {
+    const { attack, formula, total, rolls, modifier, bonusExpr, bonusTotal, bonusRolls, _weaponHitOnceKey, _damageTypeModifier, _attackRider, isCrit } = paused;
+    const close = () => setModalState({ damageTypeChoice: null });
+    const recordStamp = (key) => setRuntimeValue(playerStats.name, key, { round: getCurrentCombatRound(campaignName), activeCreature: playerStats.name }, campaignName);
+    const base = () => { close(); proceedWithDamage({ attack, formula, total, rolls, modifier }); };
+
+    const onChoose = (chosen) => {
+        if (_attackRider) {
+            const chosenOption = _attackRider.options.find(o => o.name === chosen);
+            if (chosenOption && chosenOption.effect === 'damage_bonus') {
+                const resolved = resolveDiceExpression(chosenOption.damageExpression, playerStats);
+                const riderResult = isCrit ? rollExpressionDoubled(resolved) : rollExpression(resolved);
+                if (riderResult) {
+                    const newFormula = `${isCrit ? markCritDoubledGroups(resolved) : resolved} [${chosenOption.damageType || 'same_as_weapon'}]`;
+                    recordStamp(`_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`);
+                    close();
+                    proceedWithDamage({ attack, formula: newFormula, total: riderResult.total, rolls: [...riderResult.rolls], modifier });
+                    return;
+                }
+                console.error(`[standalonePause] Unresolvable unarmed rider damage expression "${chosenOption.damageExpression}" (resolved: "${resolved}")`);
+            }
+        } else if (_damageTypeModifier) {
+            attack.damageType = chosen.toLowerCase();
+            recordStamp(`_${_damageTypeModifier.name.replace(/\s+/g, '_')}_usedRound`);
+            close();
+            proceedWithDamage({ attack, formula: formula.replace(/\[[^\]]+\]/, `[${chosen.toLowerCase()}]`), total, rolls, modifier });
+            return;
+        } else {
+            if (_weaponHitOnceKey) {
+                // B5-1 convergence (2026-12-20): the canonical { round, activeCreature }
+                // record via the recordStamp helper the sibling faces above already use
+                // (the hook twin useModalHandlers.handleGenericDamageTypeChoice converged
+                // in the same change). The former BARE stamp resolved NaN against the
+                // record-only reader (attackRollBonuses weaponHitBonusSpent) and FAILED
+                // CLOSED — the weapon-hit bonus was refused for the rest of combat after
+                // the first modal confirm.
+                recordStamp(_weaponHitOnceKey);
+            }
+            close();
+            proceedWithDamage({ attack, formula: `${formula} + ${bonusExpr} [${chosen.toLowerCase()}]`, total: total + bonusTotal, rolls: [...rolls, ...bonusRolls], modifier });
+            return;
+        }
+        base();
+    };
+
+    const onSkip = () => {
+        if (_attackRider) recordStamp(`_${_attackRider.name.replace(/\s+/g, '_')}_usedRound`);
+        else if (_damageTypeModifier) recordStamp(`_${_damageTypeModifier.name.replace(/\s+/g, '_')}_usedRound`);
+        base();
+    };
+
+    return { ...paused._modalProps, onChoose, onSkip };
+}
+
 /**
  * Standalone resolveAttackDamage for use outside React hooks (the CharSpells /
  * CharReactions / CharSpecialActions autoDamageRoll lanes).
@@ -76,21 +191,31 @@ function mergeDamagePipelineCtx(ctx, pendingCtxOverrides, pipelineCtx) {
  */
 export async function resolveAttackDamageStandalone(attack, ctxOverrides, { playerStats, campaignName, setPopupHtml, rollDamage, setModalState }) {
     // #819-shape resume seam (the hook twin: resolveAttackDamage's stash seed +
-    // resumeAttackPipeline + applyPauseState's secondaryTarget branch). The
-    // cantrip picker is the ONLY pause shape this seam routes — the cited
-    // subclass; other pause types stay the standalone lane's pre-existing
-    // limitation (separate reachability question, not this fix's scope).
+    // resumeAttackPipeline + applyPauseState's secondaryTarget branch), extended
+    // by B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census): the
+    // routing now carries the SYNTHESIS-family pauses (divineFury /
+    // damageTypeChoice) alongside the cantrip picker. The resume family
+    // (tacticalMaster / shieldBashRider) stays the standalone lane's documented
+    // limitation — a feature-sized follow-on (the Topple confirm lane + two new
+    // lane-host infrastructures), reported with proof, not auto-built.
     const resumeRef = { current: null };
-    const routeSecondaryTargetPause = () => {
-        if (resumeRef.current?._modalType !== 'secondaryTarget') return;
-        setModalState({ secondaryTargetModal: resumeRef.current._modalProps });
+    const routePauseState = () => {
+        const paused = resumeRef.current;
+        if (!paused?._pausedStep) return;
+        if (paused._modalType === 'secondaryTarget') {
+            setModalState({ secondaryTargetModal: paused._modalProps });
+        } else if (paused._modalType === 'divineFury') {
+            setModalState({ divineFuryChoice: buildDivineFuryPayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) });
+        } else if (paused._modalType === 'damageTypeChoice') {
+            setModalState({ damageTypeChoice: buildDamageTypeChoicePayload(paused, { playerStats, campaignName, setModalState, proceedWithDamage }) });
+        }
     };
     const resumeAttackPipeline = async () => {
         if (!isApprovedResumePause(resumeRef.current?._pausedStep, resumeRef.current?._modalType)) return;
         const stash = resumeRef.current?.pipelineStash;
         if (!stash) return;
         await stash.pipeline.resume(stash.ctx, resumeRef);
-        routeSecondaryTargetPause();
+        routePauseState();
     };
 
     const proceedWithDamage = ({ attack, formula, total, rolls, modifier }) => {
@@ -173,7 +298,7 @@ export async function resolveAttackDamageStandalone(attack, ctxOverrides, { play
     // the pause routing both read it back off the per-call ref.
     resumeRef.current = { pipelineStash: { pipeline, ctx } };
     await pipeline.run('housekeeping:do', ctx, resumeRef);
-    routeSecondaryTargetPause();
+    routePauseState();
 }
 
 /**

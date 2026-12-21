@@ -101,7 +101,6 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     ['improved_illusions', { saveModifiers: [{ target: 'saving_throw', effect: 'improved_illusions' }] }, { improvedIllusions: true }],
     ['illusory_reality', { saveModifiers: [{ target: 'saving_throw', effect: 'illusory_reality' }] }, { illusoryReality: true }],
     ['potent_cantrip', { saveModifiers: [{ target: 'saving_throw', effect: 'potent_cantrip' }] }, { potentCantrip: true }],
-    ['soulstitch_spells', { saveModifiers: [{ target: 'saving_throw', effect: 'soulstitch_spells' }] }, { soulstitchSpells: true }],
     // Peerless Athlete: skills route to the skill list; abilities are NOT
     // promoted to abilityCheckAdvantageAbilities (stays null → exact diff).
     ['peerless_athlete skills route, abilities suppressed', { saveModifiers: [

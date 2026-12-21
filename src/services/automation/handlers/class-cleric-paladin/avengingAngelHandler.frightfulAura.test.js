@@ -327,4 +327,96 @@ describe('avengingAngelHandler.handle - frightfulAura', () => {
     }));
     expect(addExpiration).not.toHaveBeenCalled();
   });
+
+  // B7-B #22 regression: the aura-tracking key's write race. The simulated
+  // server queues every aura-key write in issue order and applies it ONLY when
+  // this test flushes — the exact in-flight window (§6-#18) the un-awaited
+  // append lived in. PRE-FIX DISCRIMINATOR: the old synchronous .then
+  // callback pair both read the empty list and both issued only their own
+  // name before any write landed — the FIFO flush leaves the LAST issue
+  // standing (PlayerA lost). POST-FIX the chain reads at write time: append A
+  // lands, append B reads it and stacks — both names survive.
+  describe('concurrent player-save aura appends', () => {
+    afterEach(() => {
+      // Restore the file-default resolve-everything mock so this lane's
+      // deferred aura writes can never leak into a sibling test.
+      setRuntimeValue.mockImplementation(() => Promise.resolve(undefined));
+    });
+
+    it('two simultaneous failures both survive — read-at-write chaining, not last-issue-wins', async () => {
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'PlayerA', type: 'player' },
+          { name: 'PlayerB', type: 'player' },
+        ],
+      });
+      vi.mocked(createSaveListener).mockReturnValue({
+        promptId: 'test-prompt-id',
+        promise: Promise.resolve({ success: false, roll: 5, total: 8 }),
+      });
+
+      let auraStore = [];
+      const pendingAuraWrites = [];
+      getRuntimeValue.mockImplementation((name, key) => {
+        if (key === 'avengingAngelAuraTargets') return auraStore;
+        if (key === 'avengingAngelActive') return false;
+        if (key === 'activeBuffs') return [];
+        return null;
+      });
+      // Simulated server: aura-key writes are issued into a queue and land
+      // (store update + POST resolution) ONLY when this test releases them —
+      // the in-flight window (§6-#18). The serialization contract is
+      // observable at the queue: a chained writer STALLS at its first
+      // unresolved write; an unchained writer issues every append at once.
+      setRuntimeValue.mockImplementation((name, key, value) => {
+        if (key === 'avengingAngelAuraTargets') {
+          return new Promise((resolve) => {
+            pendingAuraWrites.push({ value, resolve });
+          });
+        }
+        return Promise.resolve();
+      });
+
+      const handlePromise = handle(makeAction(), makePlayerStats(), campaignName, null);
+      // Phase 1 — SETUP: let the activation cascade run. handle() clears the
+      // aura key BEFORE resolveFrightfulAura (the lane's FIRST aura write) and
+      // suspends on it under this deferred mock — land the clear, then yield
+      // again so the frightful-aura cascade (listeners → callbacks → baseline)
+      // runs to its stall point.
+      await new Promise(resolve => setTimeout(resolve, 0));
+      while (pendingAuraWrites.length > 0) {
+        const { value, resolve } = pendingAuraWrites.shift();
+        auraStore = value;
+        resolve();
+      }
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      // Phase 2 — THE PIN: post-fix, EXACTLY ONE aura write is in flight — the
+      // chain stalls behind the first unresolved write, so no second append can
+      // read a stale list. PRE-FIX DISCRIMINATOR: the un-awaited callback pair
+      // each read the empty list and issued their own-name append immediately,
+      // plus the baseline — three in flight, two self-only.
+      expect(pendingAuraWrites.length).toBe(1);
+
+      // Phase 3 — release the queue in FIFO order (the server's apply order),
+      // yielding between releases so the chain resumes and issues the next
+      // write. Bounded: 20 rounds ≫ the 3-write worst case.
+      for (let i = 0; i < 20 && pendingAuraWrites.length > 0; i++) {
+        while (pendingAuraWrites.length > 0) {
+          const { value, resolve } = pendingAuraWrites.shift();
+          auraStore = value;
+          resolve();
+        }
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      await handlePromise;
+
+      // Both failed savers are tracked — the second append READ the first's
+      // landed value (read-at-write inside the chain), it did not race it.
+      expect(auraStore).toEqual(['PlayerA', 'PlayerB']);
+      // The awaited frightened writes landed for BOTH targets (§6-#18).
+      expect(setRuntimeValue).toHaveBeenCalledWith('PlayerA', 'activeConditions', ['frightened'], campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('PlayerB', 'activeConditions', ['frightened'], campaignName);
+    });
+  });
 });

@@ -179,7 +179,7 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
     setup({
       lastAttack: { hit: true },
       _CunningStrike_usedRound: { round: 1, activeCreature: CHAR },
-      _SneakAttack_usedRound: 1,
+      _SneakAttack_usedRound: { round: 1, activeCreature: CHAR },
     }, 2);
     const c2 = { sneakAttackDice: 7, targetName: TARGET };
     const deps2 = makeDeps(resumeRef, c2);
@@ -196,14 +196,14 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
     const payload = deps2.rollDamage.mock.calls[0][0];
     expect(payload.formula).toBe('1d6+2 [piercing] + 7d6 [Sneak Attack]');
     expect(payload.total).toBe(34);
-    // Latch re-stamped with the NEW round (round pinned via mock).
-    expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', 2, 'test-campaign');
+    // Latch re-stamped with the NEW round (round pinned via mock) — canonical record.
+    expect(setRuntimeValue).toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', { round: 2, activeCreature: CHAR }, 'test-campaign');
     expect(resumeRef.current).toBeNull();
   });
 
   it('a sneak-less hit (latch consumed this round → 0 dice) still dispatches base damage and does NOT stamp the sneak latch', async () => {
     const resumeRef = { current: null };
-    setup({ lastAttack: { hit: true }, _SneakAttack_usedRound: 1 }, 1);
+    setup({ lastAttack: { hit: true }, _SneakAttack_usedRound: { round: 1, activeCreature: CHAR } }, 1);
     const deps = makeDeps(resumeRef, { sneakAttackDice: 0, targetName: TARGET });
     const { resolveAttackDamage } = useAttackDamageResolution(deps);
 

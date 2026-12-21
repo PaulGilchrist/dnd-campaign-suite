@@ -97,7 +97,7 @@ describe('CLA-143 _attackActionTakenRound stamp (write seam)', () => {
 
         expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
         expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', 3, campaignName);
+        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', { round: 3, activeCreature: playerName }, campaignName);
     });
 
     it('does NOT arm the latch on a Bonus Action row (Flurry cannot re-arm itself)', () => {
@@ -111,7 +111,7 @@ describe('CLA-143 _attackActionTakenRound stamp (write seam)', () => {
         // so the absence of an _attackActionTakenRound arm is real gating,
         // not an upstream short-circuit.
         expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_bonusActionAttackRound', 3, campaignName);
+        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_bonusActionAttackRound', { round: 3, activeCreature: playerName }, campaignName);
     });
 
     it('stamps the round before the Reckless chooser opens — the click already committed the Attack action', () => {
@@ -125,6 +125,6 @@ describe('CLA-143 _attackActionTakenRound stamp (write seam)', () => {
         expect(deps.setModalState).toHaveBeenCalledTimes(1);
         expect(deps.buildCtx).not.toHaveBeenCalled(); // roll deferred to the chooser
         expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', 8, campaignName);
+        expect(deps.setRuntimeValue).toHaveBeenCalledWith(playerName, '_attackActionTakenRound', { round: 8, activeCreature: playerName }, campaignName);
     });
 });

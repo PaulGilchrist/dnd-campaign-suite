@@ -36,6 +36,7 @@ import { useSpellUpcastFlow } from '../../hooks/combat/useSpellUpcastFlow.js'
 import { useSpellPositionResolver } from '../../hooks/combat/useSpellPositionResolver.js';
 import { useSpellCastExecutor } from '../../hooks/combat/useSpellCastExecutor.js';
 import { buildAttackContext } from '../../services/automation/contextBuilder.js';
+import { applyAttackFeatureContext } from './CharActions.attackFeatureContext.js';
 import { resolveSpellDamageAtLevel, isAutoHitSpell, isHealOnlySpell, resolveHealExpression } from '../../services/rules/core/spellDamageUtils.js'
 import { signFormatter } from '../../services/ui/formatUtils.js';
 import './CharActions.css'
@@ -323,6 +324,69 @@ function ReactionModals({ modalState, playerStats, campaignName, mapName, charac
                 // that could silently drop a config face.
                 <SecondaryTargetModal {...modalState.secondaryTargetModal} />
             )}
+            {modalState.divineFuryChoice && (
+                // B4-8 (owner ruling 2026-12-20 — standalone-pause-subclass-census):
+                // the CharReactions opportunity-attack lane's divineFury pause —
+                // Path of the Zealot lv3+ while raging (2024/classes.json:1120, the
+                // ONLY shipped first_hit_while_raging ' or ' row) — fired
+                // PRE-proceedToDamage, so while unwired it stranded the ENTIRE OA
+                // damage (the pipeline paused at automationBonuses). The seam's
+                // synthesis face (buildDivineFuryPayload) rides the wired
+                // onChoose/onSkip; the type buttons parse the producer's
+                // data-driven damageType ('Necrotic or Radiant'). Global sp-* CSS
+                // only (no inline styles) — sp-actions is the existing flex row.
+                <div className="sp-overlay">
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-bolt"></i> Divine Fury — Damage Type
+                        </div>
+                        <div className="sp-body">
+                            <p>Choose the damage type for this hit:</p>
+                            <div className="sp-actions">
+                                {modalState.divineFuryChoice.damageType.split(' or ').map((type) => (
+                                    <button key={type} className="sp-roll-btn" onClick={() => modalState.divineFuryChoice.onChoose(type)}>
+                                        {type}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={modalState.divineFuryChoice.onSkip}>Skip</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {modalState.damageTypeChoice && (
+                // B4-8 — the damageTypeChoice synthesis pause (three producer
+                // faces: the generic weapon-hit bonus / the damage-type modifier /
+                // the unarmed rider — routed INSIDE buildDamageTypeChoicePayload by
+                // the pause-snapshot key). The OA lane's Cleric/Druid ' or '
+                // weapon-hit rows (Blessed/Elemental Strikes) + the Monk Empowered
+                // Strikes / Unarmed Fighting unarmed faces fired PRE-proceedToDamage
+                // and stranded the ENTIRE OA damage while unwired. Title + type
+                // buttons are the producer's data-driven payload; the wired
+                // onChoose/onSkip carry the face routing + latch stamps.
+                <div className="sp-overlay">
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-bolt"></i> {modalState.damageTypeChoice.title}
+                        </div>
+                        <div className="sp-body">
+                            <p>Choose the damage type for this hit:</p>
+                            <div className="sp-actions">
+                                {modalState.damageTypeChoice.types.map((type) => (
+                                    <button key={type} className="sp-roll-btn" onClick={() => modalState.damageTypeChoice.onChoose(type)}>
+                                        {type}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={modalState.damageTypeChoice.onSkip}>Skip</button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </>
     );
 }
@@ -497,7 +561,7 @@ function buildOpportunityAttackRollOptions(attackRoll, speedyTargetName = null) 
 // beguilingTwistHandler.js, fix#31 family) at the top of
 // handleBeguilingTwistConfirm — BEFORE the save listener and any state write.
 
-function CharReactions({ playerStats, campaignName, cannotAct, mapName, characters }) {
+function CharReactions({ playerStats, campaignName, cannotAct, mapName, characters, conditionAttackMode, conditionEffects }) {
     const { setPopupHtml } = useDiceRollPopup();
     // CharReactions owns its modal state locally (never prop-controlled).
     // Declared above the dice-roll lane: the autoDamageRoll closure below hands
@@ -932,18 +996,19 @@ function CharReactions({ playerStats, campaignName, cannotAct, mapName, characte
     // PP127 carrier delivery (owner ruling 2026-12-19 [2] — hub-side fold;
     // see CharActions' actionCastWithRollFlags for the full law). Carrier
     // source = the canonical buildCtx shape on THIS lane's inputs: the
-    // map-variant builder (delegates to the sync builder when gridless),
-    // featRangeEffects null (the legitimate un-wired face). This lane carries
-    // NEITHER conditionAttackMode NOR conditionEffects (CharSheet owns both
-    // props and is outside this fence) — the attacker-own-condition face and
-    // the CLA-216 Lucky triple are reported follow-ons here; the
-    // forcedMode/advantageReason leg (Moonlight Step / Blur / the
-    // runtime-store faces) folds today. The provider is LAZY — the hub fires
-    // it only at the roll decision point (#820 latch-theft law), so
-    // save/heal/blocked casts never consume the attack latches.
+    // map-variant builder (delegates to the sync builder when gridless) +
+    // the CLA-216 Lucky arm (applyAttackFeatureContext). B4-10: BOTH props
+    // ride the additive plumbing from CharSheet (the sheet's CE pipeline
+    // owner) — conditionAttackMode folds the attacker-own-condition face (a
+    // blinded attacker's reaction spell attack rolls at disadvantage) and
+    // conditionEffects arms the Lucky triple, mirroring CharBonusActions'
+    // buildBonusSpellRollFlags. featRangeEffects null (the legitimate
+    // un-wired face). The provider is LAZY — the hub fires it only at the
+    // roll decision point (#820 latch-theft law), so save/heal/blocked casts
+    // never consume the attack latches.
     const buildReactionSpellRollFlags = React.useCallback(async (attack) => buildAttackContext({
-        attack, playerStats, campaignName, mapName, featRangeEffects: null,
-    }), [playerStats, campaignName, mapName]);
+        attack, playerStats, campaignName, mapName, conditionAttackMode, featRangeEffects: null,
+    }).then(ctx => applyAttackFeatureContext(ctx, conditionEffects)), [playerStats, campaignName, mapName, conditionAttackMode, conditionEffects]);
 
     const reactionCastWithRollFlags = React.useCallback((spell, metaCtx) => {
         reactionCastAction(spell, { ...metaCtx, attackRollFlags: () => buildReactionSpellRollFlags(spell) });

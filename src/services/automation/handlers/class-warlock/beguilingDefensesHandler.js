@@ -6,6 +6,9 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { addCondition } from '../../../combat/conditions/conditionSaveService.js';
+import { addExpiration } from '../../../rules/effects/expirations.js';
+import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 
 const USES_KEY = 'beguilingDefensesUses';
 const PACT_SLOT_KEY = 'warlockPactMagic';
@@ -155,7 +158,113 @@ function buildBeguilingSaveHandler({ promptId, cs, halfDamage, campaignName, pla
     return handleSaveResult;
 }
 
+// B2-9(b) (owner ruling 2026-12-20) — the 2014 charm-reflection lane, BUILT
+// for 5e characters (the handler implemented the 2024 behavior only before
+// this ruling). PHB 2014, Archfey 10 (the app's 2014 disk row, verbatim):
+// "You are immune to being charmed, and when another creature attempts to
+// charm you, you can use your reaction to attempt to turn the charm back on
+// that creature. The creature must succeed on a Wisdom saving throw against
+// your warlock spell save DC or be charmed by you for 1 minute or until the
+// creature takes any damage."
+//
+// Trigger evidence: the save lane stamps the charm ATTEMPT onto lastAttack —
+// saveConditions carries the effect's condition (the countercharm /
+// beguilingTwist precedent reads the same face; monster rows author it via
+// extractConditionsFromSaveEffect on save_effect). The trigger is the
+// attempt itself — no damage, attack-roll, or save-outcome requirement.
+//
+// The reflection duration is the book's "1 minute" — the canonical parser
+// converts it to the finite 10-round 'combat'-scoped clock (owner duration
+// law). The "or until the creature takes any damage" early-ender rides as an
+// advisory note in the condition row (the app's pattern for damage-end
+// clauses — dominate/hypnoticPattern lanes), GM-adjudicated. Condition +
+// clock application mirrors the compulsionService charm lane shape exactly;
+// playerStats is OMITTED from addCondition on purpose — its immunity channel
+// would consult the WARLOCK's (charm-immune by this very feature) immunities
+// and self-suppress the reflection; the charmer's own immunity face is the
+// isCharmedImmune oracle's lane, not this application seam's.
+const CHARM_REFLECTION_DURATION = '1 minute'; // PHB 2014 Archfey Beguiling Defenses
+
+function buildBeguilingCharmHandler({ promptId, campaignName, playerName, charmerName, saveDc, saveType, featureName }) {
+    const handleSaveResult = async (event) => {
+        if (event.detail.promptId !== promptId) return;
+        window.removeEventListener('save-result', handleSaveResult);
+
+        const { success, total, roll, bonus } = event.detail;
+
+        const existing = await getRuntimeValue('campaign', 'lastAttack', campaignName);
+        if (existing) {
+            await setRuntimeValue('campaign', 'lastAttack', {
+                ...existing,
+                saveResult: success ? 'success' : 'failure',
+                saveDc,
+                saveType,
+                saveRoll: roll,
+                saveBonus: bonus,
+                saveTotal: total,
+                timestamp: Date.now(),
+            }, campaignName);
+        }
+
+        if (!success) {
+            const cs = await getCombatContext(campaignName);
+            const conditionDef = { key: 'charmed', label: 'Charmed' };
+            addCondition({ combatSummary: cs, creatureName: charmerName, conditionDef, dc: saveDc, ability: saveType, getRuntimeValue, setRuntimeValue, campaignName });
+            addExpiration({
+                attackerName: playerName,
+                targetName: charmerName,
+                effects: [{ type: 'charmed', condition: 'charmed' }],
+                campaignName,
+                ...clauseDurationClock(CHARM_REFLECTION_DURATION),
+            });
+            addEntry(campaignName, {
+                type: 'condition',
+                action: 'applied',
+                characterName: charmerName,
+                condition: 'Charmed',
+                reason: featureName,
+                note: `${charmerName} is Charmed by ${playerName} — ${featureName} turned their charm back on them. The charm ends if ${charmerName} takes any damage (GM-adjudicated) or after 1 minute.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error("[beguilingDefenses] Error:", e); });
+        } else {
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: playerName,
+                targetName: charmerName,
+                saveDc,
+                saveType,
+                success: true,
+                saveRoll: roll,
+                saveBonus: bonus,
+                description: `${charmerName} succeeded on ${saveType} save (DC ${saveDc}) — ${featureName} does not impose the reflected charm.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error("[beguilingDefenses] Error:", e); });
+        }
+    };
+    return handleSaveResult;
+}
+
 export async function handle(action, playerStats, campaignName, _mapName, _characters) {
+    // B2-9(b) ruleset gate (owner ruling 2026-12-20): this handler implemented
+    // the 2024 behavior ONLY. The two editions' Beguiling Defenses are
+    // different reactions:
+    //   2014 PHB (Archfey 10): charm ATTEMPT trigger — the charmer makes a WIS
+    //     save vs your warlock spell DC or is Charmed by you for 1 minute or
+    //     until it takes any damage (activateBeguilingDefenses5e).
+    //   2024 PHB (Archfey 10): "immediately after a creature you can see hits
+    //     you with an attack roll" — halve the damage + the attacker makes a
+    //     WIS save or takes Psychic damage equal to the damage you take
+    //     (activateBeguilingDefenses2024, the pre-ruling lane).
+    // Rules absent → '5e' (rulesFactory.js:27 app-wide canonical; #695/B5-7).
+    const is2024 = (playerStats.rules || '5e') === '2024';
+    if (is2024) {
+        return activateBeguilingDefenses2024(action, playerStats, campaignName, _characters);
+    }
+    return activateBeguilingDefenses5e(action, playerStats, campaignName);
+}
+
+// The 2024 activation — the pre-B2-9 flow, unchanged bytes.
+async function activateBeguilingDefenses2024(action, playerStats, campaignName, _characters) {
     const auto = action.automation;
     const playerName = playerStats.name;
     const featureName = action.name || 'Beguiling Defenses';
@@ -227,6 +336,86 @@ export async function handle(action, playerStats, campaignName, _mapName, _chara
             saveDc,
             damageType: 'Psychic',
             targetName,
+        },
+    };
+}
+
+// The 5e activation — the 2014 charm reflection built per the B2-9 ruling
+// (book cites + resolution lane: buildBeguilingCharmHandler above).
+async function activateBeguilingDefenses5e(action, playerStats, campaignName) {
+    const auto = action.automation;
+    const playerName = playerStats.name;
+    const featureName = action.name || 'Beguiling Defenses';
+
+    // 1. The last event must be a charm attempt against the player.
+    const attackResult = await findLastAttack(campaignName);
+    const attackEvent = attackResult.attackEvent;
+    if (!attackEvent || attackResult.targetName !== playerName) {
+        return infoPopup(featureName, `No recent charm attempt against you found. ${featureName} can only be used as a Reaction when a creature attempts to charm you.`, auto);
+    }
+    const saveConditions = (attackEvent.saveConditions || []).map(c => String(c).toLowerCase());
+    if (!saveConditions.includes('charmed')) {
+        return infoPopup(featureName, `The last roll against you was not a charm attempt — ${featureName} can only be used as a Reaction when a creature attempts to charm you.`, auto);
+    }
+    const charmerName = attackResult.attackerName;
+    if (!charmerName) {
+        // Validate-first: a charm attempt with no identifiable source is a
+        // producer data hole — loud refusal naming the defect, zero writes
+        // (no use spend, no prompt, no row).
+        console.error('[beguilingDefenses] Refusing Beguiling Defenses — the charm attempt record carries no attackerName:', playerName);
+        return infoPopup(featureName, `${featureName} could not be used — the charm attempt against you carries no identifiable creature. Nothing was spent.`, auto);
+    }
+
+    // 2. Check uses remaining (1 per Long Rest) — shared gate.
+    const useGate = await gateBeguilingUses(auto, playerName, featureName, campaignName);
+    if (useGate.popup) return useGate.popup;
+    const { currentUses, maxUses } = useGate;
+
+    // 3. Increment use counter — shared.
+    await setRuntimeValue(playerName, USES_KEY, currentUses + 1, campaignName);
+
+    // 4. The reflection save — the charmer's WIS save vs your warlock spell
+    // DC ("your warlock spell save DC" — the row's saveDc:'ability' +
+    // saveAbility:'CHA' resolves through buildSaveDc).
+    const saveDc = buildSaveDc(auto, playerStats);
+    const saveType = auto.saveType || 'WIS';
+
+    const { promptId } = createSaveListener(campaignName, {
+        targetName: charmerName,
+        saveType,
+        saveDc,
+    });
+
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: `${playerName} turned ${charmerName}'s charm back on them. ${charmerName} must make ${saveType} save (DC ${saveDc}) or be charmed by ${playerName} for 1 minute or until it takes any damage.`,
+        targetName: charmerName,
+        promptId,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[beguilingDefenses] Error:", e); });
+
+    const handleSaveResult = buildBeguilingCharmHandler({ promptId, campaignName, playerName, charmerName, saveDc, saveType, featureName });
+
+    window.addEventListener('save-result', handleSaveResult);
+
+    // 5. Build the popup description.
+    let description = `Charmer: <b>${charmerName}</b><br/>`;
+    description += `The charm is turned back on them: <b>${charmerName}</b> must make a <b>${saveType}</b> saving throw (DC ${saveDc}).<br/>`;
+    description += `On a failure, they are <b>Charmed by you for 1 minute</b> — or until they take any damage (GM-adjudicated).<br/><br/>`;
+    description += `<em>Uses remaining: ${maxUses - currentUses - 1} / ${maxUses} (Long Rest).</em>`;
+
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description,
+            automation: auto,
+            saveType,
+            saveDc,
+            targetName: charmerName,
         },
     };
 }

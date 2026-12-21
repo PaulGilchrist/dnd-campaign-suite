@@ -812,6 +812,33 @@ describe('primalCompanionHandler', () => {
             expect(addEntry).toHaveBeenCalledTimes(1);
         });
 
+        // Owner-rider B4-7b trace verdict (2026-12-20, Charter Class-C AUTO-WAVE
+        // follow-on #2): the Disengage command writes NO targetEffects row —
+        // the companion NEVER becomes an OA-consumption target (traced):
+        // CharReactions.buildProtectedRefusal reads te rows by the OA press's
+        // target (an armed target / marked mover — the companion is never one;
+        // it has no map token and no movement lane), and
+        // opportunityTrigger.defenderBlockedReason reads defender map TOKENS
+        // (the companion is never a token; NPC-to-NPC never provokes). A
+        // companion te row would have no honest reader — do NOT force one (an
+        // inert-state fabrication). The event stamp is the lane's ONLY runtime
+        // write.
+        it('apply: Disengage writes NO targetEffects row — the inert-face verdict (B4-7b #2)', async () => {
+            getRuntimeValue.mockReturnValue('Beast of the Land');
+            const action = trainingAction();
+
+            await applyBonusActionCommand(action, mockPlayerStats, mockCampaignName, 'Disengage', false);
+
+            const teWrites = setRuntimeValue.mock.calls.filter(call => call[1] === 'targetEffects');
+            expect(teWrites).toHaveLength(0);
+            // Exact census: the event stamp is the one and only runtime write.
+            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
+                creatureName: 'Beast of the Land',
+                sourceName: 'Exceptional Training',
+            }), mockCampaignName);
+        });
+
         it('rejects an unknown action name with "No action selected." (full shape)', async () => {
             getRuntimeValue.mockReturnValue('Beast of the Sky');
             const action = trainingAction();

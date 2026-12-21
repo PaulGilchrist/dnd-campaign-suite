@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
@@ -24,8 +25,10 @@ import {
     dropPendingPrompt,
     useSaveDismissedListener,
 } from './AreaEffectSaveFlow.utils.js';
-import { logSaveDismissed } from '../../../../services/automation/common/savePrompt.js';
+import { logSaveDismissed, parseRetiredSavePromptEcho, findPendingSavePromptByKeySuffix, logSaveRefusedExternally } from '../../../../services/automation/common/savePrompt.js';
 import { sweepClassForRounds } from '../../../../services/rules/effects/durationLadder.js';
+import Subscriber from '../../../common/Subscriber.jsx';
+import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock). Component
 // lane uses the PURE durationLadder leaf (never drags the queue engine graph).
@@ -62,6 +65,29 @@ function HypnoticPatternModal({
     // findIndex below and double-resolve (duplicate condition application +
     // duplicate target results + duplicate log pairs).
     const claimedPromptIdsRef = useRef(new Set());
+
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit idiom;
+    // B4-9 #875-template adoption): the external-clear terminal face + the
+    // once-per-face synchronous gate. This file has NO processing/results
+    // face of its own (its normal terminal is the drain-to-close inside
+    // dropPendingPrompt), so the terminal is a minimal sp-overlay face in the
+    // app's modal vocabulary — Cancel-only (the zero-progress doctrine gates
+    // Retry off). The ref mutation is synchronous, so two retire echoes inside
+    // ONE flush raise the aggregate disclosure row EXACTLY ONCE (the
+    // claimedPromptIdsRef same-flush doctrine). Never needs a reset: the face
+    // is terminal and the ref dies with the component on close.
+    const [clearedExternally, setClearedExternally] = useState(false);
+    const clearedExternallyRaisedRef = useRef(false);
+
+    // Entrance focus + stranded-close restore for the TERMINAL face's
+    // .sp-overlay root (backlog 2026-11-17 sp-overlay adoption — the
+    // MassSuggestionModal terminal-face precedent, ready-gated per the hook's
+    // ListenerHost lane): the face mounts INSIDE this component's render on
+    // the clearedExternally flip, so `ready` holds the tier until the face
+    // exists — the effect then pulls focus to the face's Cancel and the
+    // cleanup restores a stranded focus on close.
+    const overlayRef = useRef(null);
+    useOverlayEntranceFocus(overlayRef, clearedExternally);
 
     const [heightenTarget, setHeightenTarget] = useState(null);
 
@@ -251,6 +277,47 @@ function HypnoticPatternModal({
     useSaveResultListener(pendingPrompts, handleSaveResult);
     useSaveDismissedListener(pendingPrompts, handleSaveDismissed);
 
+    // fixpass#871 (:1127 BATCH-4 fleet — #816 retire-echo honest-exit; B4-9):
+    // the admin-clear / campaign-DELETE lanes null-echo every live
+    // savePrompt-* key before the wipe (campaigns-admin.js
+    // publishPromptRetireEchoes) and SavePromptModal retires its queued
+    // prompt SILENTLY on that echo — no save-result / save-dismissed reaches
+    // this producer, so the pending row used to strand: the drain-to-close
+    // terminal (dropPendingPrompt) never fired and the picker dwelled forever
+    // with NO exit. Detection rides the ONE shared campaign SSE connection
+    // (Subscriber; never a second EventSource). A normal save can NEVER
+    // false-positive: the drain runs synchronously on the window event
+    // BEFORE SavePromptModal's clearPrompt DELETE publishes the cleared-key
+    // echo — the membership check misses a drained prompt (the #816
+    // falsifier, pinned per-face). Honest exit: refuse-drain (queue drain +
+    // save_refused per-prompt log row) + the TERMINAL Cancel-only face. No
+    // condition applied to the refused target(s).
+    const handlePromptRetireEcho = useCallback((event) => {
+        const keySuffix = parseRetiredSavePromptEcho(event, campaignName);
+        if (!keySuffix) return;
+        const orphaned = findPendingSavePromptByKeySuffix(pendingPrompts, keySuffix);
+        if (!orphaned) return;
+
+        console.error(`[HypnoticPatternModal] External clear detected — the save prompt for ${orphaned.targetName} can no longer be answered; refusing the stranded prompt.`);
+        setPendingPrompts(prev => prev.filter(p => p.promptId !== orphaned.promptId));
+        logSaveRefusedExternally(campaignName, { casterName: playerStats.name, abilityName: action.name, targetName: orphaned.targetName, saveDc, saveType, logPrefix: '[HypnoticPatternModal]' });
+
+        if (!clearedExternallyRaisedRef.current) {
+            clearedExternallyRaisedRef.current = true;
+            // The face's durable record (the terminal face renders no summary —
+            // face-3 discipline): the external cause + the terminal posture.
+            addEntry(campaignName, {
+                type: 'automation',
+                automationType: 'save_refused',
+                characterName: playerStats.name,
+                abilityName: action.name,
+                description: `${action.name} — the campaign was cleared or deleted externally while a save prompt was in flight. The outstanding prompt(s) were refused with no effect. No condition was applied.`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[HypnoticPatternModal] Error logging external-clear refusal:', e); });
+            setClearedExternally(true);
+        }
+    }, [campaignName, playerStats.name, action.name, saveDc, saveType, pendingPrompts]);
+
     const combatSummary = getCombatSummary(campaignName);
     const isOverlayTargeted = playerStats.targetName?.startsWith('overlay-');
 
@@ -282,27 +349,62 @@ function HypnoticPatternModal({
         );
     }
 
+    // fixpass#871: the external-clear TERMINAL face — this file has no
+    // processing/results face of its own (its normal terminal is the
+    // drain-to-close), so the terminal is a minimal sp-overlay in the app's
+    // modal vocabulary: honest note + Cancel-only (the zero-progress doctrine
+    // gates Retry off). The picker never presents for a refused cast.
+    if (clearedExternally) {
+        return (
+            <>
+                <div className="sp-overlay" ref={overlayRef}>
+                    <div className="sp-modal">
+                        <div className="sp-header">
+                            <i className="fa-solid fa-eye"></i> {action.name}
+                        </div>
+                        <div className="sp-body">
+                            <p className="sp-note sp-note-danger" role="alert" data-testid="external-clear-refusal">
+                                <i className="fa-solid fa-triangle-exclamation"></i> The campaign state was cleared or deleted externally while a save was in flight. The prompt(s) that could no longer be answered were refused with no effect.
+                            </p>
+                        </div>
+                        <div className="sp-actions">
+                            <button className="sp-dismiss-btn" onClick={onClose} type="button">Cancel</button>
+                        </div>
+                    </div>
+                </div>
+                <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+            </>
+        );
+    }
+
     return (
-        <CreatureSelectionModal
-            title={action.name}
-            icon="fa-eye"
-            targets={getCreatureTargets()}
-            description={`Select creatures in the 30-foot Cube. Each must make a <strong>${saveType}</strong> saving throw (DC ${saveDc}).`}
-            note={`On a failed save, target becomes <strong>Charmed</strong>, <strong>Incapacitated</strong>, and has <strong>Speed 0</strong>. The spell ends if the creature takes damage or someone uses an action to shake it free.${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`}
-            confirmLabel={action.name}
-            confirmIcon="fa-eye"
-            onConfirm={handleCreatureSelectionConfirm}
-            onSkip={handleCreatureSelectionSkip}
-            metamagicHeighten={metamagicHeighten}
-            heightenTarget={heightenTarget}
-            setHeightenTarget={setHeightenTarget}
-            // Overlay auto-select (mirrors the working single-target
-            // CreatureTargetPopups.jsx:25-27 lane): the picker's effect resolves the
-            // attacker's armed `overlay-<id>` cs target itself via
-            // getCurrentOverlayTarget and pre-selects creatures inside it.
-            campaignName={campaignName}
-            attackerName={playerStats.name}
-        />
+        <>
+            <CreatureSelectionModal
+                title={action.name}
+                icon="fa-eye"
+                targets={getCreatureTargets()}
+                description={`Select creatures in the 30-foot Cube. Each must make a <strong>${saveType}</strong> saving throw (DC ${saveDc}).`}
+                note={`On a failed save, target becomes <strong>Charmed</strong>, <strong>Incapacitated</strong>, and has <strong>Speed 0</strong>. The spell ends if the creature takes damage or someone uses an action to shake it free.${metamagicHeighten ? ' Heightened Spell: one target will have disadvantage.' : ''}`}
+                confirmLabel={action.name}
+                confirmIcon="fa-eye"
+                onConfirm={handleCreatureSelectionConfirm}
+                onSkip={handleCreatureSelectionSkip}
+                metamagicHeighten={metamagicHeighten}
+                heightenTarget={heightenTarget}
+                setHeightenTarget={setHeightenTarget}
+                // Overlay auto-select (mirrors the working single-target
+                // CreatureTargetPopups.jsx:25-27 lane): the picker's effect resolves the
+                // attacker's armed `overlay-<id>` cs target itself via
+                // getCurrentOverlayTarget and pre-selects creatures inside it.
+                campaignName={campaignName}
+                attackerName={playerStats.name}
+            />
+            {/* fixpass#871: the prompt-retire-echo detection lane — the picker
+                dwells post-confirm while the queue drains, so the Subscriber
+                stays mounted for the picker's whole life (orphan echoes drain
+                one prompt each against the live queue). */}
+            <Subscriber campaignName={campaignName} handleEvent={handlePromptRetireEcho} />
+        </>
     );
 }
 

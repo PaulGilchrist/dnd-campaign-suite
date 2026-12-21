@@ -62,6 +62,14 @@ vi.mock('../../common/targetResolver.js', () => ({
   resolveTarget: vi.fn(),
 }));
 
+// B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
+// file owns the handler's CONSULTATION of the gate (immune → auto-success), not
+// the oracle's two faces (charmImmunity.test.js owns those). Default false keeps
+// every pre-existing pin byte-identical (resetAllMocks restores this factory impl).
+vi.mock('../../../rules/features/charmImmunity.js', () => ({
+  isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { handle } from './suggestionHandler.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
@@ -69,6 +77,7 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -160,6 +169,59 @@ describe('suggestionHandler.handle', () => {
       disadvantage: false,
       condition: 'charmed',
     });
+  });
+
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
+  it('a charm-immune target AUTOMATICALLY SUCCEEDS — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/expiration write', async () => {
+    setupBaseMocks();
+    isCharmedImmune.mockResolvedValue(true);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+    // The oracle is consulted with the resolved target row + the transported roster (5th arg).
+    expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]);
+    // No save prompt is armed for an immune target.
+    expect(createSaveListener).not.toHaveBeenCalled();
+    // Auto-success ledger + save_result (roll/total null — no roll occurred).
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveResult: 'success',
+      roll: null,
+      total: null,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      rollType: 'save-suggestion',
+      targetName: 'Goblin',
+      success: true,
+      description: 'Goblin automatically succeeds on the save against Suggestion (immune to being charmed).',
+    }));
+    // NO charmed condition write, NO expiration.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    // Honest immune popup.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Suggestion',
+        description: 'Goblin is immune to being charmed — Suggestion has no effect.',
+      },
+    });
+  });
+
+  it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed on fail)', async () => {
+    setupBaseMocks({ success: false });
+    isCharmedImmune.mockResolvedValue(false);
+    getRuntimeValue.mockReturnValue([]);
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+    expect(isCharmedImmune).toHaveBeenCalled();
+    expect(createSaveListener).toHaveBeenCalled();
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });
 
   it('tracks a custom action.name through abilityName, ledger spellName and popup name while the prose stays literal', async () => {

@@ -81,7 +81,6 @@ function buildBaseEffects() {
     darkOnesLuck: false,
     portent: false,
     potentCantrip: false,
-    soulstitchSpells: false,
     passWithoutTraceBonus: null,
     improvedIllusions: false,
     illusoryReality: false,

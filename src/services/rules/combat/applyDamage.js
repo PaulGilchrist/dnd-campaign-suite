@@ -337,6 +337,85 @@ export function addElementalAbsorptionResistances(resistances, activeBuffs) {
   return types.length > 0 ? [...new Set([...resistances, ...types])] : resistances;
 }
 
+// B2-8 (owner ruling 2026-12-20): the save lanes' local pre-reduction folds the
+// SAME runtime resistance/immunity sources the attack lane's canonical pipeline
+// (resolveCreatureDefenses) folds — the save-lane extension of the W8(a)
+// armed-absorption convention above. Per-source save applicability is
+// rules-verified (damage resistance/immunity applies to damage from ANY source
+// including saves — the 5e Resistance & Vulnerability text carries NO attack
+// qualifier):
+//   - Boon of Energy Resistance + Elemental Affinity chooser channels, generic
+//     buff resistanceTypes, epitome (PLAYER targets — the canonical player
+//     branch, same merge order): every producer is damage-type-scoped ("gain
+//     Resistance to ... damage" — Boon of Energy Resistance, Elemental
+//     Affinity, Elemental Epitome, Protection-from-Energy-style buff rows);
+//     none carries an attack qualifier, so all fold into save damage.
+//   - armed elemental_absorption (NPC targets — the canonical NPC branch):
+//     the W8(a) fold, unchanged.
+//   - Silence thunder immunity (ALL creatures): the spell's own text grants
+//     thunder immunity to creatures entirely inside the zone (both rulesets'
+//     rows) — damage-type-scoped, no attack qualifier.
+//   - aura resistances (ALL creatures — Aura of Warding): "you and allies have
+//     Resistance to ... damage" — no attack qualifier. Consumes the SAME
+//     characters list the canonical pipeline consumes (the aura holders'
+//     computedStats); a caller without the full party list passes the summary
+//     stubs and the fold is inert (isAuraContributing gates on computedStats).
+// NOT folded, with reasons (trace-complete per the ruling):
+//   - CLA-023 magical-weapon suppression: ATTACK-scoped by its own definition
+//     (the GM flag declares the ATTACKER's weapon attacks magical); a save is
+//     never a weapon attack, and the suppressed 5e Avatar of Battle resistance
+//     is "from nonmagical weapons" — RAW-inapplicable to save damage anyway.
+//   - live passive passives + the player's baked computedStats base: the save
+//     lanes read combatSummary rows (player stubs — CLA-119/CLA-237 family),
+//     which carry neither automation nor computedStats, so the canonical
+//     player-branch base/passive reads (including the CLA-110 stale-slot
+//     replacement, which is keyed on the unreachable computedStats) have no
+//     data here. The PC prompt lane rides the engine instead
+//     (ignoreResistance:false + full-stat characters) and folds them there.
+//   - CLA-324 categorical 'Spell' resistance: rides the target's passives
+//     (unreachable per the previous bullet) — transitively inert.
+// Resolution semantics mirror the canonical resolver: same readers, same merge
+// order, same immunity-beats-resistance behavior (the caller feeds the result
+// into computeDamageAfterResistancesWithDetails — the engine's own halving
+// function). isPlayer derives from the row's type exactly as applyDamageToTarget
+// does. The chooser readers take the holder's PlayerStats in the canonical
+// pipeline, but every read is keyed by NAME (choiceStorage.makeKey + the
+// per-name runtime store) — the name-only stand-in resolves the IDENTICAL
+// key/store bytes.
+export async function resolveSaveLaneDefenses({ creature, campaignName, characters }) {
+  const rawBuffs = getRuntimeValue(creature.name, 'activeBuffs', campaignName);
+  const activeBuffs = Array.isArray(rawBuffs) ? rawBuffs : [];
+  let resistances = creature.resistances || [];
+  let immunities = creature.immunities || [];
+  if (creature.type === 'player') {
+    const boonEnergyResistances = getBoonEnergyResistances({ name: creature.name }, campaignName);
+    if (boonEnergyResistances.length > 0) {
+      resistances = [...new Set([...resistances, ...boonEnergyResistances])];
+    }
+    const elementalAffinityResistances = getElementalAffinityResistances({ name: creature.name }, campaignName);
+    if (elementalAffinityResistances.length > 0) {
+      resistances = [...new Set([...resistances, ...elementalAffinityResistances])];
+    }
+    resistances = addBuffResistances(resistances, activeBuffs);
+    const epitomeResistances = getEpitomeResistances(activeBuffs);
+    if (epitomeResistances.length > 0) {
+      resistances = [...new Set([...resistances, ...epitomeResistances])];
+    }
+  } else {
+    resistances = addElementalAbsorptionResistances(resistances, activeBuffs);
+  }
+  immunities = applySilenceThunderImmunity(creature, activeBuffs, immunities, campaignName).immunities;
+  // The party list is the aura fold's ONLY input (the holders' computedStats);
+  // an absent list (a modal rendered without the prop — the test case) consults
+  // nobody: the fleet party-list normalization idiom (evasionUtils.js:55
+  // `(characters || []).find`). Production mounts always pass the full list.
+  const auraComboEffects = await computeAuraComboEffects({ targetName: creature.name, characters: characters || [] });
+  if (auraComboEffects.resistances.length > 0) {
+    resistances = [...new Set([...resistances, ...auraComboEffects.resistances])];
+  }
+  return { resistances, immunities };
+}
+
 // Silence — Thunder immunity for ANY creature (player or monster) inside the silence zone
 function applySilenceThunderImmunity(creature, activeBuffs, immunities, campaignName) {
   for (const buff of activeBuffs) {

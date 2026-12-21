@@ -345,6 +345,7 @@ function DivineSparkFeatureModals({ mergedModalState, setModalState, playerStats
             {mergedModalState.elementalAttunementModal && (
                 <ElementalAttunementModal
                     {...mergedModalState.elementalAttunementModal}
+                    characters={characters}
                     onClose={() => setModalState({ elementalAttunementModal: null })}
                 />
             )}

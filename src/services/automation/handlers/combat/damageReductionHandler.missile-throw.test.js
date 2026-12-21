@@ -13,11 +13,12 @@
 // just caught" — the caller's `damageAfterReduction === 0 && auto.redirect`
 // gate enforces exactly that; the leg never fires independently.
 //
-// DATA-AUTHORITY SPLIT (#870 precedent): the DISK-ROW declaration (adding
-// redirectAttack to the 5e Deflect Missiles row in public/data/classes.json)
-// is a DATA EDIT awaiting the owner's data ruling — this file pins the CODE
-// lane on SYNTHETIC rows (the lane's proof). The disk row's honest-decline
-// face (no redirectAttack yet) stays pinned in .redirect.test.js unchanged.
+// DATA-AUTHORITY SPLIT (#870 precedent) — CLOSED by B1-2 (2026-12-20): the
+// DISK-ROW declaration (redirectAttack on the 5e Deflect Missiles row in
+// public/data/classes.json) landed under the owner's data ruling. This file
+// keeps pinning the CODE lane on SYNTHETIC rows (the lane's proof,
+// ruleset-independent); the disk row's post-declaration face (it rides this
+// leg — no longer the honest decline) is pinned in .redirect.test.js.
 //
 // Lane map (handle() flow in damageReductionHandler.js):
 //   - equipment gates / zero_on_success / falling latch / flat reduction

@@ -2,12 +2,13 @@ import { findEquippedWeapons, buildWeaponAttack, buildMonkAttacks } from './atta
 import {
     resolveWeapon,
     weaponHasLight,
+    weaponHasMonk,
     pickHighestDamageWeapon,
     pushWeaponAttacks,
     buildFallbackUnarmedAttacks,
+    canUseMartialArts,
 } from './attackWeaponUtils.js';
 import classRules from '../../character/classRules2024.js';
-import { checkAnyArmor, checkShieldEquipped } from './speedUtils.js';
 import { getCombatSummary, getCurrentCombatRound } from '../../encounters/combatData.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { collectWeaponMastery } from '../../combat/automation/automationPassives.js';
@@ -256,8 +257,9 @@ function buildDualWielderAttack({ offHandWeapon, offHandName, magicBonus, abilit
 
 function pushDualWielderRow(attacks, dwOffHand, ctx, proficiency) {
     if (!dwOffHand) return;
-    // W12(a): the DW extra-attack row reads the off-hand weapon's gated pair.
-    const pair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, dwOffHand.weapon);
+    // W12(a): the DW extra-attack row reads the off-hand weapon's gated pair
+    // (+ B2-5 MA substitution — same gate state as the main hand).
+    const pair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, dwOffHand.weapon, ctx.martialArtsOpen);
     attacks.push(buildDualWielderAttack({
         offHandWeapon: dwOffHand.weapon,
         offHandName: dwOffHand.name,
@@ -279,23 +281,40 @@ function isDuelingStyle(fightingStyles2024, meleeCount, rangedCount) {
 
 /**
  * #1243 strict-presence melee ability select (fix#39) + W12(a) FINESSE GATE
- * (owner ruling, run2#2731/#2732/#2733): both rows must exist — never
- * fabricate a bonus for a missing row. The GATE: only FINESSE weapons take
- * the STR-or-DEX choice (max, tie → Dexterity); non-finesse melee reads
- * Strength only (5e/2024 rules). Called without a weapon it is the lane's
- * strict-presence probe only (the #1243 refuse face).
+ * (owner ruling, run2#2731/#2732/#2733) + B2-5 MARTIAL ARTS SUBSTITUTION.
+ * Both ability rows must exist — never fabricate a bonus for a missing row.
+ * Branch order:
+ * 1. FINESSE weapons take the STR-or-DEX choice (max, tie → Dexterity) —
+ *    unchanged; a finesse MONK weapon keeps this choice (MA and finesse point
+ *    the same way, and the adjudication pins "finesse weapons keep their
+ *    choice").
+ * 2. B2-5: while the Martial Arts gate is open, a NON-finesse monk weapon
+ *    reads DEX for attack AND damage (2024 PHB "Dexterous Attacks": "You can
+ *    use your Dexterity modifier instead of your Strength modifier for attack
+ *    and damage rolls of Unarmed Strikes and Monk weapons"). A substitution,
+ *    not a choice — DEX applies even when STR is higher (#736 no-max law: no
+ *    max() laundering back into the lane).
+ * 3. Everything else: non-finesse melee reads Strength only.
+ * Called without a weapon it is the lane's strict-presence probe only (the
+ * #1243 refuse face).
  * @param {Object|null} strength
  * @param {Object|null} dexterity
  * @param {Object} [weapon] the weapon whose properties decide the gate
+ * @param {boolean} [martialArtsOpen] the CLA-225/B2-5 Martial Arts gate state
  * @returns {{ bonus: number, abilityName: string }|null} null = caller refuses the lane
  */
-function resolveMeleeAbilityPair(strength, dexterity, weapon) {
+function resolveMeleeAbilityPair(strength, dexterity, weapon, martialArtsOpen) {
     if (!strength || !dexterity) return null;
     const isFinesse = (weapon?.properties || []).some(p => String(p).toLowerCase() === 'finesse');
-    if (!isFinesse) return { bonus: strength.bonus, abilityName: 'Strength' };
-    const bonus = Math.max(strength.bonus, dexterity.bonus);
-    const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
-    return { bonus, abilityName };
+    if (isFinesse) {
+        const bonus = Math.max(strength.bonus, dexterity.bonus);
+        const abilityName = strength.bonus > dexterity.bonus ? 'Strength' : 'Dexterity';
+        return { bonus, abilityName };
+    }
+    if (martialArtsOpen && weaponHasMonk(weapon)) {
+        return { bonus: dexterity.bonus, abilityName: 'Dexterity' };
+    }
+    return { bonus: strength.bonus, abilityName: 'Strength' };
 }
 
 function buildMeleeAttacks(ctx) {
@@ -313,10 +332,11 @@ function buildMeleeAttacks(ctx) {
         console.error('attackCalc2024: Strength/Dexterity row missing — refusing equipped melee weapon rows (#1243)');
         return attacks;
     }
-    // W12(a) Finesse gate: every melee row resolves its OWN gated ability pair
-    // — Finesse weapons take max(STR, DEX) (tie → Dexterity), non-finesse
-    // melee reads Strength only.
-    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon) });
+    // W12(a) Finesse gate + B2-5 MA substitution: every melee row resolves its
+    // OWN gated ability pair — Finesse weapons take max(STR, DEX) (tie →
+    // Dexterity), non-finesse monk weapons read DEX while the Martial Arts
+    // gate is open, everything else reads Strength only.
+    const meleeCtx = weapon => ({ ...ctx, ...resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, weapon, ctx.martialArtsOpen) });
     const isDueling = isDuelingStyle(fightingStyles2024, meleeWeaponNames.length, rangedCount);
 
     // Separate non-light and light melee weapons
@@ -366,8 +386,9 @@ function buildMeleeAttacks(ctx) {
         const { baseName: offBaseName, weapon: offHandWeapon } = resolveWeapon(allEquipment, meleeWeaponName);
         if (offHandWeapon) {
             const actionType = resolveOffHandActionType(offBaseName, playerStats);
-            // W12(a): the off-hand row reads its own weapon's gated pair.
-            const offPair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, offHandWeapon);
+            // W12(a): the off-hand row reads its own weapon's gated pair
+            // (+ B2-5 MA substitution — same gate state as the main hand).
+            const offPair = resolveMeleeAbilityPair(ctx.strength, ctx.dexterity, offHandWeapon, ctx.martialArtsOpen);
             attacks.push(buildWeaponAttack({
                 weapon: offHandWeapon,
                 weaponName: meleeWeaponName,
@@ -603,28 +624,10 @@ function buildSwiftQuiverAttacks(allEquipment, playerStats, proficiency) {
 }
 
 /**
- * CLA-225: canonical 2024 Martial Arts gate (classes.json lv1) — "Benefits
- * while unarmed or wielding only Monk weapons and not wearing armor or
- * wielding a Shield".
- * @param {Object} playerStats
- * @param {Array} allEquipment
- * @returns {boolean}
- */
-function canUseMartialArts(playerStats, allEquipment) {
-    if (playerStats.class?.name !== 'Monk') return false;
-    const equippedItems = playerStats.inventory?.equipped || [];
-    if (checkAnyArmor(equippedItems, allEquipment) || checkShieldEquipped(equippedItems)) return false;
-    return equippedItems.every(itemName => {
-        const { weapon } = resolveWeapon(allEquipment, itemName);
-        const isWeapon = weapon && weapon.equipment_category === 'Weapon';
-        return !isWeapon || (weapon.properties || []).some(p => String(p).toLowerCase() === 'monk');
-    });
-}
-
-/**
- * CLA-225: with the gate open the Martial Arts die replaces the normal
- * damage dice of every Monk weapon attack row, mirroring how the Unarmed
- * Strike rows already receive it from buildMonkAttacks.
+ * CLA-225: with the gate open (canonical gate `canUseMartialArts`, now shared
+ * with the 5e lane in attackWeaponUtils.js per B2-5) the Martial Arts die
+ * replaces the normal damage dice of every Monk weapon attack row, mirroring
+ * how the Unarmed Strike rows already receive it from buildMonkAttacks.
  * @param {Object[]} attacks
  * @param {string} diceStr e.g. '1d12'
  */
@@ -660,6 +663,12 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
     const thrownDamageFor = (weapon) => (hasThrownWeaponFighting && weapon.properties && weapon.properties.some(p => p.toLowerCase() === 'thrown') ? '+2' : '');
     const thrownLabelFor = (thrownDamage) => (thrownDamage ? 'Thrown Weapon Fighting (2)' : '');
 
+    // CLA-225/B2-5: the canonical Martial Arts gate is computed ONCE here and
+    // shared by both consumers — the melee row builder (B2-5 ability
+    // substitution: non-finesse monk weapons read DEX while the gate is open)
+    // and the CLA-225 block below (die swap + MA unarmed rows).
+    const martialArtsOpen = canUseMartialArts(playerStats, allEquipment);
+
     const ctx = {
         allEquipment,
         playerStats,
@@ -671,6 +680,7 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
         hasDruidicWarrior,
         thrownDamageFor,
         thrownLabelFor,
+        martialArtsOpen,
         rangedCount: 0,
     };
 
@@ -683,7 +693,7 @@ export function getAttacks(allEquipment, allSpells, playerStats) {
     // only while the canonical gate passes (no armor, no Shield, unarmed or
     // only Monk weapons); armored monks get plain weapon rows with no MA
     // unarmed strikes.
-    if (canUseMartialArts(playerStats, allEquipment)) {
+    if (martialArtsOpen) {
         // #1243: the bare dexterity.bonus deref into buildMonkAttacks — refuse
         // the Martial Arts rows loudly rather than throw or fabricate a +0 DEX.
         if (!dexterity) {

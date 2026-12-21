@@ -74,13 +74,22 @@ const raceRules = {
                  }
 
                  // Merge with player summary data
-            Object.assign(race, playerSummary.race);
+            // B7-B #28: cloneDeep the merge SOURCES. Object.assign is a SHALLOW
+            // merge — the nested objects of playerSummary.race (traits, subrace,
+            // damage_resistance) were copied by REFERENCE into the clone, so the
+            // returned "fresh" race aliased the caller's record and any
+            // in-place mutation (e.g. the ability_bonuses conversion below) wrote
+            // THROUGH to the source. The 5e twin (5e.js:35) already deep-clones
+            // both sides; this keeps 2024's whole-key REPLACEMENT semantics (lodash
+            // `merge` array-index-merges — a different contract) with independent
+            // values instead.
+            Object.assign(race, cloneDeep(playerSummary.race));
 
             // Resolve subrace from JSON data to get full subrace fields (e.g. damage_resistance)
             if (race.subraces && playerSummary.race.subrace) {
                 const foundSubrace = race.subraces.find((sr) => sr.name === playerSummary.race.subrace.name);
                 if (foundSubrace) {
-                    race.subrace = Object.assign(cloneDeep(foundSubrace), playerSummary.race.subrace);
+                    race.subrace = Object.assign(cloneDeep(foundSubrace), cloneDeep(playerSummary.race.subrace));
                 }
             }
 
@@ -100,8 +109,29 @@ const raceRules = {
         return 0;
          },
     getResistances: (playerSummary) => {
-            // 2024 Rules: Extract resistances from racial traits
+            // 2024 Rules: structured damage_resistance reads — ONE canonical reader
+            // shape (B5-8 convergence, mirroring the #840 5e.js reader): race +
+            // subrace level, both independent, both through
+            // normalizeDamageResistanceTypes. The trait-prose tokenizer
+            // (/Resistance to .../) is RETIRED: the disk census
+            // (public/data/2024/races.json) proves EVERY 2024 resistance grant
+            // carries the structured field — Aasimar race-level ["Necrotic",
+            // "Radiant"], Dwarf race-level "Poison", Dragonborn/Tiefling
+            // subrace-level — so the tokenizer was a redundant dual reader: its
+            // disk matches duplicated field values (Celestial Resistance, Dwarven
+            // Resilience) or were guarded dead weight (the 'the' guard on the
+            // Dragonborn clause, the Fiendish Legacies table skip), and its one
+            // unguarded hit leaked ALL THREE Tiefling legacies for an unresolved
+            // choice. No prose-only face exists in 2024 data, so convergence
+            // needed no data authorship (contrast the 5e Stout prose-only face,
+            // kept + reported by #840).
         let resistances = [];
+
+        if (playerSummary.race && playerSummary.race.damage_resistance) {
+            resistances.push(...normalizeDamageResistanceTypes(
+                playerSummary.race.damage_resistance,
+                `${playerSummary.race.name || 'unknown'} race`));
+        }
 
         if (playerSummary.race && playerSummary.race.subrace && playerSummary.race.subrace.damage_resistance) {
             resistances.push(...normalizeDamageResistanceTypes(
@@ -109,33 +139,11 @@ const raceRules = {
                 `${playerSummary.race.subrace.name || playerSummary.race.name} subrace`));
         }
 
+        // Fiendish Legacy map: the one non-structured carrier — the sheet chooser's
+        // runtime refinement covers a Tiefling with no subrace set (CLA-139); the
+        // resolved case is carried by the subrace row's structured field.
         const fiendishLegacyName = resolveFiendishLegacyName(playerSummary);
         pushFiendishLegacyResistance(resistances, fiendishLegacyName);
-
-        if (playerSummary.race && playerSummary.race.traits) {
-            playerSummary.race.traits.forEach(trait => {
-                if (trait.description) {
-                    // Skip Fiendish Legacies table when Tiefling subrace provides the resistance
-                    if (trait.name === 'Fiendish Legacies' && fiendishLegacyName) return;
-                    // Capture the whole clause up to the sentence end: one prefix can
-                    // coordinate multiple types ("Resistance to Necrotic damage and
-                    // Radiant damage." — Aasimar, verbatim 2024 PHB). A single-token
-                    // capture silently drops every type after the first "and".
-                    const matches = [...trait.description.matchAll(/Resistance to ([^.]+)/gi)];
-                    matches.forEach(match => {
-                        // 'the' guard: Dragonborn "Resistance to the damage type determined
-                        // by your Draconic Ancestry trait." names no explicit type
-                        if (/^the\b/i.test(match[1])) return;
-                        match[1]
-                            .split(/\s+and\s+/i)
-                            .forEach(part => {
-                                const type = part.replace(/\s+damage$/i, '');
-                                if (type) resistances.push(type);
-                            });
-                    });
-                }
-            });
-        }
 
         if(playerSummary.resistances) {
             resistances = deduplicateAndSort([...resistances, ...playerSummary.resistances]);

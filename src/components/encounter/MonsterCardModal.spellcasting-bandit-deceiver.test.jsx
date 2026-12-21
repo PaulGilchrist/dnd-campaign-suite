@@ -164,7 +164,7 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
   });
 
-  it('six chips render in authored order with the (1/Day · 1 left) counter on the trio only and bare At Will chips; Hold Person press routes an adjudicated WIS save at DC 14 exactly once (row save_dc, damageless autoDamageFormula null, saveConditions paralyzed — the MA-0348 fix; note/regex bytes owned at the helper truth table) and spends the use with a remaining-today log; the second same-day press refuses spell-named with zero extra roll, spend or store write; and no-dc At Will Disguise Self on the same row stays advisory', async () => {
+  it('six chips render in authored order with the (1/Day · 1 left) counter on the trio only and bare At Will chips; Hold Person press routes an adjudicated WIS save at DC 14 exactly once (row save_dc, damageless autoDamageFormula null, saveConditions paralyzed — the MA-0348 fix; note/regex bytes owned at the helper truth table) and spends the use with a remaining-today log; the second same-day press refuses spell-named with zero extra roll, spend or store write; and no-dc At Will Disguise Self on the same row stays advisory + stamps the B4-5 cast-event record (the save-lane face stamps NONE — it is visible to the gate via the lastAttack leg)', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     renderBandit();
 
@@ -198,6 +198,10 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(abilityUseEntries('Hold Person')[0].description).toMatch(/casts Hold Person via Spellcasting\./);
     expect(abilityUseEntries('Hold Person')[0].description).toMatch(/1\/Day use spent — 0 remaining today/);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
+    // B4-5: the SAVE-lane cast stamps NO cast-event record — it is visible to
+    // the creature_within_5ft_casts_spell gate via the lastAttack leg (CLA-324
+    // monster spell stamps); the stamp extends the UTILITY/advisory seams only.
+    expect(runtime.store['campaign.lastSpellCast'] ?? null).toBeNull();
 
     // Exhausted-refuse shape owned by spellcasting.test.jsx:282-303 — this
     // pins only that THIS row's parsed "1/Day Each:" header gates live.
@@ -207,6 +211,8 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(rollSavingThrow).toHaveBeenCalledTimes(1);
     expect(abilityUseEntries('Hold Person').length).toBe(1);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
+    // B4-5: the refusal face stamps NOTHING (proceeding-face principle).
+    expect(runtime.store['campaign.lastSpellCast'] ?? null).toBeNull();
 
     // Negative guard for the MA-0348 lift predicate: a no-dc, no-condition
     // At Will spell on THIS row must not ride the save leg (ungated repeat
@@ -216,6 +222,11 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(rollSavingThrow).toHaveBeenCalledTimes(1);
     expect(abilityUseEntries('Disguise Self')[0].description).toMatch(/Spell effect is recorded; GM-enforced for monsters\./);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`]).toEqual({ 'Hold Person': 1 });
+    // B4-5: the CLA-325 advisory face IS a monster utility cast — it stamps
+    // the campaign cast-event record (#789 shape; cold board cache → round 1).
+    expect(runtime.store['campaign.lastSpellCast']).toEqual({
+      casterName: MONSTER_NAME, spellName: 'Disguise Self', round: 1, timestamp: expect.any(Number),
+    });
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
@@ -232,6 +243,8 @@ describe('MA-0348 MonsterCardModal Bandit Deceiver Spellcasting — lifted Hold 
     expect(rollSavingThrow).not.toHaveBeenCalled();
     expect(abilityUseEntries('Hold Person')).toHaveLength(0);
     expect(runtime.store[`${MONSTER_NAME}.monsterSpellUses`] ?? null).toBeNull();
+    // B4-5: the MA-0049 refusal face stamps NOTHING (proceeding-face principle).
+    expect(runtime.store['campaign.lastSpellCast'] ?? null).toBeNull();
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });

@@ -179,7 +179,7 @@ describe('markAttackerTriggeredMajesty', () => {
     markAttackerTriggeredMajesty('Paladin', 'Knight 1', 'Campaign');
 
     expect(setRuntimeValue.mock.calls).toEqual([
-      ['Paladin', 'unbreakableMajestyBlocked_Knight 1', { round: 7 }, 'Campaign'],
+      ['Paladin', 'unbreakableMajestyBlocked_Knight 1', { round: 7, activeCreature: 'Paladin' }, 'Campaign'],
     ]);
   });
 });
@@ -247,7 +247,7 @@ describe('clearPerRoundMajestyTrackers', () => {
     getCurrentCombatRound.mockReturnValue(2);
     expect(hasAttackerTriggeredMajesty('Bard', 'Knight 1', 'Campaign')).toBe(false);
     markAttackerTriggeredMajesty('Bard', 'Knight 1', 'Campaign');
-    expect(store['unbreakableMajestyBlocked_Knight 1']).toEqual({ round: 2 });
+    expect(store['unbreakableMajestyBlocked_Knight 1']).toEqual({ round: 2, activeCreature: 'Bard' });
   });
 });
 

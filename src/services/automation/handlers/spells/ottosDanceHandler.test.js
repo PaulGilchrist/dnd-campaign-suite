@@ -61,6 +61,14 @@ vi.mock('../../common/damageRollback.js', () => ({
   addTargetResult: vi.fn(() => Promise.resolve()),
 }));
 
+// B2-4 charm-immunity-service-law: the oracle is mocked wholesale here — this
+// file owns the handler's CONSULTATION of the gate (immune → no effect), not the
+// oracle's two faces (charmImmunity.test.js owns those). Default false keeps
+// every pre-existing pin byte-identical (clearAllMocks preserves this factory impl).
+vi.mock('../../../rules/features/charmImmunity.js', () => ({
+  isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { resolveTarget } from '../../common/targetResolver.js';
@@ -68,6 +76,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
 
 const campaignName = 'test-campaign';
 
@@ -82,6 +91,9 @@ const castSetup = (opts = {}) => setupCast({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // B2-4: clearAllMocks PRESERVES implementations — re-seed the oracle default
+  // here so a gate test's mockResolvedValue(true) never leaks into the next test.
+  isCharmedImmune.mockResolvedValue(false);
 });
 
 describe('ottosDanceHandler.handle', () => {
@@ -105,6 +117,58 @@ describe('ottosDanceHandler.handle', () => {
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('No target selected');
+  });
+
+  // ── B2-4 charm-immunity-service-law (W12(a) precedent) ─────────────────────
+  it('a charm-immune target is UNAFFECTED — no save prompt, save_result success + null-roll ledger, immune popup, NO charmed/speed_zero/expiration write (BOTH legs bypassed)', async () => {
+    castSetup();
+    isCharmedImmune.mockResolvedValue(true);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null, [{ name: 'Goblin' }]);
+
+    // The oracle is consulted with the resolved target row + the transported roster (5th arg).
+    expect(isCharmedImmune).toHaveBeenCalledWith({ name: 'Goblin' }, [{ name: 'Goblin' }]);
+    // No save prompt is armed for an immune target.
+    expect(createSaveListener).not.toHaveBeenCalled();
+    // Auto-success ledger + save_result (roll/total null — no roll occurred).
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+      targetName: 'Goblin',
+      saveResult: 'success',
+      roll: null,
+      total: null,
+      conditions: [],
+      appliedDamage: 0,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      rollType: 'save-ottos-dance',
+      targetName: 'Goblin',
+      success: true,
+      description: "Goblin automatically succeeds against Otto's Irresistible Dance (immune to being charmed) — the spell has no effect.",
+    }));
+    // NO condition/effect writes (both legs bypassed — no speed_zero, no charmed), NO expiration.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(addExpiration).not.toHaveBeenCalled();
+    // Honest immune popup.
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: "Otto's Irresistible Dance",
+        description: "Goblin is immune to being charmed — Otto's Irresistible Dance has no effect.",
+      },
+    });
+  });
+
+  it('FALSIFIER: a NON-immune target takes the normal save (oracle false → prompt armed, charmed+speed_zero on fail)', async () => {
+    castSetup({ saveResult: { success: false } });
+    isCharmedImmune.mockResolvedValue(false);
+
+    await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+
+    expect(isCharmedImmune).toHaveBeenCalled();
+    expect(createSaveListener).toHaveBeenCalled();
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName);
   });
 
   it('builds WIS save prompt for resolved target, links ability_use log, Heightened adds disadvantage', async () => {

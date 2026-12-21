@@ -5,8 +5,10 @@
 // double-fetched getCombatContext (:11/:36) and stamped app-fabricated automation.advantage
 // (old :37/:48). Disk law (public/data/spells.json + 2024/spells.json, read 2026-10-22): the
 // Compulsion prose grants NO advantage on either ruleset — straight WIS save; 5e prose adds only
-// "A target automatically succeeds on this saving throw if it can't be charmed" (immunity
-// adjudication, downstream at the prompt/GM seam — not an advantage flag). The live stamp below is
+// "A target automatically succeeds on this saving throw if it can't be charmed" (B2-4
+// charm-immunity-service-law, W12(a) precedent: now SERVICE-LAW — the automatic-success gate at the
+// top of the target loop below; formerly GM-adjudicated at the prompt seam. Not an advantage
+// flag). The live stamp below is
 // advantage:false / disadvantage:false, matching the prose. compulsionHandler.js stays registered
 // in HANDLER_MAP (automation/index.js:219/:548) but now has no in-repo envelope producer.
 import { getCombatContext } from '../combat/damageUtils.js';
@@ -16,6 +18,7 @@ import { addEntry } from '../../ui/logService.js';
 import { addExpiration } from '../effects/expirations.js';
 import { clauseDurationClock } from '../effects/zoneDurationClock.js';
 import { addCondition } from '../../combat/conditions/conditionSaveService.js';
+import { isCharmedImmune } from './charmImmunity.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Compulsion
 // authored 'Up to 1 minute' (disk 5e/2024, concentration:true) ⇒ {rounds:10,
@@ -39,6 +42,32 @@ export async function applyCompulsionEffect(spell, playerStats, campaignName, ma
     const logTargets = [];
 
     for (const targetName of targetNames) {
+        // B2-4 charm-immunity-service-law (W12(a) precedent — sleepService.js
+        // isSleepImmune): the 5e Compulsion text ("A target automatically
+        // succeeds on this saving throw if it can't be charmed") is SERVICE-LAW —
+        // a charm-immune target in 5e context AUTOMATICALLY SUCCEEDS (no prompt,
+        // no Charmed), not a GM reminder. The 2024 text carries no charm clause
+        // (is5eCharmContext skips it). NAME-BASED oracle ({ name }): this lane's
+        // fetch-times-1 ledger pin (compulsionEffect.test.js:198/:238) forbids an
+        // extra getCombatContext read before the save, so no cs row is fetched
+        // here; the picker-confirm lane has no roster transport, so the monster
+        // face (monsters.json condition_immunities) is the live-enforced face.
+        if (await isCharmedImmune({ name: targetName })) {
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-compulsion',
+                targetName,
+                saveDc: spellSaveDc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against Compulsion (immune to being charmed).`,
+                timestamp: Date.now(),
+            }).catch((e) => { console.error('[compulsionService] Error logging auto-save:', e); });
+            logTargets.push({ name: targetName, saved: true });
+            continue;
+        }
+
         const { promise, promptId } = createSaveListener(campaignName, {
             targetName,
             saveType: 'WIS',

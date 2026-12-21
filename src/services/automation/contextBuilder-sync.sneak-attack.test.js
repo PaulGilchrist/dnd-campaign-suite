@@ -251,10 +251,11 @@ describe('CLA-317: sneak attack gate (computeSneakAttackDice / hasFlankingAlly)'
   });
 
   // Once per round: latch equal to the current round blocks before probing;
-  // a new round re-arms.
+  // a new round re-arms. B5-1: the stamp is the canonical { round, activeCreature }
+  // record — the reader reads stored.round with the NaN-GATE fail-closed matrix.
   it.each([
-    ['same round latch blocks second attack', 1, 1, 0, []],
-    ['new round re-arms sneak', 1, 2, 9, [flankProbe('ElderPaladin')]],
+    ['same round latch blocks second attack', { round: 1, activeCreature: 'AasimarTest' }, 1, 0, []],
+    ['new round re-arms sneak', { round: 1, activeCreature: 'AasimarTest' }, 2, 9, [flankProbe('ElderPaladin')]],
   ])('round latch — %s', async (_label, latch, round, dice, probes) => {
     isWithinRange.mockResolvedValue(true);
     setupRuntime({ latch });
@@ -262,6 +263,27 @@ describe('CLA-317: sneak attack gate (computeSneakAttackDice / hasFlankingAlly)'
     const result = await build();
     expect(result.sneakAttackDice).toBe(dice);
     expect(probeCalls()).toEqual(probes);
+  });
+
+  // B5-1 NaN gate (fleet #849 shape): a corrupt latch fails CLOSED (0 dice) with
+  // one loud console.error — the OLD bare `=== getCurrentCombatRound` read FAILED
+  // OPEN (a corrupt stamp read "not used" and the sneak dice re-fired). Non-record
+  // faces and corrupt-.round records are BOTH corrupt under the canonical shape.
+  it('round-latch NaN gate: a corrupt latch fails closed — 0 dice, one loud console.error', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      isWithinRange.mockResolvedValue(true);
+      getCurrentCombatRound.mockReturnValue(1);
+      for (const face of ['sneak', 1, { round: 'abc' }, { round: NaN }, { round: Infinity }]) {
+        setupRuntime({ latch: face });
+        errSpy.mockClear();
+        const result = await build();
+        expect(result.sneakAttackDice).toBe(0);
+        expect(errSpy).toHaveBeenCalledTimes(1); // loud, exactly once per corrupt read
+      }
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   // Weapon/class eligibility gates return before any combat lookup; the

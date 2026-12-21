@@ -43,7 +43,11 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn((name, key, value) => { store[key] = value }),
 }))
 
-const sharedCombatSummary = { creatures: [{ name: CASTER, concentration: null }] }
+const sharedCombatSummary = {
+  creatures: [{ name: CASTER, concentration: null }],
+  // B4-6c: the confirm-lane cast-event stamp reads this cached-board round.
+  round: 3,
+}
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => sharedCombatSummary),
@@ -137,6 +141,21 @@ describe('SP-013 handleBarkskinConfirm — object-call contract + slot payment',
     const slotWrites = setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_'))
     expect(slotWrites).toEqual([[CASTER, 'spell_slots_level_2', 2, CAMPAIGN]])
     expect(store.spell_slots_level_2).toBe(2)
+  })
+
+  it('stamps the campaign lastSpellCast record with the cached-board round (B4-6c)', () => {
+    // B4-6c: the custom-lane confirm-lane cast-event stamp — the proceeding
+    // face writes exactly ONE campaign cast record (the #789 shape) carrying
+    // the SYNC cached-board round (3, the fixture's): the Mage Slayer gate
+    // (reactionDamageHandler gateNearbySpellCast) now sees the cast. The
+    // skip face stays zero-write (pinned below) and the no-target guard
+    // faces stamp nothing (wardingBond nullish pin — guard-before-cast).
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastSpellCast', {
+      casterName: CASTER,
+      spellName: 'Barkskin',
+      round: 3,
+      timestamp: expect.any(Number),
+    }, CAMPAIGN)
   })
 
   it('does NOT register concentration for the 2024 non-concentration spell', () => {

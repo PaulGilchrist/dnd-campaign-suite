@@ -56,11 +56,33 @@ function findPunchGrabRider(ctx) {
 // where armedRound already equals this round (normalizeAutoDamage flattens BA
 // unarmed rows to type 'Action' at resolution). Gate 2 — once per turn:
 // round-keyed holder latch (FT-074/FT-082 recipe).
+// B5-1 single-shape reads (2026-12-20): the two CLA-143 arm markers and the
+// FT-036 once-per-turn latch are the canonical { round, activeCreature }
+// records (the writers stamp them — the useCharActionsAttackHandlers CLA-143
+// lane / the FT-036 writer below). Each resolves to a provably finite round
+// (the null leg = 0 — never armed / never used, finite by contract). A corrupt
+// face resolves NON-FINITE; the OLD bare reads were inconsistent on it —
+// `armedRound !== round` happened to refuse, but `baStrikeRound === round` and
+// `_Grappler_usedRound === round` both read FALSE on NaN, FAILING OPEN (a
+// corrupt BA-press / used stamp let the gate PASS). FAIL CLOSED: loud
+// console.error + the refusal face — zero writes.
 function gatesRefusalReason(attackerName, campaignName, round) {
-  const armedRound = Number(getRuntimeValue(attackerName, '_attackActionTakenRound', campaignName) ?? 0);
-  const baStrikeRound = Number(getRuntimeValue(attackerName, '_bonusActionAttackRound', campaignName) ?? 0);
+  const armedLatch = getRuntimeValue(attackerName, '_attackActionTakenRound', campaignName);
+  const armedRound = Number(armedLatch == null ? 0 : armedLatch.round);
+  const baLatch = getRuntimeValue(attackerName, '_bonusActionAttackRound', campaignName);
+  const baStrikeRound = Number(baLatch == null ? 0 : baLatch.round);
+  if (!Number.isFinite(armedRound) || !Number.isFinite(baStrikeRound)) {
+    console.error('[grappler] Refusing Punch and Grab gate — stored round latch is not a finite number:', attackerName, '_attackActionTakenRound / _bonusActionAttackRound');
+    return 'no_attack_action';
+  }
   if (armedRound !== round || baStrikeRound === round) return 'no_attack_action';
-  if (getRuntimeValue(attackerName, '_Grappler_usedRound', campaignName) === round) return 'once_per_turn';
+  const usedLatch = getRuntimeValue(attackerName, '_Grappler_usedRound', campaignName);
+  const usedRound = Number(usedLatch == null ? 0 : usedLatch.round);
+  if (!Number.isFinite(usedRound)) {
+    console.error('[grappler] Refusing Punch and Grab gate — stored _Grappler_usedRound is not a finite number:', attackerName);
+    return 'once_per_turn';
+  }
+  if (usedRound === round) return 'once_per_turn';
   return null;
 }
 
@@ -103,7 +125,10 @@ export const grappler = {
     }
 
     await stampGrapplerMeta(target.name, campaignName);
-    await setRuntimeValue(attackerName, '_Grappler_usedRound', round, campaignName);
+    // B5-1 convergence (2026-12-20): canonical { round, activeCreature } record
+    // (activeCreature = the HOLDER, FT-082 / markOncePerTurn twin) — the gate
+    // above reads stored.round with the NaN-GATE fail-closed matrix.
+    await setRuntimeValue(attackerName, '_Grappler_usedRound', { round, activeCreature: attackerName }, campaignName);
 
     addEntry(campaignName, {
       type: 'condition',

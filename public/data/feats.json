@@ -70,7 +70,6 @@
       "type": "passive_buff",
       "target": "self",
       "effect": "climbing_speed",
-      "bonusExpression": "speed",
       "casting_time": "1 action"
     }
   },
@@ -423,7 +422,6 @@
     "automation": {
       "type": "reaction_damage",
       "trigger": "creature_within_5ft_casts_spell",
-      "damageExpression": "weapon_attack",
       "range": "5 ft",
       "casting_time": "1 reaction"
     }

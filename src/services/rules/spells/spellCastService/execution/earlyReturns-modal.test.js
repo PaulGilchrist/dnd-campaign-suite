@@ -116,7 +116,7 @@ vi.mock('../../../../rules/spells/postCastRiderService.js', () => ({
   triggerBewitchingMagic: vi.fn(() => Promise.resolve()),
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve()),
   triggerSpellThief: vi.fn(() => Promise.resolve()),
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve()),
+  triggerSculptSpells: vi.fn(() => Promise.resolve()),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }));
@@ -312,7 +312,7 @@ const {
   triggerPostCastRiderSaves,
   triggerBewitchingMagic,
   triggerSpellThief,
-  triggerSoulstitchSpells,
+  triggerSculptSpells,
 } = await import('../../../../rules/spells/postCastRiderService.js');
 const { triggerHealingWord } = await import('../../../features/healingWordService.js');
 const { triggerPostCastSelfHeals, triggerPostCastAllyHeals } = await import('../../../../rules/spells/postCastHealService.js');
@@ -376,7 +376,7 @@ function expectNoPostCastOrPaths() {
   expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1);
   expect(triggerBewitchingMagic).toHaveBeenCalledTimes(1);
   expect(triggerSpellThief).toHaveBeenCalledTimes(1);
-  expect(triggerSoulstitchSpells).not.toHaveBeenCalled();
+  expect(triggerSculptSpells).not.toHaveBeenCalled();
   expect(triggerHealingWord).not.toHaveBeenCalled();
   expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1);
   expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);

@@ -8,6 +8,10 @@ import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { KEY as PENDING_EXPIRATIONS_KEY } from '../../../rules/effects/expirations.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
 
+function refusalTypeSlug(featureName) {
+    return `${featureName.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}_refused`;
+}
+
 function buildMissRefusal(lastAttack, featureName, playerName, campaignName, auto) {
     const primaryDamage = lastAttack.primaryDamage || 0;
     if (lastAttack.attackEvent?.hit !== false && primaryDamage > 0) return null;
@@ -16,15 +20,39 @@ function buildMissRefusal(lastAttack, featureName, playerName, campaignName, aut
         ? 'the last attack missed you'
         : 'the last attack dealt you no damage';
     const refusalText = `${featureName} triggers only when an attack hits you — ${missReason}. Your Reaction is not spent.`;
-    const refusalType = `${featureName.toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}_refused`;
     addEntry(campaignName, {
         type: 'automation',
         characterName: playerName,
-        automationType: refusalType,
+        automationType: refusalTypeSlug(featureName),
         name: featureName,
         description: refusalText,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[superiorHunterDefense] Error logging miss refusal:", e); });
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: refusalText,
+            automation: auto,
+        },
+    };
+}
+
+// B2-9(a) (owner ruling 2026-12-20) — 2024 trigger face: the 2024 text is
+// "When you take damage" (SRD 5.2 p.61 / PHB 2024 p.127), so a last event
+// that dealt no damage is not a trigger. Mirrors buildMissRefusal's row
+// shape (the <feature-slug>_refused law) — refuse BEFORE any spend.
+function buildNoDamageRefusal(featureName, playerName, campaignName, auto) {
+    const refusalText = `${featureName} triggers only when you take damage — the last event dealt you no damage. Your Reaction is not spent.`;
+    addEntry(campaignName, {
+        type: 'automation',
+        characterName: playerName,
+        automationType: refusalTypeSlug(featureName),
+        name: featureName,
+        description: refusalText,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[superiorHunterDefense] Error logging no-damage refusal:", e); });
     return {
         type: 'popup',
         payload: {
@@ -70,7 +98,7 @@ async function logHunterDefenseHeal({ campaignName, playerName, playerStats, fea
         maxHp,
         isHealing: true,
         sourceName: featureName,
-        note: `${Math.floor(resistedAmount / 2)} HP from ${resistedAmount} ${damageType} damage halved by resistance`,
+        note: `${Math.floor(resistedAmount / 2)} HP from ${resistedAmount} ${damageType} damage halved by ${featureName}`,
     }).catch((e) => { console.error("[superiorHunterDefense] Error logging heal:", e); });
 }
 
@@ -94,14 +122,18 @@ function refusalPopup({ featureName, refusalText, reason, playerName, campaignNa
     };
 }
 
-function checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto) {
+// B2-9(a): the no-event refusal copy is edition-honest — the 2014 trigger is
+// an attack hit, the 2024 trigger is taking damage (ruleset gate in handle()).
+function checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto, is2024) {
     if (!lastAttack.attackEvent) {
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: featureName,
-                description: `No recent attack found. ${featureName} can only be used after taking damage in combat.`,
+                description: is2024
+                    ? `No recent damage found. ${featureName} can only be used after taking damage in combat.`
+                    : `No recent attack found. ${featureName} can only be used after taking damage in combat.`,
                 automation: auto,
             },
         };
@@ -126,75 +158,63 @@ async function applyHunterDefenseHeal(cs, playerName, healAmount, campaignName) 
     return healResult?.actualHeal ?? 0;
 }
 
-function buildHunterDefensePopup(featureName, auto, rawDamage, damageType, actualHeal) {
+// B2-9(a): one popup shape per edition effect — the 2024 text grants
+// RESISTANCE only ("give yourself Resistance to that damage ... until the end
+// of the current turn"), the 2014 text HALVES the attack's damage (Uncanny
+// Dodge). The retired hybrid popup claimed resistance AND healed.
+function buildResistancePopup(featureName, auto, rawDamage, damageType) {
+    return {
+        type: 'popup',
+        payload: {
+            type: 'automation_info',
+            name: featureName,
+            description: `You gained Resistance to ${damageType} damage until end of current turn. (Last damage taken: ${rawDamage} ${damageType})`,
+            automation: auto,
+        },
+    };
+}
+
+function buildHalvePopup(featureName, auto, rawDamage, damageType, actualHeal) {
     const healText = actualHeal > 0 ? `<br/>Retroactively healed for ${actualHeal} HP.` : '';
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
             name: featureName,
-            description: `You gained Resistance to ${damageType} damage until end of current turn. (Last damage taken: ${rawDamage} ${damageType})${healText}`,
+            description: `You halved the attack's ${damageType} damage against you. (Last damage taken: ${rawDamage} ${damageType})${healText}`,
             automation: auto,
         },
     };
 }
 
-export async function handle(action, playerStats, campaignName) {
-    const auto = action.automation;
-    const playerName = playerStats.name;
-    const featureName = action.name || 'Super Hunter\'s Defense';
-
-    const lastAttack = await findLastAttack(campaignName);
-    const triggerRefusal = checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto);
+// B2-9(a) trigger gate — one refusal face per edition's book trigger.
+// 2024: "When you take damage" (any source; zero damage is not a trigger).
+// 5e: CLA-371 hit gate ("When an attacker ... hits you with an attack").
+function resolveHunterDefenseTrigger({ lastAttack, playerName, featureName, campaignName, auto, is2024 }) {
+    const triggerRefusal = checkHunterDefenseTrigger(lastAttack, playerName, featureName, auto, is2024);
     if (triggerRefusal) return triggerRefusal;
 
-    // CLA-371: RAW trigger requires a HIT ("When an attacker ... hits you with
-    // an attack roll"). A missed attack stores hit:false / primaryDamage:null —
-    // refuse BEFORE any spend (no heal, no buff, no latch stamp, no ability_use).
-    // Refusal mirrors the verified gates: quiveringPalmHandler / CLA-342
-    // "did not hit" refusals + this handler's own _refused log shape.
-    const missRefusal = buildMissRefusal(lastAttack, featureName, playerName, campaignName, auto);
-    if (missRefusal) {
-        return missRefusal;
-    }
-    const primaryDamage = lastAttack.primaryDamage || 0;
-
-    // CLA-345: Reaction-economy round latch — one triggering turn can only be
-    // defended once. Mirrors the CLA-335 Stone's Endurance / CLA-315 Slow Fall
-    // recipe: stamp holder playerStats.name with a round read from a FRESH
-    // getCombatContext (never a stale cs mirror, FT-082); re-arms when the
-    // round advances (also cleared at initiative roll in initiative.jsx /
-    // navigationHandlers.js round-wrap lists).
-    const cs = await getCombatContext(campaignName);
-    const currentRound = cs?.round || 1;
-    const usedRoundKey = '_Superior_Hunters_Defense_usedRound';
-    const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
-    if (usedRound === currentRound) {
-        return refusalPopup({
-            featureName,
-            refusalText: `You have already used ${featureName} this round — your Reaction is spent until your next turn.`,
-            reason: 'already_used_this_round',
-            playerName,
-            campaignName,
-            auto,
-        });
+    if (is2024) {
+        const damageTaken = (lastAttack.primaryDamage || 0) + (lastAttack.secondaryDamage || 0);
+        if (damageTaken <= 0) {
+            return buildNoDamageRefusal(featureName, playerName, campaignName, auto);
+        }
+        return null;
     }
 
-    // CLA-371: Serialize the latch — stamp at the TRIGGER, before any spend
-    // (heal/buff/expiration/logs). setRuntimeValue commits to the local store
-    // synchronously, so a second same-round click now reads the stamped round at
-    // the latch check above and refuses instead of double-spending (the old
-    // late stamp at the bottom of the handler lost the write→read race —
-    // CLA-342/CLA-353 "stamp at trigger" recipe). W11(a): canonical
-    // markOncePerTurn writer ({ round, activeCreature }).
-    await markOncePerTurn(featureName, usedRoundKey, playerStats, campaignName);
+    // CLA-371: RAW 2014 trigger requires a HIT ("When an attacker ... hits
+    // you with an attack"). A missed attack stores hit:false /
+    // primaryDamage:null — refuse BEFORE any spend (no heal, no latch
+    // stamp, no ability_use). Refusal mirrors the verified gates:
+    // quiveringPalmHandler / CLA-342 "did not hit" refusals + this
+    // handler's own _refused log shape.
+    return buildMissRefusal(lastAttack, featureName, playerName, campaignName, auto);
+}
 
-    const { damageType, rawDamage, resistedAmount } = resolveResistedDamage(lastAttack, primaryDamage);
-
-    const healAmount = Math.floor(resistedAmount / 2);
-
-    const actualHeal = await applyHunterDefenseHeal(cs, playerName, healAmount, campaignName);
-
+// 2024 effect: RESISTANCE to the dominant damage type until end of current
+// turn — the merged buff+expiration write (CLA-345). NO heal: the 2024 text
+// grants resistance only.
+async function applyResistanceEffect({ playerName, featureName, damageType, campaignName }) {
     // Add resistance buff for the damage type until end of current turn
     const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
     const activeBuffs = Array.isArray(stored) ? stored : [];
@@ -238,7 +258,24 @@ export async function handle(action, playerStats, campaignName) {
         }],
     }, campaignName);
 
-    const healText = actualHeal > 0 ? ` Retroactively healed for ${actualHeal} HP (${Math.floor(resistedAmount / 2)} from ${resistedAmount} ${damageType} damage halved by resistance).` : '';
+    await addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: featureName,
+        description: `${playerName} used ${featureName}, gaining Resistance to ${damageType} damage until end of current turn.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error("[superiorHunterDefense] Error:", e); });
+}
+
+// 5e effect: HALVE the attack's damage — the retroactive heal of half is the
+// lane's established halving mechanism. NO resistance buff: the 2014 text
+// (Uncanny Dodge) grants halving only. Returns the actual healed amount.
+async function applyHalveEffect({ cs, playerName, playerStats, featureName, resistedAmount, damageType, campaignName }) {
+    const healAmount = Math.floor(resistedAmount / 2);
+
+    const actualHeal = await applyHunterDefenseHeal(cs, playerName, healAmount, campaignName);
+
+    const healText = actualHeal > 0 ? ` Retroactively healed for ${actualHeal} HP (half of ${resistedAmount} ${damageType} damage).` : '';
 
     await logHunterDefenseHeal({ campaignName, playerName, playerStats, featureName, actualHeal, resistedAmount, damageType });
 
@@ -246,9 +283,72 @@ export async function handle(action, playerStats, campaignName) {
         type: 'ability_use',
         characterName: playerName,
         abilityName: featureName,
-        description: `${playerName} used ${featureName}, gaining Resistance to ${damageType} damage until end of current turn.${healText}`,
+        description: `${playerName} used ${featureName}, halving the attack's ${damageType} damage against you.${healText}`,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[superiorHunterDefense] Error:", e); });
 
-    return buildHunterDefensePopup(featureName, auto, rawDamage, damageType, actualHeal);
+    return actualHeal;
+}
+
+export async function handle(action, playerStats, campaignName) {
+    const auto = action.automation;
+    const playerName = playerStats.name;
+    const featureName = action.name || 'Super Hunter\'s Defense';
+
+    // B2-9(a) ruleset gate (owner ruling 2026-12-20): this handler served both
+    // rulesets with one ruleset-blind hybrid (halve + resistance). The books
+    // diverge on BOTH the trigger and the effect:
+    //   2014 Uncanny Dodge (PHB / SRD 5.1): "When an attacker that you can see
+    //     hits you with an attack" → your Reaction HALVES the attack's damage
+    //     against you. No resistance grant.
+    //   2024 Superior Hunter's Defense (SRD 5.2 p.61 / PHB 2024 p.127): "When
+    //     you take damage" → your Reaction grants RESISTANCE to that damage
+    //     type until end of current turn. No halving, no healing.
+    // Rules absent → '5e' (rulesFactory.js:27 app-wide canonical; #695/B5-7).
+    const is2024 = (playerStats.rules || '5e') === '2024';
+
+    const lastAttack = await findLastAttack(campaignName);
+    const triggerRefusal = resolveHunterDefenseTrigger({ lastAttack, playerName, featureName, campaignName, auto, is2024 });
+    if (triggerRefusal) return triggerRefusal;
+    const primaryDamage = lastAttack.primaryDamage || 0;
+
+    // CLA-345: Reaction-economy round latch — one triggering turn can only be
+    // defended once. Mirrors the CLA-335 Stone's Endurance / CLA-315 Slow Fall
+    // recipe: stamp holder playerStats.name with a round read from a FRESH
+    // getCombatContext (never a stale cs mirror, FT-082); re-arms when the
+    // round advances (also cleared at initiative roll in initiative.jsx /
+    // navigationHandlers.js round-wrap lists).
+    const cs = await getCombatContext(campaignName);
+    const currentRound = cs?.round || 1;
+    const usedRoundKey = '_Superior_Hunters_Defense_usedRound';
+    const usedRound = getRuntimeValue(playerName, usedRoundKey, campaignName)?.round;
+    if (usedRound === currentRound) {
+        return refusalPopup({
+            featureName,
+            refusalText: `You have already used ${featureName} this round — your Reaction is spent until your next turn.`,
+            reason: 'already_used_this_round',
+            playerName,
+            campaignName,
+            auto,
+        });
+    }
+
+    // CLA-371: Serialize the latch — stamp at the TRIGGER, before any spend
+    // (heal/buff/expiration/logs). setRuntimeValue commits to the local store
+    // synchronously, so a second same-round click now reads the stamped round at
+    // the latch check above and refuses instead of double-spending (the old
+    // late stamp at the bottom of the handler lost the write→read race —
+    // CLA-342/CLA-353 "stamp at trigger" recipe). W11(a): canonical
+    // markOncePerTurn writer ({ round, activeCreature }).
+    await markOncePerTurn(featureName, usedRoundKey, playerStats, campaignName);
+
+    const { damageType, rawDamage, resistedAmount } = resolveResistedDamage(lastAttack, primaryDamage);
+
+    if (is2024) {
+        await applyResistanceEffect({ playerName, featureName, damageType, campaignName });
+        return buildResistancePopup(featureName, auto, rawDamage, damageType);
+    }
+
+    const actualHeal = await applyHalveEffect({ cs, playerName, playerStats, featureName, resistedAmount, damageType, campaignName });
+    return buildHalvePopup(featureName, auto, rawDamage, damageType, actualHeal);
 }

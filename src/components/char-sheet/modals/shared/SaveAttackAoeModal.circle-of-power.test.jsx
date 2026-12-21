@@ -30,7 +30,7 @@ vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/applyDamage.js', () => ({
-  addElementalAbsorptionResistances: vi.fn((resistances) => resistances),
+  resolveSaveLaneDefenses: vi.fn(async ({ creature }) => ({ resistances: creature?.resistances || [], immunities: creature?.immunities || [] })),
   applyDamageToTarget: vi.fn((cs, name, dmg) => ({ finalDamage: dmg, newHp: 100 - dmg })),
   computeDamageAfterSave: vi.fn((raw, success, dcSuccess) => {
     if (!success) return raw;

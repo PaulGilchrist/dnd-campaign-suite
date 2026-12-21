@@ -176,7 +176,7 @@ vi.mock('./postCastRiderService.js', () => ({
   triggerPostCastRiderSaves: vi.fn(async () => {}),
   triggerSpellThief: vi.fn(async () => {}),
   triggerBewitchingMagic: vi.fn(async () => {}),
-  triggerSoulstitchSpells: vi.fn(async () => {}),
+  triggerSculptSpells: vi.fn(async () => {}),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }))

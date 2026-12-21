@@ -112,7 +112,13 @@ export async function applyAuraOfLife(action, playerStats, campaignName, mapName
         ], campaignName, rounds: AURA_OF_LIFE_DURATION_ROUNDS, until: sweepClassForRounds(AURA_OF_LIFE_DURATION_ROUNDS) });
 
         // Add concentration for caster
-        const combatSummary = getCombatSummary(campaignName);
+        // B7-B #19: the sibling call in handle() (:34) awaits the getter; this
+        // one did not. getCombatSummary is SYNC today (combatData.js:79 — a
+        // cache read), so the missing await is behaviorally inert, but the
+        // asymmetry is a landmine: if the getter ever gains an async leg the
+        // un-awaited call would hand addConcentration a PROMISE and silently
+        // drop the concentration. Await it like the sibling.
+        const combatSummary = await getCombatSummary(campaignName);
         addConcentration(combatSummary, casterName, 'Aura of Life', 10 + Math.floor(playerStats.concentrationBonus || 0));
 
         appliedTargets.push(targetName);

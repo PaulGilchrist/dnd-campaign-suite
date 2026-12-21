@@ -12615,7 +12615,6 @@
               {
                 "type": "reaction_damage",
                 "trigger": "psychic_damage_received",
-                "damageExpression": "RAW damage",
                 "damageType": "Psychic",
                 "range": "5_ft",
                 "casting_time": "1 reaction"
@@ -13495,11 +13494,13 @@
             }
           },
           {
-            "name": "Soulstitch Spells",
+            "name": "Sculpt Spells",
             "description": "When you cast an Evocation spell that affects other creatures you can see, choose a number equal to 1 + spell's level. Chosen creatures automatically succeed on saving throws, and take no damage if they would normally take half damage on a successful save.",
             "level": 6,
             "automation": {
-              "type": "soulstitch_spells",
+              "type": "passive_rule",
+              "effect": "sculpt_spells_allies_auto_save",
+              "count_expression": "1 + spell_level",
               "casting_time": "passive"
             }
           },

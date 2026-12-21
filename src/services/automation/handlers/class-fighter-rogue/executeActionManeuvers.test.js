@@ -110,6 +110,55 @@ describe('executeBonusActionManeuver — MN-007 Evasive Footwork', () => {
         expect(result.payload.description).toContain('You take the Disengage action and gain +5 AC until the start of your next turn.');
     });
 
+    // Owner-rider B4-7b (Charter Class-C AUTO-WAVE — B4-7 follow-on #1,
+    // disengage-state family completion 2026-12-20): Evasive Footwork's RAW IS
+    // "take the Disengage action" (2024 maneuvers.json ac_bonus_disengage), so
+    // the no_opportunity_attacks STATE rides alongside the event on the #839
+    // base-click rider shape — byte-mirror of the verified
+    // bonusActionChoiceHandler.grantDisengage lane (CLA-067) and of B4-7's
+    // patientDefenseHandler/bonusActionAttackHandler riders. The te is what RAW
+    // OA enforcement consumes (opportunityTrigger / CharReactions
+    // buildProtectedRefusal); the event stays the Guardian disjunct's own read
+    // path. UNCONDITIONAL within the leg (a gated skip = the Class-A silent-
+    // fail-open shape).
+    it('writes the self no_opportunity_attacks te + single expiry clock alongside the event (B4-7b)', async () => {
+        mockRuntime({
+            superiorityDice: 4,
+            targetEffects: [{ target: 'ExistingRow', source: 'Step of the Wind', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' }],
+        });
+        const playerStats = makePlayerStats();
+
+        const result = await executeBonusActionManeuver({ name: 'Evasive Footwork' }, playerStats, 'test-campaign', 'Evasive Footwork');
+
+        expect(result.type).toBe('popup');
+        // Face 1 — the canonical self-target te row APPENDED through the
+        // canonical bucket seam (forwarded to setRuntimeValue; the pre-existing
+        // row SURVIVES — alongside, never replacing).
+        expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+            { target: 'ExistingRow', source: 'Step of the Wind', effect: 'no_opportunity_attacks', duration: 'until_start_of_next_turn' },
+            { target: 'EvasiveFighter', source: 'Evasive Footwork', effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+        ], 'test-campaign');
+        // Face 2 — the single expiry clock: remove_target_effect at turn start.
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'EvasiveFighter',
+            targetName: 'EvasiveFighter',
+            effects: [{ type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: 'Evasive Footwork', target: 'EvasiveFighter' }],
+            campaignName: 'test-campaign',
+            rounds: undefined,
+            expireOnCreatureName: 'EvasiveFighter',
+        });
+        // Alongside, never replacing: the baitAndSwitch AC trio + the event
+        // stamp still land (the rider ADDS state; it replaces nothing).
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'baitAndSwitchActive', true, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('EvasiveFighter', 'baitAndSwitchBonus', 5, 'test-campaign');
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastDisengageAction', expect.objectContaining({
+            creatureName: 'EvasiveFighter',
+            sourceName: 'Evasive Footwork',
+            round: 1,
+        }), 'test-campaign');
+    });
+
     it('returns the log entry for the runner and does not POST it directly (no duplicate log)', async () => {
         const playerStats = makePlayerStats();
         const result = await executeBonusActionManeuver({ name: 'Evasive Footwork' }, playerStats, 'test-campaign', 'Evasive Footwork');

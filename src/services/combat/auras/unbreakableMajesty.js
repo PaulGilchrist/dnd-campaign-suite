@@ -24,11 +24,12 @@ export function hasAttackerTriggeredMajesty(characterName, attackerName, campaig
     const stored = getRuntimeValue(characterName, key, campaignName);
     // Validate-first guard (fixpass#849 census F4 — ROUND-LATCH FAMILY FIX
     // WAVE BATCH C, the damageReductionHandler:165-182 #361 fail-open LATCH
-    // mirror): the per-attacker tracker is the { round } SUBSET record the
-    // writer stamps (no activeCreature — the reader and the round-wrap
-    // clearer only read .round, internally consistent per census; the
-    // subset-vs-canonical convergence is a separate owner call). A corrupt
-    // stored face resolves to a non-finite round, and the old
+    // mirror): the per-attacker tracker is the canonical { round, activeCreature }
+    // record the writer stamps (B5-1 re-census convergence 2026-12-20 — the
+    // former { round } subset now carries activeCreature = the HOLDER, mirroring
+    // markOncePerTurn / the landed grant-marker template; the reader and the
+    // round-wrap clearer read only .round, so the added field is inert to both).
+    // A corrupt stored face resolves to a non-finite round, and the old
     // `stored?.round === round` FAILED OPEN — "not triggered" — so the
     // Majesty save RE-DISPATCHED with a fresh log row (hitResolution.js:16;
     // a DECISION leak, not a NaN write — the writer stamps a finite round).
@@ -47,7 +48,9 @@ export function hasAttackerTriggeredMajesty(characterName, attackerName, campaig
 export function markAttackerTriggeredMajesty(characterName, attackerName, campaignName) {
     const round = getCurrentCombatRound(campaignName);
     const key = `${MAJESTY_BLOCKED_KEY_PREFIX}${attackerName}`;
-    setRuntimeValue(characterName, key, { round }, campaignName);
+    // B5-1 convergence (2026-12-20): canonical { round, activeCreature } record —
+    // activeCreature is the HOLDER's name (FT-082 recipe; markOncePerTurn twin).
+    setRuntimeValue(characterName, key, { round, activeCreature: characterName }, campaignName);
 }
 
 // CLA-370: round must be the round the caller is entering (roundToSet at

@@ -174,8 +174,6 @@ describe('collectSaveModifiers', () => {
       [{ source: NAME, target: 'attack_roll', condition: 'clairvoyant_combatant_active', effect: 'disadvantage' }]],
     ['potent_cantrip', { type: 'potent_cantrip' },
       [{ source: NAME, target: 'saving_throw', condition: '', effect: 'potent_cantrip' }]],
-    ['soulstitch_spells', { type: 'soulstitch_spells' },
-      [{ source: NAME, target: 'saving_throw', condition: '', effect: 'soulstitch_spells' }]],
     ['empowered_evocation', { type: 'empowered_evocation' },
       [{ source: NAME, target: 'damage', condition: '', effect: 'empowered_evocation' }]],
     ['overchannel', { type: 'overchannel' },

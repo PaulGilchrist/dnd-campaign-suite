@@ -2,7 +2,10 @@
 // blessHandler lane contract — Bless popup-builder (automation registry 'bless:' @ index.js:607).
 // Live dispatch: spellCastService/execution/index.js:291 → triggerSpells.handleBless →
 // blessService.triggerBlessSpell → executeHandler → handle(). Live side effects: one
-// resolveMapPositions + one getCombatContext read; ZERO state writes here. The apply lane
+// resolveMapPositions + one getCombatContext read + ONE campaign-level cast-event write
+// (B4-6, 2026-12-20: the lastSpellCast stamp on the proceeding face — the feature-action
+// dispatch lane bypasses executeSpellCast's central stamp, so the handler stamps
+// alongside; the no-combat-context refusal face stamps NOTHING). The apply lane
 // is blessService.applyBlessEffect — called DIRECTLY by useSimpleSpellHandlers.js:288,
 // never through this handler (delegation pinned here; apply behaviour lives in
 // blessService.test.js which mocks executeHandler, i.e. mocks this lane's entry point).
@@ -22,7 +25,7 @@
 // extractMaxTargets"). The ladder below pins THIS module's dispatch contract only —
 // if gateBless ever adopts extractMaxTargets, reconcile both lanes together.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
@@ -41,10 +44,23 @@ vi.mock('../../common/targetResolver.js', () => ({
   resolveMapPositions: vi.fn(),
 }));
 
+// B4-6 cast-event stamp deps (2026-12-20): the runtime writer + the SYNC
+// cached board (the #789 round source — the stamp must never depend on the
+// async getCombatContext fetcher).
+vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
+  setRuntimeValue: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(() => null),
+}));
+
 import { handle } from './blessHandler.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
+import { getCombatSummary } from '../../../encounters/combatData.js';
 import { rangeToFeet } from '../../../rules/combat/rangeValidation.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
+import { setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'TestCampaign';
 const mapName = 'TestMap';
@@ -238,5 +254,75 @@ describe('blessHandler', () => {
 
     // Ordering proof: the throw lands at the resolveMapPositions seam, before getCombatContext is read.
     expect(getCombatContext).not.toHaveBeenCalled();
+  });
+});
+
+// ── B4-6 feature-action cast-event stamp (PP169/#398 Wave 19 extension) ──
+// The feature-action 'bless:' dispatch lane bypasses executeSpellCast, so the
+// central seam's lastSpellCast stamp never ran for it — the
+// creature_within_5ft_casts_spell gate (gateNearbySpellCast) stayed blind.
+// The handler now stamps alongside, mirroring #789's castEventSource.test.js
+// producer pins: the SAME campaign-level record shape, the SYNC cached-board
+// round, the cold-cache round-1 degrade, and the blocked-cast-stamps-nothing
+// principle (here: the no-combat-context refusal face).
+describe('blessHandler — B4-6 feature-action cast-event stamp', () => {
+  const FROZEN_NOW = 1735689600000;
+
+  const castEventWrites = () => setRuntimeValue.mock.calls.filter((c) => c[1] === 'lastSpellCast');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getCombatContext.mockResolvedValue(makeCombatContext([{ name: 'Goblin' }, { name: 'Orc' }]));
+    resolveMapPositions.mockResolvedValue({});
+    vi.spyOn(Date, 'now').mockReturnValue(FROZEN_NOW);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('stamps the campaign lastSpellCast record for the feature-action cast with the cached-board round (the #789 record shape)', async () => {
+    getCombatSummary.mockReturnValue({ round: 3, creatures: [] });
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+    // The popup contract is unchanged — the stamp rides alongside it.
+    expect(result.payload.type).toBe('bless_target_selection');
+    expect(castEventWrites()).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: 'TestCaster', spellName: 'Bless', round: 3, timestamp: FROZEN_NOW },
+      campaignName,
+    ]]);
+  });
+
+  it('degrades the record round to 1 on a cold board cache (the sync cached-board read never fetches)', async () => {
+    getCombatSummary.mockReturnValue(null);
+
+    await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+    const writes = castEventWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0][2].round).toBe(1);
+    // The stamp's round source is the SYNC cached board — never the async
+    // combat-context fetcher (no per-cast fetch on the stamp seam).
+    expect(getCombatSummary).toHaveBeenCalledWith(campaignName);
+  });
+
+  it('names the dispatching row in the record (spellName = action.name)', async () => {
+    getCombatSummary.mockReturnValue({ round: 2, creatures: [] });
+
+    await handle(makeAction({ name: 'Custom Bless Row' }), makePlayerStats(), campaignName, mapName);
+
+    expect(castEventWrites()[0][2].spellName).toBe('Custom Bless Row');
+  });
+
+  it('stamps NOTHING on the no-combat-context refusal face (a cast that cannot proceed is not a cast)', async () => {
+    getCombatContext.mockResolvedValue(null);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+    expect(result.payload.description).toContain('No combat context found');
+    expect(castEventWrites()).toEqual([]);
   });
 });

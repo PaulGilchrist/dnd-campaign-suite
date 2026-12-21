@@ -437,7 +437,7 @@ describe('HurlThroughHellModal — branch lane', () => {
     expect(cells.has(`${PLAYER}|hurlThroughHellUses`)).toBe(false);
     // Ordered 4-arg write census (WRITE-side arity; live-cells mock swallows campaignName).
     expect(setRuntimeValue.mock.calls).toEqual([
-      [PLAYER, 'hurlThroughHellTurnUsed', 5, CAMPAIGN],
+      [PLAYER, 'hurlThroughHellTurnUsed', { round: 5, activeCreature: PLAYER }, CAMPAIGN],
       [PLAYER, 'spell_slots_level_2', 2, CAMPAIGN],
     ]);
     expect(addEntry.mock.calls).toStrictEqual([
@@ -525,7 +525,7 @@ describe('HurlThroughHellModal — branch lane', () => {
     // :40 is the ONLY getRuntimeValue call site reachable pre-save — never entered.
     expect(getRuntimeValue).not.toHaveBeenCalled();
     expect(setRuntimeValue.mock.calls).toEqual([
-      [PLAYER, 'hurlThroughHellTurnUsed', 5, CAMPAIGN],
+      [PLAYER, 'hurlThroughHellTurnUsed', { round: 5, activeCreature: PLAYER }, CAMPAIGN],
       [PLAYER, 'hurlThroughHellUses', 1, CAMPAIGN],
     ]);
     // uses VALUE stamp (0+1) is base-owned (HurlThroughHellModal.test.jsx:181-187);

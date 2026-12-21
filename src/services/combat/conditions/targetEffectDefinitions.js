@@ -1018,6 +1018,25 @@ const TARGET_EFFECT_DEFINITIONS = [
     fields: ['source'],
   },
   {
+    // B1-3 (owner ruling 2026-12-20): the 2014 Resistance effect — the target
+    // adds a d4 to ONE saving throw of its choice, then the spell ends. The
+    // 2024 ruleset keeps resistance_damage_reduction above (damage reduction +
+    // damage-type chooser); this key is the 5e/ruleset-ABSENT lane's armed
+    // state, consumed at the save-prompt roll seam (once-then-ends: the te row
+    // IS the once-state — no separate latch key, no wall-clock). The label
+    // carries the (Save Bonus) qualifier so the GM EffectAdder picker + the
+    // registry golden-once census keep UNIQUE accessible names (the 2024
+    // sibling's bare 'Resistance' label is frozen) — registry descriptive-
+    // label convention ('Bless (+1d4)' / 'Bane (-1d4)' family).
+    effect: 'resistance_save_bonus',
+    label: 'Resistance (Save Bonus)',
+    description: 'The creature can roll a d4 and add the number rolled to one saving throw of its choice — before or after the roll. The spell then ends. (Concentration, up to 1 minute.)',
+    icon: 'fa-shield-halved',
+    cls: 'effect-buff',
+    group: 'Spells',
+    fields: ['source'],
+  },
+  {
     effect: 'ray_of_enfeeble_debuff',
     label: 'Ray of Enfeeblement',
     description: 'Disadvantage on Strength-based d20 tests and -1d8 to all damage rolls (Concentration, up to 1 minute).',

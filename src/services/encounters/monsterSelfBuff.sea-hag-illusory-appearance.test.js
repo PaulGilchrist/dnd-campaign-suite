@@ -69,6 +69,10 @@ import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
 const TE_KEY = 'campaign|targetEffects|test-campaign';
+// B4-5e: the cast-event record the proceeding press stamps (the sea-hag row
+// is a CAST face — "The hag casts <strong>Disguise Self</strong>"; see
+// monsterSelfBuff.js stampSelfBuffCastFace).
+const CAST_KEY = 'campaign|lastSpellCast|test-campaign';
 
 // Store-faithful runtime (#1137): plain KV semantics only — the REAL
 // registerTargetEffect/getActiveTargetEffect run on top of it, so the
@@ -199,9 +203,15 @@ describe('MA-1449 honest triple press — save-less AT WILL zero-spend, real te 
     // Popup: disguised branch exact bytes — save-less truth + At Will, and
     // with no uses authored there is NO "use(s) left" counter (§57).
     expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Sea Hag 1 is Disguised</h3><p>Sea Hag 1 casts Disguise Self on itself via Illusory Appearance — te `disguised` armed for 14400 rounds (24 hours) (one merged clock). Save-less SELF cast: no one rolls a save (the row\'s "spell save DC 13" is the hag\'s caster stat). Truelook / inspection / dispel-magic GM-enforced. At Will — no uses limit.</p></div>');
-    // Zero-write census (#1026): only the te store exists — no uses store,
-    // no foreign te removal writes. That IS the gate-null proof end-to-end.
-    expect(Object.keys(store)).toEqual([TE_KEY]);
+    // Zero-write census (#1026): the te store + the B4-5e cast record only —
+    // no uses store, no foreign te removal writes. That IS the gate-null
+    // proof end-to-end.
+    expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
+    // B4-5e: the sea-hag's Illusory Appearance is a CAST face ("The hag
+    // casts <strong>Disguise Self</strong>"), so the proceeding press stamps
+    // the campaign lastSpellCast record (#789 shape; cold board cache →
+    // round 1) — the row's spell name is the record's spellName.
+    expect(store[CAST_KEY]).toEqual({ casterName: 'Sea Hag 1', spellName: 'Disguise Self', round: 1, timestamp: expect.any(Number) });
 
     // Press 2 — latch read off REAL store bytes, not an injected fixture (#949).
     const second = await press();
@@ -234,7 +244,8 @@ describe('MA-1449 honest triple press — save-less AT WILL zero-spend, real te 
     expect(store[TE_KEY]).toHaveLength(3);
     expect(expirations).toHaveLength(2);
     expect(logs.filter(l => l.type === 'ability_use')).toHaveLength(0);
-    expect(Object.keys(store)).toEqual([TE_KEY]);
+    // Re-grant re-stamps the SAME cast record (at will, still zero spend).
+    expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
     // Seam clock is round-counter only — never wall-clock (MANDATORY flag):
     // the re-grant arms the IDENTICAL stamp press-1's exact toEqual pins.
     expect(expirations[1]).toEqual(expirations[0]);

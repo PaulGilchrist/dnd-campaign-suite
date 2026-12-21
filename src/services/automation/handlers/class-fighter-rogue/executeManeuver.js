@@ -177,10 +177,35 @@ const RUNNER_STEPS = [
             await addExpiration({ attackerName: ctx.playerStats.name, targetName: ctx.playerStats.name, effects: [
                 { type: 'bait_and_switch_clear' }
             ], campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ctx.playerStats.name });
+            // Owner-rider B4-7b (Charter Class-C AUTO-WAVE — B4-7 follow-on #1,
+            // disengage-state family completion 2026-12-20): this leg IS the
+            // Disengage action (RAW: "take the Disengage action" — maneuvers.json
+            // ac_bonus_disengage), so the no_opportunity_attacks STATE rides
+            // alongside the event on the #839 base-click rider shape (byte-mirror
+            // of the verified bonusActionChoiceHandler.grantDisengage lane): the
+            // canonical self-target te row through writeTargetEffectsBucket (the
+            // 2026-12-01 owner ruling's canonical home for every targetEffects
+            // write) + the single until-start-of-next-turn expiry clock (round-
+            // seam channel, no game timers). UNCONDITIONAL within the leg — a
+            // gated skip would be the Class-A silent-fail-open shape (this row
+            // carries no declarative boolean to gate on; taking the Disengage
+            // action ALWAYS grants the state). The te is what RAW OA enforcement
+            // consumes (the opportunityTrigger engine / CharReactions
+            // buildProtectedRefusal); the event stays the Guardian disjunct's
+            // own read path.
+            const storedEffects = getRuntimeValue('campaign', 'targetEffects', ctx.campaignName) || [];
+            await writeTargetEffectsBucket([
+                ...storedEffects,
+                { target: ctx.playerStats.name, source: m.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+            ], ctx.campaignName);
+            addExpiration({ attackerName: ctx.playerStats.name, targetName: ctx.playerStats.name, effects: [
+                { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: m.name, target: ctx.playerStats.name },
+            ], campaignName: ctx.campaignName, rounds: undefined, expireOnCreatureName: ctx.playerStats.name });
             // PP173/#402 Wave 19: Evasive Footwork's RAW is "take the Disengage
             // action" (maneuvers.json ac_bonus_disengage) — stamp the
-            // Disengage-action EVENT alongside the existing state writes
-            // (common/disengageEvent.js — the 2024 Sentinel Guardian disjunct's
+            // Disengage-action EVENT alongside the state writes above (the
+            // baitAndSwitch AC trio + the B4-7b no_opportunity_attacks te;
+            // common/disengageEvent.js — the 2024 Sentinel Guardian disjunct's
             // read path). The pending-prompt seam; the bonus-action seam in
             // executeActionManeuvers.js stamps identically.
             stampDisengageActionEvent({ creatureName: ctx.playerStats.name, sourceName: m.name, campaignName: ctx.campaignName });

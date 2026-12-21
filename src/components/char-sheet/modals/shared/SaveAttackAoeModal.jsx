@@ -3,7 +3,7 @@ import { rollExpression, rollExpressionMaximized } from '../../../../services/di
 import { resolveScaling } from '../../../../services/combat/automation/automationExpressions.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { sendSavePrompt } from '../../../../services/combat/conditions/savePromptService.js';
-import { applyDamageToTarget, computeDamageAfterEvasion, computeDamageAfterResistancesWithDetails, addElementalAbsorptionResistances, hasEvasionForSave, normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
+import { applyDamageToTarget, computeDamageAfterEvasion, computeDamageAfterResistancesWithDetails, resolveSaveLaneDefenses, hasEvasionForSave, normalizeSaveType } from '../../../../services/rules/combat/applyDamage.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
@@ -168,18 +168,20 @@ function appliedDamageTotal(finalDamage, secondary) {
     return secondary ? finalDamage + secondary.finalDamage : finalDamage;
 }
 
-function getTargetDefenses(combatSummary, targetName, campaignName) {
-    const targetCreature = combatSummary.creatures.find(c => c.name === targetName);
-    // W8(a) owner ruling (2026-12-18): fold the armed Elemental Absorption
-    // (MA-0681) instance-resistance — the engine's NPC fold twin — into the save
-    // lane's local pre-reduction, so a save instance is halved exactly as the
-    // attack lane's canonical pipeline halves it. The applies at :151/:260 ride
-    // the pre-reduced + ignoreResistance:true convention WITH the
-    // preResistanceRawDamage marker so consumeElementalAbsorptionOnApply sees
-    // and consumes on save damage.
-    const resistances = addElementalAbsorptionResistances(targetCreature?.resistances || [], getRuntimeValue(targetName, 'activeBuffs', campaignName));
-    const immunities = targetCreature?.immunities || [];
-    const targetChar = (combatSummary.creatures?.filter(c => c.type === 'player') || []).find(c => c.name === targetName);
+// B2-8 owner ruling (2026-12-20): the save lane's local pre-reduction folds the
+// FULL canonical runtime source list (resolveSaveLaneDefenses — the W8(a)
+// armed-absorption fold extended with aura resistances + Silence thunder
+// immunity + the NPC absorption channel): the same readers, merge order, and
+// immunity-beats-resistance semantics the attack lane's canonical pipeline
+// uses. The applies at :151/:260 ride the pre-reduced + ignoreResistance:true
+// convention WITH the preResistanceRawDamage marker so
+// consumeElementalAbsorptionOnApply sees and consumes on save damage.
+// auraCharacters = the FULL-stat party list (the component prop) — the aura
+// fold consults the holders' computedStats; the combatSummary player stubs
+// carry none (CLA-237 family) and the fold would be inert on them.
+async function getTargetDefenses(combatSummary, target, campaignName, auraCharacters) {
+    const { resistances, immunities } = await resolveSaveLaneDefenses({ creature: target, campaignName, characters: auraCharacters });
+    const targetChar = (combatSummary.creatures?.filter(c => c.type === 'player') || []).find(c => c.name === target.name);
     return { resistances, immunities, evasionEffects: targetChar?.computedStats?.evasionEffects };
 }
 
@@ -215,7 +217,7 @@ function logCarefulSpellExemption({ campaignName, playerStats, targetName, saveT
 // charmed" rows (Performer Maestro's Beguiling Song). Sequenced to match
 // saveProcessing.applySaveDamage: primary → secondary → grant.
 async function resolveNpcTarget(ctx) {
-    const { action, targetName, target, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, pushFeet, slowedClauses, bothOutcomesClause } = ctx;
+    const { action, targetName, target, combatSummary, characters, resolvedDamage, damageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, pushFeet, slowedClauses, bothOutcomesClause, auraCharacters } = ctx;
     const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);
     const isSoulstitchProtected = hasSoulstitchProtection(targetName, playerStats.name, campaignName);
 
@@ -257,7 +259,7 @@ async function resolveNpcTarget(ctx) {
         empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = rollDamageFormula(targetDamageFormula, overchannelActive);
     const rawDamage = damageRoll?.total ?? 0;
-    const { resistances, immunities, evasionEffects } = getTargetDefenses(combatSummary, targetName, campaignName);
+    const { resistances, immunities, evasionEffects } = await getTargetDefenses(combatSummary, target, campaignName, auraCharacters);
     const normalizedSaveType = normalizeSaveType(saveType);
     const evasionActive = hasEvasionForSave(evasionEffects, normalizedSaveType);
     const damageAfterSave = computeDamageAfterEvasion(rawDamage, success, dcSuccess, evasionActive);
@@ -1691,6 +1693,7 @@ function SaveAttackAoeModal({
     // CLA-124/125: full computed characters (computedStats.evasionEffects from
     // rolled features) — the ONLY source evasion eligibility can be resolved
     // from for PC targets (combatSummary player entries are minimal stubs).
+    // B2-8: also the aura-fold characters source for the NPC save fold.
     characters,
     campaignName,
     // W10(a) spend-on-confirm: the resolved shape rides the payload (the
@@ -1894,7 +1897,12 @@ function SaveAttackAoeModal({
 
         const results = [];
         const prompts = [];
-        const characters = combatSummary.creatures.filter(c => c.type === 'player');
+        // B2-8: the combatSummary player stubs feed the ctx's engine-apply
+        // characters option (CLA-237 family — the stubs carry no
+        // computedStats); the FULL-stat characters prop rides ctx as
+        // auraCharacters so the NPC fold can consult the aura holders'
+        // computedStats (the aura fold is inert on the stubs).
+        const summaryCharacters = combatSummary.creatures.filter(c => c.type === 'player');
         const scalingEntry = resolveScaling(playerStats, action.automation?.scaling);
         const resolvedDamage = scalingEntry?.damage || damage;
 
@@ -1931,7 +1939,7 @@ function SaveAttackAoeModal({
             // type-less targets auto-roll on the monster branch (the former
             // `type === 'npc'` allowlist misrouted both into the PLAYER prompt).
             const isNpc = target.type !== 'player';
-            const ctx = { action, targetName, target, combatSummary, characters, resolvedDamage, damageType, secondaryDamage, secondaryDamageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, heightenTarget, coronaDisadvantage, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant };
+            const ctx = { action, targetName, target, combatSummary, characters: summaryCharacters, resolvedDamage, damageType, secondaryDamage, secondaryDamageType, saveType, saveDc, dcSuccess, radiantSoulChaMod, radiantSoulTarget, radiantSoulFlagKey, empoweredEvocationIntMod, empoweredEvocationTarget, overchannelActive, heightenTarget, coronaDisadvantage, isCarefulSpell, isCarefulAlly, pullMarkerEffect, logSaveSuccess, playerStats, campaignName, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, auraCharacters: characters };
 
             if (isNpc) {
                 results.push(await resolveNpcTarget(ctx));
@@ -1954,7 +1962,7 @@ function SaveAttackAoeModal({
             await handleOverchannelSelfDamage(playerStats.name, campaignName,
                 { overchannelActive, overchannelUseCount, overchannelSpellLevel },
                 (entry) => { addEntry(campaignName, entry).catch((e) => { console.error('[SaveAttackAoeModal] Error logging overchannel self-damage:', e); }); },
-                characters);
+                summaryCharacters);
         }
 
         // CLA-321: Soulstitch protection lasts only for the cast that wrote the stamp.
@@ -1964,7 +1972,7 @@ function SaveAttackAoeModal({
         armZoneTargets({ zoneTe, selectedNames, casterName: playerStats.name, actionName: action.name, saveDc, saveType, campaignName });
 
         return { results, prompts };
-    }, [campaignName, action, playerStats, damage, damageType, secondaryDamage, secondaryDamageType, radiantSoulChaMod, empoweredEvocationIntMod, dcSuccess, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, overchannelActive, overchannelUseCount, overchannelSpellLevel, pullMarkerEffect, logSaveSuccess, storeLastAttack, zoneTe, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant]);
+    }, [campaignName, action, playerStats, damage, damageType, secondaryDamage, secondaryDamageType, radiantSoulChaMod, empoweredEvocationIntMod, dcSuccess, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, overchannelActive, overchannelUseCount, overchannelSpellLevel, pullMarkerEffect, logSaveSuccess, storeLastAttack, zoneTe, saveConditions, sleepStaging, stagedParalysis, stagedPetrify, pushFeet, slowedClauses, weakeningBreath, acPenaltyClause, speedZeroClause, speedReduceClause, bothOutcomesClause, tempHpGrant, conditionDurationNote, saveVariant, characters]);
 
     function logSoulstitchAutoSave({ campaignName, playerStats, actionName, targetName, detail, saveBonus }) {
         addEntry(campaignName, {

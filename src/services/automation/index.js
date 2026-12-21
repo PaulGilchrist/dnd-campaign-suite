@@ -173,7 +173,6 @@ import { handle as handleArcaneVigor } from './handlers/spells/arcaneVigorHandle
 import { handle as handlePortent } from './handlers/class-wizard/portentHandler.js';
 import { handle as handleExpertDivination } from './handlers/class-wizard/expertDivinationHandler.js';
 import { handle as handleThirdEye } from './handlers/class-wizard/thirdEyeHandler.js';
-import { handle as handleSoulstitchSpells } from './handlers/class-wizard/soulstitchSpellsHandler.js';
 import { handle as handleSculptSpells } from './handlers/class-wizard/sculptSpellsHandler.js';
 import { handle as handleOverchannel } from './handlers/class-wizard/overchannelHandler.js';
 import { handle as handleIllusorySelf } from './handlers/class-wizard/illusorySelfHandler.js';
@@ -262,7 +261,7 @@ import { handle as handlePrismaticSpray } from './handlers/spells/prismaticSpray
 import { handle as handlePassWithoutTrace } from './handlers/buffs/passWithoutTraceHandler.js';
 import { applyPassWithoutTraceEffect } from '../../services/rules/features/passWithoutTraceService.js';
 import { handle as handleProtectionFromEvilAndGood, applyProtectionFromEvilAndGood, isProtectionFromEvilAndGoodActive, isCreatureWarded } from './handlers/buffs/protectionFromEvilAndGoodHandler.js';
-import { handle as handleResistance, applyResistance as applyResistanceEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
+import { handle as handleResistance, applyResistance as applyResistanceEffect, applyResistanceSaveBonus as applyResistanceSaveBonusEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
 import { handle as handleRayOfEnfeeblement } from './handlers/spells/rayOfEnfeeblementHandler.js';
 import { handle as handleCompelledDuel, checkCompelledDuelAttackExpiry } from './handlers/spells/compelledDuelHandler.js';
 import { handle as handleSanctuary, isSanctuaryActive, endSanctuary, getSanctuaryTarget } from './handlers/spells/sanctuaryHandler.js';
@@ -488,7 +487,6 @@ const HANDLER_MAP = {
                 portent: handlePortent,
                  expert_divination: handleExpertDivination,
                  third_eye: handleThirdEye,
-                  soulstitch_spells: handleSoulstitchSpells,
                    overchannel: handleOverchannel,
                      illusory_self: handleIllusorySelf,
                      illusory_reality: handleIllusoryReality,
@@ -619,7 +617,7 @@ const HANDLER_MAP = {
 export {
     applyAidEffect, applyBaneEffect, applyBlessEffect, applyGreaterRestorationEffect, applyHeroesFeastEffect, applyLesserRestorationEffect,
     applyLongstriderEffect, applyMageArmorEffect, applyProtectionFromEvilAndGood, applyProtectionFromEnergyHandler, applyProtectionFromPoisonHandler,
-    applyRemoveCurseEffect, applyBoonOfEnergyResistance, applyWeaponMasteryChoice, applyWeaponKindMastery, applyResistanceEffect,
+    applyRemoveCurseEffect, applyBoonOfEnergyResistance, applyWeaponMasteryChoice, applyWeaponKindMastery, applyResistanceEffect, applyResistanceSaveBonusEffect,
     applyStoneSkinHandler, isProtectionFromEvilAndGoodActive, isCreatureWarded, isProtectionFromPoisonActive,
     applyDeathWardEffect, isDeathWardActive,
     getStoneSkinDamageTypes, getResistanceDamageType,

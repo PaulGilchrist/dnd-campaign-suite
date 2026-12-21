@@ -45,12 +45,17 @@ import {
   doublePrimaryDiceCount,
   selfBuffRounds,
   endSelfBuffOnTrigger,
+  selfBuffCastSpellName,
 } from './monsterSelfBuff.js';
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
 const TE_KEY = 'campaign|targetEffects|test-campaign';
+// B4-5e: the cast-event record key — the duergar rows must NEVER write it
+// (innate state applications, not spell casts; see monsterSelfBuff.js
+// stampSelfBuffCastFace).
+const CAST_KEY = 'campaign|lastSpellCast|test-campaign';
 const usesKey = (name) => `${name}|monsterSpellUses|test-campaign`;
 const expKey = (name) => `${name}|pendingExpirations|test-campaign`;
 
@@ -243,6 +248,11 @@ describe('MA-0655/0658 honest triple press — store-faithful: grant → already
     });
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining(popupPhrase));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('0 use(s) left'));
+    // B4-5e zero-stamp pin: the duergar rows are INNATE state applications
+    // ("magically increases/turns invisible" — the Invisibility row's
+    // "casts a spell" is the ENDER clause, not a cast claim), so the
+    // cast-event gate record is NEVER written on this lane.
+    expect(store[CAST_KEY]).toBeUndefined();
 
     // Press 2 — te latch read off REAL store bytes; latch wins before the
     // now-exhausted uses gate (storedUses comes from the store too).
@@ -388,5 +398,45 @@ describe('MA-0658 endSelfBuffOnTrigger ender consumer (sole owner — cited x7 b
     expect(await endSelfBuffOnTrigger({ campaignName: 'test-campaign', monsterName: monster, effectKey: 'invisible', trigger: 'attack', actionName: 'War Pick', deps: {} })).toBe(false);
     expect(store).toEqual({ [TE_KEY]: [{ target: monster, effect: 'invisible', source: 'Drow Mage 1' }] });
     expect(logs).toHaveLength(0);
+  });
+});
+
+describe('B4-5e whole-DB cast-face census — every on-disk monster_self_buff row classified (the 5 cast rows stamp; the 7 innate rows do not)', () => {
+  it('copy-claim derivation: the five "casts [the] <strong>Spell</strong>" rows derive their exact spell name; the seven innate rows (two carrying the "casts a spell" ENDER clause) derive null', () => {
+    const rows = [];
+    for (const m of monstersData) {
+      for (const arr of [m.actions, m.legendary_actions]) {
+        for (const a of (arr || [])) {
+          if (a?.automation?.type === 'monster_self_buff') rows.push({ key: `${m.index}/${a.name}`, row: a });
+        }
+      }
+    }
+    expect(rows).toHaveLength(12);
+    // CAST face — the row copy claims the cast; the stamp inherits the
+    // copy's claim (the B4-5 COPY-VS-RAW precedent). Per-lane behavioral
+    // pins own the exact record (imp/quasit/sprite/sea-hag/ghost tests).
+    const cast = rows.filter(r => selfBuffCastSpellName(r.row));
+    expect(cast.map(r => `${r.key}=${selfBuffCastSpellName(r.row)}`).sort()).toEqual([
+      'ghost/Ethereality=Ethereality',
+      'imp/Invisibility=Invisibility',
+      'quasit/Invisibility=Invisibility',
+      'sea-hag/Illusory Appearance=Disguise Self',
+      'sprite/Invisibility=Invisibility',
+    ].sort());
+    // INNATE face — "magically …" state applications; stamping these would
+    // fabricate a spell-cast trigger event (a non-cast is not a cast).
+    // duergar/Invisibility + green-hag carry the ender-clause trap
+    // ("casts a spell") — zero-stamp pinned behaviorally by this file's
+    // triple press + the green-hag lane pin.
+    const inert = rows.filter(r => !selfBuffCastSpellName(r.row));
+    expect(inert.map(r => r.key).sort()).toEqual([
+      'duergar/Enlarge',
+      'duergar/Invisibility',
+      'empyrean/Bolster',
+      'green-hag/Invisible Passage',
+      'succubus-incubus/Etherealness',
+      'will-o-wisp/Invisibility',
+      'ziz/Blinding Ascent',
+    ].sort());
   });
 });

@@ -9,7 +9,7 @@ function resolvePoolDice(auto, resolvedExpression, playerStats, prof, level) {
     let dieType = null
     if (explicitDicePool) {
         pool = evaluateAutoExpression(resolvedExpression, playerStats, prof, level)
-        dieType = auto.dieType || 6
+        dieType = auto.dieType
     } else if (diceMatch) {
         pool = parseInt(diceMatch[1], 10)
         dieType = parseInt(diceMatch[2], 10)

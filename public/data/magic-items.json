@@ -6161,7 +6161,6 @@
               },
               "bonuses": {
                      "ac_bonus": "Dexterity modifier (when not wearing armor)",
-                     "saving_throw_bonus": 2,
                      "spell_attack_bonus": 2
               }
        },
@@ -6217,8 +6216,7 @@
                      "dim_light_radius": 120
               },
               "bonuses": {
-                     "ac_bonus": 1,
-                     "saving_throw_bonus": 1
+                     "ac_bonus": 1
               }
        },
        {

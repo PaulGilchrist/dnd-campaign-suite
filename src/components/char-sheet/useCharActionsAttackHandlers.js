@@ -123,7 +123,14 @@ export default function useCharActionsAttackHandlers({
         // wrap, never cleared by bonus-action lanes so one Attack action can arm
         // multiple FP options.
         if (attack?.type !== 'Bonus Action') {
-            setRuntimeValue(playerName, '_attackActionTakenRound', getCurrentCombatRound(campaignName), campaignName);
+            // B5-1 convergence (2026-12-20): canonical { round, activeCreature }
+            // record (activeCreature = the HOLDER, FT-082 / markOncePerTurn twin) —
+            // the CLA-143 readers (bonusActionAttackHandler Pole Strike gate ·
+            // useCharActionsAutomation after_attack_action gate · grappler
+            // Punch-and-Grab gate) read stored.round with the NaN-GATE fail-closed
+            // matrix. Re-stamping same-round (Action Surge) is idempotent — the
+            // key does not end in _usedRound, so the server latch guard never fires.
+            setRuntimeValue(playerName, '_attackActionTakenRound', { round: getCurrentCombatRound(campaignName), activeCreature: playerName }, campaignName);
         }
         // CLA-405: a Bonus Action attack row resolves a Bonus Action — arm the
         // Fleet Step (lv11+ 2024 Open Hand Monk) Step-of-the-Wind grant for the
@@ -134,7 +141,8 @@ export default function useCharActionsAttackHandlers({
             // (normalizeAutoDamage), so the featureRiders-grappler consumer needs
             // this press-time stamp to exclude BA unarmed strikes from
             // Punch and Grab's "part of the Attack action" gate.
-            setRuntimeValue(playerName, '_bonusActionAttackRound', getCurrentCombatRound(campaignName), campaignName);
+            // B5-1 convergence (2026-12-20): canonical { round, activeCreature } record.
+            setRuntimeValue(playerName, '_bonusActionAttackRound', { round: getCurrentCombatRound(campaignName), activeCreature: playerName }, campaignName);
             grantFleetStep(playerStats, campaignName, attack?.name, attack?.automation)
                 .catch((e) => { console.error('[useCharActionsAttackHandlers:fleet-step]', e); });
         }
@@ -192,24 +200,43 @@ export default function useCharActionsAttackHandlers({
     }
 
     // CLA-274: returns true when the click was refused (popup shown, no roll).
+    // B5-1 single-shape reads (2026-12-20): both Psychic Blade round keys are the
+    // canonical { round, activeCreature } records (the writers below stamp them);
+    // each resolves to a provably finite round (the null leg = 0 — never stamped).
+    // A corrupt face resolves NON-FINITE and the OLD bare reads were inconsistent —
+    // the second-blade gate's `=== currentRound` read FALSE on NaN (FAILED OPEN,
+    // allowing a second blade off a corrupt latch); the attack-round gate's
+    // `!== currentRound` happened to refuse. FAIL CLOSED: loud console.error + the
+    // gate's own refusal popup (the NaN leg rides the combined condition so the
+    // popup is not duplicated) — zero writes.
     function gatePsychicBladeAttack(attack) {
         if (!attack?.isPsychicBlade) return false;
         const currentRound = getCurrentCombatRound(campaignName);
         if (attack.type !== 'Bonus Action') {
-            setRuntimeValue(playerName, PSY_BLADE_ATTACK_ROUND_KEY, currentRound, campaignName);
+            setRuntimeValue(playerName, PSY_BLADE_ATTACK_ROUND_KEY, { round: currentRound, activeCreature: playerName }, campaignName);
             return false;
         }
-        const secondBladeRound = Number(getRuntimeValue(playerName, PSY_BLADE_SECOND_ROUND_KEY, campaignName) ?? 0);
-        if (secondBladeRound === currentRound) {
+        const secondBladeLatch = getRuntimeValue(playerName, PSY_BLADE_SECOND_ROUND_KEY, campaignName);
+        const secondBladeRound = Number(secondBladeLatch == null ? 0 : secondBladeLatch.round);
+        if (!Number.isFinite(secondBladeRound)) {
+            console.error('[useCharActionsAttackHandlers] Refusing Psychic Blade second-blade gate — stored round latch is not a finite number:', playerName, PSY_BLADE_SECOND_ROUND_KEY);
+        }
+        if (secondBladeRound === currentRound || !Number.isFinite(secondBladeRound)) {
             setPopupHtml('<b>Psychic Blade</b><br/>You have already attacked with your second psychic blade this turn. The blade vanishes after the attack — manifest a new one with the Attack action on your next turn.<br/><span class="dice-roll-hint">click to dismiss</span>');
             return true;
         }
-        const bladeAttackedRound = Number(getRuntimeValue(playerName, PSY_BLADE_ATTACK_ROUND_KEY, campaignName) ?? 0);
+        const bladeLatch = getRuntimeValue(playerName, PSY_BLADE_ATTACK_ROUND_KEY, campaignName);
+        const bladeAttackedRound = Number(bladeLatch == null ? 0 : bladeLatch.round);
+        if (!Number.isFinite(bladeAttackedRound)) {
+            console.error('[useCharActionsAttackHandlers] Refusing Psychic Blade attack-round gate — stored round latch is not a finite number:', playerName, PSY_BLADE_ATTACK_ROUND_KEY);
+        }
+        // NaN !== currentRound is true, so the corrupt leg already refuses here
+        // (fail-closed) — the loud error above is the only addition.
         if (bladeAttackedRound !== currentRound) {
             setPopupHtml('<b>Psychic Blade</b><br/>Your Psychic Blades manifest when you take the Attack action or make an Opportunity Attack. Attack with your manifested blade before making the second-blade bonus attack.<br/><span class="dice-roll-hint">click to dismiss</span>');
             return true;
         }
-        setRuntimeValue(playerName, PSY_BLADE_SECOND_ROUND_KEY, currentRound, campaignName);
+        setRuntimeValue(playerName, PSY_BLADE_SECOND_ROUND_KEY, { round: currentRound, activeCreature: playerName }, campaignName);
         return false;
     }
 

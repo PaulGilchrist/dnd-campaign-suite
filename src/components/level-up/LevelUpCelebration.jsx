@@ -178,9 +178,19 @@ export default function LevelUpCelebration({ campaignName, characters, armed, on
                                 )}
                             </div>
                         ))}
-                        <div className="level-up-prompt">
-                            Open the wizard to choose your new features.
-                        </div>
+                        {/* B7-B #48: the prompt copy instructs the reader to
+                            open the wizard — it rides the SAME guard as the
+                            Open-wizard button it describes, so a future
+                            per-character permission layer (characterPermissions
+                            PLANNED LAYER 2) that hides the door also retires
+                            the instruction. Today canEditCharacter() is
+                            unconditionally true, so the copy is byte-present
+                            on every render exactly as before. */}
+                        {canOpenWizard && (
+                            <div className="level-up-prompt">
+                                Open the wizard to choose your new features.
+                            </div>
+                        )}
                         <button type="button" className="level-up-dismiss" onClick={dismissAll}>Continue</button>
                     </div>
                 </div>

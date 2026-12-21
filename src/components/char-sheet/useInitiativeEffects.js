@@ -23,6 +23,12 @@ const CONCENTRATION_SOURCE_EFFECTS = [
     ['Ray of Enfeeblement', 'ray_of_enfeeble_debuff'],
     ['Compelled Duel', 'compelled_duel'],
     ['Resistance', 'resistance_damage_reduction'],
+    // B1-3 (owner ruling 2026-12-20): the 2014/5e Resistance lane's te — the
+    // SAME spell name concentrates, so both rows match together (each is a
+    // source+effect-keyed no-op for the other ruleset's bucket). This lane
+    // nulls concentration WITHOUT the generic cleanup sweep, so without this
+    // row the 2014 d4 te would orphan-badge past the initiative seam.
+    ['Resistance', 'resistance_save_bonus'],
 ];
 
 const LATE_CONCENTRATION_SOURCE_EFFECTS = [

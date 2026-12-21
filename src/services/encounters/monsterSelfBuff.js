@@ -23,6 +23,69 @@ import { writeTargetEffectsBucket } from '../combat/conditions/targetEffectsBuck
 import { monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalLog, buildAbilitySaveRefusalPopup } from './monsterAbilityUses.js';
 import { setTempHp } from '../automation/handlers/buffs/tempHpService.js';
 import { getCombatContext } from '../rules/combat/damageUtils.js';
+import { getCombatSummary } from './combatData.js';
+
+// B4-5e (Class-C family extension of B4-5's cast-event stamp — follow-on #1):
+// the monster SELF-BUFF lane's CAST face. MA-1019 migrated the imp
+// "Invisibility" OFF the utility/advisory cast lane (monsterUtilitySpellCast)
+// ONTO this seam — te + clock + enders, REAL state — but the lane stamped
+// NOTHING, so the creature_within_5ft_casts_spell trigger gate
+// (reactionDamageHandler.js gateNearbySpellCast — the Mage Slayer face)
+// stayed blind to a genuine monster spell cast. Same campaign-level
+// lastSpellCast record the utility/lair/legendary seams stamp (B4-5), the
+// central PC seam (#789) and the feature-action lane (B4-6); the gate legs
+// are creature-kind-agnostic (readFreshSpellCastCaster reads casterName +
+// the round-seam staleness guard), so a monster caster satisfies them as a
+// PC stamp does. CAST FACE ONLY (#789's principle read in reverse — "a
+// non-cast is not a cast"; the B4-5 lair-lane precedent): the row's OWN copy
+// claim is the authority (the stamp inherits the copy's claim — the B4-5
+// COPY-VS-RAW note). A row whose description claims "casts [the]
+// <strong>Spell</strong>" is a genuine spell cast (imp/quasit/sprite
+// "Invisibility", sea-hag "Disguise Self", ghost "Ethereality"); the seven
+// innate rows (duergar Enlarge/Invisibility, green-hag Invisible Passage,
+// succubus Etherealness, wisp, Ziz Blinding Ascent, Empyrean Bolster —
+// "magically …" state applications, TWO of them carrying the "casts a
+// spell" ENDER clause that is NOT a cast claim) stamp NOTHING — a
+// fabricated cast record would fire the gate on a non-cast. Refusals return
+// above the tail and stamp nothing (a blocked cast is not a cast). Round
+// from the SYNC cached board (getCombatSummary; cold cache degrades to round
+// 1, the documented round-1 aliasing residual). Key literal MIRRORED per
+// the monsterUtilitySpellCast.js / monsterLairActions.js B4-5 precedent;
+// 'lastSpellCast' is registered in CAMPAIGN_KEYS so the SSE echo adopts
+// campaign-level on every tab.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+// Cast-face derivation: "casts [the] <strong>SpellName</strong>" — the
+// disk's spell-name markup convention on the lane's five cast rows. The
+// ender clause "casts a spell" (duergar/green-hag rows) carries neither the
+// markup nor a named spell, so it cannot match. Exported so the whole-DB
+// sweep census (monsterSelfBuff.test.js) classifies every on-disk row.
+const SELF_BUFF_CAST_CLAIM = /\bcasts(?:\s+the)?\s+<strong>([^<]+)<\/strong>/i;
+
+export function selfBuffCastSpellName(action) {
+  const match = SELF_BUFF_CAST_CLAIM.exec(String(action?.description || ''));
+  return match ? match[1] : null;
+}
+
+function stampMonsterSelfBuffSpellCast({ monsterName, spellName, campaignName, setRV }) {
+  setRV('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: monsterName,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
+
+// §45 complexity-ceiling hoist (the file's house idiom + the lair-lane
+// recordLairAdvisoryCast precedent): the B4-5e cast-face tail — derivation
+// + guard + stamp behind ONE resolver statement. Innate faces stamp NOTHING
+// (a non-cast is not a cast); setRV resolves through the same deps-
+// injection idiom as the rest of the lane's writes.
+function stampSelfBuffCastFace({ action, monsterName, campaignName, deps = {} }) {
+  const spellName = selfBuffCastSpellName(action);
+  if (!spellName) return;
+  stampMonsterSelfBuffSpellCast({ monsterName, spellName, campaignName, setRV: deps.setRuntimeValue || setRuntimeValue });
+}
 
 export function isMonsterSelfBuffRow(row) {
   return row?.automation?.type === 'monster_self_buff' && !!row.automation.effect;
@@ -360,6 +423,10 @@ export async function resolveMonsterSelfBuffRow({ action, monsterName, campaignN
   }
   await log(campaignName, buildSelfBuffGrantLog({ monsterName, action, effectKey, rounds }));
   await logBolsterGrants({ action, monsterName, campaignName, rounds, thp, radiusFt, allyNames, log });
+  // B4-5e: the cast-event stamp rides AFTER the grant logs (the #789/B4-5
+  // idiom — a logging failure never loses the gate's trigger record) and
+  // ONLY on the cast face; the innate rows stamp nothing.
+  stampSelfBuffCastFace({ action, monsterName, campaignName, deps });
   setPopupHtml(buildSelfBuffPopup({ monsterName, action, effectKey, rounds, remaining }));
   return { resolved: true, effectKey, rounds, remaining, thp, allyNames };
 }

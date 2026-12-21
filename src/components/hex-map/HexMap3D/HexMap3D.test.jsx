@@ -265,6 +265,12 @@ describe('HexMap3D', () => {
         expect(screen.queryByText('Loading 3D map…')).not.toBeInTheDocument();
         expect(buildMapMock).not.toHaveBeenCalled();
         expect(spy).toHaveBeenCalled();
+        // B7-B #45: the rejected-init leg must RELEASE the scene — a late
+        // throw leaves the WebGLRenderer allocated (hex3dScene.js:521) and an
+        // undisposed context is the renderer-leak class (the browser's
+        // ~16-context cap starves later mounts). Exactly one dispose: the
+        // component stays mounted here, so the unmount cleanup adds none.
+        expect(disposeMock).toHaveBeenCalledTimes(1);
         spy.mockRestore();
     });
 

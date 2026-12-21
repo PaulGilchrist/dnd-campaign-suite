@@ -101,7 +101,7 @@ vi.mock('./postCastRiderService.js', () => ({
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve(null)),
   triggerSpellThief: vi.fn(() => Promise.resolve(null)),
   triggerBewitchingMagic: vi.fn(() => Promise.resolve(null)),
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve([])),
+  triggerSculptSpells: vi.fn(() => Promise.resolve([])),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }))
@@ -250,7 +250,7 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
     rider.getEmpoweredEvocationFeatures.mockReturnValue([])
     rider.getEmpoweredEvocationIntModifier.mockReturnValue(0)
     rider.triggerPostCastRiderSaves.mockReturnValue(Promise.resolve(null))
-    rider.triggerSoulstitchSpells.mockReturnValue(Promise.resolve([]))
+    rider.triggerSculptSpells.mockReturnValue(Promise.resolve([]))
     rider.triggerSpellThief.mockReturnValue(Promise.resolve(null))
     rider.triggerBewitchingMagic.mockReturnValue(Promise.resolve(null))
     healRider.triggerPostCastSelfHeals.mockReturnValue(Promise.resolve())
@@ -325,7 +325,7 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
     // Reference transport, not a clone.
     expect(result.automationPopup.payload.playerStats).toBe(services.playerStats)
     // The merged fullSpell (not the raw payload) reaches the deepest collaborator.
-    expect(rider.triggerSoulstitchSpells).toHaveBeenCalledWith(expectedFullSpell, expectedMetaCtx, services.playerStats, CAMPAIGN, MAP)
+    expect(rider.triggerSculptSpells).toHaveBeenCalledWith(expectedFullSpell, expectedMetaCtx, services.playerStats, CAMPAIGN, MAP)
     // CLA-389: the modal lane paid the slot and still ran the post-cast block;
     // CLA-134: the cast-time metaCtx stamp (finalFormula + featsOfChaosArmedAtCast)
     // is the transport riders receive.

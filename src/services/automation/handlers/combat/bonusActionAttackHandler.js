@@ -6,6 +6,8 @@ import { MELEE_REACH_FEET } from '../../../combat/baseCombatActions.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import { addExpiration } from '../../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js';
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 function slug(name) {
@@ -75,7 +77,18 @@ async function checkPolearmRequirement(action, playerStats, campaignName, logRef
 
     const cs = await getCombatContext(campaignName);
     const currentRound = Number(cs?.round ?? 0);
-    const armedRound = Number(getRuntimeValue(playerStats.name, '_attackActionTakenRound', campaignName) ?? 0);
+    // B5-1 single-shape read (2026-12-20): the CLA-143 arm marker is the
+    // canonical { round, activeCreature } record (the useCharActionsAttackHandlers
+    // writer stamps it); the null leg = 0 (never armed, finite by contract). A
+    // corrupt face resolves NON-FINITE — the OLD `Number(... ?? 0)` read already
+    // failed CLOSED here (`NaN > 0` is false → the gate refuses), but SILENTLY.
+    // FAIL CLOSED + loud: console.error naming the defect; the comparison is
+    // unchanged (a corrupt stamp can never satisfy `> 0 && === currentRound`).
+    const armedLatch = getRuntimeValue(playerStats.name, '_attackActionTakenRound', campaignName);
+    const armedRound = Number(armedLatch == null ? 0 : armedLatch.round);
+    if (!Number.isFinite(armedRound)) {
+        console.error('[bonusActionAttackHandler] Pole Strike gate — stored _attackActionTakenRound is not a finite number:', playerStats.name);
+    }
     if (armedRound > 0 && armedRound === currentRound && lastAttack?.attackerName === playerStats.name) {
         return null;
     }
@@ -138,6 +151,27 @@ async function resolveDisengageLeg(action, playerStats, campaignName) {
     if (filtered.length !== conditions.length) {
         await setRuntimeValue(playerStats.name, 'activeConditions', filtered, campaignName);
     }
+    // Owner-rider B4-7 (adjudicated 2026-12-20, fixpass#839 follow-on): the
+    // no_opportunity_attacks STATE rides alongside the event — realizing the
+    // feat's DECLARED noOpportunityAttacks:true (2024 feats.json, Boon Of
+    // Speed → Escape Artist row, the only disengage_end_grappled row in the
+    // data; pre-fix the leg never read the declared field). This leg IS the
+    // Disengage action, and RAW Disengage ALWAYS grants no-OA until the start
+    // of your next turn, so the state write is the #839 base-click rider
+    // shape (byte-mirror of the verified bonusActionChoiceHandler.grantDisengage
+    // lane) and is NOT gated on the declarative boolean — a gated skip would
+    // silently downgrade RAW enforcement on any future row that omitted the
+    // field. The te is what RAW OA enforcement consumes (the opportunityTrigger
+    // engine / CharReactions buildProtectedRefusal); the event stays
+    // the Guardian disjunct's own read path.
+    const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    await writeTargetEffectsBucket([
+        ...storedEffects,
+        { target: playerStats.name, source: action.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+    ], campaignName);
+    addExpiration({ attackerName: playerStats.name, targetName: playerStats.name, effects: [
+        { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: playerStats.name },
+    ], campaignName, rounds: undefined, expireOnCreatureName: playerStats.name });
     // Census extension (owner ruling 2026-12-19): the Escape Artist feat's
     // bonus action TAKES THE DISENGAGE ACTION ("As a Bonus Action, you can
     // take the Disengage action, which also ends the Grappled condition on

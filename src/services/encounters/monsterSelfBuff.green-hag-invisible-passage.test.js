@@ -50,6 +50,10 @@ import monstersData from '../../../public/data/monsters.json';
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
 const TE_KEY = 'campaign|targetEffects|test-campaign';
 const USES_KEY = 'Green Hag 1|monsterSpellUses|test-campaign';
+// B4-5e: the cast-event record key — this lane must NEVER write it (Invisible
+// Passage is an innate state application, not a spell cast; see
+// monsterSelfBuff.js stampSelfBuffCastFace).
+const CAST_KEY = 'campaign|lastSpellCast|test-campaign';
 
 // Store-faithful runtime (#1137): plain KV semantics only — the REAL
 // registerTargetEffect/getActiveTargetEffect/spendMonsterAbilityUse run on
@@ -146,6 +150,11 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
     // Green-hag-only economy copy: at-will twins never render a uses note.
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('0 use(s) left (recharges after a short or long rest'));
+    // B4-5e zero-stamp pin: Invisible Passage is an INNATE state application
+    // ("The hag magically turns invisible until she attacks or casts a spell"
+    // — the ender clause is NOT a cast claim), so the cast-event gate record
+    // is NEVER written on this lane.
+    expect(store[CAST_KEY]).toBeUndefined();
 
     // Press 2 — already-active latch read off REAL store bytes (#949).
     const second = await press({});

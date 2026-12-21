@@ -152,7 +152,8 @@ function celestialStats(overrides = {}) {
 // the CLEAR_KEYS idiom on both rest lanes — it rides this mirror too.
 const SR_TARGET_EFFECT_KEYS = [
   'clairvoyant_combatant', 'pass_without_trace_bonus', 'blur', 'regenerate',
-  'beacon_of_hope', 'resistance_damage_reduction', 'barkskin', 'enhance_ability',
+  'beacon_of_hope', 'resistance_damage_reduction', 'resistance_save_bonus',
+  'barkskin', 'enhance_ability',
   'circle_of_power',
   'foresight', 'advantage_attacks', 'advantage_saves', 'advantage_abilities',
   'starry_form',

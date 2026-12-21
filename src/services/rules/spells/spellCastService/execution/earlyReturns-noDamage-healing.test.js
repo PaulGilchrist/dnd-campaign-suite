@@ -114,7 +114,7 @@ vi.mock('../../../../rules/spells/postCastRiderService.js', () => ({
   triggerBewitchingMagic: vi.fn(() => Promise.resolve()),
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve()),
   triggerSpellThief: vi.fn(() => Promise.resolve()),
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve()),
+  triggerSculptSpells: vi.fn(() => Promise.resolve()),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }));

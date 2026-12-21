@@ -67,6 +67,14 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
 
+// B2-4 charm-immunity-service-law: the oracle is mocked wholesale (false default)
+// so the handler's per-target gate consult never reaches the real getMonsterData
+// in this rejection-lane test env. The gate's immune/auto-success face is owned
+// by massSuggestionHandler.test.js; charmImmunity.test.js owns the oracle faces.
+vi.mock('../../../rules/features/charmImmunity.js', () => ({
+  isCharmedImmune: vi.fn(() => Promise.resolve(false)),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './massSuggestionHandler.js';

@@ -136,6 +136,21 @@ vi.mock('../../hooks/combat/useSpellPositionResolver.js', () => ({
 vi.mock('../../hooks/combat/useSpellCastExecutor.js', () => ({
     useSpellCastExecutor: vi.fn(() => ({ castAction: vi.fn() })),
 }));
+
+// B4-10 (pp127-lucky-prop-plumbing): the contextBuilder stub makes the FIRED
+// carrier deterministic — the lane's contract is what the carrier ADDS on top
+// of the builder's output (the CLA-216 Lucky arm) + what it passes THROUGH to
+// the builder (the lane's inputs — conditionAttackMode, the attacker-own-
+// condition face). The builder's internal folds are pinned by contextBuilder's
+// own suites. importOriginal keeps every other export real — CharReactions.jsx
+// already loads this module in every test of this file.
+vi.mock('../../services/automation/contextBuilder.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        buildAttackContext: vi.fn(async (args) => ({ attackName: args.attack.name })),
+    };
+});
 vi.mock('../../services/rules/core/spellDamageUtils.js', () => ({
     resolveSpellDamageAtLevel: vi.fn(),
     isAutoHitSpell: vi.fn(() => false),
@@ -150,6 +165,7 @@ import useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { chargeSlot } from '../../services/combat/chargeEconomy.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { CANNOT_ACT_REASON } from '../../services/combat/canTakeAction.js';
+import { buildAttackContext } from '../../services/automation/contextBuilder.js';
 
 const campaignName = 'test-campaign';
 
@@ -274,11 +290,10 @@ describe('CharReactions - Stand (Power Word Heal) click', () => {
 // executor for the reaction-spell cast paths. The hub (noSavePath.js) folds
 // it at the roll decision point (pinned in noSavePath.test.js); this pin owns
 // the delivery wiring — the carrier is attached, NOT fired here (#820
-// latch-theft law). This lane carries NEITHER conditionAttackMode NOR
-// conditionEffects (CharSheet owns both, outside this fence), so the
-// attacker-own-condition face and the CLA-216 Lucky triple are reported
-// follow-ons; the runtime-store forcedMode/advantageReason leg (Moonlight
-// Step / Blur) folds today.
+// latch-theft law). B4-10 (owner: "plumb the props"): BOTH conditionAttackMode
+// (the attacker-own-condition face — a blinded attacker's reaction spell
+// attack) AND conditionEffects (the CLA-216 Lucky arm) now ride the additive
+// props from CharSheet and the FIRED carrier folds them — pinned below.
 describe('CharReactions - PP127 carrier delivery', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -300,5 +315,69 @@ describe('CharReactions - PP127 carrier delivery', () => {
             expect.objectContaining({ name: 'Shocking Grasp' }),
             expect.objectContaining({ attackRollFlags: expect.any(Function) }),
         );
+    });
+
+    // B4-10 — the Lucky triple FOLDS on this lane: the fired carrier's output
+    // is the builder's ctx PLUS the armed triple, exact (no fabricated keys).
+    it('B4-10: the FIRED carrier folds the CLA-216 Lucky triple from the conditionEffects prop — exact keys', async () => {
+        const conditionEffects = { autoRerollForAttack: true, autoRerollCondition: 'roll_equals_1', autoRerollBonus: '1d4' };
+        render(<CharReactions {...createProps({ conditionEffects })} />);
+
+        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+
+        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+        const flags = await attackRollFlags();
+
+        expect(buildAttackContext).toHaveBeenCalledWith(expect.objectContaining({
+            attack: expect.objectContaining({ name: 'Shocking Grasp' }),
+            featRangeEffects: null,
+        }));
+        expect(flags).toEqual({
+            attackName: 'Shocking Grasp',
+            autoReroll: true,
+            autoRerollCondition: 'roll_equals_1',
+            autoRerollBonus: '1d4',
+        });
+    });
+
+    // B4-10 — the attacker-own-condition face FOLDS on this lane: the prop
+    // reaches the builder (the blinded-attacker disadvantage rides
+    // conditionAttackMode → the builder's forcedMode fold, the builder's own
+    // pinned lane). EXACT key assertion — the pre-B4-10 carrier omitted the
+    // key entirely.
+    it('B4-10: conditionAttackMode (attacker-own-condition face) threads into the builder call', async () => {
+        render(<CharReactions {...createProps({ conditionAttackMode: 'disadvantage' })} />);
+
+        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+
+        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+        await attackRollFlags();
+
+        expect(buildAttackContext).toHaveBeenCalledWith(expect.objectContaining({
+            conditionAttackMode: 'disadvantage',
+        }));
+    });
+
+    // B4-10 falsifier — the unarmed face: WITHOUT conditionEffects the carrier
+    // output is the builder's ctx byte-identical (applyAttackFeatureContext's
+    // absent-flag no-op); no triple key is ever fabricated.
+    it('B4-10: without conditionEffects the fired carrier fabricates NO triple key', async () => {
+        render(<CharReactions {...createProps()} />);
+
+        const flowProps = vi.mocked(useSpellMetamagicFlow).mock.calls.at(-1)[0];
+        const castAction = vi.mocked(useSpellCastExecutor).mock.results.at(-1).value.castAction;
+
+        flowProps.onExecute({ name: 'Shocking Grasp', level: 0 }, {});
+
+        const { attackRollFlags } = castAction.mock.calls.at(-1)[1];
+        const flags = await attackRollFlags();
+
+        expect(flags).toEqual({ attackName: 'Shocking Grasp' });
     });
 });

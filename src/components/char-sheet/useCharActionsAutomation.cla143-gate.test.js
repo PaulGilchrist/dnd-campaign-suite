@@ -65,7 +65,7 @@ function createHarness(armedRound) {
     const getRuntimeValue = vi.fn((charKey, key) => {
         if (key === 'activeBuffs') return [];
         if (key === 'focusPoints') return 20;
-        if (key === '_attackActionTakenRound') return armedRound;
+        if (key === '_attackActionTakenRound') return armedRound == null ? null : { round: armedRound, activeCreature: 'Disciplined_Monk' };
         if (key === 'lastActionSpellCast') return null;
         return undefined;
     });

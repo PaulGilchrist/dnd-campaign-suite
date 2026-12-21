@@ -19,7 +19,12 @@ export async function triggerSuggestion(spell, metaCtx, playerStats, campaignNam
     };
 
     try {
-        const result = await executeHandler(action, playerStats, campaignName, mapName);
+        // B2-4: metaCtx.characters — the caller's roster (App computedCharacters),
+        // transported like the stinking-cloud/charm-person lane and forwarded as
+        // the handler's 5th arg — the cast-time charm-immunity gate (W12(a)
+        // precedent). Undefined when the cast flow supplies no roster; the oracle
+        // then enforces the monster face (monsters.json) only.
+        const result = await executeHandler(action, playerStats, campaignName, mapName, metaCtx?.characters);
         return result;
     } catch (e) {
         console.error(`[suggestionService] Failed to execute ${spell.name} handler:`, e);

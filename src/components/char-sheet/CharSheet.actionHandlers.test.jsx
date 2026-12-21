@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharSheet from './CharSheet';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import rulesFactory from '../../services/rules/rulesFactory.js';
+import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { confirmPolymorphTransform } from '../../services/automation/handlers/spells/polymorphService.js';
 import { confirmShapechangeTransform } from '../../services/automation/handlers/spells/shapechangeService.js';
 import { applyAnimalShapes } from '../../services/automation/handlers/spells/animalShapesService.js';
@@ -296,6 +297,10 @@ beforeEach(() => {
   vi.mocked(confirmShapechangeTransform).mockResolvedValue({ ok: true });
   vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: true, results: [] });
   vi.mocked(confirmTruePolymorphTransform).mockResolvedValue({ ok: true });
+  // B4-6d: the cast-event stamp's round source (getCombatSummary) is
+  // mid-test-overridable in the B4-6d describe below — re-baseline the
+  // factory default every test (same leak class as the stubs above).
+  vi.mocked(getCombatSummary).mockReturnValue({ creatures: [] });
   props = createDefaultProps();
 });
 
@@ -698,6 +703,73 @@ describe('confirm-handler refusals surface as automation_info popups (Q14 #696 f
     const refusalCall = sharedPopupReturnValue.setPopupHtml.mock.calls
       .find(([payload]) => payload?.type === 'automation_info');
     expect(refusalCall[0].description).not.toMatch(/was applied\.|has been applied/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests — Animal Shapes cast-event stamp (B4-6d — PP169/#398 Wave 19, the
+// B4-6c follow-on #1): the CharSheet CAST face (handleAnimalShapesBeastConfirm
+// → applyAnimalShapes) stamps the campaign lastSpellCast record ONLY on the
+// {ok:true} proceeding face — the {ok:false} no_targets / aggregate-refusal
+// faces stamp NOTHING (B3-3's honest-refusal boundary). The gate-confirm
+// opener stamps nothing either (pinned in useSpellMetamagicFlow.animal-shapes-
+// replace.test.js — a Cancel after the opener must leave no phantom record).
+// ---------------------------------------------------------------------------
+
+describe('Animal Shapes cast-event stamp (B4-6d)', () => {
+  const castEventWrites = () => vi.mocked(setRuntimeValue).mock.calls.filter((c) => c[1] === 'lastSpellCast');
+
+  const confirmBeastSelection = async () => {
+    setPopup(sharedPopupReturnValue, {
+      type: 'animal_shapes_target_selection',
+      targets: [{ name: 'Ally One' }],
+      maxCR: 4,
+      campaignName: POPUP_CAMPAIGN,
+    });
+    await renderSheet();
+    const modalProps = await lastModalProps('./modals/AnimalShapesSelectionModal.jsx');
+    await act(async () => { await modalProps.onConfirm({ 'Ally One': BEAST }); });
+  };
+
+  it('the {ok:true} proceeding face stamps the campaign lastSpellCast record with the cached-board round', async () => {
+    vi.mocked(getCombatSummary).mockReturnValue({ creatures: [], round: 7 });
+    await confirmBeastSelection();
+
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    // Exactly ONE campaign cast record, the #789 shape, carrying the SYNC
+    // cached-board round (7, the override's) — the Mage Slayer gate
+    // (reactionDamageHandler gateNearbySpellCast) now sees the cast.
+    expect(castEventWrites()).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: CHARACTER, spellName: 'Animal Shapes', round: 7, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]]);
+  });
+
+  it('a cold board cache degrades the stamped round to 1 (the sync cached-board read never fetches)', async () => {
+    vi.mocked(getCombatSummary).mockReturnValue(null);
+    await confirmBeastSelection();
+
+    const writes = castEventWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0][2].round).toBe(1);
+  });
+
+  it('the {ok:false} no_targets face stamps NOTHING (B3-3 honest-refusal boundary)', async () => {
+    vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, reason: 'no_targets' });
+    await confirmBeastSelection();
+
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    expect(castEventWrites()).toHaveLength(0);
+  });
+
+  it('the {ok:false} aggregate-refusal face stamps NOTHING (B3-3 honest-refusal boundary)', async () => {
+    vi.mocked(applyAnimalShapes).mockResolvedValue({ ok: false, results: [{ ok: false, reason: 'no_target' }] });
+    await confirmBeastSelection();
+
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    expect(castEventWrites()).toHaveLength(0);
   });
 });
 

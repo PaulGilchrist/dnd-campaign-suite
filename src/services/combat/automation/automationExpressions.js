@@ -109,6 +109,26 @@ function getAllyHitDieSize(playerStats) {
     return 4
 }
 
+// B1-2 (2026-12-20): the martial_arts_die token resolves BOTH ruleset shapes
+// of the same concept — the dual-ruleset architecture, the subclasses/majors
+// precedent (same concept, field name differs by ruleset): the 2024 flat
+// `martial_arts_die` on the class_levels entry (public/data/2024/classes.json)
+// and the 5e `class_specific.martial_arts.dice_value` on the 5e class_levels
+// entry (public/data/classes.json). The 5e ladder per the 2014 PHB Monk table
+// (web-verified 2026-12-20): d4 L1-4 → d6 L5-10 → d8 L11-16 → d10 L17-20 —
+// the 2014 ladder tops at d10 (the d12 is the 2024 ladder's, d6@1 → d12@17);
+// dice_count is always 1 on disk and the expression authors the count (the
+// Deflect Missiles '1d[martial_arts_die] + DEX modifier'). Pre-fix, the read
+// took ONLY the flat 2024 field, so every 5e monk fell through to the default
+// — a flat d4 at EVERY level (the #872 token gap). The no-data default (4) is
+// the pinned pre-existing contract (a character with no martial-arts row).
+function resolveMartialArtsDie(currentEntry) {
+    if (currentEntry.martial_arts_die) return currentEntry.martial_arts_die
+    const diceValue = currentEntry.class_specific?.martial_arts?.dice_value
+    if (diceValue) return diceValue
+    return 4
+}
+
 function pickClassLevelEntry(classLevels, playerStats) {
     return classLevels[(playerStats.level || 1) - 1] || {}
 }
@@ -119,7 +139,7 @@ function buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry) {
         bardicDie: levelEntry.bardic_die || 6,
         superiorityDie: getSuperiorityDieSize(playerStats),
         psionicEnergyDie: getPsionicEnergyDieSize(playerStats),
-        martialArtsDie: currentEntry.martial_arts_die || 4,
+        martialArtsDie: resolveMartialArtsDie(currentEntry),
         favoredEnemy: currentEntry.favored_enemy || 0,
         allyHitDie: getAllyHitDieSize(playerStats),
     }
@@ -185,6 +205,19 @@ function buildDiceTokenPairs(v) {
         // NO pair — the token survives verbatim and the consumer's loud
         // refusal fires (healerKit/spellLevel idiom); never a fabricated value.
         ...(Number.isFinite(v.psionicEnergyDie) && v.psionicEnergyDie > 0 ? [[/psionic_energy_die/g, v.psionicEnergyDie]] : []),
+        // B1-2 (2026-12-20): the BRACKETED face folds FIRST (the pair list is
+        // order-significant). The data vocabulary authors '1d[martial_arts_die]'
+        // (the 5e Deflect Missiles redirectAttack declaration): the bracketed
+        // token must resolve to the die SIZE so the fold yields '1d6' —
+        // diceRoller's bracket idiom STRIPS '[...]' with its CONTENT
+        // (diceRoller.js:73/80/115), so a bare-token fold leaving '1d[6]' is
+        // parse junk the consumer's canRollExpression guard refuses. Folding
+        // the bracketed token keeps the authored shape rollable end-to-end
+        // (evaluateAutoExpression, the missile-throw leg's dice gate,
+        // rollExpression AND the crit doubled roll). The bare-token arithmetic
+        // face (2024 'monk_level + martial_arts_die') carries no brackets —
+        // it falls through to the pair below, byte-unchanged.
+        [/\[martial_arts_die\]/g, v.martialArtsDie],
         [/martial_arts_die/g, v.martialArtsDie],
         [/favored_enemy/gi, v.favoredEnemy],
         [/ally_hit_die/g, v.allyHitDie],

@@ -125,7 +125,7 @@ vi.mock('./postCastRiderService.js', () => ({
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve(null)),
   triggerSpellThief: vi.fn(() => Promise.resolve(null)),
   triggerBewitchingMagic: vi.fn(() => Promise.resolve(null)),
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve([])),
+  triggerSculptSpells: vi.fn(() => Promise.resolve([])),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }))
@@ -233,7 +233,7 @@ describe('spellCastService.js barrel — hub transport lane', () => {
     rider.getEmpoweredEvocationFeatures.mockReturnValue([])
     rider.getEmpoweredEvocationIntModifier.mockReturnValue(0)
     rider.triggerPostCastRiderSaves.mockReturnValue(Promise.resolve(null))
-    rider.triggerSoulstitchSpells.mockReturnValue(Promise.resolve([]))
+    rider.triggerSculptSpells.mockReturnValue(Promise.resolve([]))
     rider.triggerSpellThief.mockReturnValue(Promise.resolve(null))
     rider.triggerBewitchingMagic.mockReturnValue(Promise.resolve(null))
     healRider.triggerPostCastSelfHeals.mockReturnValue(Promise.resolve())

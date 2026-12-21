@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js';
 import { stampDisengageActionEvent } from '../../common/disengageEvent.js';
 
 async function applyPatientDefense({ action, auto, playerStats, playerName, campaignName, isHeightened, cost, currentFocus }) {
@@ -35,6 +36,27 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
 
     description += ` (${currentFocus - cost} Focus Points remaining).`;
 
+    // Owner-rider B4-7 (adjudicated 2026-12-20, fixpass#839 follow-on): the
+    // no_opportunity_attacks STATE rides alongside the event on BOTH Patient
+    // Defense branches — the #839 base-click rider shape (byte-mirror of the
+    // verified bonusActionChoiceHandler.grantDisengage lane): the canonical
+    // self-target te row through writeTargetEffectsBucket (the 2026-12-01
+    // owner ruling's canonical home for every targetEffects write) + the
+    // single until-start-of-next-turn expiry clock (round-seam channel, no
+    // game timers). The te is what RAW OA enforcement consumes (the
+    // opportunityTrigger engine / CharReactions buildProtectedRefusal); the
+    // event stays the Guardian disjunct's own read path. Unconditional within
+    // the branch — taking the Disengage action ALWAYS grants this state
+    // (RAW), byte-identical to every verified disengage grant lane.
+    const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    await writeTargetEffectsBucket([
+        ...storedEffects,
+        { target: playerName, source: action.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+    ], campaignName);
+    addExpiration({ attackerName: playerName, targetName: playerName, effects: [
+        { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: playerName },
+    ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+
     // Census extension (owner ruling 2026-12-19): Patient Defense grants the
     // Disengage action on BOTH branches ("Take Disengage as Bonus Action, or
     // expend 1 Focus Point for Disengage + Dodge") — this FP branch stamps the
@@ -66,6 +88,21 @@ async function applyPatientDefense({ action, auto, playerStats, playerName, camp
 }
 
 async function refusePatientDefenseDodge({ action, auto, playerName, campaignName, isHeightened, cost, currentFocus }) {
+    // Owner-rider B4-7 (adjudicated 2026-12-20, fixpass#839 follow-on): the
+    // no-FP branch STILL grants the Disengage action — the same state rider
+    // as the FP branch above (#839 base-click shape): self-target
+    // no_opportunity_attacks te + single until-start-of-next-turn expiry
+    // clock, realized BEFORE the event stamp so RAW OA enforcement sees the
+    // state the moment the bonus action resolves.
+    const storedEffects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
+    await writeTargetEffectsBucket([
+        ...storedEffects,
+        { target: playerName, source: action.name, effect: 'no_opportunity_attacks', value: null, duration: 'until_start_of_next_turn' },
+    ], campaignName);
+    addExpiration({ attackerName: playerName, targetName: playerName, effects: [
+        { type: 'remove_target_effect', effectKey: 'no_opportunity_attacks', source: action.name, target: playerName },
+    ], campaignName, rounds: undefined, expireOnCreatureName: playerName });
+
     // Census extension (owner ruling 2026-12-19): the no-FP branch STILL grants
     // the Disengage action (Disengage-only, no Dodge) — stamp the campaign-level
     // lastDisengageAction event ALONGSIDE the branch (common/disengageEvent.js).

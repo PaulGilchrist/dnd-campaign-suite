@@ -17,7 +17,8 @@
 //     because the wall is a §70 zero-consumer object: GM places it and
 //     adjudicates positioning/damage).
 import { addEntry } from '../ui/logService.js';
-import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getCombatSummary } from './combatData.js';
 import { MONSTER_RECHARGE_KEY, monsterRechargeGate, spendMonsterRecharge, buildRechargeRefusalPopup, buildRechargeRefusalLog } from './monsterRecharge.js';
 import { MONSTER_SPELL_USES_KEY, monsterAbilitySaveUsesGate, spendMonsterAbilityUse, buildAbilitySaveRefusalPopup, buildAbilitySaveRefusalLog } from './monsterAbilityUses.js';
 
@@ -119,6 +120,56 @@ function utilityPressGates(action, monsterName, getRV) {
   };
 }
 
+// B4-5 (owner ruling 2026-12-20 — "extend the stamp (the Wave 19 'any creature'
+// intent)"): the cast-event source extended to the monster UTILITY cast seam.
+// #789 stamps the campaign-level lastSpellCast record at the central PC cast
+// seam (execution/index.js executeSpellCast) and B4-6 at the feature-action
+// lane (blessHandler.js); this resolver — the MA-1014/MA-1016 utility/advisory
+// route (Ice Devil "Ice Wall", Ice Mephit "Fog Cloud" faces) — stamped NOTHING,
+// so the creature_within_5ft_casts_spell trigger gate (reactionDamageHandler.js
+// gateNearbySpellCast — the Mage Slayer face) stayed blind to monster utility
+// casts (the monster attack-roll + save-lane casts were already visible via the
+// lastAttack leg; this is the utility face only). The gate legs are
+// creature-kind-agnostic (readFreshSpellCastCaster reads casterName + the
+// round-seam staleness guard; the candidate list excludes only the holder's
+// own name), so a monster caster satisfies the same legs a PC stamp does.
+// IDENTICAL record shape (#789): round from the SYNC cached board
+// (getCombatSummary — never the async fetcher; a cold cache degrades to round
+// 1, the documented round-1 aliasing residual). PROCEEDING face only (#789's "a
+// blocked cast is not a cast"): the not-recharged / uses-exhausted / mid-flight
+// double-spend refusals return before the stamp. Key literal MIRRORED per the
+// monsterSpellReflection.js / blessHandler.js B4-6 circular-import precedent;
+// 'lastSpellCast' is registered in CAMPAIGN_KEYS (campaignKeys.js) so the SSE
+// echo adopts campaign-level on every mounted tab.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampMonsterUtilitySpellCast({ monsterName, spellName, campaignName, setRV }) {
+  setRV('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: monsterName,
+    spellName,
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
+
+// §45 complexity-ceiling hoist (the file's house idiom): the PROCEEDING-face
+// tail — the advisory cast log ("the cast happened" record, buildUtilitySpellCastLog
+// bytes unchanged) then the B4-5 cast-event stamp. Refusals never reach this
+// helper: a blocked cast is not a cast. The stamp rides AFTER the log, so a
+// logging failure never loses the gate's trigger record; setRV resolves through
+// the same deps-injection idiom as the spend writes (tests observe both on one
+// spy; production callers pass no deps → the module import).
+async function recordUtilitySpellCast({ monsterName, spellName, spell, action, castLevel, campaignName, deps, log }) {
+  await log(campaignName, {
+    type: 'ability_use',
+    characterName: monsterName,
+    abilityName: spellName,
+    description: buildUtilitySpellCastLog({ monsterName, spellName, spell, action, castLevel }),
+    timestamp: Date.now(),
+  }).catch((e) => { console.error('[monsterUtilitySpellCast] Error logging utility spell cast:', e); });
+  stampMonsterUtilitySpellCast({ monsterName, spellName, campaignName, setRV: deps.setRuntimeValue || setRuntimeValue });
+}
+
 // One chip click = one adjudicated cast. Refusals pay nothing; a proceeding
 // press spends its costs, then records the advisory cast.
 // MA-1016: innate rows without recharge (Ice Mephit "Fog Cloud") carry the
@@ -143,12 +194,6 @@ export async function resolveUtilitySpellCastRow({ action, spellName, spell = nu
   }
   const spent = await spendUtilityCosts({ gate, usesGate, action, monsterName, campaignName, deps, log });
   if (spent.usesRefused) return refuseMidFlightUsesPress({ usesGate, monsterName, setPopupHtml });
-  await log(campaignName, {
-    type: 'ability_use',
-    characterName: monsterName,
-    abilityName: spellName,
-    description: buildUtilitySpellCastLog({ monsterName, spellName, spell, action, castLevel }),
-    timestamp: Date.now(),
-  }).catch((e) => { console.error('[monsterUtilitySpellCast] Error logging utility spell cast:', e); });
+  await recordUtilitySpellCast({ monsterName, spellName, spell, action, castLevel, campaignName, deps, log });
   return { resolved: true, rechargeKey: gate ? gate.key : null };
 }

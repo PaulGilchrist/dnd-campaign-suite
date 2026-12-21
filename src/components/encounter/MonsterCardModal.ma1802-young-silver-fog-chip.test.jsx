@@ -114,7 +114,11 @@ function lairRows() {
 // Per-chip byte table: both rows share advisory "fog_cloud" and byte-identical
 // disk prose — only the NAME differs. Each press must land exactly ONE
 // ability_use record + ONE advisory popup naming THIS chip, never a picker,
-// save roll, or runtime-store write (advisory lane touches no state).
+// save roll, or damage/zone write. B4-5 (2026-12-20): the advisory press now
+// ALSO stamps the campaign lastSpellCast cast-event record (#789 shape — the
+// creature_within_5ft_casts_spell gate's second leg; the lair-action cast was
+// invisible to it pre-fix) — the cast-event record is the ONLY runtime write
+// on this lane (advisory still arms no zone/te state).
 const FOG_CHIPS = [
   { i: 0, name: 'Fog Cloud' },
   { i: 1, name: 'Rolling Fog' },
@@ -147,7 +151,7 @@ describe('MA-1802/MA-1803 young-silver-dragon fog advisory lair lane lock', () =
     expect(rows.filter(r => !r.querySelector('.mc-dice-link-lair'))).toHaveLength(0);
   });
 
-  it('BOTH chips press as CLA-325 advisory records: one ability_use "casts fog cloud" log + GM-enforced popup per press, NO picker/save/damage/store write', async () => {
+  it('BOTH chips press as CLA-325 advisory records: one ability_use "casts fog cloud" log + GM-enforced popup per press + B4-5 cast-event stamp (the ONLY runtime write), NO picker/save/damage/zone write', async () => {
     renderDragon();
     for (const { i, name } of FOG_CHIPS) {
       aoeProps.current = null;
@@ -169,7 +173,13 @@ describe('MA-1802/MA-1803 young-silver-dragon fog advisory lair lane lock', () =
       expect(html).toMatch(/casts fog cloud/i);
       expect(html).toMatch(/initiative 20/i);
       expect(aoeProps.current, `chip ${i} opened a picker`).toBeNull();
-      expect(runtime.store, `chip ${i} wrote runtime state`).toEqual({});
+      // B4-5: the campaign cast-event record is the ONLY runtime write on the
+      // advisory lane (lair-action casts were invisible to the cast-event gate
+      // pre-fix; the advisory still arms no zone/te state).
+      expect(Object.keys(runtime.store), `chip ${i} store keys`).toEqual(['campaign.lastSpellCast']);
+      expect(runtime.store['campaign.lastSpellCast'], `chip ${i} cast-event record`).toEqual({
+        casterName: 'Young Silver Dragon 1', spellName: 'fog cloud', round: 1, timestamp: expect.any(Number),
+      });
     }
     expect(ROLLERS.rollSavingThrow).toHaveBeenCalledTimes(0);
   });

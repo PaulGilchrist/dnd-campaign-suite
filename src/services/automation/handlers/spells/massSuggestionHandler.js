@@ -6,6 +6,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
+import { isCharmedImmune } from '../../../rules/features/charmImmunity.js';
 
 // LANE G1 (owner ruling D4=A 2026-11-29): Mass Suggestion authors '24 hours'
 // concentration-FALSE on BOTH disk rulesets ⇒ day-scale ladder class:
@@ -67,7 +68,7 @@ async function massSuggestionAffectedLeg({ campaignName, casterName, targetName,
     ], campaignName, rounds: MASS_SUGGESTION_ROUNDS, until: sweepClassForRounds(MASS_SUGGESTION_ROUNDS) });
 }
 
-export async function handle(action, playerStats, campaignName, _mapName) {
+export async function handle(action, playerStats, campaignName, _mapName, characters) {
     const auto = action.automation || {};
     const dc = buildSaveDc(auto, playerStats);
 
@@ -105,6 +106,36 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     for (const target of limitedTargets) {
         const targetName = target.name;
+
+        // B2-4 charm-immunity-service-law (W12(a) precedent — sleepService.js
+        // isSleepImmune): the 5e Mass Suggestion text ("Creatures that can't be
+        // charmed are immune to this effect") is SERVICE-LAW — a charm-immune
+        // target in 5e context AUTOMATICALLY SUCCEEDS (no prompt, no Charmed),
+        // not a GM reminder. The 2024 text carries no charm clause
+        // (is5eCharmContext skips it). Auto-success face mirrors the saved leg
+        // (save_result success + ledger, zero condition writes) and counts as saved.
+        if (await isCharmedImmune(target, characters)) {
+            savedCount++;
+            await addTargetResult(campaignName, {
+                targetName,
+                saveResult: 'success',
+                roll: null,
+                total: null,
+                conditions: [],
+                appliedDamage: 0,
+            });
+            addEntry(campaignName, {
+                type: 'save_result',
+                characterName: casterName,
+                rollType: 'save-mass-suggestion',
+                targetName,
+                saveDc: dc,
+                saveType: 'WIS',
+                success: true,
+                description: `${targetName} automatically succeeds on the save against ${action.name} (immune to being charmed).`,
+            }).catch((e) => { console.error("[massSuggestion] Error:", e); });
+            continue;
+        }
 
         const { promptId, promise } = createSaveListener(campaignName, {
             targetName,

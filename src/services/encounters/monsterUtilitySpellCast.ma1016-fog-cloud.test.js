@@ -48,8 +48,18 @@
 //   mid-flight refusal arm / gate-null leg — each a distinct source branch);
 //   test 1 gained the cast-log type pin; console-spy leak fixed with
 //   afterEach restoreAllMocks (canon #1082 convention); stale map line fixed.
+// B4-5 (2026-12-20): the proceeding press now ALSO stamps the campaign-level
+// lastSpellCast cast-event record (#789 shape). The spend-write census pins
+// below filter by key so their "no counter invented / no zone state" intents
+// survive alongside the stamp; the mid-flight refusal arm (test 3) still
+// writes NOTHING — the stamp rides after the usesRefused guard.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolveUtilitySpellCastRow } from './monsterUtilitySpellCast.js';
+
+// B4-5: the stamp's round source — the SYNC cached board (combatData.js
+// getCombatSummary); the default null face is the documented cold-cache
+// round-1 degrade (the cached-board round face is pinned in ma1014).
+vi.mock('./combatData.js', () => ({ getCombatSummary: vi.fn(() => null) }));
 
 const CAMPAIGN = 'test-campaign';
 
@@ -91,6 +101,10 @@ function pressMephit(deps, setPopupHtml = vi.fn()) {
   });
 }
 
+// B4-5: the cast-event stamp writes — filtered by key so the spend-write
+// census pins below keep their "no counter invented" intent.
+const stampWrites = (deps) => deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'lastSpellCast');
+
 describe('MA-1016 Fog Cloud fresh press — 1/Day spend at resolve, decoys inert, zero-RNG', () => {
   it('spends via one merged campaign-keyed monsterSpellUses write + ordered spend-then-advisory logs; recharge decoy untouched; no zone object fabricated', async () => {
     const { store, deps } = makeDeps({ extraStore: { [`${MONSTER}.monsterRecharge`]: RECHARGE_DECOY } });
@@ -101,14 +115,24 @@ describe('MA-1016 Fog Cloud fresh press — 1/Day spend at resolve, decoys inert
     expect(res).toEqual({ resolved: true, rechargeKey: null }); // gate null: fog carries no recharge
     expect(setPopupHtml).not.toHaveBeenCalled();
 
-    // Single merged map write (MA-0005 recipe), exact producer bytes:
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-    expect(deps.setRuntimeValue).toHaveBeenCalledWith(MONSTER, 'monsterSpellUses', { 'Fog Cloud': 1 }, CAMPAIGN);
+    // B4-5: the proceeding press writes TWO campaign-keyed records — the
+    // single merged 1/Day spend (MA-0005 recipe: still EXACTLY ONE write
+    // under that key) + the cast-event stamp (#789 lastSpellCast shape; the
+    // cold board cache degrades the record round to 1).
+    const usesWrites = deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'monsterSpellUses');
+    expect(usesWrites).toEqual([[MONSTER, 'monsterSpellUses', { 'Fog Cloud': 1 }, CAMPAIGN]]);
     expect(store[`${MONSTER}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
     // Decoy survivor + census (#948/#1057): recharge economy byte-unchanged,
     // and no fog-zone/duration state invented on the store (§70 = GM's job).
+    // B4-5: the census gains ONLY the cast-event record (campaign-keyed).
     expect(store[`${MONSTER}.monsterRecharge`]).toEqual(RECHARGE_DECOY);
-    expect(Object.keys(store).sort()).toEqual([`${MONSTER}.monsterRecharge`, `${MONSTER}.monsterSpellUses`]);
+    expect(Object.keys(store).sort()).toEqual([`${MONSTER}.monsterRecharge`, `${MONSTER}.monsterSpellUses`, 'campaign.lastSpellCast']);
+    expect(stampWrites(deps)).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: MONSTER, spellName: 'Fog Cloud', round: 1, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]]);
 
     // Ordered log tuple, campaign-keyed; consumed-pin honest (#1072/#1154).
     expect(deps.addEntry.mock.calls.map(c => c[0])).toEqual([CAMPAIGN, CAMPAIGN]);
@@ -138,7 +162,8 @@ describe('MA-1016 Fog Cloud exhausted — store-backed latch refuses the re-pres
 
     const first = await pressMephit(deps, setPopupHtml);
     expect(first).toEqual({ resolved: true, rechargeKey: null });
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
+    // B4-5: spend + cast-event stamp — two writes on the proceeding press.
+    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2);
 
     // Latch comes from the spend the real service just wrote, not a hand seed.
     const second = await pressMephit(deps, setPopupHtml);
@@ -148,8 +173,11 @@ describe('MA-1016 Fog Cloud exhausted — store-backed latch refuses the re-pres
     expect(setPopupHtml.mock.calls[0][0]).toContain('Fog Cloud');
     expect(setPopupHtml.mock.calls[0][0]).toContain('nothing spent'); // #829 shape, cited
 
-    // Zero-write refusal census (#1026): still exactly one write, counter 1/1.
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
+    // Zero-write refusal census (#1026): the refusal press adds NOTHING —
+    // still exactly the first press's two writes (spend + B4-5 stamp),
+    // counter 1/1.
+    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(stampWrites(deps)).toHaveLength(1);
     expect(store[`${MONSTER}.monsterSpellUses`]).toEqual({ 'Fog Cloud': 1 });
 
     const logs = deps.addEntry.mock.calls.map(c => c[1]);
@@ -232,8 +260,17 @@ describe('MA-1016 at-will innate twin — no uses bytes means no gate, honest in
     expect(res).toEqual({ resolved: true, rechargeKey: null });
     expect(setPopupHtml).not.toHaveBeenCalled();
     // usesGate null (no uses/maxUses — gate-null leg cited to #1082): no
-    // counter invented, no spend, at-will stays free.
-    expect(deps.setRuntimeValue).not.toHaveBeenCalled();
+    // counter invented, no spend, at-will stays free. B4-5: the proceeding
+    // at-will cast STILL stamps the cast-event record — the stamp is the
+    // ONLY write on this ungated face (zero spend writes).
+    const usesWrites = deps.setRuntimeValue.mock.calls.filter(c => c[1] === 'monsterSpellUses');
+    expect(usesWrites).toHaveLength(0);
+    expect(stampWrites(deps)).toEqual([[
+      'campaign',
+      'lastSpellCast',
+      { casterName: FAERIE, spellName: 'Greater Invisibility', round: 1, timestamp: expect.any(Number) },
+      CAMPAIGN,
+    ]]);
     expect(store[`${FAERIE}.monsterSpellUses`] ?? null).toBeNull();
 
     const logs = deps.addEntry.mock.calls.map(c => c[1]);

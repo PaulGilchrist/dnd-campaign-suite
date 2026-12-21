@@ -57,6 +57,10 @@
 // press-1's exact toEqual already pins (green-hag 2026-12-11 precedent).
 // old->new: disk[4]→disk[1]; grant[3]+popup-copy→flow[1 honest triple-press];
 // enders[2]→0 (owner-cited above); registry→golden #1012.
+// B4-5e (2026-12-20): the proceeding press now ALSO stamps the campaign
+// lastSpellCast cast-event record (this row is the lane's adjudicated CAST
+// face — MA-1019 migrated it off the utility cast lane); the zero-spend
+// censuses flip to [TE_KEY, CAST_KEY] and the record is pinned exact.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -67,6 +71,9 @@ import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
 const TE_KEY = 'campaign|targetEffects|test-campaign';
+// B4-5e: the cast-event record the proceeding press stamps (the imp row is a
+// CAST face — see monsterSelfBuff.js stampSelfBuffCastFace).
+const CAST_KEY = 'campaign|lastSpellCast|test-campaign';
 
 // Store-faithful runtime (#1137): plain KV semantics only — the REAL
 // registerTargetEffect/getActiveTargetEffect run on top of it, so the
@@ -169,9 +176,16 @@ describe('MA-1019 honest triple press — AT WILL zero-spend, real te latch, re-
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible'));
     // At Will, no uses authored → no uses counter in the popup (§230).
     expect(setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('use(s) left'));
-    // Zero-spend census (#1026): only the te store was ever written — the
-    // uses store NEVER appears; that IS the gate-null proof end-to-end.
-    expect(Object.keys(store)).toEqual([TE_KEY]);
+    // Zero-spend census (#1026): the te store + the B4-5e cast record only —
+    // the uses store NEVER appears; that IS the gate-null proof end-to-end.
+    expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
+    // B4-5e: the imp's Invisibility is a CAST face — "The imp casts
+    // <strong>Invisibility</strong> on itself" (the row MA-1019 migrated OFF
+    // the utility cast lane onto this seam) — so the proceeding press stamps
+    // the campaign lastSpellCast record (#789 shape; cold board cache
+    // → round 1). The creature_within_5ft_casts_spell gate (Mage Slayer
+    // face) was blind to this genuine monster spell cast pre-fix.
+    expect(store[CAST_KEY]).toEqual({ casterName: 'Imp 1', spellName: 'Invisibility', round: 1, timestamp: expect.any(Number) });
 
     // Press 2 — latch read off REAL store bytes, not an injected fixture (#949).
     const second = await press();
@@ -199,6 +213,7 @@ describe('MA-1019 honest triple press — AT WILL zero-spend, real te latch, re-
     expect(expirations).toHaveLength(2);
     expect(expirations[1]).toEqual(expirations[0]);
     expect(logs.filter(l => l.type === 'ability_use')).toHaveLength(0);
-    expect(Object.keys(store)).toEqual([TE_KEY]);
+    // Re-grant re-stamps the SAME cast record (at will, still zero spend).
+    expect(Object.keys(store)).toEqual([TE_KEY, CAST_KEY]);
   });
 });

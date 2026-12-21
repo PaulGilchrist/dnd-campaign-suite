@@ -20,8 +20,37 @@
 // last carrier, Lich, to named advisory rows).
 import { canRollExpression } from '../dice/diceRoller.js';
 import { addEntry } from '../ui/logService.js';
+import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getCombatSummary } from './combatData.js';
 
 const LAIR_ADVISORY_NOTE = 'Lair actions are chosen on initiative 20 (GM-enforced — no initiative lair seam); 24-hour immunity and "a different lair action each round" are tracked by the GM.';
+
+// B4-5 (owner ruling 2026-12-20 — "extend the stamp (the Wave 19 'any creature'
+// intent)"): the cast-event source extended to the lair ADVISORY cast seam —
+// the same campaign-level lastSpellCast record the central PC seam (#789) and
+// the monster utility lane (monsterUtilitySpellCast.js) stamp; the gate legs
+// (reactionDamageHandler.js readFreshSpellCastCaster + spellCastTriggerCandidates)
+// are creature-kind-agnostic, so a monster caster satisfies them identically.
+// CAST FACE ONLY: the MA-0024 default copy ("casts X") is the lane's own cast
+// claim and the advisory key is the spell name; rows carrying their own
+// advisory_message (MA-0380) record a row-specific effect with NO cast claim
+// and no spell name to record — stamping those would fabricate a spell-cast
+// trigger event (the #789 "a blocked cast is not a cast" principle read in
+// reverse: a non-cast is not a cast). Round from the SYNC cached board
+// (getCombatSummary; cold cache degrades to round 1, the documented
+// round-1 aliasing residual). Key literal MIRRORED per the blessHandler.js
+// B4-6 circular-import precedent; 'lastSpellCast' is registered in
+// CAMPAIGN_KEYS so the SSE echo adopts campaign-level on every tab.
+const LAST_SPELL_CAST_KEY = 'lastSpellCast';
+
+function stampLairAdvisorySpellCast({ monsterName, action, campaignName, setRV }) {
+  setRV('campaign', LAST_SPELL_CAST_KEY, {
+    casterName: monsterName,
+    spellName: String(action.advisory).replace(/_/g, ' '),
+    round: getCombatSummary(campaignName)?.round ?? 1,
+    timestamp: Date.now(),
+  }, campaignName);
+}
 
 export function isLairRowClickable(row) {
   if (!row || typeof row !== 'object' || !row.name) return false;
@@ -89,6 +118,20 @@ export function buildLairAdvisoryPopup({ monsterName, action }) {
   return `<div class="mc-prerequisite-refusal"><h3>Lair Action — ${action.name}</h3><p>${monsterName} casts ${spell}${dcNote}, no components required, concentration. ${LAIR_ADVISORY_NOTE}</p></div>`;
 }
 
+// §45 complexity-ceiling hoist (the file's house idiom): the PROCEEDING-face
+// advisory tail — popup + advisory log (bytes unchanged) then the B4-5
+// cast-event stamp. The unresolvable refusal in resolveLairRow returns before
+// this helper: a blocked cast is not a cast. CAST FACE ONLY (see
+// stampLairAdvisorySpellCast): MA-0380 advisory_message rows record their own
+// effect copy — no cast claim, no spell name — so they stamp NOTHING.
+async function recordLairAdvisoryCast({ monsterName, action, campaignName, setPopupHtml, log, deps }) {
+  setPopupHtml(buildLairAdvisoryPopup({ monsterName, action }));
+  await log(campaignName, buildLairAdvisoryLog({ monsterName, action }));
+  if (!action.advisory_message) {
+    stampLairAdvisorySpellCast({ monsterName, action, campaignName, setRV: deps.setRuntimeValue || setRuntimeValue });
+  }
+}
+
 // One click = one adjudicated effect. Save rows resolve through the existing
 // save seam untouched; advisory rows log the spell-named ability_use record.
 export async function resolveLairRow({ action, monsterName, campaignName, setPopupHtml, handleSaveRoll, handleAttack, handleDamage, handleZone = null, saveDamageFormula = null, saveConditions = [], deps = {} }) {
@@ -115,7 +158,6 @@ export async function resolveLairRow({ action, monsterName, campaignName, setPop
     handleDamage(action.name, action.damage_dice_primary, '', action);
     return { resolved: true, affordance };
   }
-  setPopupHtml(buildLairAdvisoryPopup({ monsterName, action }));
-  await log(campaignName, buildLairAdvisoryLog({ monsterName, action }));
+  await recordLairAdvisoryCast({ monsterName, action, campaignName, setPopupHtml, log, deps });
   return { resolved: true, affordance };
 }
