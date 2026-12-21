@@ -1,10 +1,10 @@
 # OWNER SHORT-LIST DIGEST — batch ruling document
 
-Generated 2026-12-20 (SESSION 29, post wave 68). **55 pending decision points: #1–#55 — wave-recorded (#1–#45), post-re-sort filings numbered here (#46–#50), #51 from B1-2, #52–#54 from B2-8, #55 from the Athlete micro-wave (2026-12-20).**
+Generated 2026-12-20 (SESSION 29, post wave 68). **58 decision points: #1–#58 — wave-recorded (#1–#45), post-re-sort (#46–#50), #51 B1-2, #52–#54 B2-8, #55 Athlete, #56–#57 B1-3, #58 B5-1 (2026-12-20).**
 
 **LEDGER PROVENANCE:** the #1–#12 re-sort ledger was conversation-local and lost to compaction — RECOVERED VERBATIM from the session database (opencode.db, message 12:08:26) and PERSISTED in this file + the handoff record so it survives future compaction. #13–#45 are wave-recorded. Items #46–#50 were filed after the re-sort without a number assigned; they take the next free numbers here.
 
-**RULINGS STATUS (2026-12-20 — owner adjudicated this digest in one window; the authoritative record is handoff WAVE 77).** **UPDATE 2026-12-20 (handoff wave 80):** #15 RULED — fix #2 ONLY (death-save clear on stabilize; #1 book-faithful no-change, #3 leave/inert). #31 RULED — FIX (Withdraw self-target row). #46 RULED — owner retracted; proceed per book (remove the `attack_type` stamp, data fix). RULED: **#53** (owner agreed 2026-12-20 — align the 5e Aura-of-Warding automation to the categorical SPELL-damage resistance (CLA-324 spellOrigin); the description is already 2014-correct; leave the self-consistent 2024 row; queued as a data micro). STILL OPEN: **#1b** (the full Symbol build — awaiting the owner's confirm of the "nothing is deferred" reading). **"Nothing is deferred"** — every item whose recommendation said "defer/accept" is now ordered active (incl. #19's families, #24, #25, #12, #47, #48, and reads as ordering the FULL Symbol build #1b alongside the misfire-strip #1a — flagged for confirmation). **#5/#6 are confirmations** (no action). **#40 + Appendix B** stay parked per their EARLIER standing rulings (not part of this decision set). Dispatch waves are queued in handoff wave 77; slots fill as in-flight waves land.
+**RULINGS STATUS (2026-12-20 — owner adjudicated this digest in one window; the authoritative record is handoff WAVE 77).** **UPDATE 2026-12-20 (handoff wave 80):** #15 RULED — fix #2 ONLY (death-save clear on stabilize; #1 book-faithful no-change, #3 leave/inert). #31 RULED — FIX (Withdraw self-target row). #46 RULED — owner retracted; proceed per book (remove the `attack_type` stamp, data fix). RULED: **#53** (owner agreed 2026-12-20 — align the 5e Aura-of-Warding automation to the categorical SPELL-damage resistance (CLA-324 spellOrigin); the description is already 2014-correct; leave the self-consistent 2024 row; queued as a data micro). RULED: **#1b** (owner confirmed 2026-12-20 — DO THE FULL SYMBOL BUILD; ordered into W-BUILDS) + **#41** (owner ACCEPTED — add 'Monk' to the shared Scimitar row, accept the negligible 5e side-effect, update the pinned invariant; data+code micro queued). **ALL ITEMS RULED (#1–#58).** #56 ALIGN (data micro) · #57 EXTEND (W-SAVEADV — all three save seams, Bless parity) · #58 LEAVE (no work) — the owner agreed all recommendations 2026-12-20. The digest is FULLY RESOLVED; the new session opens at the handoff SESSION 29 CLOSE resume-routing. **"Nothing is deferred"** — every item whose recommendation said "defer/accept" is now ordered active (incl. #19's families, #24, #25, #12, #47, #48, and reads as ordering the FULL Symbol build #1b alongside the misfire-strip #1a — flagged for confirmation). **#5/#6 are confirmations** (no action). **#40 + Appendix B** stay parked per their EARLIER standing rulings (not part of this decision set). Dispatch waves are queued in handoff wave 77; slots fill as in-flight waves land.
 
 ## How to rule
 
@@ -326,6 +326,26 @@ The app now applies both as flat unconditional +2/+1 — a live, wrong mechanica
 **Options:** (a) fold the token in the display copy (resolved `1d6 + DEX modifier` shape — the B2-6 resolved-copy precedent); (b) leave the raw-token display.
 **Recommendation: (a)** — resolved values in player-facing copy is the fleet direction; low priority.
 *Evidence: adjudications B1-2 stamp follow-on 2; filed 2026-12-20.*
+
+---
+
+## THEME H — Post-landing owner candidates (B1-3 + B5-1, filed 2026-12-20)
+
+### #56 — 5e Resistance row: automation still carries the 2024 shape. [NEW — B1-3]
+**What's wrong:** B1-3 built the ruleset-aware lane (the live cast path routes by `rules` + inline synthesis), but the 5e Resistance row's automation block (spells.json:8636-8642) still carries the 2024 damage-reduction shape. It is inert on the live target-present lane, but it IS the dispatch token for the degenerate no-target fallback (HANDLER_MAP.damage_reduction). Aligning it to the 2014 mechanic = a markers-only data edit needing owner sanction (and it would change that fallback face).
+**Recommendation (book governs):** align the row's automation to the 2014 save-bonus mechanic (data fix) — low priority (inert on the live path).
+*Evidence: adjudications B1-3 stamp; spells.json:8636-8642.*
+
+### #57 — Resistance d4 folds only at the save-prompt modal seam. [NEW — B1-3]
+**What's wrong:** B1-3's 2014 d4 save bonus folds at the SavePromptModal seam (the dominant player-save face, per the ruling's "save-prompt integration"). Two narrower seams do NOT fire it: quickRollPlayerSave (the GM Leading-Evasion quick-roll) + processNpcSave (inline NPC saves). The 2014 Bless d4 folds at ALL THREE. Extending to the two more seams = a broader sweep beyond the enumerated ruling.
+**Recommendation (book governs — parity with Bless):** extend the d4 fold to all three seams for 2014 Resistance — or accept the modal-only scope. Low priority.
+*Evidence: adjudications B1-3 stamp follow-on 2.*
+
+### #58 — MA-0013 monster-reaction latch family (bare scalar shape). [NEW — B5-1]
+**What's wrong:** B5-1's census found the monster-reaction latch family (monsterBurstOfIngenuity:200 · monsterGuardianProtection:177 · monsterJinx:272 · monsterRedirectAttack:220 · monsterSpellReflection:252) carries bare scalar round stamps + bare pure gates. LEFT (not converged) because: (1) not in B5-10's verified remaining list; (2) the server guard DOCUMENTS the scalar shape as an intentional passing class; (3) convergence = a 5-writer + caller + 5-exported-gate-function refactor (not a template mirror); (4) GM-single-writer monster lanes have no cross-client TOCTOU the record shape protects.
+**Options:** (a) dispatch a follow-on convergence wave (align to the {round, activeCreature} record); (b) leave (internally consistent, documented).
+**Recommendation (code governs — internally consistent + no TOCTOU exposure):** leave (b) — the convergence is a larger refactor with no safety benefit on single-writer monster lanes.
+*Evidence: handoff wave 84; B5-1 report follow-on 1.*
 
 ---
 
